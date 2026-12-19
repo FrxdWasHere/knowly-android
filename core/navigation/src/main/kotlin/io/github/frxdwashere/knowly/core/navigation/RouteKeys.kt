@@ -32,7 +32,11 @@ data class DeckDetailKey(val deckId: String) : NavKey
  * mixed Daily Review session across every available deck.
  */
 @Serializable
-data class StudyKey(val deckId: String) : NavKey
+data class StudyKey(val deckId: String, val mode: String = "study") : NavKey
+
+/** Import / export surface (file picker, staged preview, share/storage). */
+@Serializable
+data object ImportExportKey : NavKey
 
 /** Reserved [StudyKey.deckId] value meaning "all decks, mixed". */
 const val MIXED_DECK_ID: String = "mixed"
