@@ -1,0 +1,302 @@
+package io.github.frxdwashere.knowly.core.domain
+
+import io.github.frxdwashere.knowly.core.model.AnswerRecord
+import io.github.frxdwashere.knowly.core.model.ConceptStat
+import io.github.frxdwashere.knowly.core.model.DeckId
+import io.github.frxdwashere.knowly.core.model.Difficulty
+import io.github.frxdwashere.knowly.core.model.Question
+import io.github.frxdwashere.knowly.core.model.QuestionId
+import io.github.frxdwashere.knowly.core.model.Progress
+import io.github.frxdwashere.knowly.core.model.QuestionType
+import io.github.frxdwashere.knowly.core.model.SrsCard
+import io.github.frxdwashere.knowly.core.model.SrsConfig
+import io.github.frxdwashere.knowly.core.model.SrsGrade
+
+/**
+ * Study / review / quiz session state machine.
+ *
+ * Flow per question: PRESENTING --Answer/Skip--> FEEDBACK --Next-->
+ * PRESENTING (next question) or COMPLETE (after the last). The reducer is
+ * pure: time is injected, and every answer commit carries a caller-chosen
+ * [SessionEvent.Answer.eventId]. Replaying an already-committed event id —
+ * or answering again while in FEEDBACK/COMPLETE — returns the state
+ * unchanged, so double taps and process-death replays cannot double-count
+ * XP, combo or SRS.
+ */
+
+enum class SessionMode { STUDY, REVIEW, QUIZ }
+
+enum class SessionPhase { PRESENTING, FEEDBACK, COMPLETE }
+
+/** One committed answer, with everything needed to persist its effects. */
+data class CommittedAnswer(
+    val eventId: String,
+    val questionId: QuestionId,
+    val type: QuestionType,
+    val difficulty: Difficulty,
+    val concept: String? = null,
+    val correct: Boolean,
+    val skipped: Boolean,
+    val xpEarned: Int,
+    /** SRS grade applied for this answer; null when not scheduled (skip/retry cap). */
+    val srsGrade: SrsGrade? = null,
+    val comboAfter: Int = 0,
+    val timeMs: Long = 0L,
+    val hintUsed: Boolean = false,
+) {
+    fun toAnswerRecord(deckId: DeckId? = null): AnswerRecord = AnswerRecord(
+        questionId = questionId,
+        deckId = deckId,
+        type = type,
+        difficulty = difficulty,
+        concept = concept,
+        correct = correct,
+        skipped = skipped,
+        timeMs = timeMs,
+        hintUsed = hintUsed,
+    )
+}
+
+sealed interface SessionEvent {
+    /**
+     * Commit an answer for the currently presented question.
+     * [selfGrade] is the review-mode Again/Hard/Good/Easy grade; when set in
+     * REVIEW mode it decides correctness (again = incorrect), XP (review
+     * table) and scheduling directly. In other modes it is ignored and the
+     * grade is derived from the outcome.
+     */
+    data class Answer(
+        val eventId: String,
+        val submission: AnswerSubmission,
+        val timeMs: Long = 0L,
+        val hintUsed: Boolean = false,
+        val selfGrade: SrsGrade? = null,
+    ) : SessionEvent
+
+    /** Skip the currently presented question (idempotent by [eventId]). */
+    data class Skip(val eventId: String, val timeMs: Long = 0L) : SessionEvent
+
+    /** Advance from FEEDBACK to the next question or COMPLETE. */
+    data object Next : SessionEvent
+}
+
+data class SessionState(
+    val mode: SessionMode,
+    val questions: List<Question>,
+    val index: Int = 0,
+    val phase: SessionPhase = SessionPhase.PRESENTING,
+    val answers: List<CommittedAnswer> = emptyList(),
+    /** Consecutive correct answers right now. */
+    val combo: Int = 0,
+    val bestCombo: Int = 0,
+    val xpEarned: Int = 0,
+    val xpEnabled: Boolean = true,
+    /** Seed for presentation shuffling; per-question seed is seed + index. */
+    val seed: Int = 0,
+    /** Scheduling state as updated by this session, keyed by question id. */
+    val srsCards: Map<QuestionId, SrsCard> = emptyMap(),
+    val srsConfig: SrsConfig = SrsConfig.DEFAULT,
+    val startedAtMs: Long = 0L,
+    val completedAtMs: Long? = null,
+) {
+    val currentQuestion: Question?
+        get() = if (phase == SessionPhase.COMPLETE) null else questions.getOrNull(index)
+
+    /** Presentation of the current question, or null when complete. */
+    fun currentPresentation(): PresentedQuestion? =
+        currentQuestion?.let { present(it, seed + index) }
+
+    val isComplete: Boolean get() = phase == SessionPhase.COMPLETE
+}
+
+/** Start a session; an empty question list completes immediately. */
+fun startSession(
+    mode: SessionMode,
+    questions: List<Question>,
+    seed: Int = 0,
+    xpEnabled: Boolean = true,
+    srsCards: Map<QuestionId, SrsCard> = emptyMap(),
+    srsConfig: SrsConfig = SrsConfig.DEFAULT,
+    nowMs: Long = 0L,
+): SessionState = SessionState(
+    mode = mode,
+    questions = questions,
+    phase = if (questions.isEmpty()) SessionPhase.COMPLETE else SessionPhase.PRESENTING,
+    xpEnabled = xpEnabled,
+    seed = seed,
+    srsCards = srsCards,
+    srsConfig = srsConfig,
+    startedAtMs = nowMs,
+    completedAtMs = if (questions.isEmpty()) nowMs else null,
+)
+
+/** Reduce one [event] into [state] at [nowMs]. Invalid/idempotent events return [state]. */
+fun reduceSession(state: SessionState, event: SessionEvent, nowMs: Long): SessionState =
+    when (event) {
+        is SessionEvent.Next -> advance(state, nowMs)
+        is SessionEvent.Skip -> commit(
+            state,
+            eventId = event.eventId,
+            submission = AnswerSubmission.Skipped,
+            timeMs = event.timeMs,
+            hintUsed = false,
+            selfGrade = null,
+            nowMs = nowMs,
+        )
+        is SessionEvent.Answer -> commit(
+            state,
+            eventId = event.eventId,
+            submission = event.submission,
+            timeMs = event.timeMs,
+            hintUsed = event.hintUsed,
+            selfGrade = event.selfGrade,
+            nowMs = nowMs,
+        )
+    }
+
+private fun advance(state: SessionState, nowMs: Long): SessionState {
+    if (state.phase != SessionPhase.FEEDBACK) return state
+    val nextIndex = state.index + 1
+    return if (nextIndex >= state.questions.size) {
+        state.copy(index = nextIndex, phase = SessionPhase.COMPLETE, completedAtMs = nowMs)
+    } else {
+        state.copy(index = nextIndex, phase = SessionPhase.PRESENTING)
+    }
+}
+
+private fun commit(
+    state: SessionState,
+    eventId: String,
+    submission: AnswerSubmission,
+    timeMs: Long,
+    hintUsed: Boolean,
+    selfGrade: SrsGrade?,
+    nowMs: Long,
+): SessionState {
+    if (state.phase != SessionPhase.PRESENTING) return state
+    if (state.answers.any { it.eventId == eventId }) return state
+    val question = state.questions.getOrNull(state.index) ?: return state
+
+    val skipped = submission is AnswerSubmission.Skipped
+    val reviewGrade = if (state.mode == SessionMode.REVIEW && !skipped) selfGrade else null
+    val correct = when {
+        skipped -> false
+        reviewGrade != null -> reviewGrade != SrsGrade.AGAIN
+        else -> grade(question, submission).correct
+    }
+
+    val xp = when {
+        !state.xpEnabled || skipped -> 0
+        reviewGrade != null -> xpForReviewGrade(reviewGrade, question.difficulty)
+        else -> xpForAnswer(correct, skipped = false, question.difficulty, state.combo)
+    }
+    val comboAfter = if (correct && !skipped) state.combo + 1 else 0
+
+    val outcome = when {
+        skipped -> AnswerOutcome.SKIP
+        correct -> AnswerOutcome.CORRECT
+        else -> AnswerOutcome.INCORRECT
+    }
+    val derivedGrade = reviewGrade ?: gradeFromOutcome(
+        outcome = outcome,
+        timeMs = timeMs,
+        type = question.type,
+        hintUsed = hintUsed,
+    )
+    // Retry cap: a card graded "again" earlier this session is not re-graded.
+    val gradedAgainThisSession = state.answers.any {
+        it.questionId == question.id && it.srsGrade == SrsGrade.AGAIN
+    }
+    val appliedGrade = derivedGrade?.let { capRetryGrade(it, gradedAgainThisSession) }
+    val updatedCards = if (appliedGrade != null) {
+        state.srsCards + (question.id to schedule(
+            card = state.srsCards[question.id],
+            grade = appliedGrade,
+            nowMs = nowMs,
+            config = state.srsConfig,
+        ))
+    } else {
+        state.srsCards
+    }
+
+    val committed = CommittedAnswer(
+        eventId = eventId,
+        questionId = question.id,
+        type = question.type,
+        difficulty = question.difficulty,
+        concept = question.concept,
+        correct = correct,
+        skipped = skipped,
+        xpEarned = xp,
+        srsGrade = appliedGrade,
+        comboAfter = comboAfter,
+        timeMs = timeMs,
+        hintUsed = hintUsed,
+    )
+    return state.copy(
+        phase = SessionPhase.FEEDBACK,
+        answers = state.answers + committed,
+        combo = comboAfter,
+        bestCombo = maxOf(state.bestCombo, comboAfter),
+        xpEarned = state.xpEarned + xp,
+        srsCards = updatedCards,
+    )
+}
+
+/** Session tallies for the completion screen and [Progress.applySession]. */
+data class SessionSummary(
+    val total: Int,
+    /** Non-skipped answers. */
+    val answered: Int,
+    val correct: Int,
+    val incorrect: Int,
+    val skipped: Int,
+    val xpEarned: Int,
+    val bestCombo: Int,
+    /** 0–100, correct over answered (0 when nothing was answered). */
+    val accuracyPercent: Double,
+    val durationMs: Long,
+)
+
+fun SessionState.summary(nowMs: Long? = null): SessionSummary {
+    val answered = answers.count { !it.skipped }
+    val correct = answers.count { it.correct && !it.skipped }
+    val endMs = completedAtMs ?: nowMs ?: startedAtMs
+    return SessionSummary(
+        total = questions.size,
+        answered = answered,
+        correct = correct,
+        incorrect = answered - correct,
+        skipped = answers.count { it.skipped },
+        xpEarned = xpEarned,
+        bestCombo = bestCombo,
+        accuracyPercent = if (answered == 0) 0.0 else correct.toDouble() / answered * 100.0,
+        durationMs = maxOf(0L, endMs - startedAtMs),
+    )
+}
+
+/** [SessionTotals] view of this session, ready for [Progress.applySession]. */
+fun SessionState.totals(nowMs: Long? = null): SessionTotals {
+    val summary = summary(nowMs)
+    val concepts = mutableMapOf<String, ConceptStat>()
+    for (answer in answers) {
+        val concept = answer.concept ?: continue
+        if (answer.skipped) continue
+        val previous = concepts[concept] ?: ConceptStat()
+        concepts[concept] = ConceptStat(
+            correct = previous.correct + if (answer.correct) 1 else 0,
+            total = previous.total + 1,
+        )
+    }
+    return SessionTotals(
+        answered = summary.answered,
+        correct = summary.correct,
+        skipped = summary.skipped,
+        xpEarned = summary.xpEarned,
+        durationMs = summary.durationMs,
+        bestCombo = summary.bestCombo,
+        accuracyPercent = summary.accuracyPercent,
+        isQuiz = mode == SessionMode.QUIZ,
+        conceptStats = concepts,
+    )
+}

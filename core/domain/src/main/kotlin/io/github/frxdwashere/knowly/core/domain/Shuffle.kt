@@ -28,3 +28,6 @@ fun <T> List<T>.seededShuffled(random: Mulberry32): List<T> {
     }
     return result
 }
+
+/** Fisher-Yates shuffle driven by a fresh [Mulberry32] with [seed]. */
+fun <T> List<T>.seededShuffled(seed: Int): List<T> = seededShuffled(Mulberry32(seed))
