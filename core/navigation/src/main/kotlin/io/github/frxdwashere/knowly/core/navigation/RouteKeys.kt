@@ -5,8 +5,34 @@ import kotlinx.serialization.Serializable
 
 /**
  * Typed route keys. Cross-feature movement goes through these keys; features
- * never depend on each other. Destinations are added by the PR that ships
- * the destination — no placeholder tabs.
+ * never depend on each other. Every key here has a working destination —
+ * no placeholder tabs (Phase 0 ruling).
+ *
+ * The four bottom-navigation roots are [HomeKey], [ReviewKey], [LibraryKey]
+ * and [MoreKey]. [DeckDetailKey] and [StudyKey] are pushed on top of a root.
  */
 @Serializable
 data object HomeKey : NavKey
+
+@Serializable
+data object ReviewKey : NavKey
+
+@Serializable
+data object LibraryKey : NavKey
+
+@Serializable
+data object MoreKey : NavKey
+
+/** A single deck's detail surface. [deckId] is an opaque wire id. */
+@Serializable
+data class DeckDetailKey(val deckId: String) : NavKey
+
+/**
+ * A study session. [deckId] is an opaque wire id, or [MIXED_DECK_ID] for a
+ * mixed Daily Review session across every available deck.
+ */
+@Serializable
+data class StudyKey(val deckId: String) : NavKey
+
+/** Reserved [StudyKey.deckId] value meaning "all decks, mixed". */
+const val MIXED_DECK_ID: String = "mixed"

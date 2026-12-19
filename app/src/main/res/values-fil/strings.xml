@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Knowly</string>
+    <string name="tab_home">Panimula</string>
+    <string name="tab_review">Balik-aral</string>
+    <string name="tab_library">Aklatan</string>
+    <string name="tab_more">Higit pa</string>
+    <string name="study_mixed_title">Daily Review</string>
+</resources>

@@ -1,0 +1,1332 @@
+{
+  "kind": "knowly-demo-decks",
+  "version": 1,
+  "note": "Original synthetic demo content for Knowly Android 0.1. Not copied from the web sample profile. Demo profile only; never synced or exported as user data.",
+  "decks": [
+    {
+      "id": "demo-science-10",
+      "title": "Demo: Science 10 Essentials",
+      "subject": "Science",
+      "description": "A small original starter deck covering cells, chemistry, forces, and Earth science.",
+      "color": "var(--deck-1)",
+      "tags": [
+        "demo",
+        "science",
+        "grade-10"
+      ],
+      "createdAt": 1766188800000,
+      "favorite": false,
+      "questions": [
+        {
+          "id": "demo-science-10-q01",
+          "type": "multiple-choice",
+          "question": "A solution has a pH of 3. How is it classified?",
+          "answer": "Acidic",
+          "difficulty": "easy",
+          "options": [
+            "Acidic",
+            "Neutral",
+            "Basic",
+            "A pure solvent"
+          ],
+          "concept": "Acids and bases",
+          "tutor": {
+            "whyCorrect": "pH below 7 is acidic; 3 is well below 7.",
+            "whyWrong": [
+              {
+                "option": "Neutral",
+                "why": "Neutral is pH 7."
+              },
+              {
+                "option": "Basic",
+                "why": "Basic solutions have pH above 7."
+              },
+              {
+                "option": "A pure solvent",
+                "why": "pH describes acidity, not whether a substance is a solvent."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-science-10-q02",
+          "type": "multiple-choice",
+          "question": "Which organelle produces most of a cell's ATP?",
+          "answer": "Mitochondrion",
+          "difficulty": "easy",
+          "options": [
+            "Ribosome",
+            "Mitochondrion",
+            "Golgi apparatus",
+            "Nucleus"
+          ],
+          "concept": "Cell biology",
+          "tutor": {
+            "whyCorrect": "Cellular respiration in mitochondria produces most ATP.",
+            "whyWrong": [
+              {
+                "option": "Ribosome",
+                "why": "Ribosomes build proteins."
+              },
+              {
+                "option": "Golgi apparatus",
+                "why": "The Golgi apparatus packages and ships materials."
+              },
+              {
+                "option": "Nucleus",
+                "why": "The nucleus stores DNA and controls cell activities."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-science-10-q03",
+          "type": "multiple-choice",
+          "question": "What is the chemical symbol for sodium?",
+          "answer": "Na",
+          "difficulty": "easy",
+          "options": [
+            "So",
+            "Sd",
+            "Na",
+            "N"
+          ],
+          "concept": "Chemical symbols",
+          "tutor": {
+            "whyCorrect": "Sodium's symbol Na comes from its Latin name, natrium.",
+            "whyWrong": [
+              {
+                "option": "So",
+                "why": "So is not an element symbol."
+              },
+              {
+                "option": "Sd",
+                "why": "Sd is not an element symbol."
+              },
+              {
+                "option": "N",
+                "why": "N is nitrogen."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-science-10-q04",
+          "type": "multiple-choice",
+          "question": "Which equation states Newton's second law of motion?",
+          "answer": "F = ma",
+          "difficulty": "medium",
+          "options": [
+            "F = mv",
+            "F = m/a",
+            "F = a/m",
+            "F = ma"
+          ],
+          "concept": "Forces and motion",
+          "tutor": {
+            "whyCorrect": "Net force equals mass multiplied by acceleration.",
+            "whyWrong": [
+              {
+                "option": "F = mv",
+                "why": "mv is momentum, not force."
+              },
+              {
+                "option": "F = m/a",
+                "why": "Force increases with mass, so mass is not divided by acceleration."
+              },
+              {
+                "option": "F = a/m",
+                "why": "Force increases with acceleration, so acceleration is not divided by mass."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-science-10-q05",
+          "type": "multiple-choice",
+          "question": "At a subduction zone, what happens to the denser tectonic plate?",
+          "answer": "It sinks beneath the other plate",
+          "difficulty": "medium",
+          "options": [
+            "It sinks beneath the other plate",
+            "It floats above the other plate",
+            "It stops moving permanently",
+            "It turns into magma instantly"
+          ],
+          "concept": "Plate tectonics",
+          "tutor": {
+            "whyCorrect": "The denser plate descends into the mantle beneath the less dense plate.",
+            "whyWrong": [
+              {
+                "option": "It floats above the other plate",
+                "why": "The less dense plate stays above."
+              },
+              {
+                "option": "It stops moving permanently",
+                "why": "Plates keep moving; subduction is ongoing motion."
+              },
+              {
+                "option": "It turns into magma instantly",
+                "why": "The slab heats and may partly melt, but not instantly or completely."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-science-10-q06",
+          "type": "multiple-choice",
+          "question": "Which gas do plants absorb from the air for photosynthesis?",
+          "answer": "Carbon dioxide",
+          "difficulty": "easy",
+          "options": [
+            "Oxygen",
+            "Carbon dioxide",
+            "Nitrogen",
+            "Hydrogen"
+          ],
+          "concept": "Photosynthesis",
+          "tutor": {
+            "whyCorrect": "Plants take in carbon dioxide and use its carbon to build sugars.",
+            "whyWrong": [
+              {
+                "option": "Oxygen",
+                "why": "Oxygen is released by photosynthesis."
+              },
+              {
+                "option": "Nitrogen",
+                "why": "Most plants cannot use nitrogen gas directly."
+              },
+              {
+                "option": "Hydrogen",
+                "why": "Hydrogen gas is not the carbon source for photosynthesis."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-science-10-q07",
+          "type": "multiple-select",
+          "question": "Which of the following are chemical changes?",
+          "answer": "[\"Burning wood\", \"Rusting iron\", \"Baking a cake\"]",
+          "difficulty": "medium",
+          "options": [
+            "Burning wood",
+            "Rusting iron",
+            "Melting ice",
+            "Boiling water",
+            "Baking a cake"
+          ],
+          "correctOptions": [
+            "Burning wood",
+            "Rusting iron",
+            "Baking a cake"
+          ],
+          "concept": "Chemical reactions",
+          "tutor": {
+            "whyCorrect": "Burning, rusting, and baking form new substances, so they are chemical changes.",
+            "whyWrong": [
+              {
+                "option": "Melting ice",
+                "why": "Melting only changes state; it is still water."
+              },
+              {
+                "option": "Boiling water",
+                "why": "Boiling only changes state; it is still water."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-science-10-q08",
+          "type": "multiple-select",
+          "question": "Which statements about DNA are correct?",
+          "answer": "[\"It is shaped like a double helix\", \"Its bases pair A with T and C with G\"]",
+          "difficulty": "medium",
+          "options": [
+            "It is shaped like a double helix",
+            "It contains the base uracil",
+            "Its bases pair A with T and C with G",
+            "It is found only in plant cells"
+          ],
+          "correctOptions": [
+            "It is shaped like a double helix",
+            "Its bases pair A with T and C with G"
+          ],
+          "concept": "Genetics",
+          "tutor": {
+            "whyCorrect": "DNA is a double helix with A-T and C-G base pairing.",
+            "whyWrong": [
+              {
+                "option": "It contains the base uracil",
+                "why": "Uracil is in RNA; DNA uses thymine instead."
+              },
+              {
+                "option": "It is found only in plant cells",
+                "why": "Animal, fungal, and bacterial cells also contain DNA."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-science-10-q09",
+          "type": "true-false",
+          "question": "Sound travels faster in water than in air.",
+          "answer": "true",
+          "difficulty": "medium",
+          "options": [
+            "true",
+            "false"
+          ],
+          "concept": "Waves",
+          "tutor": {
+            "whyCorrect": "Particles in water are closer together, so sound vibrations pass along faster than in air.",
+            "whyWrong": [
+              {
+                "option": "false",
+                "why": "Sound is generally faster in liquids and solids than in gases."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-science-10-q10",
+          "type": "true-false",
+          "question": "All metals are magnetic.",
+          "answer": "false",
+          "difficulty": "easy",
+          "options": [
+            "true",
+            "false"
+          ],
+          "concept": "Materials",
+          "tutor": {
+            "whyCorrect": "Only some metals, such as iron, nickel, and cobalt, are strongly magnetic.",
+            "whyWrong": [
+              {
+                "option": "true",
+                "why": "Aluminium and copper are metals but are not attracted to a magnet in the usual way."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-science-10-q11",
+          "type": "true-false",
+          "question": "The Philippines lies along the Pacific Ring of Fire.",
+          "answer": "true",
+          "difficulty": "easy",
+          "options": [
+            "true",
+            "false"
+          ],
+          "concept": "Earth science",
+          "tutor": {
+            "whyCorrect": "The country sits near several plate boundaries in the Pacific Ring of Fire, which is why earthquakes and volcanoes are common.",
+            "whyWrong": [
+              {
+                "option": "false",
+                "why": "Its volcanoes and frequent earthquakes are direct evidence of that location."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-science-10-q12",
+          "type": "flashcard",
+          "question": "What force pulls objects toward Earth?",
+          "answer": "Gravity",
+          "difficulty": "easy",
+          "concept": "Forces and motion"
+        },
+        {
+          "id": "demo-science-10-q13",
+          "type": "flashcard",
+          "question": "What do we call the process by which water vapour cools and becomes liquid droplets?",
+          "answer": "Condensation",
+          "difficulty": "easy",
+          "concept": "Water cycle"
+        },
+        {
+          "id": "demo-science-10-q14",
+          "type": "fill-blank",
+          "question": "The chemical formula for table salt is ___.",
+          "answer": "NaCl",
+          "difficulty": "easy",
+          "concept": "Chemical formulas"
+        },
+        {
+          "id": "demo-science-10-q15",
+          "type": "fill-blank",
+          "question": "In a food chain, organisms that make their own food are called ___.",
+          "answer": "producers",
+          "difficulty": "easy",
+          "concept": "Ecosystems"
+        },
+        {
+          "id": "demo-science-10-q16",
+          "type": "short-answer",
+          "question": "Explain in one sentence why we see lightning before we hear thunder.",
+          "answer": "Light travels much faster than sound, so the flash reaches our eyes before the thunder reaches our ears",
+          "difficulty": "medium",
+          "concept": "Waves"
+        },
+        {
+          "id": "demo-science-10-q17",
+          "type": "ordering",
+          "question": "Arrange the steps of the scientific method in order.",
+          "answer": "Ask a question | Form a hypothesis | Test with an experiment | Analyse the results | Draw a conclusion",
+          "difficulty": "medium",
+          "items": [
+            "Ask a question",
+            "Form a hypothesis",
+            "Test with an experiment",
+            "Analyse the results",
+            "Draw a conclusion"
+          ],
+          "concept": "Scientific method"
+        },
+        {
+          "id": "demo-science-10-q18",
+          "type": "matching",
+          "question": "Match each unit to the quantity it measures.",
+          "answer": "Newton => Force | Joule => Energy | Watt => Power | Pascal => Pressure",
+          "difficulty": "medium",
+          "pairs": [
+            {
+              "left": "Newton",
+              "right": "Force"
+            },
+            {
+              "left": "Joule",
+              "right": "Energy"
+            },
+            {
+              "left": "Watt",
+              "right": "Power"
+            },
+            {
+              "left": "Pascal",
+              "right": "Pressure"
+            }
+          ],
+          "concept": "Units"
+        },
+        {
+          "id": "demo-science-10-q19",
+          "type": "word-bank",
+          "question": "Water is made of ___ and ___.",
+          "answer": "hydrogen | oxygen",
+          "difficulty": "easy",
+          "blanks": [
+            "hydrogen",
+            "oxygen"
+          ],
+          "wordBank": [
+            "hydrogen",
+            "oxygen",
+            "carbon",
+            "nitrogen"
+          ],
+          "concept": "Chemical formulas"
+        },
+        {
+          "id": "demo-science-10-q20",
+          "type": "matching",
+          "question": "Match each organelle to its main job.",
+          "answer": "Nucleus => Stores DNA | Ribosome => Builds proteins | Chloroplast => Captures light for photosynthesis | Cell membrane => Controls what enters and leaves",
+          "difficulty": "medium",
+          "pairs": [
+            {
+              "left": "Nucleus",
+              "right": "Stores DNA"
+            },
+            {
+              "left": "Ribosome",
+              "right": "Builds proteins"
+            },
+            {
+              "left": "Chloroplast",
+              "right": "Captures light for photosynthesis"
+            },
+            {
+              "left": "Cell membrane",
+              "right": "Controls what enters and leaves"
+            }
+          ],
+          "concept": "Cell biology"
+        }
+      ],
+      "masteredIds": [],
+      "bookmarks": [],
+      "notes": {},
+      "srs": {},
+      "suspended": []
+    },
+    {
+      "id": "demo-math-10",
+      "title": "Demo: Math 10 Warm-Up",
+      "subject": "Mathematics",
+      "description": "A small original starter deck covering algebra, geometry, statistics, and number sense.",
+      "color": "var(--deck-2)",
+      "tags": [
+        "demo",
+        "math",
+        "grade-10"
+      ],
+      "createdAt": 1766188800000,
+      "favorite": false,
+      "questions": [
+        {
+          "id": "demo-math-10-q01",
+          "type": "multiple-choice",
+          "question": "What is the slope of the line y = 3x - 5?",
+          "answer": "3",
+          "difficulty": "easy",
+          "options": [
+            "-5",
+            "5",
+            "3",
+            "1/3"
+          ],
+          "concept": "Linear functions",
+          "tutor": {
+            "whyCorrect": "In y = mx + b, m is the slope, so the slope is 3.",
+            "whyWrong": [
+              {
+                "option": "-5",
+                "why": "-5 is the y-intercept."
+              },
+              {
+                "option": "5",
+                "why": "5 has the wrong sign and role."
+              },
+              {
+                "option": "1/3",
+                "why": "1/3 would be the slope of a perpendicular line."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-math-10-q02",
+          "type": "multiple-choice",
+          "question": "If x + 7 = 15, what is x?",
+          "answer": "8",
+          "difficulty": "easy",
+          "options": [
+            "7",
+            "15",
+            "22",
+            "8"
+          ],
+          "concept": "Equations",
+          "tutor": {
+            "whyCorrect": "Subtract 7 from both sides: x = 15 - 7 = 8.",
+            "whyWrong": [
+              {
+                "option": "7",
+                "why": "7 is the number added to x, not the value of x."
+              },
+              {
+                "option": "15",
+                "why": "15 is the total, before subtracting 7."
+              },
+              {
+                "option": "22",
+                "why": "22 comes from adding 7 instead of subtracting it."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-math-10-q03",
+          "type": "multiple-choice",
+          "question": "What is 15% of 200?",
+          "answer": "30",
+          "difficulty": "easy",
+          "options": [
+            "30",
+            "15",
+            "20",
+            "45"
+          ],
+          "concept": "Percent",
+          "tutor": {
+            "whyCorrect": "10% of 200 is 20 and 5% is 10, so 15% is 30.",
+            "whyWrong": [
+              {
+                "option": "15",
+                "why": "15 is the percent number, not 15% of 200."
+              },
+              {
+                "option": "20",
+                "why": "20 is only 10% of 200."
+              },
+              {
+                "option": "45",
+                "why": "45 is 15% of 300, not of 200."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-math-10-q04",
+          "type": "multiple-choice",
+          "question": "A triangle has angles of 50 degrees and 60 degrees. What is the third angle?",
+          "answer": "70 degrees",
+          "difficulty": "easy",
+          "options": [
+            "50 degrees",
+            "70 degrees",
+            "60 degrees",
+            "110 degrees"
+          ],
+          "concept": "Geometry",
+          "tutor": {
+            "whyCorrect": "Angles in a triangle sum to 180 degrees: 180 - 50 - 60 = 70.",
+            "whyWrong": [
+              {
+                "option": "50 degrees",
+                "why": "50 repeats a given angle without using the 180-degree sum."
+              },
+              {
+                "option": "60 degrees",
+                "why": "60 repeats a given angle without using the 180-degree sum."
+              },
+              {
+                "option": "110 degrees",
+                "why": "110 is the sum of the two given angles, not the remainder."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-math-10-q05",
+          "type": "multiple-choice",
+          "question": "Which of these numbers is prime?",
+          "answer": "29",
+          "difficulty": "easy",
+          "options": [
+            "21",
+            "27",
+            "29",
+            "33"
+          ],
+          "concept": "Number theory",
+          "tutor": {
+            "whyCorrect": "29 has only two factors, 1 and 29.",
+            "whyWrong": [
+              {
+                "option": "21",
+                "why": "21 = 3 x 7, so it is composite."
+              },
+              {
+                "option": "27",
+                "why": "27 = 3 x 9, so it is composite."
+              },
+              {
+                "option": "33",
+                "why": "33 = 3 x 11, so it is composite."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-math-10-q06",
+          "type": "multiple-select",
+          "question": "Which of the following are even numbers?",
+          "answer": "[\"14\", \"38\", \"100\"]",
+          "difficulty": "easy",
+          "options": [
+            "14",
+            "25",
+            "38",
+            "41",
+            "100"
+          ],
+          "correctOptions": [
+            "14",
+            "38",
+            "100"
+          ],
+          "concept": "Number theory",
+          "tutor": {
+            "whyCorrect": "Even numbers are divisible by 2: 14, 38, and 100.",
+            "whyWrong": [
+              {
+                "option": "25",
+                "why": "25 is odd; it leaves a remainder of 1 when divided by 2."
+              },
+              {
+                "option": "41",
+                "why": "41 is odd; it leaves a remainder of 1 when divided by 2."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-math-10-q07",
+          "type": "multiple-select",
+          "question": "Which expressions are equivalent to 2(x + 4)?",
+          "answer": "[\"2x + 8\", \"x + x + 8\", \"8 + 2x\"]",
+          "difficulty": "medium",
+          "options": [
+            "2x + 8",
+            "x + x + 8",
+            "2x + 4",
+            "8 + 2x"
+          ],
+          "correctOptions": [
+            "2x + 8",
+            "x + x + 8",
+            "8 + 2x"
+          ],
+          "concept": "Algebra",
+          "tutor": {
+            "whyCorrect": "Distributing gives 2x + 8, which can also be written as x + x + 8 or 8 + 2x.",
+            "whyWrong": [
+              {
+                "option": "2x + 4",
+                "why": "The 4 inside the parentheses must also be multiplied by 2."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-math-10-q08",
+          "type": "true-false",
+          "question": "The square root of 144 is 12.",
+          "answer": "true",
+          "difficulty": "easy",
+          "options": [
+            "true",
+            "false"
+          ],
+          "concept": "Number theory",
+          "tutor": {
+            "whyCorrect": "12 x 12 = 144, so the square root of 144 is 12.",
+            "whyWrong": [
+              {
+                "option": "false",
+                "why": "12 squared is exactly 144."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-math-10-q09",
+          "type": "true-false",
+          "question": "Every rectangle is a square.",
+          "answer": "false",
+          "difficulty": "easy",
+          "options": [
+            "true",
+            "false"
+          ],
+          "concept": "Geometry",
+          "tutor": {
+            "whyCorrect": "A rectangle only needs four right angles; its sides need not all be equal.",
+            "whyWrong": [
+              {
+                "option": "true",
+                "why": "A 2-by-5 rectangle is not a square, although every square is a rectangle."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-math-10-q10",
+          "type": "true-false",
+          "question": "In a right triangle, sin(theta) equals opposite over adjacent.",
+          "answer": "false",
+          "difficulty": "medium",
+          "options": [
+            "true",
+            "false"
+          ],
+          "concept": "Trigonometry",
+          "tutor": {
+            "whyCorrect": "SOH-CAH-TOA: sine is opposite over hypotenuse; opposite over adjacent is tangent.",
+            "whyWrong": [
+              {
+                "option": "true",
+                "why": "Opposite over adjacent defines tangent, not sine."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-math-10-q11",
+          "type": "flashcard",
+          "question": "What is 9 squared?",
+          "answer": "81",
+          "difficulty": "easy",
+          "concept": "Number theory"
+        },
+        {
+          "id": "demo-math-10-q12",
+          "type": "flashcard",
+          "question": "How many sides does a hexagon have?",
+          "answer": "6",
+          "difficulty": "easy",
+          "concept": "Geometry"
+        },
+        {
+          "id": "demo-math-10-q13",
+          "type": "fill-blank",
+          "question": "The next number in the sequence 2, 6, 12, 20, ___ is found by adding consecutive even numbers.",
+          "answer": "30",
+          "difficulty": "medium",
+          "concept": "Sequences"
+        },
+        {
+          "id": "demo-math-10-q14",
+          "type": "fill-blank",
+          "question": "A circle with radius 1 unit has circumference ___ units. (Use pi as a symbol.)",
+          "answer": "2pi",
+          "difficulty": "medium",
+          "concept": "Geometry"
+        },
+        {
+          "id": "demo-math-10-q15",
+          "type": "short-answer",
+          "question": "A class has scores 70, 80, and 90. What is the mean, and how did you get it?",
+          "answer": "The mean is 80 because (70 + 80 + 90) / 3 = 240 / 3 = 80",
+          "difficulty": "medium",
+          "concept": "Statistics"
+        },
+        {
+          "id": "demo-math-10-q16",
+          "type": "short-answer",
+          "question": "Explain why dividing by zero is undefined.",
+          "answer": "There is no number that multiplied by zero gives a nonzero dividend, so division by zero has no defined result",
+          "difficulty": "medium",
+          "concept": "Number theory"
+        },
+        {
+          "id": "demo-math-10-q17",
+          "type": "ordering",
+          "question": "Arrange these steps for solving 2x + 6 = 14 in order.",
+          "answer": "Subtract 6 from both sides | Get 2x = 8 | Divide both sides by 2 | Get x = 4",
+          "difficulty": "medium",
+          "items": [
+            "Subtract 6 from both sides",
+            "Get 2x = 8",
+            "Divide both sides by 2",
+            "Get x = 4"
+          ],
+          "concept": "Equations"
+        },
+        {
+          "id": "demo-math-10-q18",
+          "type": "ordering",
+          "question": "Arrange the numbers from smallest to largest.",
+          "answer": "-5 | -1 | 0 | 3 | 7",
+          "difficulty": "easy",
+          "items": [
+            "-5",
+            "-1",
+            "0",
+            "3",
+            "7"
+          ],
+          "concept": "Number line"
+        },
+        {
+          "id": "demo-math-10-q19",
+          "type": "matching",
+          "question": "Match each term to its meaning.",
+          "answer": "Mean => Average of the values | Median => Middle value when ordered | Mode => Most frequent value | Range => Largest minus smallest",
+          "difficulty": "medium",
+          "pairs": [
+            {
+              "left": "Mean",
+              "right": "Average of the values"
+            },
+            {
+              "left": "Median",
+              "right": "Middle value when ordered"
+            },
+            {
+              "left": "Mode",
+              "right": "Most frequent value"
+            },
+            {
+              "left": "Range",
+              "right": "Largest minus smallest"
+            }
+          ],
+          "concept": "Statistics"
+        },
+        {
+          "id": "demo-math-10-q20",
+          "type": "word-bank",
+          "question": "In the expression 3x + 5, the number 3 is the ___ and 5 is the ___.",
+          "answer": "coefficient | constant",
+          "difficulty": "medium",
+          "blanks": [
+            "coefficient",
+            "constant"
+          ],
+          "wordBank": [
+            "coefficient",
+            "constant",
+            "variable",
+            "exponent"
+          ],
+          "concept": "Algebra"
+        }
+      ],
+      "masteredIds": [],
+      "bookmarks": [],
+      "notes": {},
+      "srs": {},
+      "suspended": []
+    },
+    {
+      "id": "demo-language-10",
+      "title": "Demo: English at Filipino",
+      "subject": "English / Filipino",
+      "description": "A small original starter deck for English and Filipino vocabulary, grammar, and literature terms.",
+      "color": "var(--deck-3)",
+      "tags": [
+        "demo",
+        "english",
+        "filipino",
+        "grade-10"
+      ],
+      "createdAt": 1766188800000,
+      "favorite": false,
+      "questions": [
+        {
+          "id": "demo-language-10-q01",
+          "type": "multiple-choice",
+          "question": "Which word is a synonym of 'rapid'?",
+          "answer": "Fast",
+          "difficulty": "easy",
+          "options": [
+            "Slow",
+            "Weak",
+            "Quiet",
+            "Fast"
+          ],
+          "concept": "English vocabulary",
+          "tutor": {
+            "whyCorrect": "Rapid and fast both mean happening quickly.",
+            "whyWrong": [
+              {
+                "option": "Slow",
+                "why": "Slow is an antonym of rapid."
+              },
+              {
+                "option": "Weak",
+                "why": "Weak describes strength, not speed."
+              },
+              {
+                "option": "Quiet",
+                "why": "Quiet describes sound, not speed."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-language-10-q02",
+          "type": "multiple-choice",
+          "question": "Choose the correct sentence.",
+          "answer": "She goes to school every day.",
+          "difficulty": "easy",
+          "options": [
+            "She goes to school every day.",
+            "She go to school every day.",
+            "She going to school every day.",
+            "She gone to school every day."
+          ],
+          "concept": "English grammar",
+          "tutor": {
+            "whyCorrect": "With the singular subject 'she', the present-tense verb takes -s: goes.",
+            "whyWrong": [
+              {
+                "option": "She go to school every day.",
+                "why": "'Go' does not agree with the singular subject 'she'."
+              },
+              {
+                "option": "She going to school every day.",
+                "why": "This is missing a helping verb such as 'is'."
+              },
+              {
+                "option": "She gone to school every day.",
+                "why": "'Gone' needs a helping verb such as 'has'."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-language-10-q03",
+          "type": "multiple-choice",
+          "question": "Ano ang kasingkahulugan ng salitang 'masaya'?",
+          "answer": "Maligaya",
+          "difficulty": "easy",
+          "options": [
+            "Malungkot",
+            "Maligaya",
+            "Pagod",
+            "Galit"
+          ],
+          "concept": "Talasalitaan",
+          "tutor": {
+            "whyCorrect": "Ang masaya at maligaya ay parehong nangangahulugang may kagalakan.",
+            "whyWrong": [
+              {
+                "option": "Malungkot",
+                "why": "Kabaligtaran ito ng masaya."
+              },
+              {
+                "option": "Pagod",
+                "why": "Ito ay pakiramdam ng katawan, hindi kagalakan."
+              },
+              {
+                "option": "Galit",
+                "why": "Ito ay ibang damdamin, hindi kagalakan."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-language-10-q04",
+          "type": "multiple-choice",
+          "question": "Which punctuation mark ends a question?",
+          "answer": "Question mark",
+          "difficulty": "easy",
+          "options": [
+            "Period",
+            "Comma",
+            "Question mark",
+            "Colon"
+          ],
+          "concept": "English grammar",
+          "tutor": {
+            "whyCorrect": "A direct question ends with a question mark.",
+            "whyWrong": [
+              {
+                "option": "Period",
+                "why": "A period ends a statement."
+              },
+              {
+                "option": "Comma",
+                "why": "A comma separates parts within a sentence."
+              },
+              {
+                "option": "Colon",
+                "why": "A colon introduces a list or explanation."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-language-10-q05",
+          "type": "multiple-choice",
+          "question": "In the sentence 'The dog barked loudly', which word is the adverb?",
+          "answer": "loudly",
+          "difficulty": "medium",
+          "options": [
+            "dog",
+            "barked",
+            "The",
+            "loudly"
+          ],
+          "concept": "English grammar",
+          "tutor": {
+            "whyCorrect": "Loudly describes how the dog barked, so it is an adverb.",
+            "whyWrong": [
+              {
+                "option": "dog",
+                "why": "Dog is the noun, the subject of the sentence."
+              },
+              {
+                "option": "barked",
+                "why": "Barked is the verb, the action."
+              },
+              {
+                "option": "The",
+                "why": "The is an article, not an adverb."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-language-10-q06",
+          "type": "multiple-select",
+          "question": "Which of the following are nouns?",
+          "answer": "[\"teacher\", \"Manila\", \"happiness\"]",
+          "difficulty": "easy",
+          "options": [
+            "teacher",
+            "quickly",
+            "Manila",
+            "run",
+            "happiness"
+          ],
+          "correctOptions": [
+            "teacher",
+            "Manila",
+            "happiness"
+          ],
+          "concept": "English grammar",
+          "tutor": {
+            "whyCorrect": "Teacher, Manila, and happiness name a person, a place, and a thing or idea.",
+            "whyWrong": [
+              {
+                "option": "quickly",
+                "why": "Quickly is an adverb; it describes how an action is done."
+              },
+              {
+                "option": "run",
+                "why": "Run here is a verb; it names an action."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-language-10-q07",
+          "type": "multiple-select",
+          "question": "Alin sa mga sumusunod ang mga pang-uri (adjectives)?",
+          "answer": "[\"maganda\", \"mataas\", \"mabilis\"]",
+          "difficulty": "medium",
+          "options": [
+            "maganda",
+            "tumakbo",
+            "mataas",
+            "siya",
+            "mabilis"
+          ],
+          "correctOptions": [
+            "maganda",
+            "mataas",
+            "mabilis"
+          ],
+          "concept": "Gramatika",
+          "tutor": {
+            "whyCorrect": "Ang maganda, mataas, at mabilis ay naglalarawan, kaya sila ay pang-uri.",
+            "whyWrong": [
+              {
+                "option": "tumakbo",
+                "why": "Ito ay pandiwa; ito ay kilos."
+              },
+              {
+                "option": "siya",
+                "why": "Ito ay panghalip; ito ay pamalit sa pangngalan."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-language-10-q08",
+          "type": "true-false",
+          "question": "A haiku traditionally has a 5-7-5 syllable pattern.",
+          "answer": "true",
+          "difficulty": "easy",
+          "options": [
+            "true",
+            "false"
+          ],
+          "concept": "Literature",
+          "tutor": {
+            "whyCorrect": "The traditional haiku form uses 5, 7, and 5 syllables across three lines.",
+            "whyWrong": [
+              {
+                "option": "false",
+                "why": "5-7-5 is the standard syllable pattern taught for haiku."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-language-10-q09",
+          "type": "true-false",
+          "question": "Ang pangngalan ay salitang nagsasaad ng kilos.",
+          "answer": "false",
+          "difficulty": "easy",
+          "options": [
+            "true",
+            "false"
+          ],
+          "concept": "Gramatika",
+          "tutor": {
+            "whyCorrect": "Ang pangngalan ay ngalan ng tao, bagay, lugar, o pangyayari; ang pandiwa ang nagsasaad ng kilos.",
+            "whyWrong": [
+              {
+                "option": "true",
+                "why": "Kilos ang ipinahihiwatig ng pandiwa, hindi ng pangngalan."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-language-10-q10",
+          "type": "flashcard",
+          "question": "What is the past tense of 'teach'?",
+          "answer": "taught",
+          "difficulty": "easy",
+          "concept": "English grammar"
+        },
+        {
+          "id": "demo-language-10-q11",
+          "type": "flashcard",
+          "question": "Ano ang salitang-ugat ng 'nag-aral'?",
+          "answer": "aral",
+          "difficulty": "easy",
+          "concept": "Gramatika"
+        },
+        {
+          "id": "demo-language-10-q12",
+          "type": "fill-blank",
+          "question": "She has lived in Cebu ___ 2019. (Use a preposition of time.)",
+          "answer": "since",
+          "difficulty": "medium",
+          "concept": "English grammar"
+        },
+        {
+          "id": "demo-language-10-q13",
+          "type": "fill-blank",
+          "question": "Ang ___ ay bahagi ng pananalita na pamalit sa pangngalan.",
+          "answer": "panghalip",
+          "difficulty": "easy",
+          "concept": "Gramatika"
+        },
+        {
+          "id": "demo-language-10-q14",
+          "type": "short-answer",
+          "question": "Write one sentence using the word 'however' to show contrast.",
+          "answer": "Example: The rain was heavy; however, classes continued as scheduled",
+          "difficulty": "medium",
+          "concept": "English writing"
+        },
+        {
+          "id": "demo-language-10-q15",
+          "type": "ordering",
+          "question": "Arrange the parts of a basic essay in order.",
+          "answer": "Introduction | Body paragraph 1 | Body paragraph 2 | Conclusion",
+          "difficulty": "easy",
+          "items": [
+            "Introduction",
+            "Body paragraph 1",
+            "Body paragraph 2",
+            "Conclusion"
+          ],
+          "concept": "English writing"
+        },
+        {
+          "id": "demo-language-10-q16",
+          "type": "matching",
+          "question": "Match each literary term to its meaning.",
+          "answer": "Metaphor => Direct comparison without like or as | Simile => Comparison using like or as | Hyperbole => Deliberate exaggeration | Personification => Human traits given to non-human things",
+          "difficulty": "medium",
+          "pairs": [
+            {
+              "left": "Metaphor",
+              "right": "Direct comparison without like or as"
+            },
+            {
+              "left": "Simile",
+              "right": "Comparison using like or as"
+            },
+            {
+              "left": "Hyperbole",
+              "right": "Deliberate exaggeration"
+            },
+            {
+              "left": "Personification",
+              "right": "Human traits given to non-human things"
+            }
+          ],
+          "concept": "Literature"
+        },
+        {
+          "id": "demo-language-10-q17",
+          "type": "matching",
+          "question": "Itugma ang salita sa kahulugan nito.",
+          "answer": "Aklat => Binabasang may mga pahina | Lapis => Panulat na may tingga | Guro => Nagtuturo sa paaralan | Paaralan => Lugar ng pag-aaral",
+          "difficulty": "easy",
+          "pairs": [
+            {
+              "left": "Aklat",
+              "right": "Binabasang may mga pahina"
+            },
+            {
+              "left": "Lapis",
+              "right": "Panulat na may tingga"
+            },
+            {
+              "left": "Guro",
+              "right": "Nagtuturo sa paaralan"
+            },
+            {
+              "left": "Paaralan",
+              "right": "Lugar ng pag-aaral"
+            }
+          ],
+          "concept": "Talasalitaan"
+        },
+        {
+          "id": "demo-language-10-q18",
+          "type": "word-bank",
+          "question": "The ___ of the story is the lesson it teaches, while the ___ is where and when it happens.",
+          "answer": "theme | setting",
+          "difficulty": "medium",
+          "blanks": [
+            "theme",
+            "setting"
+          ],
+          "wordBank": [
+            "theme",
+            "setting",
+            "author",
+            "chapter"
+          ],
+          "concept": "Literature"
+        },
+        {
+          "id": "demo-language-10-q19",
+          "type": "word-bank",
+          "question": "Ang ___ ay nagsasalaysay ng kuwento, at ang ___ ay ang pangunahing tauhan.",
+          "answer": "tagapagsalaysay | bida",
+          "difficulty": "medium",
+          "blanks": [
+            "tagapagsalaysay",
+            "bida"
+          ],
+          "wordBank": [
+            "tagapagsalaysay",
+            "bida",
+            "tagpuan",
+            "wakas"
+          ],
+          "concept": "Panitikan"
+        },
+        {
+          "id": "demo-language-10-q20",
+          "type": "word-bank",
+          "question": "Please ___ your homework before you ___ television.",
+          "answer": "finish | watch",
+          "difficulty": "easy",
+          "blanks": [
+            "finish",
+            "watch"
+          ],
+          "wordBank": [
+            "finish",
+            "watch",
+            "finished",
+            "watching"
+          ],
+          "concept": "English grammar"
+        }
+      ],
+      "masteredIds": [],
+      "bookmarks": [],
+      "notes": {},
+      "srs": {},
+      "suspended": []
+    }
+  ]
+}

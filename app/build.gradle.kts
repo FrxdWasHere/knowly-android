@@ -50,6 +50,10 @@ kotlin {
 dependencies {
     implementation(project(":core:designsystem"))
     implementation(project(":core:navigation"))
+    implementation(project(":core:model"))
+    implementation(project(":core:contracts"))
+    implementation(project(":core:domain"))
+    implementation(project(":data:library"))
     implementation(project(":feature:home"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
