@@ -1,0 +1,17 @@
+name: Feature request
+description: Suggest an improvement (check the release ladder in README first)
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / study need
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: Which release gate does this belong to (0.1 Study … 1.0)?
+    validations:
+      required: true

@@ -1,0 +1,4 @@
+# Maintainer reviews everything; contract/fixture changes need explicit care.
+* @FrxdWasHere
+/fixtures/ @FrxdWasHere
+/gradle/libs.versions.toml @FrxdWasHere

@@ -1,0 +1,31 @@
+name: Bug report
+description: Something in Knowly for Android does not work
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: From the GitHub Release you installed
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device + Android version
+      placeholder: e.g. Galaxy A15, Android 14
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Do not attach real backups or study data. A small synthetic file is welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs actual
+    validations:
+      required: true
