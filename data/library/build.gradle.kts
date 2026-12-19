@@ -1,0 +1,14 @@
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+}
+
+kotlin {
+    jvmToolchain(17)
+}
+
+dependencies {
+    api(project(":core:model"))
+    api(project(":core:contracts"))
+    api(project(":core:domain"))
+    testImplementation(libs.junit)
+}

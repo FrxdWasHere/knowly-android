@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Window theme only; Compose owns colours (dynamic colour off). -->
+    <style name="Theme.Knowly" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FCF9F3</item>
+    </style>
+</resources>

@@ -1,0 +1,20 @@
+package io.github.frxdwashere.knowly.data.library
+
+import io.github.frxdwashere.knowly.core.model.DeckId
+
+/** Summary row for the library list; full deck shapes live in contracts. */
+data class DeckSummary(
+    val id: DeckId,
+    val title: String,
+    val cardCount: Int,
+    val dueCount: Int,
+)
+
+/**
+ * Library boundary consumed by features. Implementations (Room-backed,
+ * import/export orchestration) land with the data-layer PRs; features depend
+ * on this interface only, never on DAOs or files.
+ */
+interface LibraryRepository {
+    suspend fun deckSummaries(): List<DeckSummary>
+}
