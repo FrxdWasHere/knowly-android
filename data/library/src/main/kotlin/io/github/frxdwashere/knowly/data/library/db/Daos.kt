@@ -171,6 +171,12 @@ interface DeckDao {
     )
     suspend fun deck(generationId: String, deckId: String): DeckEntity?
 
+    @Query(
+        "SELECT * FROM decks WHERE generation_id = :generationId " +
+            "ORDER BY sort_index ASC, title ASC",
+    )
+    suspend fun decks(generationId: String): List<DeckEntity>
+
     @Query("SELECT deck_id FROM decks WHERE generation_id = :generationId")
     suspend fun deckIds(generationId: String): List<String>
 
@@ -213,6 +219,18 @@ interface QuestionDao {
         questionId: String,
     ): QuestionEntity?
 
+    @Query(
+        "SELECT * FROM questions WHERE generation_id = :generationId " +
+            "ORDER BY deck_id ASC, sort_index ASC",
+    )
+    suspend fun questionsForGeneration(generationId: String): List<QuestionEntity>
+
+    @Query(
+        "SELECT * FROM questions WHERE generation_id = :generationId " +
+            "ORDER BY deck_id ASC, sort_index ASC",
+    )
+    fun observeQuestionsForGeneration(generationId: String): Flow<List<QuestionEntity>>
+
     @Query("SELECT COUNT(*) FROM questions WHERE generation_id = :generationId")
     suspend fun questionCount(generationId: String): Int
 
@@ -241,6 +259,22 @@ interface SrsDao {
             "AND deck_id = :deckId AND question_id = :questionId",
     )
     suspend fun card(generationId: String, deckId: String, questionId: String): SrsCardEntity?
+
+    @Query("SELECT * FROM srs_cards WHERE generation_id = :generationId")
+    suspend fun cards(generationId: String): List<SrsCardEntity>
+
+    @Query("SELECT * FROM srs_cards WHERE generation_id = :generationId")
+    fun observeCards(generationId: String): Flow<List<SrsCardEntity>>
+
+    @Query(
+        "SELECT * FROM srs_cards WHERE generation_id = :generationId AND deck_id = :deckId",
+    )
+    suspend fun cardsForDeck(generationId: String, deckId: String): List<SrsCardEntity>
+
+    @Query(
+        "SELECT * FROM srs_cards WHERE generation_id = :generationId AND deck_id = :deckId",
+    )
+    fun observeCardsForDeck(generationId: String, deckId: String): Flow<List<SrsCardEntity>>
 
     @Query(
         "SELECT * FROM srs_cards WHERE generation_id = :generationId " +
@@ -294,12 +328,24 @@ interface ProgressDao {
     ): Flow<List<AnswerHistoryEntity>>
 
     @Query(
+        "SELECT * FROM answer_history WHERE generation_id = :generationId " +
+            "AND event_id = :eventId",
+    )
+    suspend fun answerEvent(generationId: String, eventId: String): AnswerHistoryEntity?
+
+    @Query(
         "SELECT COUNT(*) FROM answer_history WHERE generation_id = :generationId",
     )
     suspend fun answerEventCount(generationId: String): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSessionSummary(summary: SessionSummaryEntity)
+
+    @Query(
+        "SELECT * FROM session_summaries WHERE generation_id = :generationId " +
+            "ORDER BY ended_at_ms ASC, session_id ASC",
+    )
+    suspend fun sessionSummaries(generationId: String): List<SessionSummaryEntity>
 
     @Query(
         "SELECT * FROM session_summaries WHERE generation_id = :generationId " +
