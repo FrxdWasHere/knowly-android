@@ -6,4 +6,8 @@
     <string name="tab_library">Library</string>
     <string name="tab_more">More</string>
     <string name="study_mixed_title">Daily Review</string>
+    <string name="shell_loading">Loading…</string>
+    <string name="shell_export_unavailable">Export is not available for the demo profile.</string>
+    <string name="shell_export_saved">Deck exported.</string>
+    <string name="shell_export_failed">Export failed.</string>
 </resources>

@@ -6,4 +6,8 @@
     <string name="tab_library">Aklatan</string>
     <string name="tab_more">Higit pa</string>
     <string name="study_mixed_title">Daily Review</string>
+    <string name="shell_loading">Naglo-load…</string>
+    <string name="shell_export_unavailable">Hindi available ang pag-export para sa demo profile.</string>
+    <string name="shell_export_saved">Na-export ang deck.</string>
+    <string name="shell_export_failed">Nabigo ang pag-export.</string>
 </resources>
