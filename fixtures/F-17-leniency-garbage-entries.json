@@ -1,0 +1,343 @@
+{
+  "kind": "knowly-backup",
+  "version": 2,
+  "manifest": {
+    "version": 2,
+    "appVersion": "5.3.0",
+    "createdAt": "2026-12-19T00:00:00.000Z",
+    "owner": "Synthetic Scholar",
+    "counts": {
+      "decks": 1,
+      "cards": 9,
+      "courses": 1,
+      "modules": 1,
+      "sessions": 1,
+      "notebooks": 1,
+      "notebookPages": 1,
+      "restorePoints": 1,
+      "modulePrintPages": 1
+    },
+    "byteSize": 9924
+  },
+  "state": {
+    "version": 9,
+    "onboardingComplete": true,
+    "decks": [
+      {
+        "id": "deck-synthetic-1",
+        "title": "Synthetic Agham at Heograpiya",
+        "subject": "Science",
+        "description": "Synthetic fixture deck. No real user data.",
+        "color": "var(--deck-1)",
+        "tags": [
+          "synthetic"
+        ],
+        "createdAt": 1797638400000,
+        "favorite": true,
+        "questions": [
+          {
+            "id": "q-flash-1",
+            "type": "flashcard",
+            "question": "Ano ang kabisera ng Pilipinas?",
+            "answer": "Maynila",
+            "difficulty": "easy",
+            "concept": "Heograpiya"
+          },
+          {
+            "id": "q-mc-1",
+            "type": "multiple-choice",
+            "question": "Alin ang kemikal na simbolo ng tubig?",
+            "answer": "H2O",
+            "difficulty": "easy",
+            "options": [
+              "CO2",
+              "H2O",
+              "O2",
+              "NaCl"
+            ],
+            "concept": "Kimika",
+            "tutor": {
+              "whyCorrect": "Dalawang hydrogen at isang oxygen ang H2O.",
+              "whyWrong": [
+                {
+                  "option": "CO2",
+                  "why": "Carbon dioxide iyon."
+                }
+              ]
+            }
+          },
+          {
+            "id": "q-ms-1",
+            "type": "multiple-select",
+            "question": "Alin ang mga primaryang kulay?",
+            "answer": "",
+            "difficulty": "medium",
+            "options": [
+              "Pula",
+              "Berde",
+              "Asul",
+              "Dilaw"
+            ],
+            "correctOptions": [
+              "Pula",
+              "Asul",
+              "Dilaw"
+            ],
+            "concept": "Sining"
+          },
+          {
+            "id": "q-tf-1",
+            "type": "true-false",
+            "question": "Ang Araw ay isang bituin.",
+            "answer": "true",
+            "difficulty": "easy",
+            "options": [
+              "true",
+              "false"
+            ],
+            "concept": "Agham"
+          },
+          {
+            "id": "q-fill-1",
+            "type": "fill-blank",
+            "question": "Ang kabisera ng Pilipinas ay ___.",
+            "answer": "Maynila",
+            "difficulty": "easy",
+            "concept": "Heograpiya"
+          },
+          {
+            "id": "q-short-1",
+            "type": "short-answer",
+            "question": "Ipaliwanag ang photosynthesis sa isang pangungusap.",
+            "answer": "Ginagamit ng halaman ang sikat ng araw upang gumawa ng pagkain",
+            "difficulty": "medium",
+            "concept": "Biyolohiya"
+          },
+          {
+            "id": "q-order-1",
+            "type": "ordering",
+            "question": "Ayusin ang yugto ng tubig.",
+            "answer": "yelo | tubig | singaw",
+            "difficulty": "medium",
+            "items": [
+              "yelo",
+              "tubig",
+              "singaw"
+            ],
+            "concept": "Agham"
+          },
+          {
+            "id": "q-match-1",
+            "type": "matching",
+            "question": "Itugma ang simbolo sa elemento.",
+            "answer": "H => Hydrogen | O => Oxygen | Na => Sodium",
+            "difficulty": "medium",
+            "pairs": [
+              {
+                "left": "H",
+                "right": "Hydrogen"
+              },
+              {
+                "left": "O",
+                "right": "Oxygen"
+              },
+              {
+                "left": "Na",
+                "right": "Sodium"
+              }
+            ],
+            "concept": "Kimika"
+          },
+          {
+            "id": "q-word-1",
+            "type": "word-bank",
+            "question": "Ang ___ ay kabisera ng ___ .",
+            "answer": "Maynila | Pilipinas",
+            "difficulty": "medium",
+            "blanks": [
+              "Maynila",
+              "Pilipinas"
+            ],
+            "wordBank": [
+              "Maynila",
+              "Pilipinas",
+              "Cebu",
+              "Davao"
+            ],
+            "concept": "Heograpiya"
+          }
+        ],
+        "masteredIds": [
+          "q-mc-1"
+        ],
+        "bookmarks": [
+          "q-short-1"
+        ],
+        "notes": {
+          "q-mc-1": "Synthetic note"
+        },
+        "srs": {
+          "q-mc-1": {
+            "ease": 2.5,
+            "interval": 3,
+            "due": 1797897600000,
+            "reps": 2,
+            "lapses": 0,
+            "lastReviewed": 1797638400000,
+            "streak": 2
+          }
+        },
+        "suspended": [
+          "q-flash-1"
+        ]
+      }
+    ],
+    "courses": [
+      {
+        "id": "course-synthetic-1",
+        "title": "Synthetic Course",
+        "subject": "Science",
+        "description": "Synthetic",
+        "color": "var(--deck-2)",
+        "lessons": []
+      }
+    ],
+    "courseProgress": {},
+    "modules": [
+      {
+        "id": "module-synthetic-1",
+        "title": "Synthetic Module",
+        "subject": "Science",
+        "blocks": []
+      }
+    ],
+    "moduleProgress": {},
+    "cheatSheets": [],
+    "settings": {
+      "displayName": "Synthetic Scholar",
+      "gradeLevel": "Grade 10",
+      "school": "",
+      "avatarEmoji": "S",
+      "avatarImage": null,
+      "focusSubjects": [],
+      "studyReason": "",
+      "dailyGoal": 20,
+      "confirmBeforeExit": true,
+      "colorTheme": "default",
+      "accent": "coral",
+      "wallpaper": null,
+      "wallpaperOpacity": 0.35,
+      "wallpaperBlur": 4,
+      "fontScale": 1,
+      "density": "cozy",
+      "radius": 1,
+      "buttonSize": "default",
+      "animationSpeed": 1,
+      "theme": "light",
+      "showProgressBars": true,
+      "sidebarCollapsed": false,
+      "reducedMotion": false,
+      "highContrast": false,
+      "colorblindPalette": false,
+      "focusIndicators": true,
+      "timerMultiplier": 1,
+      "autoReveal": false,
+      "shuffleStudy": false,
+      "showHints": true,
+      "showExplanations": true,
+      "srs": {
+        "learningStepMinutes": 10,
+        "easyBonus": 1.25,
+        "intervalModifier": 1,
+        "maxIntervalDays": 365,
+        "dailyNewCardCap": 20
+      },
+      "xpEnabled": true,
+      "achievementPopups": true,
+      "developerMode": false,
+      "hiddenWidgets": [],
+      "launcherApps": []
+    },
+    "progress": {
+      "xp": 355,
+      "lifetimeXp": 355,
+      "totalAnswered": 20,
+      "totalCorrect": 15,
+      "totalIncorrect": 4,
+      "totalSkipped": 1,
+      "studyTimeMs": 600000,
+      "streak": 3,
+      "longestStreak": 5,
+      "lastStudyDay": "2026-12-19",
+      "studyDays": {
+        "2026-12-19": 10
+      },
+      "nightOwl": false,
+      "earlyBird": true,
+      "unlockedAchievements": [
+        "first-deck"
+      ],
+      "perfectQuizzes": 1,
+      "quizzesCompleted": 2,
+      "bestAccuracy": 90,
+      "bestCombo": 6,
+      "conceptStats": {
+        "Kimika": {
+          "correct": 4,
+          "total": 5
+        }
+      }
+    },
+    "history": [
+      {
+        "id": "session-synthetic-1",
+        "deckId": "deck-synthetic-1",
+        "mode": "study",
+        "answered": 10,
+        "correct": 8,
+        "skipped": 1,
+        "durationMs": 300000,
+        "xpEarned": 80,
+        "percentage": 80,
+        "createdAt": 1797638400000
+      }
+    ],
+    "leagueXpByWeek": {
+      "2026-12-14": 80
+    },
+    "results": [],
+    "savedQuizSessions": [],
+    "templates": [],
+    "journal": [],
+    "timetable": [],
+    "labels": [],
+    "papers": [],
+    "readingHighlights": []
+  },
+  "notes": {
+    "notebooks": [
+      null,
+      42,
+      {
+        "id": "nb-partial"
+      }
+    ],
+    "pages": [
+      "garbage",
+      null
+    ]
+  },
+  "localContent": {
+    "restorePoints": [
+      null,
+      {
+        "id": "rp-partial"
+      }
+    ],
+    "modulePrintPages": {
+      "m1": "not-an-array"
+    }
+  },
+  "avatar": null,
+  "wallpaper": null
+}

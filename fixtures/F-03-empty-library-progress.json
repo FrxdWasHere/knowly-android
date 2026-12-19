@@ -1,0 +1,142 @@
+{
+  "kind": "knowly-backup",
+  "version": 2,
+  "manifest": {
+    "version": 2,
+    "appVersion": "5.3.0",
+    "createdAt": "2026-12-19T00:00:00.000Z",
+    "owner": "Synthetic Scholar",
+    "counts": {
+      "decks": 0,
+      "cards": 0,
+      "courses": 0,
+      "modules": 0,
+      "sessions": 1,
+      "notebooks": 0,
+      "notebookPages": 0,
+      "restorePoints": 0,
+      "modulePrintPages": 0
+    },
+    "byteSize": 2193
+  },
+  "state": {
+    "version": 9,
+    "onboardingComplete": true,
+    "decks": [],
+    "courses": [],
+    "courseProgress": {},
+    "modules": [],
+    "moduleProgress": {},
+    "cheatSheets": [],
+    "settings": {
+      "displayName": "Synthetic Scholar",
+      "gradeLevel": "Grade 10",
+      "school": "",
+      "avatarEmoji": "S",
+      "avatarImage": null,
+      "focusSubjects": [],
+      "studyReason": "",
+      "dailyGoal": 20,
+      "confirmBeforeExit": true,
+      "colorTheme": "default",
+      "accent": "coral",
+      "wallpaper": null,
+      "wallpaperOpacity": 0.35,
+      "wallpaperBlur": 4,
+      "fontScale": 1,
+      "density": "cozy",
+      "radius": 1,
+      "buttonSize": "default",
+      "animationSpeed": 1,
+      "theme": "light",
+      "showProgressBars": true,
+      "sidebarCollapsed": false,
+      "reducedMotion": false,
+      "highContrast": false,
+      "colorblindPalette": false,
+      "focusIndicators": true,
+      "timerMultiplier": 1,
+      "autoReveal": false,
+      "shuffleStudy": false,
+      "showHints": true,
+      "showExplanations": true,
+      "srs": {
+        "learningStepMinutes": 10,
+        "easyBonus": 1.25,
+        "intervalModifier": 1,
+        "maxIntervalDays": 365,
+        "dailyNewCardCap": 20
+      },
+      "xpEnabled": true,
+      "achievementPopups": true,
+      "developerMode": false,
+      "hiddenWidgets": [],
+      "launcherApps": []
+    },
+    "progress": {
+      "xp": 355,
+      "lifetimeXp": 355,
+      "totalAnswered": 20,
+      "totalCorrect": 15,
+      "totalIncorrect": 4,
+      "totalSkipped": 1,
+      "studyTimeMs": 600000,
+      "streak": 3,
+      "longestStreak": 5,
+      "lastStudyDay": "2026-12-19",
+      "studyDays": {
+        "2026-12-19": 10
+      },
+      "nightOwl": false,
+      "earlyBird": true,
+      "unlockedAchievements": [
+        "first-deck"
+      ],
+      "perfectQuizzes": 1,
+      "quizzesCompleted": 2,
+      "bestAccuracy": 90,
+      "bestCombo": 6,
+      "conceptStats": {
+        "Kimika": {
+          "correct": 4,
+          "total": 5
+        }
+      }
+    },
+    "history": [
+      {
+        "id": "session-synthetic-1",
+        "deckId": "deck-synthetic-1",
+        "mode": "study",
+        "answered": 10,
+        "correct": 8,
+        "skipped": 1,
+        "durationMs": 300000,
+        "xpEarned": 80,
+        "percentage": 80,
+        "createdAt": 1797638400000
+      }
+    ],
+    "leagueXpByWeek": {
+      "2026-12-14": 80
+    },
+    "results": [],
+    "savedQuizSessions": [],
+    "templates": [],
+    "journal": [],
+    "timetable": [],
+    "labels": [],
+    "papers": [],
+    "readingHighlights": []
+  },
+  "notes": {
+    "notebooks": [],
+    "pages": []
+  },
+  "localContent": {
+    "restorePoints": [],
+    "modulePrintPages": {}
+  },
+  "avatar": null,
+  "wallpaper": null
+}

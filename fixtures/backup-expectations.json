@@ -1,0 +1,121 @@
+{
+  "F-01-full-valid.json": {
+    "class": "A2",
+    "webParseOk": true,
+    "webError": null,
+    "androidExpected": "accept",
+    "note": "Restore preview recomputed counts must equal manifest; semantic round-trip master candidate."
+  },
+  "F-02-signed-out-minimal.json": {
+    "class": "A2",
+    "webParseOk": true,
+    "webError": null,
+    "androidExpected": "accept",
+    "note": "Empty signed-out library restores; owner empty; no account required."
+  },
+  "F-03-empty-library-progress.json": {
+    "class": "A2",
+    "webParseOk": true,
+    "webError": null,
+    "androidExpected": "accept",
+    "note": "Empty library with progress: warn replaces library, progress/settings preserved."
+  },
+  "F-04-legacy-v1-raw-state.json": {
+    "class": "B",
+    "webParseOk": false,
+    "webError": "That's an older (v1) backup — it holds decks only, not notebooks or restore points. Import it from Snapshots & Backup, which still reads v1 files.",
+    "androidExpected": "legacy-route",
+    "note": "Web v2 parser refuses with v1 message; Android routes to legacy v1 import with preview (ruling D-v1)."
+  },
+  "F-05-corrupt-not-json.json": {
+    "class": "C",
+    "webParseOk": false,
+    "webError": "We can't read that file — is it the right backup file?",
+    "androidExpected": "reject",
+    "note": "Typed corrupt-file error; live library untouched. Intentionally invalid JSON."
+  },
+  "F-06-future-version.json": {
+    "class": "B",
+    "webParseOk": false,
+    "webError": "That backup was made by a newer Knowly (v3) — update the app before restoring it.",
+    "androidExpected": "reject",
+    "note": "Refuse newer bundle version; never half-apply."
+  },
+  "F-07-missing-version.json": {
+    "class": "B",
+    "webParseOk": false,
+    "webError": "That backup file is missing its version — it may be damaged.",
+    "androidExpected": "reject",
+    "note": "Refuse missing/non-numeric version."
+  },
+  "F-08-damaged-notes-envelope.json": {
+    "class": "B",
+    "webParseOk": false,
+    "webError": "That backup file is missing its notebooks — it may be damaged.",
+    "androidExpected": "reject",
+    "note": "Refuse damaged envelope section."
+  },
+  "F-09-lying-manifest.json": {
+    "class": "B",
+    "webParseOk": true,
+    "webError": null,
+    "androidExpected": "accept-with-recomputed-preview",
+    "note": "Web preview TRUSTS lying manifest (verified). Android must recompute counts/owner/byteSize from payload and flag mismatch."
+  },
+  "F-10-missing-manifest.json": {
+    "class": "B",
+    "webParseOk": true,
+    "webError": null,
+    "androidExpected": "accept-with-recomputed-preview",
+    "note": "Web recomputes counts, appVersion unknown, byteSize=text length (verified). Android same, plus guard missing sub-arrays (web throws, see probes)."
+  },
+  "F-11-damaged-internals-manifest.json": {
+    "class": "B",
+    "webParseOk": true,
+    "webError": null,
+    "androidExpected": "quarantine-or-repair",
+    "note": "Web parse ACCEPTS shallow (verified). Android: staged validation report; repair only by ruled tolerant mode, never crash/partial apply."
+  },
+  "F-12-potato-leak.json": {
+    "class": "B",
+    "webParseOk": true,
+    "webError": null,
+    "androidExpected": "accept-strip-device-local",
+    "note": "Strip/ignore potatoMode in state and restore points on import; never adopt; exporter must omit it entirely."
+  },
+  "F-13-media-duplication.json": {
+    "class": "A2",
+    "webParseOk": true,
+    "webError": null,
+    "androidExpected": "accept",
+    "note": "Top-level avatar/wallpaper win over settings copies (D-MEDIA ruling); media hash round-trips; notebook background preserved."
+  },
+  "F-14-large-500-cards.json": {
+    "class": "A2",
+    "webParseOk": true,
+    "webError": null,
+    "androidExpected": "accept",
+    "note": "Starter large case (500 cards). Streaming parse; XL spec in report. Counts recomputed = 500."
+  },
+  "F-15-hostile.json": {
+    "class": "C",
+    "webParseOk": true,
+    "webError": null,
+    "androidExpected": "reject-or-sanitize",
+    "note": "Web parse ACCEPTS shallow (verified). Android: no script/HTML execution, reject javascript:/html data URLs for media, duplicate-ID and unknown-type validation report, __proto__ inert."
+  },
+  "F-16-round-trip-master.json": {
+    "class": "A2",
+    "webParseOk": true,
+    "webError": null,
+    "androidExpected": "accept",
+    "note": "Canonical semantic round-trip: export(reimport(F-16)) semantically equal except volatile manifest createdAt/byteSize."
+  },
+  "F-17-leniency-garbage-entries.json": {
+    "class": "C",
+    "webParseOk": true,
+    "webError": null,
+    "androidExpected": "quarantine-or-repair",
+    "note": "Web parse ACCEPTS garbage entries (verified). F-17 ruling: match web repair vs tighten; Android must not crash or silently drop without report."
+  }
+}

@@ -1,0 +1,501 @@
+{
+  "executedWith": "bun run verify.ts (exec copy; modules byte-identical to pinned web, storage deps stubbed)",
+  "fixtures": {
+    "F-01-full-valid.json": {
+      "ok": true,
+      "preview": {
+        "version": 2,
+        "appVersion": "5.3.0",
+        "createdAt": "2026-12-19T00:00:00.000Z",
+        "owner": "Synthetic Scholar",
+        "counts": {
+          "decks": 1,
+          "cards": 9,
+          "courses": 1,
+          "modules": 1,
+          "sessions": 1,
+          "notebooks": 1,
+          "notebookPages": 1,
+          "restorePoints": 1,
+          "modulePrintPages": 1
+        },
+        "byteSize": 10148,
+        "tooNew": false
+      },
+      "describe": "1 deck, 9 cards, 1 notebook, 1 restore point — replaces your current library?"
+    },
+    "F-02-signed-out-minimal.json": {
+      "ok": true,
+      "preview": {
+        "version": 2,
+        "appVersion": "5.3.0",
+        "createdAt": "2026-12-19T00:00:00.000Z",
+        "owner": "",
+        "counts": {
+          "decks": 0,
+          "cards": 0,
+          "courses": 0,
+          "modules": 0,
+          "sessions": 0,
+          "notebooks": 0,
+          "notebookPages": 0,
+          "restorePoints": 0,
+          "modulePrintPages": 0
+        },
+        "byteSize": 1918,
+        "tooNew": false
+      },
+      "describe": "0 decks, 0 cards, 0 notebooks, 0 restore points — replaces your current library?"
+    },
+    "F-03-empty-library-progress.json": {
+      "ok": true,
+      "preview": {
+        "version": 2,
+        "appVersion": "5.3.0",
+        "createdAt": "2026-12-19T00:00:00.000Z",
+        "owner": "Synthetic Scholar",
+        "counts": {
+          "decks": 0,
+          "cards": 0,
+          "courses": 0,
+          "modules": 0,
+          "sessions": 1,
+          "notebooks": 0,
+          "notebookPages": 0,
+          "restorePoints": 0,
+          "modulePrintPages": 0
+        },
+        "byteSize": 2193,
+        "tooNew": false
+      },
+      "describe": "0 decks, 0 cards, 0 notebooks, 0 restore points — replaces your current library?"
+    },
+    "F-04-legacy-v1-raw-state.json": {
+      "ok": false,
+      "error": "That's an older (v1) backup — it holds decks only, not notebooks or restore points. Import it from Snapshots & Backup, which still reads v1 files."
+    },
+    "F-05-corrupt-not-json.json": {
+      "ok": false,
+      "error": "We can't read that file — is it the right backup file?"
+    },
+    "F-06-future-version.json": {
+      "ok": false,
+      "error": "That backup was made by a newer Knowly (v3) — update the app before restoring it."
+    },
+    "F-07-missing-version.json": {
+      "ok": false,
+      "error": "That backup file is missing its version — it may be damaged."
+    },
+    "F-08-damaged-notes-envelope.json": {
+      "ok": false,
+      "error": "That backup file is missing its notebooks — it may be damaged."
+    },
+    "F-09-lying-manifest.json": {
+      "ok": true,
+      "preview": {
+        "version": 2,
+        "appVersion": "9.9.9",
+        "createdAt": "2026-12-19T00:00:00.000Z",
+        "owner": "Not The Owner",
+        "counts": {
+          "decks": 999,
+          "cards": 9999,
+          "courses": 99,
+          "modules": 99,
+          "sessions": 99,
+          "notebooks": 99,
+          "notebookPages": 99,
+          "restorePoints": 99,
+          "modulePrintPages": 99
+        },
+        "byteSize": 1,
+        "tooNew": false
+      },
+      "describe": "999 decks, 9999 cards, 99 notebooks, 99 restore points — replaces your current library?"
+    },
+    "F-10-missing-manifest.json": {
+      "ok": true,
+      "preview": {
+        "version": 2,
+        "appVersion": "unknown",
+        "createdAt": "",
+        "owner": "",
+        "counts": {
+          "decks": 1,
+          "cards": 9,
+          "courses": 1,
+          "modules": 1,
+          "sessions": 1,
+          "notebooks": 1,
+          "notebookPages": 1,
+          "restorePoints": 1,
+          "modulePrintPages": 1
+        },
+        "byteSize": 18460,
+        "tooNew": false
+      },
+      "describe": "1 deck, 9 cards, 1 notebook, 1 restore point — replaces your current library?"
+    },
+    "F-11-damaged-internals-manifest.json": {
+      "ok": true,
+      "preview": {
+        "version": 2,
+        "appVersion": "5.3.0",
+        "createdAt": "2026-12-19T00:00:00.000Z",
+        "owner": "Synthetic Scholar",
+        "counts": {
+          "decks": 1,
+          "cards": 3,
+          "courses": 0,
+          "modules": 1,
+          "sessions": 0,
+          "notebooks": 1,
+          "notebookPages": 1,
+          "restorePoints": 1,
+          "modulePrintPages": 1
+        },
+        "byteSize": 7745,
+        "tooNew": false
+      },
+      "describe": "1 deck, 3 cards, 1 notebook, 1 restore point — replaces your current library?"
+    },
+    "F-12-potato-leak.json": {
+      "ok": true,
+      "preview": {
+        "version": 2,
+        "appVersion": "5.3.0",
+        "createdAt": "2026-12-19T00:00:00.000Z",
+        "owner": "Synthetic Scholar",
+        "counts": {
+          "decks": 1,
+          "cards": 9,
+          "courses": 1,
+          "modules": 1,
+          "sessions": 1,
+          "notebooks": 1,
+          "notebookPages": 1,
+          "restorePoints": 1,
+          "modulePrintPages": 1
+        },
+        "byteSize": 9960,
+        "tooNew": false
+      },
+      "describe": "1 deck, 9 cards, 1 notebook, 1 restore point — replaces your current library?"
+    },
+    "F-13-media-duplication.json": {
+      "ok": true,
+      "preview": {
+        "version": 2,
+        "appVersion": "5.3.0",
+        "createdAt": "2026-12-19T00:00:00.000Z",
+        "owner": "Synthetic Scholar",
+        "counts": {
+          "decks": 1,
+          "cards": 9,
+          "courses": 1,
+          "modules": 1,
+          "sessions": 1,
+          "notebooks": 1,
+          "notebookPages": 1,
+          "restorePoints": 1,
+          "modulePrintPages": 1
+        },
+        "byteSize": 10502,
+        "tooNew": false
+      },
+      "describe": "1 deck, 9 cards, 1 notebook, 1 restore point — replaces your current library?"
+    },
+    "F-14-large-500-cards.json": {
+      "ok": true,
+      "preview": {
+        "version": 2,
+        "appVersion": "5.3.0",
+        "createdAt": "2026-12-19T00:00:00.000Z",
+        "owner": "Synthetic Scholar",
+        "counts": {
+          "decks": 1,
+          "cards": 500,
+          "courses": 1,
+          "modules": 1,
+          "sessions": 1,
+          "notebooks": 1,
+          "notebookPages": 1,
+          "restorePoints": 1,
+          "modulePrintPages": 1
+        },
+        "byteSize": 124693,
+        "tooNew": false
+      },
+      "describe": "1 deck, 500 cards, 1 notebook, 1 restore point — replaces your current library?"
+    },
+    "F-15-hostile.json": {
+      "ok": true,
+      "preview": {
+        "version": 2,
+        "appVersion": "5.3.0",
+        "createdAt": "2026-12-19T00:00:00.000Z",
+        "owner": "Synthetic Scholar",
+        "counts": {
+          "decks": 1,
+          "cards": 3,
+          "courses": 1,
+          "modules": 1,
+          "sessions": 1,
+          "notebooks": 1,
+          "notebookPages": 1,
+          "restorePoints": 1,
+          "modulePrintPages": 1
+        },
+        "byteSize": 8659,
+        "tooNew": false
+      },
+      "describe": "1 deck, 3 cards, 1 notebook, 1 restore point — replaces your current library?"
+    },
+    "F-16-round-trip-master.json": {
+      "ok": true,
+      "preview": {
+        "version": 2,
+        "appVersion": "5.3.0",
+        "createdAt": "2026-12-19T00:00:00.000Z",
+        "owner": "Synthetic Scholar",
+        "counts": {
+          "decks": 1,
+          "cards": 9,
+          "courses": 1,
+          "modules": 1,
+          "sessions": 1,
+          "notebooks": 1,
+          "notebookPages": 1,
+          "restorePoints": 1,
+          "modulePrintPages": 1
+        },
+        "byteSize": 10305,
+        "tooNew": false
+      },
+      "describe": "1 deck, 9 cards, 1 notebook, 1 restore point — replaces your current library?"
+    },
+    "F-17-leniency-garbage-entries.json": {
+      "ok": true,
+      "preview": {
+        "version": 2,
+        "appVersion": "5.3.0",
+        "createdAt": "2026-12-19T00:00:00.000Z",
+        "owner": "Synthetic Scholar",
+        "counts": {
+          "decks": 1,
+          "cards": 9,
+          "courses": 1,
+          "modules": 1,
+          "sessions": 1,
+          "notebooks": 1,
+          "notebookPages": 1,
+          "restorePoints": 1,
+          "modulePrintPages": 1
+        },
+        "byteSize": 9924,
+        "tooNew": false
+      },
+      "describe": "1 deck, 9 cards, 1 notebook, 1 restore point — replaces your current library?"
+    },
+    "F-01-full-valid.json::rebuild": {
+      "reparsedOk": true,
+      "manifestCounts": {
+        "decks": 1,
+        "cards": 9,
+        "courses": 1,
+        "modules": 1,
+        "sessions": 1,
+        "notebooks": 1,
+        "notebookPages": 1,
+        "restorePoints": 1,
+        "modulePrintPages": 1
+      },
+      "fixtureCounts": {
+        "decks": 1,
+        "cards": 9,
+        "courses": 1,
+        "modules": 1,
+        "sessions": 1,
+        "notebooks": 1,
+        "notebookPages": 1,
+        "restorePoints": 1,
+        "modulePrintPages": 1
+      },
+      "countsMatch": true,
+      "manifestByteSize": 10148,
+      "compactBytes": 10152,
+      "prettyBytes": 19072,
+      "byteSizeEqualsCompact": false,
+      "byteSizeEqualsPrettyFile": false,
+      "potatoInRebuiltBundle": false
+    },
+    "F-16-round-trip-master.json::rebuild": {
+      "reparsedOk": true,
+      "manifestCounts": {
+        "decks": 1,
+        "cards": 9,
+        "courses": 1,
+        "modules": 1,
+        "sessions": 1,
+        "notebooks": 1,
+        "notebookPages": 1,
+        "restorePoints": 1,
+        "modulePrintPages": 1
+      },
+      "fixtureCounts": {
+        "decks": 1,
+        "cards": 9,
+        "courses": 1,
+        "modules": 1,
+        "sessions": 1,
+        "notebooks": 1,
+        "notebookPages": 1,
+        "restorePoints": 1,
+        "modulePrintPages": 1
+      },
+      "countsMatch": true,
+      "manifestByteSize": 10305,
+      "compactBytes": 10309,
+      "prettyBytes": 19380,
+      "byteSizeEqualsCompact": false,
+      "byteSizeEqualsPrettyFile": false,
+      "potatoInRebuiltBundle": false
+    },
+    "F-12-potato-leak.json::rebuild": {
+      "reparsedOk": true,
+      "manifestCounts": {
+        "decks": 1,
+        "cards": 9,
+        "courses": 1,
+        "modules": 1,
+        "sessions": 1,
+        "notebooks": 1,
+        "notebookPages": 1,
+        "restorePoints": 1,
+        "modulePrintPages": 1
+      },
+      "fixtureCounts": {
+        "decks": 1,
+        "cards": 9,
+        "courses": 1,
+        "modules": 1,
+        "sessions": 1,
+        "notebooks": 1,
+        "notebookPages": 1,
+        "restorePoints": 1,
+        "modulePrintPages": 1
+      },
+      "countsMatch": true,
+      "manifestByteSize": 9960,
+      "compactBytes": 9963,
+      "prettyBytes": 18905,
+      "byteSizeEqualsCompact": false,
+      "byteSizeEqualsPrettyFile": false,
+      "potatoInRebuiltBundle": true
+    }
+  },
+  "vectors": {
+    "grading": 44,
+    "similarity": 4,
+    "srs": 17,
+    "gradeFromOutcome": 8,
+    "xp": 40,
+    "levels": 8
+  },
+  "parserProbes": {
+    "array-root": {
+      "ok": false,
+      "error": "That file doesn't look like a Knowly backup."
+    },
+    "null-root": {
+      "ok": false,
+      "error": "That file doesn't look like a Knowly backup."
+    },
+    "unknown-kind-no-decks": {
+      "ok": false,
+      "error": "That file doesn't look like a Knowly backup."
+    },
+    "version-string": {
+      "ok": false,
+      "error": "That backup file is missing its version — it may be damaged."
+    },
+    "version-1-envelope": {
+      "ok": true,
+      "preview": {
+        "version": 1,
+        "appVersion": "unknown",
+        "createdAt": "",
+        "owner": "",
+        "counts": {
+          "decks": 0,
+          "cards": 0,
+          "courses": 0,
+          "modules": 0,
+          "sessions": 0,
+          "notebooks": 0,
+          "notebookPages": 0,
+          "restorePoints": 0,
+          "modulePrintPages": 0
+        },
+        "byteSize": 190,
+        "tooNew": false
+      }
+    },
+    "version-2.5": {
+      "ok": false,
+      "error": "That backup was made by a newer Knowly (v2.5) — update the app before restoring it."
+    },
+    "missing-manifest-missing-courses": {
+      "threw": "TypeError: undefined is not an object (evaluating 'bundle.state.courses.length')"
+    },
+    "manifest-counts-partial": {
+      "ok": true,
+      "preview": {
+        "version": 2,
+        "appVersion": "unknown",
+        "createdAt": "",
+        "owner": "",
+        "counts": {
+          "decks": 5
+        },
+        "byteSize": 185,
+        "tooNew": false
+      }
+    }
+  },
+  "auxiliary": {
+    "webShufflePermutation1000": true,
+    "webShuffleSeeded": false,
+    "clampSrsConfigAllBad": {
+      "learningStepMinutes": 1,
+      "easyBonus": 1.6,
+      "intervalModifier": 0.5,
+      "maxIntervalDays": 30,
+      "dailyNewCardCap": 3
+    },
+    "cardStages": [
+      "new",
+      "learning",
+      "young",
+      "young",
+      "mature"
+    ],
+    "isDueEqualNow": true,
+    "isDueFuture": false,
+    "comboMultipliers": [
+      1,
+      1,
+      1.5,
+      2,
+      2.5,
+      3
+    ],
+    "dayKeyAtFixedNow": "2026-12-19",
+    "processTZ": "Asia/Manila"
+  },
+  "summary": {
+    "pass": 144,
+    "fail": 0,
+    "failures": []
+  }
+}

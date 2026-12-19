@@ -1,0 +1,2211 @@
+{
+  "schema": "knowly-android-golden-vectors/v1",
+  "webCommit": "e12f1dcb55b5db10fb2dc82e4a006f632bce8afe",
+  "webAppVersion": "5.3.0",
+  "fixedNowMs": 1797638400000,
+  "grading": [
+    {
+      "id": "G-FLASH-01",
+      "question": {
+        "id": "q-vector",
+        "type": "flashcard",
+        "question": "Synthetic vector",
+        "answer": "Maynila",
+        "difficulty": "easy"
+      },
+      "given": "Maynila",
+      "expectedCorrect": false,
+      "note": "flashcard never auto-passed by typed answer"
+    },
+    {
+      "id": "G-FLASH-02",
+      "question": {
+        "id": "q-vector",
+        "type": "flashcard",
+        "question": "Synthetic vector",
+        "answer": "Maynila",
+        "difficulty": "easy"
+      },
+      "given": "",
+      "expectedCorrect": false,
+      "note": ""
+    },
+    {
+      "id": "G-MC-01",
+      "question": {
+        "id": "q-vector",
+        "type": "multiple-choice",
+        "question": "Synthetic vector",
+        "answer": "H2O",
+        "difficulty": "easy",
+        "options": [
+          "H2O",
+          "CO2"
+        ]
+      },
+      "given": "  h2o. ",
+      "expectedCorrect": true,
+      "note": "case+trim+period stripped"
+    },
+    {
+      "id": "G-MC-02",
+      "question": {
+        "id": "q-vector",
+        "type": "multiple-choice",
+        "question": "Synthetic vector",
+        "answer": "José Rizal",
+        "difficulty": "easy",
+        "options": [
+          "José Rizal",
+          "Jose Rizal"
+        ]
+      },
+      "given": "Jose Rizal",
+      "expectedCorrect": false,
+      "note": "diacritic NOT stripped"
+    },
+    {
+      "id": "G-MC-03",
+      "question": {
+        "id": "q-vector",
+        "type": "multiple-choice",
+        "question": "Synthetic vector",
+        "answer": "well-known",
+        "difficulty": "easy",
+        "options": [
+          "well-known",
+          "well known"
+        ]
+      },
+      "given": "well known",
+      "expectedCorrect": false,
+      "note": "hyphen kept"
+    },
+    {
+      "id": "G-MC-04",
+      "question": {
+        "id": "q-vector",
+        "type": "multiple-choice",
+        "question": "Synthetic vector",
+        "answer": "CO2",
+        "difficulty": "easy",
+        "options": [
+          "H2O",
+          "CO2"
+        ]
+      },
+      "given": "H2O",
+      "expectedCorrect": false,
+      "note": ""
+    },
+    {
+      "id": "G-MC-05",
+      "question": {
+        "id": "q-vector",
+        "type": "multiple-choice",
+        "question": "Synthetic vector",
+        "answer": "H2O",
+        "difficulty": "easy",
+        "options": [
+          "H2O",
+          "CO2"
+        ]
+      },
+      "given": "",
+      "expectedCorrect": false,
+      "note": "empty given"
+    },
+    {
+      "id": "G-MC-06",
+      "question": {
+        "id": "q-vector",
+        "type": "multiple-choice",
+        "question": "Synthetic vector",
+        "answer": "Ang  Tubig",
+        "difficulty": "easy",
+        "options": [
+          "Ang  Tubig"
+        ]
+      },
+      "given": "ang tubig!",
+      "expectedCorrect": true,
+      "note": "internal ws collapsed, ! stripped"
+    },
+    {
+      "id": "G-TF-01",
+      "question": {
+        "id": "q-vector",
+        "type": "true-false",
+        "question": "Synthetic vector",
+        "answer": "true",
+        "difficulty": "easy",
+        "options": [
+          "true",
+          "false"
+        ]
+      },
+      "given": "True",
+      "expectedCorrect": true,
+      "note": ""
+    },
+    {
+      "id": "G-TF-02",
+      "question": {
+        "id": "q-vector",
+        "type": "true-false",
+        "question": "Synthetic vector",
+        "answer": "true",
+        "difficulty": "easy",
+        "options": [
+          "true",
+          "false"
+        ]
+      },
+      "given": "false",
+      "expectedCorrect": false,
+      "note": ""
+    },
+    {
+      "id": "G-TF-03",
+      "question": {
+        "id": "q-vector",
+        "type": "true-false",
+        "question": "Synthetic vector",
+        "answer": "false",
+        "difficulty": "easy",
+        "options": [
+          "true",
+          "false"
+        ]
+      },
+      "given": " FALSE. ",
+      "expectedCorrect": true,
+      "note": ""
+    },
+    {
+      "id": "G-FILL-01",
+      "question": {
+        "id": "q-vector",
+        "type": "fill-blank",
+        "question": "Synthetic vector",
+        "answer": "Maynila",
+        "difficulty": "easy"
+      },
+      "given": "maynila",
+      "expectedCorrect": true,
+      "note": ""
+    },
+    {
+      "id": "G-FILL-02",
+      "question": {
+        "id": "q-vector",
+        "type": "fill-blank",
+        "question": "Synthetic vector",
+        "answer": "sikat ng araw tubig halaman",
+        "difficulty": "easy"
+      },
+      "given": "sikat ng araw tubig",
+      "expectedCorrect": true,
+      "note": "similarity 4/5=0.8 boundary"
+    },
+    {
+      "id": "G-FILL-03",
+      "question": {
+        "id": "q-vector",
+        "type": "fill-blank",
+        "question": "Synthetic vector",
+        "answer": "sikat ng araw tubig",
+        "difficulty": "easy"
+      },
+      "given": "sikat ng araw",
+      "expectedCorrect": false,
+      "note": "similarity 3/4=0.75 <0.8"
+    },
+    {
+      "id": "G-FILL-04",
+      "question": {
+        "id": "q-vector",
+        "type": "fill-blank",
+        "question": "Synthetic vector",
+        "answer": "H2O",
+        "difficulty": "easy"
+      },
+      "given": "h2o?",
+      "expectedCorrect": true,
+      "note": "? stripped"
+    },
+    {
+      "id": "G-FILL-05",
+      "question": {
+        "id": "q-vector",
+        "type": "fill-blank",
+        "question": "Synthetic vector",
+        "answer": "ñandú",
+        "difficulty": "easy"
+      },
+      "given": "nandu",
+      "expectedCorrect": false,
+      "note": "diacritics kept"
+    },
+    {
+      "id": "G-SHORT-01",
+      "question": {
+        "id": "q-vector",
+        "type": "short-answer",
+        "question": "Synthetic vector",
+        "answer": "ginagamit ng halaman ang sikat ng araw",
+        "difficulty": "easy"
+      },
+      "given": "ginagamit ng halaman ang araw",
+      "expectedCorrect": true,
+      "note": "5/7=0.714"
+    },
+    {
+      "id": "G-SHORT-02",
+      "question": {
+        "id": "q-vector",
+        "type": "short-answer",
+        "question": "Synthetic vector",
+        "answer": "a b c d e f g h i j k",
+        "difficulty": "easy"
+      },
+      "given": "a b c d e f",
+      "expectedCorrect": false,
+      "note": "6/11=0.545 <0.55"
+    },
+    {
+      "id": "G-SHORT-03",
+      "question": {
+        "id": "q-vector",
+        "type": "short-answer",
+        "question": "Synthetic vector",
+        "answer": "a b c d e f g h i j",
+        "difficulty": "easy"
+      },
+      "given": "a b c d e f",
+      "expectedCorrect": true,
+      "note": "6/10=0.6; also test exact 0.55 in similarity vectors"
+    },
+    {
+      "id": "G-SHORT-04",
+      "question": {
+        "id": "q-vector",
+        "type": "short-answer",
+        "question": "Synthetic vector",
+        "answer": "Ang tubig ay mahalaga.",
+        "difficulty": "easy"
+      },
+      "given": "ang tubig ay mahalaga",
+      "expectedCorrect": true,
+      "note": "punctuation stripped"
+    },
+    {
+      "id": "G-SHORT-05",
+      "question": {
+        "id": "q-vector",
+        "type": "short-answer",
+        "question": "Synthetic vector",
+        "answer": "photosynthesis",
+        "difficulty": "easy"
+      },
+      "given": "photo synthesis",
+      "expectedCorrect": false,
+      "note": "token split changes tokens; similarity 0"
+    },
+    {
+      "id": "G-MS-01",
+      "question": {
+        "id": "q-vector",
+        "type": "multiple-select",
+        "question": "Synthetic vector",
+        "answer": "",
+        "difficulty": "easy",
+        "options": [
+          "Pula",
+          "Asul",
+          "Dilaw",
+          "Berde"
+        ],
+        "correctOptions": [
+          "Pula",
+          "Asul",
+          "Dilaw"
+        ]
+      },
+      "given": "[\"Dilaw\",\"Pula\",\"Asul\"]",
+      "expectedCorrect": true,
+      "note": "order-independent"
+    },
+    {
+      "id": "G-MS-02",
+      "question": {
+        "id": "q-vector",
+        "type": "multiple-select",
+        "question": "Synthetic vector",
+        "answer": "",
+        "difficulty": "easy",
+        "options": [
+          "Pula",
+          "Asul",
+          "Dilaw",
+          "Berde"
+        ],
+        "correctOptions": [
+          "Pula",
+          "Asul",
+          "Dilaw"
+        ]
+      },
+      "given": "[\"Pula\",\"Asul\"]",
+      "expectedCorrect": false,
+      "note": "subset: no partial correctness"
+    },
+    {
+      "id": "G-MS-03",
+      "question": {
+        "id": "q-vector",
+        "type": "multiple-select",
+        "question": "Synthetic vector",
+        "answer": "",
+        "difficulty": "easy",
+        "options": [
+          "Pula",
+          "Asul",
+          "Dilaw",
+          "Berde"
+        ],
+        "correctOptions": [
+          "Pula",
+          "Asul",
+          "Dilaw"
+        ]
+      },
+      "given": "[\"Pula\",\"Asul\",\"Dilaw\",\"Berde\"]",
+      "expectedCorrect": false,
+      "note": "superset"
+    },
+    {
+      "id": "G-MS-04",
+      "question": {
+        "id": "q-vector",
+        "type": "multiple-select",
+        "question": "Synthetic vector",
+        "answer": "",
+        "difficulty": "easy",
+        "options": [
+          "Pula",
+          "Asul",
+          "Dilaw",
+          "Berde"
+        ],
+        "correctOptions": [
+          "Pula",
+          "Asul",
+          "Dilaw"
+        ]
+      },
+      "given": "[\" pula \",\"ASUL\",\"Dilaw\"]",
+      "expectedCorrect": true,
+      "note": "case/trim norm"
+    },
+    {
+      "id": "G-MS-05",
+      "question": {
+        "id": "q-vector",
+        "type": "multiple-select",
+        "question": "Synthetic vector",
+        "answer": "",
+        "difficulty": "easy",
+        "options": [
+          "Pula",
+          "Asul",
+          "Dilaw",
+          "Berde"
+        ],
+        "correctOptions": [
+          "Pula",
+          "Asul",
+          "Dilaw"
+        ]
+      },
+      "given": "[\"Pula.\",\"Asul\",\"Dilaw\"]",
+      "expectedCorrect": false,
+      "note": "interactive norm keeps period"
+    },
+    {
+      "id": "G-MS-06",
+      "question": {
+        "id": "q-vector",
+        "type": "multiple-select",
+        "question": "Synthetic vector",
+        "answer": "",
+        "difficulty": "easy",
+        "options": [
+          "Pula",
+          "Asul",
+          "Dilaw",
+          "Berde"
+        ],
+        "correctOptions": [
+          "Pula",
+          "Asul",
+          "Dilaw"
+        ]
+      },
+      "given": "[\"Pula\",\"Pula\",\"Asul\"]",
+      "expectedCorrect": false,
+      "note": "duplicate selected rejected"
+    },
+    {
+      "id": "G-MS-07",
+      "question": {
+        "id": "q-vector",
+        "type": "multiple-select",
+        "question": "Synthetic vector",
+        "answer": "",
+        "difficulty": "easy",
+        "options": [
+          "Pula",
+          "Asul",
+          "Dilaw",
+          "Berde"
+        ],
+        "correctOptions": [
+          "Pula",
+          "Asul",
+          "Dilaw"
+        ]
+      },
+      "given": "not json",
+      "expectedCorrect": false,
+      "note": "unparseable given -> []"
+    },
+    {
+      "id": "G-MS-08",
+      "question": {
+        "id": "q-vector",
+        "type": "multiple-select",
+        "question": "Synthetic vector",
+        "answer": "",
+        "difficulty": "easy",
+        "options": [
+          "Pula",
+          "Asul",
+          "Dilaw",
+          "Berde"
+        ],
+        "correctOptions": [
+          "Pula",
+          "Asul",
+          "Dilaw"
+        ]
+      },
+      "given": "[]",
+      "expectedCorrect": false,
+      "note": "empty"
+    },
+    {
+      "id": "G-ORD-01",
+      "question": {
+        "id": "q-vector",
+        "type": "ordering",
+        "question": "Synthetic vector",
+        "answer": "yelo | tubig | singaw",
+        "difficulty": "easy",
+        "items": [
+          "yelo",
+          "tubig",
+          "singaw"
+        ]
+      },
+      "given": "yelo | tubig | singaw",
+      "expectedCorrect": true,
+      "note": ""
+    },
+    {
+      "id": "G-ORD-02",
+      "question": {
+        "id": "q-vector",
+        "type": "ordering",
+        "question": "Synthetic vector",
+        "answer": "yelo | tubig | singaw",
+        "difficulty": "easy",
+        "items": [
+          "yelo",
+          "tubig",
+          "singaw"
+        ]
+      },
+      "given": "tubig | yelo | singaw",
+      "expectedCorrect": false,
+      "note": "adjacent swap incorrect (binary)"
+    },
+    {
+      "id": "G-ORD-03",
+      "question": {
+        "id": "q-vector",
+        "type": "ordering",
+        "question": "Synthetic vector",
+        "answer": "yelo | tubig | singaw",
+        "difficulty": "easy",
+        "items": [
+          "yelo",
+          "tubig",
+          "singaw"
+        ]
+      },
+      "given": " YELO | Tubig | singaw ",
+      "expectedCorrect": true,
+      "note": "case/trim per item"
+    },
+    {
+      "id": "G-ORD-04",
+      "question": {
+        "id": "q-vector",
+        "type": "ordering",
+        "question": "Synthetic vector",
+        "answer": "yelo | tubig | singaw",
+        "difficulty": "easy",
+        "items": [
+          "yelo",
+          "tubig",
+          "singaw"
+        ]
+      },
+      "given": "yelo | tubig",
+      "expectedCorrect": false,
+      "note": "incomplete"
+    },
+    {
+      "id": "G-ORD-05",
+      "question": {
+        "id": "q-vector",
+        "type": "ordering",
+        "question": "Synthetic vector",
+        "answer": "yelo | tubig | singaw",
+        "difficulty": "easy",
+        "items": [
+          "yelo",
+          "tubig",
+          "singaw"
+        ]
+      },
+      "given": "singaw | tubig | yelo",
+      "expectedCorrect": false,
+      "note": "reversed"
+    },
+    {
+      "id": "G-MATCH-01",
+      "question": {
+        "id": "q-vector",
+        "type": "matching",
+        "question": "Synthetic vector",
+        "answer": "H => Hydrogen | O => Oxygen",
+        "difficulty": "easy",
+        "pairs": [
+          {
+            "left": "H",
+            "right": "Hydrogen"
+          },
+          {
+            "left": "O",
+            "right": "Oxygen"
+          }
+        ]
+      },
+      "given": "O => Oxygen | H => Hydrogen",
+      "expectedCorrect": true,
+      "note": "pair order independent"
+    },
+    {
+      "id": "G-MATCH-02",
+      "question": {
+        "id": "q-vector",
+        "type": "matching",
+        "question": "Synthetic vector",
+        "answer": "H => Hydrogen | O => Oxygen",
+        "difficulty": "easy",
+        "pairs": [
+          {
+            "left": "H",
+            "right": "Hydrogen"
+          },
+          {
+            "left": "O",
+            "right": "Oxygen"
+          }
+        ]
+      },
+      "given": "H => Oxygen | O => Hydrogen",
+      "expectedCorrect": false,
+      "note": "swapped"
+    },
+    {
+      "id": "G-MATCH-03",
+      "question": {
+        "id": "q-vector",
+        "type": "matching",
+        "question": "Synthetic vector",
+        "answer": "H => Hydrogen | O => Oxygen",
+        "difficulty": "easy",
+        "pairs": [
+          {
+            "left": "H",
+            "right": "Hydrogen"
+          },
+          {
+            "left": "O",
+            "right": "Oxygen"
+          }
+        ]
+      },
+      "given": "H => Hydrogen",
+      "expectedCorrect": false,
+      "note": "incomplete"
+    },
+    {
+      "id": "G-MATCH-04",
+      "question": {
+        "id": "q-vector",
+        "type": "matching",
+        "question": "Synthetic vector",
+        "answer": "H => Hydrogen | O => Oxygen",
+        "difficulty": "easy",
+        "pairs": [
+          {
+            "left": "H",
+            "right": "Hydrogen"
+          },
+          {
+            "left": "O",
+            "right": "Oxygen"
+          }
+        ]
+      },
+      "given": "h => hydrogen | o => oxygen",
+      "expectedCorrect": true,
+      "note": "case norm"
+    },
+    {
+      "id": "G-MATCH-05",
+      "question": {
+        "id": "q-vector",
+        "type": "matching",
+        "question": "Synthetic vector",
+        "answer": "H => Hydrogen | O => Oxygen",
+        "difficulty": "easy",
+        "pairs": [
+          {
+            "left": "H",
+            "right": "Hydrogen"
+          },
+          {
+            "left": "O",
+            "right": "Oxygen"
+          }
+        ]
+      },
+      "given": "H => Hydrogen | O => Oxygen | Na => Sodium",
+      "expectedCorrect": false,
+      "note": "extra pair"
+    },
+    {
+      "id": "G-WB-01",
+      "question": {
+        "id": "q-vector",
+        "type": "word-bank",
+        "question": "Ang ___ ay kabisera ng ___.",
+        "answer": "Maynila | Pilipinas",
+        "difficulty": "easy",
+        "blanks": [
+          "Maynila",
+          "Pilipinas"
+        ],
+        "wordBank": [
+          "Maynila",
+          "Pilipinas",
+          "Cebu"
+        ]
+      },
+      "given": "Maynila | Pilipinas",
+      "expectedCorrect": true,
+      "note": ""
+    },
+    {
+      "id": "G-WB-02",
+      "question": {
+        "id": "q-vector",
+        "type": "word-bank",
+        "question": "Ang ___ ay kabisera ng ___.",
+        "answer": "Maynila | Pilipinas",
+        "difficulty": "easy",
+        "blanks": [
+          "Maynila",
+          "Pilipinas"
+        ],
+        "wordBank": [
+          "Maynila",
+          "Pilipinas",
+          "Cebu"
+        ]
+      },
+      "given": "Pilipinas | Maynila",
+      "expectedCorrect": false,
+      "note": "swapped blanks"
+    },
+    {
+      "id": "G-WB-03",
+      "question": {
+        "id": "q-vector",
+        "type": "word-bank",
+        "question": "Ang ___ ay kabisera ng ___.",
+        "answer": "Maynila | Pilipinas",
+        "difficulty": "easy",
+        "blanks": [
+          "Maynila",
+          "Pilipinas"
+        ],
+        "wordBank": [
+          "Maynila",
+          "Pilipinas",
+          "Cebu"
+        ]
+      },
+      "given": "maynila | pilipinas",
+      "expectedCorrect": true,
+      "note": "case norm"
+    },
+    {
+      "id": "G-WB-04",
+      "question": {
+        "id": "q-vector",
+        "type": "word-bank",
+        "question": "Ang ___ ay kabisera ng ___.",
+        "answer": "Maynila | Pilipinas",
+        "difficulty": "easy",
+        "blanks": [
+          "Maynila",
+          "Pilipinas"
+        ],
+        "wordBank": [
+          "Maynila",
+          "Pilipinas",
+          "Cebu"
+        ]
+      },
+      "given": "Maynila | Cebu",
+      "expectedCorrect": false,
+      "note": "distractor used"
+    },
+    {
+      "id": "G-WB-05",
+      "question": {
+        "id": "q-vector",
+        "type": "word-bank",
+        "question": "Ang ___ ay kabisera ng ___.",
+        "answer": "Maynila | Pilipinas",
+        "difficulty": "easy",
+        "blanks": [
+          "Maynila",
+          "Pilipinas"
+        ],
+        "wordBank": [
+          "Maynila",
+          "Pilipinas",
+          "Cebu"
+        ]
+      },
+      "given": "Maynila",
+      "expectedCorrect": false,
+      "note": "incomplete"
+    }
+  ],
+  "similarity": [
+    {
+      "id": "SIM-01",
+      "a": "a b c d e f g h i j k l m n o p q r s t",
+      "b": "a b c d e f g h i j k",
+      "expected": 0.55,
+      "note": "11/20 exact short-answer threshold"
+    },
+    {
+      "id": "SIM-02",
+      "a": "",
+      "b": "tubig",
+      "expected": 0
+    },
+    {
+      "id": "SIM-03",
+      "a": "tubig tubig tubig",
+      "b": "tubig",
+      "expected": 1,
+      "note": "token SET: duplicates collapse"
+    },
+    {
+      "id": "SIM-04",
+      "a": "Ang Tubig!",
+      "b": "ang tubig",
+      "expected": 1
+    }
+  ],
+  "srs": [
+    {
+      "id": "SRS-new-again",
+      "card": null,
+      "grade": "again",
+      "now": 1797638400000,
+      "config": null,
+      "expectedPreviewInterval": 0,
+      "expectedCard": {
+        "ease": 2.3,
+        "interval": 0,
+        "due": 1797639000000,
+        "reps": 1,
+        "lapses": 1,
+        "lastReviewed": 1797638400000,
+        "streak": 0
+      }
+    },
+    {
+      "id": "SRS-new-hard",
+      "card": null,
+      "grade": "hard",
+      "now": 1797638400000,
+      "config": null,
+      "expectedPreviewInterval": 1,
+      "expectedCard": {
+        "ease": 2.35,
+        "interval": 1,
+        "due": 1797724800000,
+        "reps": 1,
+        "lapses": 0,
+        "lastReviewed": 1797638400000,
+        "streak": 1
+      }
+    },
+    {
+      "id": "SRS-new-good",
+      "card": null,
+      "grade": "good",
+      "now": 1797638400000,
+      "config": null,
+      "expectedPreviewInterval": 1,
+      "expectedCard": {
+        "ease": 2.5,
+        "interval": 1,
+        "due": 1797724800000,
+        "reps": 1,
+        "lapses": 0,
+        "lastReviewed": 1797638400000,
+        "streak": 1
+      }
+    },
+    {
+      "id": "SRS-new-easy",
+      "card": null,
+      "grade": "easy",
+      "now": 1797638400000,
+      "config": null,
+      "expectedPreviewInterval": 3,
+      "expectedCard": {
+        "ease": 2.62,
+        "interval": 3,
+        "due": 1797897600000,
+        "reps": 1,
+        "lapses": 0,
+        "lastReviewed": 1797638400000,
+        "streak": 1
+      }
+    },
+    {
+      "id": "SRS-young-interval1-again",
+      "card": {
+        "ease": 2.5,
+        "interval": 1,
+        "due": 1797638400000,
+        "reps": 1,
+        "lapses": 0,
+        "lastReviewed": 1797552000000,
+        "streak": 1
+      },
+      "grade": "again",
+      "now": 1797638400000,
+      "config": null,
+      "expectedPreviewInterval": 0,
+      "expectedCard": {
+        "ease": 2.3,
+        "interval": 0,
+        "due": 1797639000000,
+        "reps": 2,
+        "lapses": 1,
+        "lastReviewed": 1797638400000,
+        "streak": 0
+      }
+    },
+    {
+      "id": "SRS-young-interval1-hard",
+      "card": {
+        "ease": 2.5,
+        "interval": 1,
+        "due": 1797638400000,
+        "reps": 1,
+        "lapses": 0,
+        "lastReviewed": 1797552000000,
+        "streak": 1
+      },
+      "grade": "hard",
+      "now": 1797638400000,
+      "config": null,
+      "expectedPreviewInterval": 1,
+      "expectedCard": {
+        "ease": 2.35,
+        "interval": 1,
+        "due": 1797724800000,
+        "reps": 2,
+        "lapses": 0,
+        "lastReviewed": 1797638400000,
+        "streak": 2
+      }
+    },
+    {
+      "id": "SRS-young-interval1-good",
+      "card": {
+        "ease": 2.5,
+        "interval": 1,
+        "due": 1797638400000,
+        "reps": 1,
+        "lapses": 0,
+        "lastReviewed": 1797552000000,
+        "streak": 1
+      },
+      "grade": "good",
+      "now": 1797638400000,
+      "config": null,
+      "expectedPreviewInterval": 3,
+      "expectedCard": {
+        "ease": 2.5,
+        "interval": 3,
+        "due": 1797897600000,
+        "reps": 2,
+        "lapses": 0,
+        "lastReviewed": 1797638400000,
+        "streak": 2
+      }
+    },
+    {
+      "id": "SRS-young-interval1-easy",
+      "card": {
+        "ease": 2.5,
+        "interval": 1,
+        "due": 1797638400000,
+        "reps": 1,
+        "lapses": 0,
+        "lastReviewed": 1797552000000,
+        "streak": 1
+      },
+      "grade": "easy",
+      "now": 1797638400000,
+      "config": null,
+      "expectedPreviewInterval": 5,
+      "expectedCard": {
+        "ease": 2.62,
+        "interval": 5,
+        "due": 1798070400000,
+        "reps": 2,
+        "lapses": 0,
+        "lastReviewed": 1797638400000,
+        "streak": 2
+      }
+    },
+    {
+      "id": "SRS-mature-interval10-again",
+      "card": {
+        "ease": 2.5,
+        "interval": 10,
+        "due": 1797638400000,
+        "reps": 5,
+        "lapses": 1,
+        "lastReviewed": 1796774400000,
+        "streak": 3
+      },
+      "grade": "again",
+      "now": 1797638400000,
+      "config": null,
+      "expectedPreviewInterval": 0,
+      "expectedCard": {
+        "ease": 2.3,
+        "interval": 0,
+        "due": 1797639000000,
+        "reps": 6,
+        "lapses": 2,
+        "lastReviewed": 1797638400000,
+        "streak": 0
+      }
+    },
+    {
+      "id": "SRS-mature-interval10-hard",
+      "card": {
+        "ease": 2.5,
+        "interval": 10,
+        "due": 1797638400000,
+        "reps": 5,
+        "lapses": 1,
+        "lastReviewed": 1796774400000,
+        "streak": 3
+      },
+      "grade": "hard",
+      "now": 1797638400000,
+      "config": null,
+      "expectedPreviewInterval": 12,
+      "expectedCard": {
+        "ease": 2.35,
+        "interval": 12,
+        "due": 1798675200000,
+        "reps": 6,
+        "lapses": 1,
+        "lastReviewed": 1797638400000,
+        "streak": 4
+      }
+    },
+    {
+      "id": "SRS-mature-interval10-good",
+      "card": {
+        "ease": 2.5,
+        "interval": 10,
+        "due": 1797638400000,
+        "reps": 5,
+        "lapses": 1,
+        "lastReviewed": 1796774400000,
+        "streak": 3
+      },
+      "grade": "good",
+      "now": 1797638400000,
+      "config": null,
+      "expectedPreviewInterval": 25,
+      "expectedCard": {
+        "ease": 2.5,
+        "interval": 25,
+        "due": 1799798400000,
+        "reps": 6,
+        "lapses": 1,
+        "lastReviewed": 1797638400000,
+        "streak": 4
+      }
+    },
+    {
+      "id": "SRS-mature-interval10-easy",
+      "card": {
+        "ease": 2.5,
+        "interval": 10,
+        "due": 1797638400000,
+        "reps": 5,
+        "lapses": 1,
+        "lastReviewed": 1796774400000,
+        "streak": 3
+      },
+      "grade": "easy",
+      "now": 1797638400000,
+      "config": null,
+      "expectedPreviewInterval": 31,
+      "expectedCard": {
+        "ease": 2.62,
+        "interval": 31,
+        "due": 1800316800000,
+        "reps": 6,
+        "lapses": 1,
+        "lastReviewed": 1797638400000,
+        "streak": 4
+      }
+    },
+    {
+      "id": "SRS-ease-floor",
+      "card": {
+        "ease": 1.35,
+        "interval": 10,
+        "due": 1797638400000,
+        "reps": 5,
+        "lapses": 1,
+        "lastReviewed": 1796774400000,
+        "streak": 3
+      },
+      "grade": "again",
+      "now": 1797638400000,
+      "config": null,
+      "expectedPreviewInterval": 0,
+      "expectedCard": {
+        "ease": 1.3,
+        "interval": 0,
+        "due": 1797639000000,
+        "reps": 6,
+        "lapses": 2,
+        "lastReviewed": 1797638400000,
+        "streak": 0
+      }
+    },
+    {
+      "id": "SRS-ease-ceiling",
+      "card": {
+        "ease": 2.95,
+        "interval": 10,
+        "due": 1797638400000,
+        "reps": 5,
+        "lapses": 1,
+        "lastReviewed": 1796774400000,
+        "streak": 3
+      },
+      "grade": "easy",
+      "now": 1797638400000,
+      "config": null,
+      "expectedPreviewInterval": 37,
+      "expectedCard": {
+        "ease": 3,
+        "interval": 37,
+        "due": 1800835200000,
+        "reps": 6,
+        "lapses": 1,
+        "lastReviewed": 1797638400000,
+        "streak": 4
+      }
+    },
+    {
+      "id": "SRS-config-clamp-low",
+      "card": {
+        "ease": 2.5,
+        "interval": 10,
+        "due": 1797638400000,
+        "reps": 5,
+        "lapses": 1,
+        "lastReviewed": 1796774400000,
+        "streak": 3
+      },
+      "grade": "good",
+      "now": 1797638400000,
+      "config": {
+        "intervalModifier": 0,
+        "maxIntervalDays": 0,
+        "learningStepMinutes": 0,
+        "easyBonus": 0,
+        "dailyNewCardCap": -5
+      },
+      "expectedPreviewInterval": 13,
+      "expectedCard": {
+        "ease": 2.5,
+        "interval": 13,
+        "due": 1798761600000,
+        "reps": 6,
+        "lapses": 1,
+        "lastReviewed": 1797638400000,
+        "streak": 4
+      },
+      "note": "clamps: modifier 0->0.5, maxDays 0->30, step 0->1"
+    },
+    {
+      "id": "SRS-config-clamp-high",
+      "card": {
+        "ease": 2.5,
+        "interval": 10,
+        "due": 1797638400000,
+        "reps": 5,
+        "lapses": 1,
+        "lastReviewed": 1796774400000,
+        "streak": 3
+      },
+      "grade": "easy",
+      "now": 1797638400000,
+      "config": {
+        "intervalModifier": 99,
+        "maxIntervalDays": 9999,
+        "learningStepMinutes": 999,
+        "easyBonus": 99,
+        "dailyNewCardCap": 999
+      },
+      "expectedPreviewInterval": 80,
+      "expectedCard": {
+        "ease": 2.62,
+        "interval": 80,
+        "due": 1804550400000,
+        "reps": 6,
+        "lapses": 1,
+        "lastReviewed": 1797638400000,
+        "streak": 4
+      },
+      "note": "clamps: modifier->2, maxDays->730, easyBonus->1.6"
+    },
+    {
+      "id": "SRS-max-interval-cap",
+      "card": {
+        "ease": 2.5,
+        "interval": 300,
+        "due": 1797638400000,
+        "reps": 5,
+        "lapses": 1,
+        "lastReviewed": 1796774400000,
+        "streak": 3
+      },
+      "grade": "good",
+      "now": 1797638400000,
+      "config": null,
+      "expectedPreviewInterval": 365,
+      "expectedCard": {
+        "ease": 2.5,
+        "interval": 365,
+        "due": 1829174400000,
+        "reps": 6,
+        "lapses": 1,
+        "lastReviewed": 1797638400000,
+        "streak": 4
+      }
+    }
+  ],
+  "gradeFromOutcome": [
+    {
+      "id": "GFO-01",
+      "outcome": "skip",
+      "timeMs": 100,
+      "options": {
+        "type": "flashcard"
+      },
+      "expected": null
+    },
+    {
+      "id": "GFO-02",
+      "outcome": "incorrect",
+      "timeMs": 100,
+      "options": {
+        "type": "flashcard"
+      },
+      "expected": "again"
+    },
+    {
+      "id": "GFO-03",
+      "outcome": "correct",
+      "timeMs": 5999,
+      "options": {
+        "type": "flashcard"
+      },
+      "expected": "easy",
+      "note": "<6000 boundary"
+    },
+    {
+      "id": "GFO-04",
+      "outcome": "correct",
+      "timeMs": 6000,
+      "options": {
+        "type": "flashcard"
+      },
+      "expected": "good",
+      "note": "6000 not <6000"
+    },
+    {
+      "id": "GFO-05",
+      "outcome": "correct",
+      "timeMs": 100,
+      "options": {
+        "type": "multiple-choice"
+      },
+      "expected": "good",
+      "note": "fast MC never easy"
+    },
+    {
+      "id": "GFO-06",
+      "outcome": "correct",
+      "timeMs": 100,
+      "options": {
+        "type": "short-answer",
+        "hintUsed": true
+      },
+      "expected": "good",
+      "note": "hint blocks easy"
+    },
+    {
+      "id": "GFO-07",
+      "outcome": "correct",
+      "timeMs": 100,
+      "options": {
+        "type": "short-answer"
+      },
+      "expected": "easy"
+    },
+    {
+      "id": "GFO-08",
+      "outcome": "correct",
+      "timeMs": null,
+      "options": {},
+      "expected": "good"
+    }
+  ],
+  "xpForAnswer": [
+    {
+      "id": "XP-easy-combo0",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "easy"
+      },
+      "combo": 0,
+      "expected": 10
+    },
+    {
+      "id": "XP-easy-combo2",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "easy"
+      },
+      "combo": 2,
+      "expected": 10
+    },
+    {
+      "id": "XP-easy-combo3",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "easy"
+      },
+      "combo": 3,
+      "expected": 15
+    },
+    {
+      "id": "XP-easy-combo4",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "easy"
+      },
+      "combo": 4,
+      "expected": 15
+    },
+    {
+      "id": "XP-easy-combo5",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "easy"
+      },
+      "combo": 5,
+      "expected": 20
+    },
+    {
+      "id": "XP-easy-combo9",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "easy"
+      },
+      "combo": 9,
+      "expected": 20
+    },
+    {
+      "id": "XP-easy-combo10",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "easy"
+      },
+      "combo": 10,
+      "expected": 25
+    },
+    {
+      "id": "XP-easy-combo14",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "easy"
+      },
+      "combo": 14,
+      "expected": 25
+    },
+    {
+      "id": "XP-easy-combo15",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "easy"
+      },
+      "combo": 15,
+      "expected": 30
+    },
+    {
+      "id": "XP-easy-combo30",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "easy"
+      },
+      "combo": 30,
+      "expected": 30
+    },
+    {
+      "id": "XP-medium-combo0",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "medium"
+      },
+      "combo": 0,
+      "expected": 12
+    },
+    {
+      "id": "XP-medium-combo2",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "medium"
+      },
+      "combo": 2,
+      "expected": 12
+    },
+    {
+      "id": "XP-medium-combo3",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "medium"
+      },
+      "combo": 3,
+      "expected": 18
+    },
+    {
+      "id": "XP-medium-combo4",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "medium"
+      },
+      "combo": 4,
+      "expected": 18
+    },
+    {
+      "id": "XP-medium-combo5",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "medium"
+      },
+      "combo": 5,
+      "expected": 24
+    },
+    {
+      "id": "XP-medium-combo9",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "medium"
+      },
+      "combo": 9,
+      "expected": 24
+    },
+    {
+      "id": "XP-medium-combo10",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "medium"
+      },
+      "combo": 10,
+      "expected": 30
+    },
+    {
+      "id": "XP-medium-combo14",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "medium"
+      },
+      "combo": 14,
+      "expected": 30
+    },
+    {
+      "id": "XP-medium-combo15",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "medium"
+      },
+      "combo": 15,
+      "expected": 36
+    },
+    {
+      "id": "XP-medium-combo30",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "medium"
+      },
+      "combo": 30,
+      "expected": 36
+    },
+    {
+      "id": "XP-hard-combo0",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "hard"
+      },
+      "combo": 0,
+      "expected": 14
+    },
+    {
+      "id": "XP-hard-combo2",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "hard"
+      },
+      "combo": 2,
+      "expected": 14
+    },
+    {
+      "id": "XP-hard-combo3",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "hard"
+      },
+      "combo": 3,
+      "expected": 21
+    },
+    {
+      "id": "XP-hard-combo4",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "hard"
+      },
+      "combo": 4,
+      "expected": 21
+    },
+    {
+      "id": "XP-hard-combo5",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "hard"
+      },
+      "combo": 5,
+      "expected": 28
+    },
+    {
+      "id": "XP-hard-combo9",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "hard"
+      },
+      "combo": 9,
+      "expected": 28
+    },
+    {
+      "id": "XP-hard-combo10",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "hard"
+      },
+      "combo": 10,
+      "expected": 35
+    },
+    {
+      "id": "XP-hard-combo14",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "hard"
+      },
+      "combo": 14,
+      "expected": 35
+    },
+    {
+      "id": "XP-hard-combo15",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "hard"
+      },
+      "combo": 15,
+      "expected": 42
+    },
+    {
+      "id": "XP-hard-combo30",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "hard"
+      },
+      "combo": 30,
+      "expected": 42
+    },
+    {
+      "id": "XP-wrong",
+      "record": {
+        "correct": false,
+        "skipped": false,
+        "difficulty": "hard"
+      },
+      "combo": 15,
+      "expected": 0
+    },
+    {
+      "id": "XP-skipped",
+      "record": {
+        "correct": true,
+        "skipped": true,
+        "difficulty": "hard"
+      },
+      "combo": 15,
+      "expected": 0
+    }
+  ],
+  "xpForReviewGrade": [
+    {
+      "id": "XP-review-again-easy",
+      "grade": "again",
+      "record": {
+        "correct": false,
+        "skipped": false,
+        "difficulty": "easy"
+      },
+      "expected": 0
+    },
+    {
+      "id": "XP-review-again-hard",
+      "grade": "again",
+      "record": {
+        "correct": false,
+        "skipped": false,
+        "difficulty": "hard"
+      },
+      "expected": 0
+    },
+    {
+      "id": "XP-review-hard-easy",
+      "grade": "hard",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "easy"
+      },
+      "expected": 5
+    },
+    {
+      "id": "XP-review-hard-hard",
+      "grade": "hard",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "hard"
+      },
+      "expected": 7
+    },
+    {
+      "id": "XP-review-good-easy",
+      "grade": "good",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "easy"
+      },
+      "expected": 10
+    },
+    {
+      "id": "XP-review-good-hard",
+      "grade": "good",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "hard"
+      },
+      "expected": 14
+    },
+    {
+      "id": "XP-review-easy-easy",
+      "grade": "easy",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "easy"
+      },
+      "expected": 12
+    },
+    {
+      "id": "XP-review-easy-hard",
+      "grade": "easy",
+      "record": {
+        "correct": true,
+        "skipped": false,
+        "difficulty": "hard"
+      },
+      "expected": 16
+    }
+  ],
+  "levelFromXp": [
+    {
+      "id": "LEVEL-0",
+      "xp": 0,
+      "expected": {
+        "level": 1,
+        "intoLevel": 0,
+        "needed": 100,
+        "pct": 0.0
+      }
+    },
+    {
+      "id": "LEVEL-99",
+      "xp": 99,
+      "expected": {
+        "level": 1,
+        "intoLevel": 99,
+        "needed": 100,
+        "pct": 99.0
+      }
+    },
+    {
+      "id": "LEVEL-100",
+      "xp": 100,
+      "expected": {
+        "level": 2,
+        "intoLevel": 0,
+        "needed": 255,
+        "pct": 0.0
+      }
+    },
+    {
+      "id": "LEVEL-101",
+      "xp": 101,
+      "expected": {
+        "level": 2,
+        "intoLevel": 1,
+        "needed": 255,
+        "pct": 0.39215686274509803
+      }
+    },
+    {
+      "id": "LEVEL-354",
+      "xp": 354,
+      "expected": {
+        "level": 2,
+        "intoLevel": 254,
+        "needed": 255,
+        "pct": 99.6078431372549
+      }
+    },
+    {
+      "id": "LEVEL-355",
+      "xp": 355,
+      "expected": {
+        "level": 3,
+        "intoLevel": 0,
+        "needed": 441,
+        "pct": 0.0
+      }
+    },
+    {
+      "id": "LEVEL-356",
+      "xp": 356,
+      "expected": {
+        "level": 3,
+        "intoLevel": 1,
+        "needed": 441,
+        "pct": 0.22675736961451248
+      }
+    },
+    {
+      "id": "LEVEL-1000",
+      "xp": 1000,
+      "expected": {
+        "level": 4,
+        "intoLevel": 204,
+        "needed": 650,
+        "pct": 31.384615384615383
+      }
+    }
+  ],
+  "streak": [
+    {
+      "id": "STREAK-same-day",
+      "lastStudyDay": "2026-12-19",
+      "today": "2026-12-19",
+      "streakBefore": 3,
+      "expectedStreak": 3,
+      "status": "CODE-READ-UNVERIFIED-EXECUTION"
+    },
+    {
+      "id": "STREAK-yesterday",
+      "lastStudyDay": "2026-12-18",
+      "today": "2026-12-19",
+      "streakBefore": 3,
+      "expectedStreak": 4,
+      "status": "CODE-READ-UNVERIFIED-EXECUTION"
+    },
+    {
+      "id": "STREAK-gap",
+      "lastStudyDay": "2026-12-17",
+      "today": "2026-12-19",
+      "streakBefore": 3,
+      "expectedStreak": 1,
+      "status": "CODE-READ-UNVERIFIED-EXECUTION"
+    },
+    {
+      "id": "STREAK-first-ever",
+      "lastStudyDay": null,
+      "today": "2026-12-19",
+      "streakBefore": 0,
+      "expectedStreak": 1,
+      "status": "CODE-READ-UNVERIFIED-EXECUTION"
+    },
+    {
+      "id": "STREAK-future-last-day",
+      "lastStudyDay": "2026-12-20",
+      "today": "2026-12-19",
+      "streakBefore": 3,
+      "expectedStreak": 1,
+      "status": "CODE-READ-UNVERIFIED-EXECUTION",
+      "note": "clock rollback resets to 1 by formula"
+    }
+  ],
+  "seededShuffleAndroidProposed": [
+    {
+      "id": "SHUFFLE-seed0-n2",
+      "items": [
+        "item-0",
+        "item-1"
+      ],
+      "seed": 0,
+      "expected": [
+        "item-1",
+        "item-0"
+      ],
+      "status": "ANDROID-PROPOSED mulberry32+Fisher-Yates; web shuffleArray is unseeded Math.random"
+    },
+    {
+      "id": "SHUFFLE-seed0-n4",
+      "items": [
+        "item-0",
+        "item-1",
+        "item-2",
+        "item-3"
+      ],
+      "seed": 0,
+      "expected": [
+        "item-3",
+        "item-2",
+        "item-0",
+        "item-1"
+      ],
+      "status": "ANDROID-PROPOSED mulberry32+Fisher-Yates; web shuffleArray is unseeded Math.random"
+    },
+    {
+      "id": "SHUFFLE-seed0-n9",
+      "items": [
+        "item-0",
+        "item-1",
+        "item-2",
+        "item-3",
+        "item-4",
+        "item-5",
+        "item-6",
+        "item-7",
+        "item-8"
+      ],
+      "seed": 0,
+      "expected": [
+        "item-5",
+        "item-3",
+        "item-6",
+        "item-4",
+        "item-8",
+        "item-7",
+        "item-1",
+        "item-0",
+        "item-2"
+      ],
+      "status": "ANDROID-PROPOSED mulberry32+Fisher-Yates; web shuffleArray is unseeded Math.random"
+    },
+    {
+      "id": "SHUFFLE-seed1-n2",
+      "items": [
+        "item-0",
+        "item-1"
+      ],
+      "seed": 1,
+      "expected": [
+        "item-0",
+        "item-1"
+      ],
+      "status": "ANDROID-PROPOSED mulberry32+Fisher-Yates; web shuffleArray is unseeded Math.random"
+    },
+    {
+      "id": "SHUFFLE-seed1-n4",
+      "items": [
+        "item-0",
+        "item-1",
+        "item-2",
+        "item-3"
+      ],
+      "seed": 1,
+      "expected": [
+        "item-3",
+        "item-1",
+        "item-0",
+        "item-2"
+      ],
+      "status": "ANDROID-PROPOSED mulberry32+Fisher-Yates; web shuffleArray is unseeded Math.random"
+    },
+    {
+      "id": "SHUFFLE-seed1-n9",
+      "items": [
+        "item-0",
+        "item-1",
+        "item-2",
+        "item-3",
+        "item-4",
+        "item-5",
+        "item-6",
+        "item-7",
+        "item-8"
+      ],
+      "seed": 1,
+      "expected": [
+        "item-7",
+        "item-2",
+        "item-6",
+        "item-1",
+        "item-4",
+        "item-8",
+        "item-3",
+        "item-0",
+        "item-5"
+      ],
+      "status": "ANDROID-PROPOSED mulberry32+Fisher-Yates; web shuffleArray is unseeded Math.random"
+    },
+    {
+      "id": "SHUFFLE-seed42-n2",
+      "items": [
+        "item-0",
+        "item-1"
+      ],
+      "seed": 42,
+      "expected": [
+        "item-0",
+        "item-1"
+      ],
+      "status": "ANDROID-PROPOSED mulberry32+Fisher-Yates; web shuffleArray is unseeded Math.random"
+    },
+    {
+      "id": "SHUFFLE-seed42-n4",
+      "items": [
+        "item-0",
+        "item-1",
+        "item-2",
+        "item-3"
+      ],
+      "seed": 42,
+      "expected": [
+        "item-0",
+        "item-3",
+        "item-1",
+        "item-2"
+      ],
+      "status": "ANDROID-PROPOSED mulberry32+Fisher-Yates; web shuffleArray is unseeded Math.random"
+    },
+    {
+      "id": "SHUFFLE-seed42-n9",
+      "items": [
+        "item-0",
+        "item-1",
+        "item-2",
+        "item-3",
+        "item-4",
+        "item-5",
+        "item-6",
+        "item-7",
+        "item-8"
+      ],
+      "seed": 42,
+      "expected": [
+        "item-7",
+        "item-1",
+        "item-6",
+        "item-2",
+        "item-0",
+        "item-4",
+        "item-8",
+        "item-3",
+        "item-5"
+      ],
+      "status": "ANDROID-PROPOSED mulberry32+Fisher-Yates; web shuffleArray is unseeded Math.random"
+    },
+    {
+      "id": "SHUFFLE-seed20261219-n2",
+      "items": [
+        "item-0",
+        "item-1"
+      ],
+      "seed": 20261219,
+      "expected": [
+        "item-0",
+        "item-1"
+      ],
+      "status": "ANDROID-PROPOSED mulberry32+Fisher-Yates; web shuffleArray is unseeded Math.random"
+    },
+    {
+      "id": "SHUFFLE-seed20261219-n4",
+      "items": [
+        "item-0",
+        "item-1",
+        "item-2",
+        "item-3"
+      ],
+      "seed": 20261219,
+      "expected": [
+        "item-1",
+        "item-3",
+        "item-0",
+        "item-2"
+      ],
+      "status": "ANDROID-PROPOSED mulberry32+Fisher-Yates; web shuffleArray is unseeded Math.random"
+    },
+    {
+      "id": "SHUFFLE-seed20261219-n9",
+      "items": [
+        "item-0",
+        "item-1",
+        "item-2",
+        "item-3",
+        "item-4",
+        "item-5",
+        "item-6",
+        "item-7",
+        "item-8"
+      ],
+      "seed": 20261219,
+      "expected": [
+        "item-3",
+        "item-7",
+        "item-0",
+        "item-8",
+        "item-5",
+        "item-4",
+        "item-2",
+        "item-1",
+        "item-6"
+      ],
+      "status": "ANDROID-PROPOSED mulberry32+Fisher-Yates; web shuffleArray is unseeded Math.random"
+    }
+  ],
+  "partialCreditProposed": [
+    {
+      "id": "PART-MS-subset",
+      "type": "multiple-select",
+      "given": [
+        "Pula",
+        "Asul"
+      ],
+      "correct": [
+        "Pula",
+        "Asul",
+        "Dilaw"
+      ],
+      "webCorrect": false,
+      "proposedScoreFraction": 0.666667,
+      "status": "PROPOSED-NEEDS-FRED-RULING"
+    },
+    {
+      "id": "PART-MS-superset",
+      "type": "multiple-select",
+      "given": [
+        "Pula",
+        "Asul",
+        "Dilaw",
+        "Berde"
+      ],
+      "correct": [
+        "Pula",
+        "Asul",
+        "Dilaw"
+      ],
+      "webCorrect": false,
+      "proposedScoreFraction": 0.666667,
+      "status": "PROPOSED-NEEDS-FRED-RULING",
+      "note": "proposed formula max(0,(hits-extras)/totalCorrect)"
+    },
+    {
+      "id": "PART-MS-empty",
+      "type": "multiple-select",
+      "given": [],
+      "correct": [
+        "Pula"
+      ],
+      "webCorrect": false,
+      "proposedScoreFraction": 0,
+      "status": "PROPOSED-NEEDS-FRED-RULING"
+    },
+    {
+      "id": "PART-ORD-adjacent-swap",
+      "type": "ordering",
+      "given": [
+        "tubig",
+        "yelo",
+        "singaw"
+      ],
+      "correct": [
+        "yelo",
+        "tubig",
+        "singaw"
+      ],
+      "webCorrect": false,
+      "proposedScoreFraction": 0.666667,
+      "status": "PROPOSED-NEEDS-FRED-RULING",
+      "note": "proposed pairwise concordance: 2 of 3 pairs in correct relative order"
+    },
+    {
+      "id": "PART-ORD-reversed",
+      "type": "ordering",
+      "given": [
+        "singaw",
+        "tubig",
+        "yelo"
+      ],
+      "correct": [
+        "yelo",
+        "tubig",
+        "singaw"
+      ],
+      "webCorrect": false,
+      "proposedScoreFraction": 0,
+      "status": "PROPOSED-NEEDS-FRED-RULING"
+    },
+    {
+      "id": "PART-MATCH-2of3",
+      "type": "matching",
+      "givenPairs": 2,
+      "totalPairs": 3,
+      "webCorrect": false,
+      "proposedScoreFraction": 0.666667,
+      "status": "PROPOSED-NEEDS-FRED-RULING"
+    },
+    {
+      "id": "PART-WB-1of2",
+      "type": "word-bank",
+      "given": [
+        "Maynila",
+        "Cebu"
+      ],
+      "correct": [
+        "Maynila",
+        "Pilipinas"
+      ],
+      "webCorrect": false,
+      "proposedScoreFraction": 0.5,
+      "status": "PROPOSED-NEEDS-FRED-RULING"
+    },
+    {
+      "id": "PART-FILL-similarity",
+      "type": "fill-blank",
+      "note": "web already binary via similarity>=0.8; no scoreFraction in web",
+      "webCorrect": null,
+      "proposedScoreFraction": null,
+      "status": "PROPOSED-NEEDS-FRED-RULING"
+    }
+  ]
+}
