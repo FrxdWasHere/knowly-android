@@ -172,7 +172,7 @@ def at_tab_root(nodes=None):
     return find(nodes, "Home") is not None and find(nodes, "More") is not None
 
 
-def leave_until(needle=None, tab_root=False, attempts=6, exact=False):
+def leave_until(needle=None, tab_root=False, attempts=6, exact=False, also=None):
     """Leave a destination: prefer the in-app Back bar (some roots
     swallow system back), else keyevent, until the target shows.
     A focused search field eats the first back, so retry."""
@@ -182,7 +182,10 @@ def leave_until(needle=None, tab_root=False, attempts=6, exact=False):
             return True
         if needle and (find(nodes, needle) if exact
                        else find_containing(nodes, needle)) is not None:
-            return True
+            # Editor app bars repeat the hub entry title; require a
+            # second hub-only label before believing we are back.
+            if also is None or find(nodes, also) is not None:
+                return True
         if find(nodes, "Back") is not None:
             tap_label("Back", attempts=1)
         else:
@@ -191,6 +194,8 @@ def leave_until(needle=None, tab_root=False, attempts=6, exact=False):
     if tab_root:
         return at_tab_root(nodes)
     if needle is None:
+        return False
+    if also is not None and find(nodes, also) is None:
         return False
     return (find(nodes, needle) if exact
             else find_containing(nodes, needle)) is not None
@@ -311,6 +316,9 @@ def fail(message):
 def visit(entry, needle, shot, backs=1, containing=False):
     tapped = tap_containing(entry) if containing else tap_label(entry)
     if not tapped:
+        go_more()
+        tapped = tap_containing(entry) if containing else tap_label(entry)
+    if not tapped:
         fail(f"entry '{entry}' not found/tappable")
         return False
     if wait_for(needle) is None:
@@ -378,14 +386,16 @@ def main():
                 record_screen(f"create-{entry.lower().replace(' ', '-')}")
                 if entry == "Prompt Forge":
                     screenshot("create-forge-light")
-                leave_until("New deck", exact=True)
+                leave_until("New deck", exact=True, also="New module", attempts=8)
             else:
                 fail(f"create entry '{entry}' not tappable")
         go_library()
     else:
         fail("create entry not tappable")
 
-    # Study Systems: hub + every surface card.
+    # Study Systems: hub + every surface card. Entry is on Review.
+    tap_label("Review", attempts=3)
+    time.sleep(1)
     if tap_label("Study systems"):
         wait_for("Exam sitting")
         record_screen("study-systems")
@@ -401,7 +411,7 @@ def main():
                 if surface in ("Stats", "Question bank"):
                     screenshot(
                         f"study-{surface.lower().replace(' ', '-')}-light")
-                leave_until("Exam sitting", exact=True)
+                leave_until("Exam sitting", exact=True, also="Cram", attempts=8)
             else:
                 fail(f"study surface '{surface}' not tappable")
         go_home()
