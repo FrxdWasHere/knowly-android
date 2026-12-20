@@ -276,7 +276,7 @@ class DraftMappingTest {
                 BlockDraft(type = "checkpoint", questionId = "q-check-1"),
                 BlockDraft(
                     type = "vocabulary",
-                    contentJson = structuredBlockTemplate("vocabulary"),
+                    content = defaultBlockContent("vocabulary"),
                 ),
             ),
             questions = listOf(question),

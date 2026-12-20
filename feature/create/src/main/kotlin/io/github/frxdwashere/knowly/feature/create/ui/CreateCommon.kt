@@ -435,6 +435,28 @@ internal fun issueMessage(issue: DraftIssue): String {
             stringResource(R.string.cr_issue_content_json)
         DraftIssueCode.CONTENT_MISSING ->
             stringResource(R.string.cr_issue_content_missing)
+        DraftIssueCode.CONTENT_FIELD_BLANK ->
+            stringResource(R.string.cr_issue_content_field_blank, detail)
+        DraftIssueCode.CONTENT_TOO_FEW ->
+            stringResource(R.string.cr_issue_content_too_few, detail)
+        DraftIssueCode.CONTENT_TOO_MANY ->
+            stringResource(R.string.cr_issue_content_too_many, detail)
+        DraftIssueCode.CONTENT_DUPLICATE ->
+            stringResource(R.string.cr_issue_content_duplicate, detail)
+        DraftIssueCode.CONTENT_VALUE_INVALID ->
+            stringResource(R.string.cr_issue_content_value_invalid, detail)
+        DraftIssueCode.CONTENT_ANSWER_NOT_IN_OPTIONS ->
+            stringResource(
+                R.string.cr_issue_content_answer_not_in_options, detail,
+            )
+        DraftIssueCode.CONTENT_NO_BEST ->
+            stringResource(R.string.cr_issue_content_no_best)
+        DraftIssueCode.CONTENT_BRANCH_MISSING ->
+            stringResource(R.string.cr_issue_content_branch_missing, detail)
+        DraftIssueCode.CONTENT_FORMULA_DELIMITERS ->
+            stringResource(R.string.cr_issue_content_formula_delimiters)
+        DraftIssueCode.CONTENT_DUPLICATE_WORD ->
+            stringResource(R.string.cr_issue_content_duplicate_word, detail)
         DraftIssueCode.UNKNOWN_BLOCK_TYPE ->
             stringResource(R.string.cr_issue_unknown_block_type, detail)
         DraftIssueCode.NO_BLOCKS -> stringResource(R.string.cr_issue_no_blocks)

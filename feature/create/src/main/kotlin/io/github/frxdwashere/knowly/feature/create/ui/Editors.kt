@@ -45,7 +45,12 @@ import io.github.frxdwashere.knowly.feature.create.SaveResult
 import io.github.frxdwashere.knowly.feature.create.SourceDraft
 import io.github.frxdwashere.knowly.feature.create.errors
 import io.github.frxdwashere.knowly.feature.create.newLocalId
-import io.github.frxdwashere.knowly.feature.create.structuredBlockTemplate
+import io.github.frxdwashere.knowly.feature.create.BlockContentDraft
+import io.github.frxdwashere.knowly.feature.create.defaultBlockContent
+import io.github.frxdwashere.knowly.feature.create.effectiveContent
+import io.github.frxdwashere.knowly.feature.create.isSavedSuccess
+import io.github.frxdwashere.knowly.feature.create.seededFor
+import io.github.frxdwashere.knowly.feature.create.withContent
 import io.github.frxdwashere.knowly.feature.create.toEnvelope
 import io.github.frxdwashere.knowly.feature.create.validateCheatSheet
 import io.github.frxdwashere.knowly.feature.create.validateCourse
@@ -132,6 +137,7 @@ private fun rememberSaveState(): Triple<
 
 private fun SaveResult.errorText(): String? = when (this) {
     is SaveResult.Saved -> null
+    is SaveResult.UpdatedDeck -> null
     is SaveResult.InvalidDraft -> null // shown via IssueList
     is SaveResult.InvalidImport -> errors.joinToString("\n") {
         "${it.path}: ${it.message}"
@@ -193,31 +199,24 @@ internal fun DeckEditor(
                 )
                 SwitchRow(
                     label = stringResource(R.string.cr_is_stem),
-                    checked = draft.isSTEM,
+                    checked = draft.isSTEM == true,
                     onCheckedChange = { draft = draft.copy(isSTEM = it) },
                 )
                 SwitchRow(
                     label = stringResource(R.string.cr_needs_equations),
-                    checked = draft.needsEquations,
+                    checked = draft.needsEquations == true,
                     onCheckedChange = { draft = draft.copy(needsEquations = it) },
                 )
                 SwitchRow(
                     label = stringResource(R.string.cr_needs_graphs),
-                    checked = draft.needsGraphs,
+                    checked = draft.needsGraphs == true,
                     onCheckedChange = { draft = draft.copy(needsGraphs = it) },
                 )
-                if (draft.hasUncarriedFields) {
+                if (draft.existingDeckId != null && draft.hasPreservedFields) {
                     StatusMessage(
-                        title = stringResource(R.string.cr_deck_uncarried_title),
-                        body = stringResource(R.string.cr_deck_uncarried_body),
-                        status = KnowlyStatus.Warning,
-                    )
-                }
-                if (draft.learningPathJson != null) {
-                    Text(
-                        text = stringResource(R.string.cr_deck_learning_path_kept),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = LocalKnowlyPalette.current.mutedForeground,
+                        title = stringResource(R.string.cr_deck_preserved_title),
+                        body = stringResource(R.string.cr_deck_preserved_body),
+                        status = KnowlyStatus.Info,
                     )
                 }
             }
@@ -256,7 +255,7 @@ internal fun DeckEditor(
                             SaveResult.Failed(listOf(it.message ?: "Save failed"))
                         }
                         busy.value = false
-                        if (result is SaveResult.Saved) {
+                        if (result.isSavedSuccess) {
                             session.draftStore.delete(session.draftId)
                             saved.value = true
                             session.onSaved()
@@ -298,17 +297,29 @@ internal fun BlockEditor(
                 options = ALL_BLOCK_TYPES.map { it to blockTypeLabel(it) },
                 selected = draft.type,
                 onSelect = { type ->
+                    // Switching to a structured type seeds its native
+                    // form from the validated template, unless the
+                    // block already carries that type's content (typed
+                    // fields survive a round-trip through core types;
+                    // each form edits only its own fields). Legacy
+                    // JSON payloads are parsed into the form, never
+                    // shown as JSON.
+                    val seeded = when {
+                        type !in STRUCTURED_BLOCK_TYPES -> draft
+                        draft.type == type -> draft
+                        else -> draft.copy(
+                            content = (draft.content
+                                ?: draft.effectiveContent()
+                                ?: BlockContentDraft()).seededFor(type),
+                        )
+                    }
                     onChange(
-                        draft.copy(
+                        seeded.copy(
                             type = type,
-                            contentJson = when {
-                                type in STRUCTURED_BLOCK_TYPES &&
-                                    draft.contentJson.isBlank() ->
-                                    structuredBlockTemplate(type)
-                                type in STRUCTURED_BLOCK_TYPES &&
-                                    draft.type !in STRUCTURED_BLOCK_TYPES ->
-                                    structuredBlockTemplate(type)
-                                else -> draft.contentJson
+                            contentJson = if (type in STRUCTURED_BLOCK_TYPES) {
+                                ""
+                            } else {
+                                seeded.contentJson
                             },
                             tone = if (type == "callout" && draft.tone.isBlank()) {
                                 "info"
@@ -364,6 +375,11 @@ internal fun BlockEditor(
                 }
                 "image" -> {
                     Field(
+                        value = draft.title,
+                        onValueChange = { onChange(draft.copy(title = it)) },
+                        label = stringResource(R.string.cr_block_title_optional),
+                    )
+                    Field(
                         value = draft.url,
                         onValueChange = { onChange(draft.copy(url = it)) },
                         label = stringResource(R.string.cr_image_url),
@@ -415,6 +431,11 @@ internal fun BlockEditor(
                 )
                 "activity" -> {
                     Field(
+                        value = draft.title,
+                        onValueChange = { onChange(draft.copy(title = it)) },
+                        label = stringResource(R.string.cr_block_title_optional),
+                    )
+                    Field(
                         value = draft.deckId,
                         onValueChange = { onChange(draft.copy(deckId = it)) },
                         label = stringResource(R.string.cr_activity_deck_id),
@@ -430,32 +451,27 @@ internal fun BlockEditor(
                         minLines = 2,
                     )
                 }
-                else -> {
-                    // Structured payloads: JSON editor seeded with a
-                    // valid template; strict validation is the judge.
+                in STRUCTURED_BLOCK_TYPES -> {
+                    // Bespoke native form per structured type; the
+                    // validated template only seeds/resets the form.
                     Field(
                         value = draft.title,
                         onValueChange = { onChange(draft.copy(title = it)) },
                         label = stringResource(R.string.cr_block_title_optional),
                     )
-                    Field(
-                        value = draft.contentJson,
-                        onValueChange = { onChange(draft.copy(contentJson = it)) },
-                        label = stringResource(R.string.cr_block_content_json),
-                        supportingText = stringResource(
-                            R.string.cr_block_content_json_supporting,
-                        ),
-                        singleLine = false,
-                        minLines = 6,
+                    StructuredBlockForm(
+                        type = draft.type,
+                        content = draft.effectiveContent()
+                            ?: defaultBlockContent(draft.type)
+                            ?: BlockContentDraft(),
+                        onChange = { onChange(draft.withContent(it)) },
                     )
                     KnowlyButton(
                         text = stringResource(R.string.cr_reset_template),
                         onClick = {
-                            onChange(
-                                draft.copy(
-                                    contentJson = structuredBlockTemplate(draft.type),
-                                ),
-                            )
+                            defaultBlockContent(draft.type)?.let { seed ->
+                                onChange(draft.withContent(seed))
+                            }
                         },
                         variant = KnowlyButtonVariant.Ghost,
                         size = KnowlyControlSize.Small,
@@ -479,6 +495,27 @@ internal fun BlockEditor(
                             ),
                         )
                     }
+                }
+                else -> {
+                    // Unknown/future type: payload is preserved
+                    // verbatim; there is no JSON editor to corrupt it.
+                    StatusMessage(
+                        title = stringResource(R.string.cr_block_unknown_title),
+                        body = stringResource(R.string.cr_block_unknown_body),
+                        status = KnowlyStatus.Warning,
+                    )
+                    Field(
+                        value = draft.title,
+                        onValueChange = { onChange(draft.copy(title = it)) },
+                        label = stringResource(R.string.cr_block_title_optional),
+                    )
+                    Field(
+                        value = draft.markdown,
+                        onValueChange = { onChange(draft.copy(markdown = it)) },
+                        label = stringResource(R.string.cr_block_markdown_optional),
+                        singleLine = false,
+                        minLines = 2,
+                    )
                 }
             }
         }
@@ -672,7 +709,7 @@ internal fun ModuleEditor(
                             SaveResult.Failed(listOf(it.message ?: "Save failed"))
                         }
                         busy.value = false
-                        if (result is SaveResult.Saved) {
+                        if (result.isSavedSuccess) {
                             session.draftStore.delete(session.draftId)
                             saved.value = true
                             draft = draft.copy(isExisting = true)
@@ -924,7 +961,7 @@ internal fun CourseEditor(
                             SaveResult.Failed(listOf(it.message ?: "Save failed"))
                         }
                         busy.value = false
-                        if (result is SaveResult.Saved) {
+                        if (result.isSavedSuccess) {
                             session.draftStore.delete(session.draftId)
                             saved.value = true
                             draft = draft.copy(isExisting = true)
@@ -1360,7 +1397,7 @@ internal fun CheatSheetEditor(
                             SaveResult.Failed(listOf(it.message ?: "Save failed"))
                         }
                         busy.value = false
-                        if (result is SaveResult.Saved) {
+                        if (result.isSavedSuccess) {
                             session.draftStore.delete(session.draftId)
                             saved.value = true
                             draft = draft.copy(isExisting = true)

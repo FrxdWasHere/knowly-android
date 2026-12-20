@@ -6,8 +6,15 @@ import io.github.frxdwashere.knowly.core.model.ContentBlock
 import io.github.frxdwashere.knowly.core.model.ContentBlockData
 import io.github.frxdwashere.knowly.core.model.Course
 import io.github.frxdwashere.knowly.core.model.Deck
+import io.github.frxdwashere.knowly.core.model.Difficulty
+import io.github.frxdwashere.knowly.core.model.MatchPair
 import io.github.frxdwashere.knowly.core.model.Question
+import io.github.frxdwashere.knowly.core.model.QuestionId
+import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.core.model.StudyModule
+import io.github.frxdwashere.knowly.core.model.TutorNotes
+import io.github.frxdwashere.knowly.core.model.WhyWrong
+import io.github.frxdwashere.knowly.data.library.DeckContentUpdate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -20,12 +27,20 @@ import kotlinx.serialization.json.put
 /**
  * Draft <-> stored-model / authored-JSON mapping.
  *
- * Saving an editor draft goes through the repository's real import
- * pipeline (preview + confirm), so the authored JSON built here must
- * satisfy the strict contract's shape rules: no JSON nulls anywhere
- * (blank optional fields are omitted, never emitted as null/""), no
- * cross-type fields, tutor.whyCorrect only on multiple-choice /
- * multiple-select / true-false, highlightedText as a list.
+ * New artifacts and module/course/cheat-sheet edits save through the
+ * repository's real import pipeline (preview + confirm), so the
+ * authored JSON built here must satisfy the strict contract's shape
+ * rules: no JSON nulls anywhere (blank optional fields are omitted,
+ * never emitted as null/""), no cross-type fields, tutor.whyCorrect
+ * only on multiple-choice / multiple-select / true-false,
+ * highlightedText as a list. Deck edits save through the repository
+ * `updateDeck` API ([DeckDraft.toDeckContentUpdate]), which preserves
+ * colour/labels/linked modules/favourite/learning path/study state
+ * the authored format cannot carry.
+ *
+ * Structured blocks map through the typed [BlockContentDraft] form
+ * model; [structuredBlockTemplate] is only the validated seed for a
+ * new block (and the import fallback shape), never an editing surface.
  */
 
 private val prettyJson = Json { prettyPrint = true }
@@ -59,25 +74,21 @@ fun Question.toDraft(): QuestionDraft = QuestionDraft(
     tutorWhyWrong = tutor?.whyWrong.orEmpty().map { WhyWrongDraft(it.option, it.why) },
 )
 
-fun Deck.toDraft(
-    learningPathJson: String? = null,
-    lengthPreset: String? = null,
-): DeckDraft = DeckDraft(
+fun Deck.toDraft(): DeckDraft = DeckDraft(
     existingDeckId = id.value,
     title = title,
     subject = subject,
     description = description ?: "",
     tags = tags,
-    isSTEM = isSTEM ?: false,
-    needsEquations = needsEquations ?: false,
-    needsGraphs = needsGraphs ?: false,
+    isSTEM = isSTEM,
+    needsEquations = needsEquations,
+    needsGraphs = needsGraphs,
     questions = questions.map { it.toDraft() }.ifEmpty { listOf(QuestionDraft()) },
-    learningPathJson = learningPathJson,
-    lengthPreset = lengthPreset,
-    // Colour / labels / linked modules have no authored-deck field;
-    // the editor discloses that an edit-save cannot carry them.
-    hasUncarriedFields = color.isNotBlank() || labelIds.isNotEmpty() ||
-        linkedModuleIds.isNotEmpty(),
+    // Disclosure only: updateDeck preserves the stored values.
+    color = color,
+    labelIds = labelIds,
+    linkedModuleIds = linkedModuleIds,
+    favorite = favorite,
 )
 
 fun ContentBlock.toDraft(): BlockDraft = BlockDraft(
@@ -92,7 +103,9 @@ fun ContentBlock.toDraft(): BlockDraft = BlockDraft(
     caption = caption ?: "",
     questionId = questionId?.value ?: "",
     deckId = deckId?.value ?: "",
-    contentJson = data?.let { contentDataToJson(it).toPrettyJson() } ?: "",
+    content = data?.toContentDraft(),
+    // Unknown/future payloads have no form yet: preserve verbatim.
+    contentJson = (data as? ContentBlockData.Unknown)?.rawJson ?: "",
 )
 
 fun StudyModule.toDraft(): ModuleDraft = ModuleDraft(
@@ -534,23 +547,104 @@ fun QuestionDraft.toAuthoredJson(): JsonObject {
 val WHY_CORRECT_TYPES: Set<String> =
     setOf("multiple-choice", "multiple-select", "true-false")
 
+/**
+ * Draft question -> stored model question for `updateDeck`.
+ * Structured fields are authoritative and only the fields belonging
+ * to the type are carried (the draft keeps stale cross-type values
+ * when the author switches type; they must not leak). Tutor
+ * whyCorrect/whyWrong only belong on MC/MS/TF. The flat [Question.answer]
+ * is re-derived from the structured fields by the model.
+ */
+fun QuestionDraft.toModel(): Question {
+    val questionType = QuestionType.fromWireName(type)
+        ?: QuestionType.FLASHCARD
+    val tutor = TutorNotes(
+        simple = tutorSimple.takeIf { it.isNotBlank() },
+        whyCorrect = tutorWhyCorrect.takeIf {
+            it.isNotBlank() && type in WHY_CORRECT_TYPES
+        },
+        mnemonic = tutorMnemonic.takeIf { it.isNotBlank() },
+        example = tutorExample.takeIf { it.isNotBlank() },
+        whyWrong = if (type in WHY_CORRECT_TYPES) {
+            tutorWhyWrong
+                .filter { it.option.isNotBlank() && it.why.isNotBlank() }
+                .map { WhyWrong(it.option, it.why) }
+        } else {
+            emptyList()
+        },
+    ).takeIf {
+        it.simple != null || it.whyCorrect != null ||
+            it.mnemonic != null || it.example != null ||
+            it.whyWrong.isNotEmpty()
+    }
+    val model = Question(
+        id = QuestionId(id),
+        type = questionType,
+        question = question,
+        answer = if (type == "true-false") {
+            answer.trim().lowercase()
+        } else {
+            answer
+        },
+        difficulty = Difficulty.fromWireName(difficulty) ?: Difficulty.MEDIUM,
+        options = when (type) {
+            "multiple-choice", "multiple-select" -> options
+            "true-false" -> listOf("true", "false")
+            else -> emptyList()
+        },
+        correctOptions = if (type == "multiple-select") {
+            correctOptions
+        } else {
+            emptyList()
+        },
+        items = if (type == "ordering") items else emptyList(),
+        pairs = if (type == "matching") {
+            pairs.map { MatchPair(it.left, it.right) }
+        } else {
+            emptyList()
+        },
+        blanks = if (type == "word-bank") blanks else emptyList(),
+        wordBank = if (type == "word-bank") wordBank else emptyList(),
+        explanation = explanation.takeIf { it.isNotBlank() },
+        incorrectExplanation = incorrectExplanation.takeIf { it.isNotBlank() },
+        concept = concept.takeIf { it.isNotBlank() },
+        hint = hint.takeIf { it.isNotBlank() },
+        tags = tags.map { it.trim() }.filter { it.isNotEmpty() },
+        tutor = tutor,
+    )
+    // Canonical flat answer for structured types, as on the wire.
+    return model.copy(answer = model.canonicalAnswer())
+}
+
+/**
+ * Deck edit -> repository update. Only editable content crosses;
+ * colour/labels/linked modules/favourite/learning path/study state
+ * are preserved by `updateDeck` from the stored deck.
+ */
+fun DeckDraft.toDeckContentUpdate(): DeckContentUpdate = DeckContentUpdate(
+    title = title,
+    subject = subject.ifBlank { "General" },
+    description = description.takeIf { it.isNotBlank() },
+    tags = tags.map { it.trim() }.filter { it.isNotEmpty() },
+    isSTEM = isSTEM,
+    needsEquations = needsEquations,
+    needsGraphs = needsGraphs,
+    questions = questions.map { it.toModel() },
+)
+
+/** Authored JSON for a NEW deck (edits use [toDeckContentUpdate]). */
 fun DeckDraft.toAuthoredJson(): String {
     val fields = LinkedHashMap<String, JsonElement>()
     fields["title"] = JsonPrimitive(title)
     fields.putText("subject", subject)
     fields.putText("description", description)
     fields.putList("tags", tags)
-    if (isSTEM) fields["isSTEM"] = JsonPrimitive(true)
-    if (needsEquations) fields["needsEquations"] = JsonPrimitive(true)
-    if (needsGraphs) fields["needsGraphs"] = JsonPrimitive(true)
+    if (isSTEM == true) fields["isSTEM"] = JsonPrimitive(true)
+    if (needsEquations == true) fields["needsEquations"] = JsonPrimitive(true)
+    if (needsGraphs == true) fields["needsGraphs"] = JsonPrimitive(true)
     fields["questions"] = buildJsonArray {
         questions.forEach { add(it.toAuthoredJson()) }
     }
-    learningPathJson?.takeIf { it.isNotBlank() }?.let { raw ->
-        runCatching { Json.parseToJsonElement(raw) }.getOrNull()
-            ?.let { fields["learningPath"] = it }
-    }
-    lengthPreset?.let { fields.putText("lengthPreset", it) }
     return JsonObject(fields).toPrettyJson()
 }
 
@@ -588,11 +682,19 @@ fun BlockDraft.toAuthoredJson(): JsonObject {
             fields.putText("title", title)
         }
         else -> {
-            // Structured types (and unknown future types, preserved).
-            val content = runCatching {
-                Json.parseToJsonElement(contentJson) as? JsonObject
-            }.getOrNull()
-            if (content != null) fields["content"] = content
+            // Structured types emit from the typed form model
+            // (legacy JSON payloads parse into it first). Unknown
+            // future types preserve their payload verbatim; import
+            // validation is the judge for those.
+            val structured = effectiveContent()
+            if (structured != null) {
+                fields["content"] = structured.toContentJson(type)
+            } else {
+                val preserved = runCatching {
+                    Json.parseToJsonElement(contentJson) as? JsonObject
+                }.getOrNull()
+                if (preserved != null) fields["content"] = preserved
+            }
             fields.putText("title", title)
             fields.putText("markdown", markdown)
             if (highlightedText.isNotEmpty() && markdown.isNotBlank()) {

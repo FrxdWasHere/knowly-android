@@ -5,31 +5,33 @@ import io.github.frxdwashere.knowly.core.model.CheatSheetId
 import io.github.frxdwashere.knowly.core.model.CourseId
 import io.github.frxdwashere.knowly.core.model.ModuleId
 import io.github.frxdwashere.knowly.data.library.AppProfile
+import io.github.frxdwashere.knowly.data.library.DeckUpdateResult
 import io.github.frxdwashere.knowly.data.library.ImportOutcome
 import io.github.frxdwashere.knowly.data.library.ImportPreview
 import io.github.frxdwashere.knowly.data.library.KnowlyRepository
 import io.github.frxdwashere.knowly.data.library.LibraryState
 import io.github.frxdwashere.knowly.data.library.StructuredLibraryState
 import kotlinx.coroutines.flow.first
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
 
 /**
  * The slice's write/read port.
  *
- * There is no repository create/update API yet, so saving is real
- * persistence through the import pipeline the repository already
- * owns: serialize the draft to authored JSON, `previewImport`
- * (parse + validate, writes nothing), then confirm. Deck edits use
- * `confirmImportReplacing` so the deck keeps its id and study state
- * is preserved by question id; module/course/cheat-sheet drafts
- * carry their id in the JSON so a re-save replaces the same row.
- * A save is only reported successful when the repository outcome
- * says so — never optimistically.
+ * Deck edits save through the repository `updateDeck` API, which
+ * preserves colour/labels/linked modules/favourite/learning path and
+ * all study state losslessly. New decks and module/course/cheat-sheet
+ * drafts save through the real import pipeline: serialize the draft
+ * to authored JSON, `previewImport` (parse + validate, writes
+ * nothing), then confirm; their drafts carry their id in the JSON so
+ * a re-save replaces the same row. A save is only reported
+ * successful when the repository outcome says so — never
+ * optimistically.
  */
 
 sealed interface SaveResult {
     data class Saved(val outcome: ImportOutcome) : SaveResult
+
+    /** Deck edit applied via `updateDeck` (preserved counts inside). */
+    data class UpdatedDeck(val result: DeckUpdateResult.Updated) : SaveResult
     /** Draft-level validation failed; nothing was sent to import. */
     data class InvalidDraft(val issues: List<DraftIssue>) : SaveResult
     /** Repository validation refused the authored JSON. */
@@ -37,6 +39,10 @@ sealed interface SaveResult {
     /** Confirm ran but did not apply (stale preview, demo, ...). */
     data class Failed(val problems: List<String>, val stale: Boolean = false) : SaveResult
 }
+
+/** True only when the repository confirmed the save applied. */
+val SaveResult.isSavedSuccess: Boolean
+    get() = this is SaveResult.Saved || this is SaveResult.UpdatedDeck
 
 interface CreateGateway {
     suspend fun library(profile: AppProfile): LibraryState
@@ -88,24 +94,7 @@ class RepositoryCreateGateway(
     override suspend fun loadDeckDraft(
         profile: AppProfile,
         deckId: String,
-    ): DeckDraft? {
-        val deck = repository.deck(profile, deckId) ?: return null
-        // Carry the learning path (and length preset) through the
-        // edit: they live in the deck payload, not the domain model,
-        // and the authored export is the read path that exposes them.
-        var learningPathJson: String? = null
-        var lengthPreset: String? = null
-        repository.exportDeck(profile, deckId)?.let { payload ->
-            val root = runCatching {
-                Json.parseToJsonElement(payload.jsonText) as? JsonObject
-            }.getOrNull()
-            learningPathJson = root?.get("learningPath")?.toString()
-            lengthPreset = (root?.get("lengthPreset") as?
-                kotlinx.serialization.json.JsonPrimitive)
-                ?.takeIf { it.isString }?.content
-        }
-        return deck.toDraft(learningPathJson, lengthPreset)
-    }
+    ): DeckDraft? = repository.deck(profile, deckId)?.toDraft()
 
     override suspend fun loadModuleDraft(
         profile: AppProfile,
@@ -131,13 +120,48 @@ class RepositoryCreateGateway(
     ): SaveResult {
         val issues = validateDeck(draft)
         if (issues.errors().isNotEmpty()) return SaveResult.InvalidDraft(issues)
-        return importAuthored(
-            profile = profile,
-            kind = ArtifactKind.DECK,
-            title = draft.title,
-            json = draft.toAuthoredJson(),
-            replaceDeckId = draft.existingDeckId,
-        )
+        val existingDeckId = draft.existingDeckId
+        if (existingDeckId == null) {
+            return importAuthored(
+                profile = profile,
+                kind = ArtifactKind.DECK,
+                title = draft.title,
+                json = draft.toAuthoredJson(),
+                replaceDeckId = null,
+            )
+        }
+        // Edit save: updateDeck preserves colour/labels/linked
+        // modules/favourite/learning path/notes/study state from the
+        // stored deck; the authored format could not carry them.
+        if (profile == AppProfile.DEMO) {
+            return SaveResult.Failed(
+                listOf(
+                    "The demo profile cannot save. " +
+                        "Exit demo to create your own content.",
+                ),
+            )
+        }
+        return when (
+            val result = repository.updateDeck(
+                profile, existingDeckId, draft.toDeckContentUpdate(),
+            )
+        ) {
+            is DeckUpdateResult.Updated -> SaveResult.UpdatedDeck(result)
+            is DeckUpdateResult.NotFound -> SaveResult.Failed(
+                listOf(
+                    "That deck is no longer in this profile; " +
+                        "it may have been removed or replaced by an import.",
+                ),
+            )
+            is DeckUpdateResult.DemoReadOnly -> SaveResult.Failed(
+                listOf(
+                    "The demo profile cannot save. " +
+                        "Exit demo to create your own content.",
+                ),
+            )
+            is DeckUpdateResult.Invalid -> SaveResult.Failed(result.problems)
+            is DeckUpdateResult.Failed -> SaveResult.Failed(result.problems)
+        }
     }
 
     override suspend fun saveModule(

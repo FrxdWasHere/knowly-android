@@ -14,12 +14,20 @@ import kotlinx.serialization.Serializable
  * editor instead of crashing it.
  *
  * Identity policy (matches the data layer's import identity):
- * - deck: [DeckDraft.existingDeckId] is null for a new deck; editing
- *   keeps the id and saves through `confirmImportReplacing`, which
- *   preserves study state by question id.
+ * - deck: [DeckDraft.existingDeckId] is null for a new deck (saved
+ *   through preview/confirm import); editing keeps the id and saves
+ *   through the repository `updateDeck` API, which preserves colour,
+ *   labels, linked modules, favourite, learning path and all study
+ *   state losslessly.
  * - module / course / cheat sheet: the id is minted when the draft is
  *   created and always emitted, so re-saving replaces the same row
  *   instead of minting a content-hash duplicate on every title edit.
+ *
+ * Structured blocks edit through the typed [BlockContentDraft] form
+ * model (one bespoke native form per block type). The validated JSON
+ * templates remain only as the seed for a new structured block and as
+ * the import fallback for unknown/future block types; no editor
+ * surface asks the author to write JSON.
  */
 
 enum class ArtifactKind { DECK, MODULE, COURSE, CHEAT_SHEET }
@@ -77,21 +85,151 @@ data class DeckDraft(
     val subject: String = "General",
     val description: String = "",
     val tags: List<String> = emptyList(),
-    val isSTEM: Boolean = false,
-    val needsEquations: Boolean = false,
-    val needsGraphs: Boolean = false,
+    /** Tri-state as stored; null = never set (switch shows off, a
+     * no-op edit-save keeps it null instead of rewriting it false). */
+    val isSTEM: Boolean? = null,
+    val needsEquations: Boolean? = null,
+    val needsGraphs: Boolean? = null,
     val questions: List<QuestionDraft> = listOf(QuestionDraft()),
-    /**
-     * Opaque authored `learningPath` JSON carried through an edit so
-     * saving a deck never silently drops its learning path (the editor
-     * does not edit it; a future learning-path editor owns that).
-     */
-    val learningPathJson: String? = null,
-    val lengthPreset: String? = null,
-    /** True when the loaded deck carries fields the authored format
-     * cannot round-trip (colour / labels / linked modules). The editor
-     * discloses this instead of pretending the save is lossless. */
-    val hasUncarriedFields: Boolean = false,
+    // Stored fields the editor does not edit. They are carried for
+    // disclosure only: `updateDeck` preserves the stored values
+    // regardless of what the draft says, so an edit-save is lossless
+    // even from a recovered draft that predates these fields.
+    val color: String = "",
+    val labelIds: List<String> = emptyList(),
+    val linkedModuleIds: List<String> = emptyList(),
+    val favorite: Boolean = false,
+) {
+    /** True when the loaded deck carries preserved stored fields. */
+    val hasPreservedFields: Boolean
+        get() = color.isNotBlank() || labelIds.isNotEmpty() ||
+            linkedModuleIds.isNotEmpty() || favorite
+}
+
+@Serializable
+data class TimelineEventDraft(
+    val date: String = "",
+    val label: String = "",
+    val detail: String = "",
+)
+
+@Serializable
+data class WorkedStepDraft(
+    val title: String = "",
+    val body: String = "",
+)
+
+@Serializable
+data class TableRowDraft(
+    val label: String = "",
+    /** One cell per table column, kept aligned by the form. */
+    val cells: List<String> = emptyList(),
+)
+
+@Serializable
+data class FlowStepDraft(
+    val label: String = "",
+    /** start | step | decision | end; blank = absent. */
+    val kind: String = "",
+    val detail: String = "",
+    /** Decision steps: what each branch means. */
+    val branch: String = "",
+)
+
+@Serializable
+data class ChartPointDraft(
+    val label: String = "",
+    /** Edited as text so decimals can be typed; validated numeric. */
+    val value: String = "",
+)
+
+/** Inline choice question inside chart / reading-passage blocks. */
+@Serializable
+data class ChoiceQuestionDraft(
+    val question: String = "",
+    val options: List<String> = listOf("", ""),
+    /** Must exactly match one of [options]. */
+    val answer: String = "",
+    val explanation: String = "",
+    /** Reading-passage only, edited as text; blank = absent. */
+    val lineStart: String = "",
+    val lineEnd: String = "",
+)
+
+@Serializable
+data class VocabEntryDraft(
+    val word: String = "",
+    val pronunciation: String = "",
+    val definition: String = "",
+    val example: String = "",
+)
+
+@Serializable
+data class FormulaVariableDraft(
+    val symbol: String = "",
+    val meaning: String = "",
+)
+
+@Serializable
+data class MindMapBranchDraft(
+    val label: String = "",
+    val children: List<String> = emptyList(),
+)
+
+@Serializable
+data class ScenarioChoiceDraft(
+    val label: String = "",
+    val outcome: String = "",
+    /** best | okay | poor; blank = absent. */
+    val verdict: String = "",
+)
+
+/**
+ * Typed form model for the 10 structured block types. Flat like
+ * [QuestionDraft]: each bespoke form edits only its own fields,
+ * mapping/validation read only the fields belonging to the block's
+ * type, so switching a block's type never leaks cross-type fields
+ * into the authored JSON. Numbers that are typed in a form
+ * (chart values, line numbers) stay text here and are validated
+ * before save.
+ */
+@Serializable
+data class BlockContentDraft(
+    // timeline
+    val timelineEvents: List<TimelineEventDraft> = emptyList(),
+    // worked-problem
+    val problem: String = "",
+    val hint: String = "",
+    val workedSteps: List<WorkedStepDraft> = emptyList(),
+    val workedAnswer: String = "",
+    // comparison-table
+    val tableColumns: List<String> = emptyList(),
+    val tableRows: List<TableRowDraft> = emptyList(),
+    // flowchart
+    val flowSteps: List<FlowStepDraft> = emptyList(),
+    // chart
+    /** bar | line | pie */
+    val chartType: String = "bar",
+    val chartPoints: List<ChartPointDraft> = emptyList(),
+    val chartUnit: String = "",
+    val chartQuestions: List<ChoiceQuestionDraft> = emptyList(),
+    // reading-passage
+    val passage: String = "",
+    /** Edited as text; blank = absent. */
+    val lineOffset: String = "",
+    val passageQuestions: List<ChoiceQuestionDraft> = emptyList(),
+    // vocabulary
+    val vocabEntries: List<VocabEntryDraft> = emptyList(),
+    // formula
+    val latex: String = "",
+    val formulaVariables: List<FormulaVariableDraft> = emptyList(),
+    val formulaExample: String = "",
+    // mind-map
+    val mindMapCenter: String = "",
+    val mindMapBranches: List<MindMapBranchDraft> = emptyList(),
+    // scenario
+    val scenarioSituation: String = "",
+    val scenarioChoices: List<ScenarioChoiceDraft> = emptyList(),
 )
 
 @Serializable
@@ -113,10 +251,17 @@ data class BlockDraft(
     /** Activity blocks: linked deck id. */
     val deckId: String = "",
     /**
-     * Structured-block payload (`content` object) as JSON text. The
-     * editor seeds a valid template for new structured blocks and
-     * preserves existing payloads verbatim; strict validation on save
-     * is the authority on its shape.
+     * Typed structured payload edited by the bespoke native form for
+     * the block's type. Null for the 7 core types and for
+     * unknown/future types.
+     */
+    val content: BlockContentDraft? = null,
+    /**
+     * Legacy/import fallback payload (`content` object) as JSON text:
+     * recovered drafts from before the native forms carry only this
+     * (it is parsed into [content] on use), and unknown/future block
+     * types preserve their payload verbatim here because no form
+     * knows their shape yet. Never edited as JSON in the UI.
      */
     val contentJson: String = "",
 )

@@ -1,8 +1,5 @@
 package io.github.frxdwashere.knowly.feature.create
 
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-
 /**
  * Editor validation: the same rules the strict import contract
  * enforces, checked against the draft so the author sees field-level
@@ -62,6 +59,26 @@ enum class DraftIssueCode {
     ACTIVITY_NO_TARGET,
     CONTENT_JSON_INVALID,
     CONTENT_MISSING,
+    /** A required structured-form field is blank (detail: locator). */
+    CONTENT_FIELD_BLANK,
+    /** Too few entries in a structured list (detail: locator/min). */
+    CONTENT_TOO_FEW,
+    /** Too many entries / out-of-range count (detail: locator). */
+    CONTENT_TOO_MANY,
+    /** Duplicate entry in a structured list (detail: value). */
+    CONTENT_DUPLICATE,
+    /** Non-numeric / out-of-range / unknown-enum value (detail). */
+    CONTENT_VALUE_INVALID,
+    /** Choice-question answer matches no option (detail: answer). */
+    CONTENT_ANSWER_NOT_IN_OPTIONS,
+    /** Scenario with no "best" choice (warning, as strict import). */
+    CONTENT_NO_BEST,
+    /** Flowchart decision without branch text (warning). */
+    CONTENT_BRANCH_MISSING,
+    /** Formula latex carries $ delimiters (warning). */
+    CONTENT_FORMULA_DELIMITERS,
+    /** Duplicate vocabulary word (warning, as strict import). */
+    CONTENT_DUPLICATE_WORD,
     UNKNOWN_BLOCK_TYPE,
     NO_BLOCKS,
     NO_MODULES,
@@ -324,6 +341,11 @@ fun validateBlocks(
                 if (block.markdown.isBlank()) {
                     err(DraftIssueCode.BLOCK_MARKDOWN_BLANK)
                 }
+                if (block.type == "callout" && block.tone.isNotBlank() &&
+                    block.tone !in setOf("info", "tip", "warning", "definition")
+                ) {
+                    err(DraftIssueCode.CONTENT_VALUE_INVALID, block.tone.take(64))
+                }
             }
             "image" -> {
                 if (!isSafeMediaUrl(block.url)) {
@@ -343,15 +365,18 @@ fun validateBlocks(
             }
             "divider" -> Unit
             else -> {
-                if (block.contentJson.isBlank()) {
-                    err(DraftIssueCode.CONTENT_MISSING)
-                } else {
-                    val parsed = runCatching {
-                        Json.parseToJsonElement(block.contentJson)
-                    }.getOrNull()
-                    if (parsed !is JsonObject) {
+                // Structured types validate through the typed form
+                // model. A legacy/import JSON payload that cannot be
+                // parsed into the form is reported, never silently
+                // replaced by the template seed.
+                val content = block.content
+                    ?: blockContentFromJsonText(block.type, block.contentJson)
+                when {
+                    content != null ->
+                        issues += validateBlockContent(block.type, content, path)
+                    block.contentJson.isNotBlank() ->
                         err(DraftIssueCode.CONTENT_JSON_INVALID)
-                    }
+                    else -> err(DraftIssueCode.CONTENT_MISSING)
                 }
             }
         }

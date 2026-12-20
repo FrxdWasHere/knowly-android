@@ -37,20 +37,41 @@ Edition design system, EN + FIL strings (`cr_` prefix), a11y
 
 ## How saving works (no fake save)
 
-The repository has no create/update API, so editors persist through
-the real import pipeline: draft → authored JSON → `previewImport`
-→ confirm. Deck edits use `confirmImportReplacing` (same id, study
-state preserved by question id). Module/course/cheat-sheet drafts
-mint their id at creation and always emit it, so re-saves replace
-the same row. Success UI only appears on a successful
-`ImportOutcome`. Demo profile cannot save (disclosed in UI, and
-the gateway refuses before preview).
+New decks and module/course/cheat-sheet saves persist through the
+real import pipeline: draft → authored JSON → `previewImport` →
+confirm. Module/course/cheat-sheet drafts mint their id at
+creation and always emit it, so re-saves replace the same row.
 
-Known authored-format limits, disclosed in the deck editor:
-deck colour / labels / linked modules have no authored field and
-do not survive an edit-save; `learningPath`/`lengthPreset` are
-carried through opaquely via `exportDeck`. A repository
-`updateDeck` API would remove this caveat.
+Deck **edits** use the repository `updateDeck` API instead: the
+draft maps to a `DeckContentUpdate` carrying only editable fields
+(title, subject, description, tags, STEM flags, questions), so
+colour, labels, linked modules, favourite, learning path, length
+preset, unknown payload fields, notes and all study state are
+preserved from the stored deck by construction (the data layer
+applies the update as a same-id replace through the import
+applier, keeping the pre-edit generation as recovery and orphan
+study rows for removed questions). The deck editor discloses this
+preservation instead of the old authored-format loss warning.
+Success UI only appears on a confirmed repository outcome
+(`SaveResult.Saved` / `SaveResult.UpdatedDeck`). Demo profile
+cannot save (disclosed in UI, and the gateway refuses before any
+repository call).
+
+## Block editing
+
+All 17 block types edit through bespoke native forms: the 7 core
+types in `ui/Editors.kt`, the 10 structured types (timeline,
+worked-problem, comparison-table, flowchart, chart,
+reading-passage, vocabulary, formula, mind-map, scenario) in
+`ui/BlockForms.kt` over the typed `BlockContentDraft` model.
+Validated templates (`structuredBlockTemplate`) remain only as
+the form seed/reset and import fallback; authors never edit JSON.
+Legacy autosaved drafts carrying `contentJson` are parsed into
+the form model on open, and unknown/future block payloads are
+preserved verbatim behind a disclosure, not a JSON textarea.
+Form validation (`BlockContentValidation.kt`) mirrors the strict
+import content rules per type, with strict-import warnings kept
+as warnings.
 
 ## Drafts, goals, journal
 
@@ -82,25 +103,36 @@ previews counts, then hands off to the repository staged
 preview/confirm with same-title replace choice and
 replace-library disclosure. Knowly never calls a model.
 
-## Verification (2026-12-20, this slice)
+## Verification (2026-12-20, Wave 3 editor/data completion)
 
-Gradle could not run in the authoring session (daemon dispatch
-failed repeatedly under parallel-build memory pressure, even in a
-scratch copy with the module included), so verification was done
-with the embedded Kotlin 2.5.0 compiler + serialization/compose
-compiler plugins against the already-built core/data/designsystem
-jars and local-maven AndroidX artifacts:
+Gradle still cannot run in this environment (single-use daemon
+connection reset under parallel-build memory pressure; wrapper
+distribution download also blocked), so verification used the
+embedded Kotlin 2.5.0 compiler + serialization/compose plugins
+against local-maven AndroidX artifacts, as before:
 
-- Pure logic + unit tests compile; **45/45 JUnit tests pass**
-  (validation, draft→authored JSON strict-import round-trips for
-  all four kinds + all ten structured templates, Forge prompt
-  contract, Forge return extraction/detection, stores, gateway
-  save/replace/demo/invalid paths, productivity logic).
-- Full UI sources compile against Compose 1.13.1 / Material3 /
-  designsystem (R stub generated from the string table).
-- androidTest sources compile (not run; needs a device/emulator).
-- `aapt2 compile` passes on `res/` (412 EN + 412 FIL strings,
-  format-arg parity checked).
+- `:data:library` main sources compile; unit tests **83/83 pass**
+  (incl. 11 new deck-update preservation tests; one parallel
+  slice's `BackupSectionsRoundTripTest` was excluded from the
+  manual compile — smart-cast errors in that file, not this
+  slice's code — and still needs a Gradle run).
+- `:feature:create` logic compiles; unit tests **62/62 pass**
+  (all-17-block native-form round-trip through strict import,
+  template seed/re-emit, stored-block → typed-form mapping,
+  legacy `contentJson` migration, per-type form validation,
+  deck draft → `DeckContentUpdate` mapping, gateway
+  update/demo/failure paths).
+- Full create UI sources (incl. `ui/BlockForms.kt`) compile
+  against Compose 1.13.1 / Material3 / designsystem with an R
+  stub generated from the string table; androidTest sources
+  compile (not run; needs a device/emulator).
+- `aapt2 compile` passes on `res/`; EN/FIL string parity checked
+  (492 + 492, format-arg parity exact).
 
-First integration build should still run the real Gradle gates
-above; treat any lint findings there as new information.
+Not verified: Room runtime behaviour of `updateDeck` on device
+(designed over the existing import applier's generation swap +
+SRS/orphan merge; needs instrumentation), TalkBack traversal of
+the new forms, and Gradle lint/test gates. First integration
+build should run `:data:library:testDebugUnitTest`,
+`:feature:create:testDebugUnitTest`, both `lintDebug` tasks and
+`:feature:create:assembleDebugAndroidTest`.
