@@ -476,9 +476,10 @@ private fun CourseGridCard(
                 .padding(KnowlySpacing.Sm),
             contentAlignment = Alignment.BottomStart,
         ) {
-            if (!course.emoji.isNullOrBlank()) {
+            val emoji = course.emoji
+            if (!emoji.isNullOrBlank()) {
                 Text(
-                    text = course.emoji,
+                    text = emoji,
                     style = MaterialTheme.typography.headlineMedium,
                 )
             } else {

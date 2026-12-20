@@ -27,6 +27,18 @@ exists, and what still needs the physical device.
   release-profile build can be traced with Perfetto/simpleperf
   without shipping a debuggable APK.
 
+- **Animation reads deferred to layer phase**: card/icon press scale,
+  progress fill, skeleton pulse and spinner rotation now read their
+  animated state inside `graphicsLayer {}` instead of composition, so
+  a running animation no longer recomposes (or relayouts, for the
+  progress fill) its host every frame. This matters most on screens
+  with many cards.
+- **Design-pass budget**: Home/Courses/More/Login/Onboarding art is
+  static Canvas or one cached bitmap (`knowlyPaperBackground`,
+  `knowlyDotGrid` via `drawWithCache`); no infinite animations, no
+  full-screen bitmaps, Lazy lists keyed with contentTypes. Potato
+  drops the paper pattern and dot grid entirely.
+
 ## Evidence
 
 - CI emulator job resets `gfxinfo` before the QA crawl and dumps

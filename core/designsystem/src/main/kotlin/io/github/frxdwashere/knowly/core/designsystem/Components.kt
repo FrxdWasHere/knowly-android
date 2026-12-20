@@ -44,7 +44,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -101,14 +102,16 @@ fun KnowlyCard(
     var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
+    // State (not delegated) so the press animation is read in the
+    // layer phase only — no recomposition per animation frame.
+    val scaleState = animateFloatAsState(
         targetValue = if (pressed && onClick != null) motion.pressScale else 1f,
         animationSpec = tween(motion.duration(KnowlyMotion.FAST_MS), easing = KnowlyMotion.EaseOutPaper),
         label = "cardPressScale",
     )
     var cardModifier = modifier
     if (fillWidth) cardModifier = cardModifier.fillMaxWidth()
-    cardModifier = cardModifier.scale(scale)
+    cardModifier = cardModifier.graphicsLayer { scaleX = scaleState.value; scaleY = scaleState.value }
     if (onClick != null) {
         cardModifier = cardModifier
             .heightIn(min = KnowlyMinTarget)
@@ -350,7 +353,7 @@ fun KnowlyIconButton(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val focus = rememberKnowlyFocus()
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (pressed) motion.pressScale else 1f,
         animationSpec = tween(motion.duration(KnowlyMotion.FAST_MS), easing = KnowlyMotion.EaseOutPaper),
         label = "iconButtonPressScale",
@@ -358,7 +361,7 @@ fun KnowlyIconButton(
     Box(
         modifier = modifier
             .size(KnowlyMinTarget)
-            .scale(scale)
+            .graphicsLayer { scaleX = scaleState.value; scaleY = scaleState.value }
             .alpha(if (enabled) 1f else 0.5f)
             .clip(CircleShape)
             .background(if (pressed) palette.surfaceHover else containerColor)
@@ -412,7 +415,7 @@ fun KnowlyProgressIndicator(
     val palette = LocalKnowlyPalette.current
     val motion = LocalKnowlyMotion.current
     val target = progress().coerceIn(0f, 1f)
-    val animated by animateFloatAsState(
+    val animatedState = animateFloatAsState(
         targetValue = target,
         animationSpec = tween(
             motion.duration(KnowlyMotion.STANDARD_MS),
@@ -435,7 +438,13 @@ fun KnowlyProgressIndicator(
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth(animated)
+                .fillMaxWidth()
+                .graphicsLayer {
+                    // Layer-phase read: animating the fill must not
+                    // relayout/recompose the bar every frame.
+                    scaleX = animatedState.value
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                }
                 .height(6.dp)
                 .clip(RoundedCornerShape(percent = 50))
                 .background(color),

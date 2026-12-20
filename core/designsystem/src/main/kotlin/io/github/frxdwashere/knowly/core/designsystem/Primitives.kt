@@ -306,9 +306,9 @@ fun KnowlySkeleton(
 ) {
     val palette = LocalKnowlyPalette.current
     val motion = LocalKnowlyMotion.current
-    val alpha = if (motion.skeletonAnimates) {
+    val alphaState = if (motion.skeletonAnimates) {
         val transition = rememberInfiniteTransition(label = "skeletonPulse")
-        val animated by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 1f,
             targetValue = 0.45f,
             animationSpec = infiniteRepeatable(
@@ -320,14 +320,14 @@ fun KnowlySkeleton(
             ),
             label = "skeletonAlpha",
         )
-        animated
     } else {
-        0.7f
+        null
     }
     Box(
         modifier = modifier
             .height(height)
-            .alpha(alpha)
+            // Layer-phase alpha read: pulse without recomposing.
+            .graphicsLayer { alpha = alphaState?.value ?: 0.7f }
             .clip(RoundedCornerShape(KnowlyRadius.Md))
             .background(palette.surfaceHover)
             .clearAndSetSemantics { },
@@ -374,9 +374,9 @@ fun KnowlyLoadingSpinner(
 ) {
     val palette = LocalKnowlyPalette.current
     val motion = LocalKnowlyMotion.current
-    val rotation = if (motion.spinnerAnimates) {
+    val rotationState = if (motion.spinnerAnimates) {
         val transition = rememberInfiniteTransition(label = "spinner")
-        val animated by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
@@ -385,14 +385,13 @@ fun KnowlyLoadingSpinner(
             ),
             label = "spinnerRotation",
         )
-        animated
     } else {
-        0f
+        null
     }
     Canvas(
         modifier = modifier
             .size(size)
-            .graphicsLayer { rotationZ = rotation }
+            .graphicsLayer { rotationZ = rotationState?.value ?: 0f }
             .then(
                 if (contentDescription != null) {
                     Modifier.semantics {
