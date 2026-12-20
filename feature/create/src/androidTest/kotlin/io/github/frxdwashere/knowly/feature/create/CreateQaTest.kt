@@ -376,13 +376,18 @@ class CreateQaTest {
         // leaves Check JSON disabled and no result ever appears.
         assertShown("Pick file")
         assertShown("Paste")
-        // No performScrollTo here: scrolling de-composes the request
-        // item, shifting field indices so the captured index points
-        // at a node no longer in the tree. Pick file/Paste above
-        // already scrolled the reply field into view.
-        val fields = rule.onAllNodes(hasSetTextAction())
-        fields[fields.fetchSemanticsNodes().lastIndex]
-            .performTextInput("not json at all")
+        // The reply field is the tall (minLines=6) field. Select it
+        // by that stable property, not by index: focusing it scrolls
+        // the Lazy list and de-composes the request item, shifting
+        // field indices so an index selector points at a node no
+        // longer in the tree during performTextInput's focus click.
+        val replyField = rule.onNode(
+            hasSetTextAction() and
+                androidx.compose.ui.test.SemanticsMatcher(
+                    "tall reply field",
+                ) { it.boundsInRoot.height > 300f },
+        )
+        replyField.performTextInput("not json at all")
         rule.waitForIdle()
         click("Check JSON")
         assertShown("No JSON found")

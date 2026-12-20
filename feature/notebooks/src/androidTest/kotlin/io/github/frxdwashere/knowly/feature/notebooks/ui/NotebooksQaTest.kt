@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -48,73 +49,173 @@ class NotebooksQaTest {
     @get:Rule
     val rule = createComposeRule()
 
+    // -- robust semantics helpers --------------------------------------
+    // Root cause of the Wave 3 dialog failures: the old helper scrolled
+    // every scrollable searching for the target even when it was already
+    // composed (e.g. inside a dialog, which is not in the underlying
+    // Lazy list). That scrolled the list to its end, de-composing the
+    // header/actions the next step needed, and clicks then landed on
+    // scrim/keyboard coordinates or on a same-labelled node behind the
+    // dialog. Rules now: never scroll when the target exists; prefer a
+    // text-clickable node over a content-description one (dialog close
+    // icons share the dismiss label); wait for async composition
+    // (store/dialog) before asserting; fall back to the semantics
+    // OnClick action (node, then parents) when touch injection cannot
+    // reach the node.
+
+    private fun targetExists(text: String, substring: Boolean = false): Boolean =
+        rule.onAllNodes(hasText(text, substring = substring))
+            .fetchSemanticsNodes().isNotEmpty() ||
+            rule.onAllNodes(
+                androidx.compose.ui.test.hasContentDescription(
+                    text, substring = substring,
+                ),
+            ).fetchSemanticsNodes().isNotEmpty()
+
     private fun ComposeContentTestRule.scrollToText(
         text: String,
+        substring: Boolean = false,
     ): SemanticsNodeInteraction {
-        val scrollables = onAllNodes(hasScrollAction())
-        if (scrollables.fetchSemanticsNodes().isNotEmpty()) {
-            runCatching {
-                scrollables.onFirst().performScrollToNode(hasText(text))
+        if (!targetExists(text, substring)) {
+            val matcher = hasText(text, substring = substring) or
+                androidx.compose.ui.test.hasContentDescription(
+                    text, substring = substring,
+                )
+            var index = 0
+            while (index <
+                onAllNodes(hasScrollAction()).fetchSemanticsNodes().size
+            ) {
+                // Skip small scrollables (text fields); only page-sized
+                // containers can bring a Lazy item into composition.
+                val node = onAllNodes(hasScrollAction())
+                    .fetchSemanticsNodes()[index]
+                if (node.boundsInRoot.height > 300f) {
+                    runCatching {
+                        onAllNodes(hasScrollAction())[index]
+                            .performScrollToNode(matcher)
+                    }
+                    waitForIdle()
+                    if (targetExists(text, substring)) break
+                }
+                index++
             }
         }
-        val clickable = onAllNodes(hasText(text) and hasClickAction())
-        return if (clickable.fetchSemanticsNodes().isNotEmpty()) {
-            clickable.onFirst()
-        } else {
-            onNodeWithText(text)
-        }
-    }
-
-    private fun click(text: String) {
-        rule.scrollToText(text)
-        // Header controls (Back) scroll out of Lazy composition;
-        // reset lists to the top and look again.
-        if (rule.onAllNodes(hasText(text)).fetchSemanticsNodes().isEmpty() &&
-            rule.onAllNodes(
-                androidx.compose.ui.test.hasContentDescription(text),
-            ).fetchSemanticsNodes().isEmpty()
-        ) {
-            val scrollables = rule.onAllNodes(hasScrollAction())
-            for (index in scrollables.fetchSemanticsNodes().indices) {
-                runCatching {
-                    scrollables[index]
-                        .performScrollToIndex(0)
+        if (!targetExists(text, substring)) {
+            // Header controls (Back) scroll out of Lazy composition;
+            // reset page-sized lists to the top and look again.
+            var index = 0
+            while (index <
+                rule.onAllNodes(hasScrollAction()).fetchSemanticsNodes().size
+            ) {
+                val node = rule.onAllNodes(hasScrollAction())
+                    .fetchSemanticsNodes()[index]
+                if (node.boundsInRoot.height > 300f) {
+                    runCatching {
+                        rule.onAllNodes(hasScrollAction())[index]
+                            .performScrollToIndex(0)
+                    }
                 }
+                index++
             }
             rule.waitForIdle()
         }
-        val exact = rule.onAllNodes(
-            hasClickAction() and (
-                hasText(text) or
-                    androidx.compose.ui.test.hasContentDescription(text)
-                ),
-        )
-        val node = when {
-            exact.fetchSemanticsNodes().isNotEmpty() -> exact.onFirst()
-            rule.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() ->
-                rule.onAllNodes(hasText(text)).onFirst()
-            else -> rule.onNodeWithContentDescription(text)
+        val textClickable = onAllNodes(hasText(text, substring = substring) and hasClickAction())
+        if (textClickable.fetchSemanticsNodes().isNotEmpty()) {
+            return textClickable.onFirst()
         }
+        val descClickable = onAllNodes(
+            androidx.compose.ui.test.hasContentDescription(
+                text, substring = substring,
+            ) and hasClickAction(),
+        )
+        if (descClickable.fetchSemanticsNodes().isNotEmpty()) {
+            return descClickable.onFirst()
+        }
+        val anyText = onAllNodes(hasText(text, substring = substring))
+        return if (anyText.fetchSemanticsNodes().isNotEmpty()) {
+            anyText.onFirst()
+        } else {
+            onNodeWithContentDescription(text, substring = substring)
+        }
+    }
+
+    private fun clickNode(node: SemanticsNodeInteraction) {
         runCatching { node.performScrollTo() }
+        rule.waitForIdle()
+        // A row scrolled to the viewport edge can have its centre
+        // outside the window; touch injection then lands on whatever
+        // is under that point (or nothing) without throwing. Fire
+        // the semantics action directly in that case.
+        val bounds = runCatching {
+            node.fetchSemanticsNode().boundsInRoot
+        }.getOrNull()
+        val rootBounds = runCatching {
+            rule.onRoot().fetchSemanticsNode().boundsInRoot
+        }.getOrNull()
+        val centreOutside = bounds != null && rootBounds != null &&
+            (bounds.center.x < rootBounds.left ||
+                bounds.center.x > rootBounds.right ||
+                bounds.center.y < rootBounds.top ||
+                bounds.center.y > rootBounds.bottom)
         try {
+            if (centreOutside) {
+                throw AssertionError("centre outside viewport: $bounds")
+            }
             node.performClick()
         } catch (e: AssertionError) {
-            node.performSemanticsAction(
-                androidx.compose.ui.semantics.SemanticsActions.OnClick,
-            )
+            var current: SemanticsNodeInteraction? = node
+            var fired = false
+            while (current != null && !fired) {
+                fired = runCatching {
+                    current!!.performSemanticsAction(
+                        androidx.compose.ui.semantics.SemanticsActions.OnClick,
+                    )
+                }.isSuccess
+                current = if (fired) {
+                    null
+                } else {
+                    runCatching { current!!.onParent() }.getOrNull()
+                }
+            }
+            if (!fired) throw e
         }
         rule.waitForIdle()
+    }
+
+    private fun click(text: String) {
+        var node = rule.scrollToText(text)
+        if (!targetExists(text)) {
+            // Async composition (dialog/store) may lag the click that
+            // triggered it; wait, then search once more.
+            runCatching {
+                rule.waitUntil(timeoutMillis = 5_000) { targetExists(text) }
+            }
+            node = rule.scrollToText(text)
+        }
+        clickNode(node)
+    }
+
+    private fun assertShown(text: String, substring: Boolean = false) {
+        rule.scrollToText(text, substring)
+        if (!targetExists(text, substring)) {
+            runCatching {
+                rule.waitUntil(timeoutMillis = 5_000) {
+                    targetExists(text, substring)
+                }
+            }
+            rule.scrollToText(text, substring)
+        }
+        rule.onAllNodes(hasText(text, substring = substring))
+            .onFirst().assertExists()
     }
 
     private fun clickDesc(desc: String) {
-        rule.onNodeWithContentDescription(desc).performClick()
-        rule.waitForIdle()
+        runCatching {
+            rule.waitUntil(timeoutMillis = 5_000) { targetExists(desc) }
+        }
+        clickNode(rule.scrollToText(desc))
     }
 
-    private fun assertShown(text: String) {
-        rule.scrollToText(text)
-        rule.onAllNodes(hasText(text)).onFirst().assertExists()
-    }
 
     private fun waitShown(text: String) {
         rule.waitUntil(timeoutMillis = 10_000) {
@@ -185,13 +286,26 @@ class NotebooksQaTest {
             }
         }
         click("New notebook")
+        assertShown("Notebook title")
+        // Fields are search (behind dialog), title, subject.
         val fields = rule.onAllNodes(hasSetTextAction())
-        fields[0].performTextInput("Chemistry")
-        fields[1].performTextInput("Science")
+        val last = fields.fetchSemanticsNodes().lastIndex
+        fields[last - 1].performTextInput("Chemistry")
+        fields[last].performTextInput("Science")
+        rule.waitForIdle()
         click("Grid")
-        // Confirm button shares the "New notebook" label with the opener
-        // and the dialog title; the clickable one is the confirm.
-        click("New notebook")
+        // Confirm shares the "New notebook" label with the opener
+        // behind the dialog; the dialog confirm is the last
+        // clickable and touch would hit the scrim, so fire its
+        // semantics OnClick.
+        val confirms = rule.onAllNodes(
+            hasText("New notebook") and hasClickAction(),
+        )
+        confirms[confirms.fetchSemanticsNodes().lastIndex]
+            .performSemanticsAction(
+                androidx.compose.ui.semantics.SemanticsActions.OnClick,
+            )
+        rule.waitForIdle()
         rule.waitUntil(timeoutMillis = 10_000) { opened.isNotEmpty() }
         waitShown("Chemistry")
     }
@@ -220,9 +334,15 @@ class NotebooksQaTest {
         assertShown("Notebook title")
         click("Cancel")
         click("Rename")
-        val field = rule.onNode(hasSetTextAction())
+        assertShown("Notebook title")
+        // Search field behind the dialog is also editable; select
+        // the rename field by its current title text.
+        val field = rule.onNode(
+            hasSetTextAction() and hasText("Biology notes"),
+        )
         field.performTextClearance()
         field.performTextInput("Bio renamed")
+        rule.waitForIdle()
         click("Save")
         waitShown("Bio renamed")
         click("Duplicate")
@@ -239,8 +359,19 @@ class NotebooksQaTest {
         assertShown("Delete notebook?")
         click("Cancel")
         click("Delete")
-        click("Delete")
-        rule.waitForIdle()
+        assertShown("Delete notebook?")
+        // Confirm is the last Delete clickable (row Delete is behind
+        // the dialog); fire semantics OnClick, then prove one copy
+        // is gone.
+        val deletes = rule.onAllNodes(hasText("Delete") and hasClickAction())
+        deletes[deletes.fetchSemanticsNodes().lastIndex]
+            .performSemanticsAction(
+                androidx.compose.ui.semantics.SemanticsActions.OnClick,
+            )
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText("Bio renamed", substring = true)
+                .fetchSemanticsNodes().size == 1
+        }
         // Row itself opens the notebook.
         click("Bio renamed")
         assertTrue(opened.isNotEmpty())

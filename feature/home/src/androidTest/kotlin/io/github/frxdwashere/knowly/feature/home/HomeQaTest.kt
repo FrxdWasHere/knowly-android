@@ -332,7 +332,16 @@ class HomeQaTest {
         }
         click("Start Daily Review")
         assertEquals(1, mixed)
-        click("Cell Biology")
+        // Row is at the Lazy viewport edge after scrolling; touch
+        // injection there silently misses, so fire the row's
+        // semantics OnClick (same action TalkBack uses).
+        assertShown("Cell Biology")
+        rule.onAllNodes(hasText("Cell Biology") and hasClickAction())
+            .onFirst()
+            .performSemanticsAction(
+                androidx.compose.ui.semantics.SemanticsActions.OnClick,
+            )
+        rule.waitForIdle()
         assertEquals("bio", deck)
     }
 
