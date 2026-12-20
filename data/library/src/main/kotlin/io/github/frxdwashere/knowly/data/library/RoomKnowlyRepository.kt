@@ -118,6 +118,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -233,6 +234,10 @@ class RoomKnowlyRepository(
                 ) { decks, questions, cards, progress ->
                     libraryState(profile, decks, questions, cards, progress, clock())
                 }
+                    // Perf: Room re-emits on any table write (notes,
+                    // bookmarks, staged imports); an equal LibraryState
+                    // must not recompose the whole shell.
+                    .distinctUntilChanged()
             }
         }
 

@@ -15,6 +15,10 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.Knowly">
+        <!-- Profileable (API 29+; ignored below): lets Fred/CI capture
+             Perfetto/simpleperf traces of the release-profile build
+             without a debuggable APK. See docs/PERFORMANCE.md. -->
+        <profileable android:shell="true" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

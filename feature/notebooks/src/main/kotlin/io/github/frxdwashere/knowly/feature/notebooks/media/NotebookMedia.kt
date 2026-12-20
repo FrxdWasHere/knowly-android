@@ -295,12 +295,22 @@ class AndroidNotebookAudioRecorder(
     private suspend fun pollAmplitude() {
         while (true) {
             if (!_state.value.recording) break
-            delay(100)
+            // 200ms is plenty for a waveform meter and halves the
+            // state emissions/recompositions while recording.
+            delay(200)
             val active = recorder ?: break
             val elapsed = System.currentTimeMillis() - startedAtMs
             // maxAmplitude is 0..32767 since the last call.
             val amplitude = runCatching { active.maxAmplitude }.getOrDefault(0)
             peaks += (amplitude / 32767.0).coerceIn(0.0, 1.0)
+            // Bound the raw peak list: downsampleWaveform is O(n) per
+            // tick, so fold it back to bar resolution periodically
+            // instead of letting a long recording grow it unbounded.
+            if (peaks.size > AUDIO_WAVEFORM_BARS * 4) {
+                val folded = downsampleWaveform(peaks)
+                peaks.clear()
+                peaks += folded
+            }
             _state.value = _state.value.copy(
                 elapsedMs = elapsed,
                 peaks = downsampleWaveform(peaks),

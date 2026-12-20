@@ -41,7 +41,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
@@ -701,17 +703,33 @@ fun Modifier.knowlyDotGrid(): Modifier {
     val motion = LocalKnowlyMotion.current
     if (!motion.dotGridVisible) return this
     val dot = palette.foreground.copy(alpha = 0.05f)
-    return this.drawBehind {
+    // Perf (Fred: "laggy" on device): the grid is hundreds of circles;
+    // rasterise once per size/theme into a cached bitmap and blit it,
+    // instead of re-issuing every drawCircle on each invalidation
+    // behind scrolling content. Potato still skips it entirely.
+    return this.drawWithCache {
         val pitch = 32.dp.toPx()
+        val radius = 1.dp.toPx()
+        val bitmap = ImageBitmap(
+            size.width.toInt().coerceAtLeast(1),
+            size.height.toInt().coerceAtLeast(1),
+        )
+        val canvas = Canvas(bitmap)
+        val paint = androidx.compose.ui.graphics.Paint().apply { color = dot }
         var x = pitch / 2
         while (x < size.width) {
             var y = pitch / 2
             while (y < size.height) {
-                drawCircle(color = dot, radius = 1.dp.toPx(), center = androidx.compose.ui.geometry.Offset(x, y))
+                canvas.drawCircle(
+                    center = androidx.compose.ui.geometry.Offset(x, y),
+                    radius = radius,
+                    paint = paint,
+                )
                 y += pitch
             }
             x += pitch
         }
+        onDrawBehind { drawImage(bitmap) }
     }
 }
 

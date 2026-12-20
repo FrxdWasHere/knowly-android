@@ -1,0 +1,51 @@
+# Performance
+
+Fred reported the Wave 2 demo APK (68e19a0) felt **laggy** on his
+Infinix Note 50 Pro. That is treated as a performance bug, not a
+debug-build excuse. This file records what was changed, what evidence
+exists, and what still needs the physical device.
+
+## Changes (Wave 3 checkpoint)
+
+- **Dot-grid paper texture** (`knowlyDotGrid`): was hundreds of
+  `drawCircle` calls re-issued on every invalidation behind scrolling
+  content. Now rasterised once per size/theme into a cached bitmap
+  (`drawWithCache`) and blitted. Potato still skips it entirely.
+- **Library emissions** (`RoomKnowlyRepository.observeLibrary`):
+  Room re-emits on any table write; added `distinctUntilChanged()` so
+  an equal `LibraryState` no longer recomposes the whole shell.
+- **Notebook amplitude polling**: 100 ms → 200 ms state emissions
+  while recording, and the raw peak list is folded back to bar
+  resolution periodically instead of growing unbounded (the
+  downsample is O(n) per tick).
+- **Logo asset**: 512×512 (30 KB) → 256×256 (13.5 KB); largest
+  rendered size is 56 dp, so 256 px still covers ~4.5x density.
+- **Potato Mode** remains the real reduction path: no dot grid, no
+  offset hard shadows, flat elevation, stilled motion (design-system
+  `KnowlyMotion` policy, one path).
+- **Profileable**: `<profileable android:shell="true"/>` so a
+  release-profile build can be traced with Perfetto/simpleperf
+  without shipping a debuggable APK.
+
+## Evidence
+
+- CI emulator job resets `gfxinfo` before the QA crawl and dumps
+  `dumpsys gfxinfo … framestats` into the screenshots artifact
+  (`screenshots/gfxinfo-framestats.txt`), printing total/janky frames
+  and percentile frame times for the crawl. Emulator numbers are a
+  regression smoke signal only — they do **not** prove device feel.
+- No Macrobenchmark/Baseline Profile module yet: generating a real
+  baseline profile needs a physical device (or a managed device with
+  profile generation), which CI's API 26 emulator is not. Adding an
+  empty/hand-written profile would be fake evidence, so it is
+  deliberately not shipped.
+
+## Still unverified (needs Fred's Infinix, no factory reset)
+
+- Release-profile APK frame times / jank on the Note 50 Pro
+  (Helio G100, XOS 15), scrolling Home/Library/Reader and study.
+- Whether the lag was frame jank, startup, or input latency — the
+  changes above target the first; `am start -W` in CI covers cold
+  start on emulator only.
+- Baseline Profile generation + Macrobenchmark startup/scroll runs
+  once the device is available for a profiling session.

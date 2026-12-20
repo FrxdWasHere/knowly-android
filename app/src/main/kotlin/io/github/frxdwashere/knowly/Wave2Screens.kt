@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
@@ -260,9 +259,9 @@ internal fun Wave2BackBar(onBack: () -> Unit) {
         text = stringResource(R.string.w2_back),
         onClick = onBack,
         fillWidth = false,
-        // Wave 2 routes are full-screen; without this the Back button
-        // slides under the status bar (seen in CI screenshots).
-        modifier = Modifier.statusBarsPadding().padding(start = 12.dp, top = 8.dp),
+        // Shell applies statusBars ∪ displayCutout insets; only the
+        // local breathing room remains here (no double padding).
+        modifier = Modifier.padding(start = 12.dp, top = 8.dp),
     )
 }
 
