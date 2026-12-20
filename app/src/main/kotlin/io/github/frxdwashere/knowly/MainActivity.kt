@@ -1,6 +1,7 @@
 package io.github.frxdwashere.knowly
 
 import android.content.res.Configuration
+import android.provider.Settings
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
@@ -49,6 +50,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
@@ -233,7 +235,12 @@ private fun KnowlyShell(
     // rememberLauncherForActivityResult / BackHandler crash with
     // "No ActivityResultRegistryOwner was provided" (Fred's emulator,
     // 2026-12-20). Capture them above the locale provider and carry
-    // them across explicitly.
+    // them across explicitly. The ViewModelStoreOwner belongs in the
+    // same set: viewModel() (study/import screens) and
+    // createSavedStateHandle() resolve it through LocalContext when no
+    // LocalViewModelStoreOwner is provided, and the localized
+    // configuration context does not unwrap to the activity — so the
+    // owner must be carried, not rediscovered below the provider.
     val activityResultRegistryOwner = checkNotNull(
         LocalActivityResultRegistryOwner.current,
     ) { "KnowlyShell must be hosted by an ActivityResultRegistryOwner activity" }
@@ -242,6 +249,9 @@ private fun KnowlyShell(
     ) { "KnowlyShell must be hosted by an OnBackPressedDispatcherOwner activity" }
     val savedStateRegistryOwner = LocalSavedStateRegistryOwner.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val viewModelStoreOwner = checkNotNull(
+        LocalViewModelStoreOwner.current,
+    ) { "KnowlyShell must be hosted by a ViewModelStoreOwner activity" }
 
     CompositionLocalProvider(
         LocalContext provides localizedContext,
@@ -249,6 +259,7 @@ private fun KnowlyShell(
         LocalOnBackPressedDispatcherOwner provides onBackPressedDispatcherOwner,
         LocalSavedStateRegistryOwner provides savedStateRegistryOwner,
         LocalLifecycleOwner provides lifecycleOwner,
+        LocalViewModelStoreOwner provides viewModelStoreOwner,
         LocalConfiguration provides localizedConfiguration,
         LocalLayoutDirection provides if (
             resolvedLanguage == "ar" || resolvedLanguage == "he"
@@ -258,7 +269,20 @@ private fun KnowlyShell(
             LayoutDirection.Ltr
         },
     ) {
-        KnowlyTheme(darkTheme = darkTheme) {
+        // Potato + system reduced-motion (animator duration scale 0)
+        // feed the design system's single motion/flattening path.
+        val reducedMotion = remember(context) {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) == 0f
+        }
+        KnowlyTheme(
+            darkTheme = darkTheme,
+            potato = loadedSettings.potatoMode,
+            reducedMotion = reducedMotion,
+        ) {
             KnowlyShellContent(
                 repository = repository,
                 settingsStore = settingsStore,

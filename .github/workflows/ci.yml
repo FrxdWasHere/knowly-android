@@ -44,6 +44,16 @@ jobs:
             grep -A12 -E "What went wrong" /tmp/assemble.log | head -80 | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           }
+      - name: Compile instrumentation tests
+        # The study Check-answer UI tests run on the API 26 emulator
+        # job; compile them here too so a break fails fast without an
+        # emulator.
+        run: |
+          set -o pipefail
+          ./gradlew :feature:home:assembleDebugAndroidTest --stacktrace 2>&1 | tee /tmp/androidtest.log || {
+            grep -A12 -E "What went wrong" /tmp/androidtest.log | head -80 | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
       - name: Unit tests
         run: |
           set -o pipefail
@@ -58,11 +68,15 @@ jobs:
             grep -B2 -A8 -E "FAILED|Error:|What went wrong" /tmp/lint.log | head -80 | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           }
-      # Release/R8 assemble is NOT in CI yet: produceReleaseComposeMapping
-      # needs org.jetbrains.kotlin:compose-group-mapping:2.5.0, which is
-      # absent from gradle/verification-metadata.xml, so a release build
-      # fails dependency verification. Regenerate verification metadata
-      # online, then add :app:assembleRelease here (Wave 4 H14 remainder).
+      - name: Assemble release APK
+        # Verification metadata now covers the release-only artifacts
+        # (incl. compose-group-mapping), so R8 assemble is a CI gate.
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleRelease --stacktrace 2>&1 | tee /tmp/release.log || {
+            grep -A12 -E "What went wrong" /tmp/release.log | head -80 | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
       - name: Upload reports on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -84,7 +98,11 @@ jobs:
     # raw emulator image. It is a real gate: a startup crash fails CI.
     # (2026-12-20: the old pidof-only check passed while the app crashed
     # right after the loading screen on Fred's emulator, because the
-    # process check raced the crash and am start failure was masked.)
+    # process check raced the crash and am start failure was masked.
+    # Later the same day the Check Question crash showed launch-only
+    # smoke is not enough: this job now also drives the demo review to
+    # feedback in the real app and runs the study instrumentation
+    # tests, which answer + tap Check for all nine question types.)
     name: API 26 emulator smoke
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -131,4 +149,8 @@ jobs:
             grep -q "io.github.frxdwashere.knowly" /tmp/window_dump.xml || (echo "::error::window dump does not show Knowly UI"; head -c 2000 /tmp/window_dump.xml | while IFS= read -r line; do echo "::error::$line"; done; exit 1)
             adb shell pidof io.github.frxdwashere.knowly || (echo "::error::app process died during smoke checks"; exit 1)
             if adb logcat -d | grep -E "FATAL EXCEPTION|Process io.github.frxdwashere.knowly .* has died"; then echo "::error::app crashed during smoke checks"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
-            echo "Emulator smoke OK: process alive, MainActivity resumed, past loading screen, no fatal crash in logcat."
+            python3 .github/scripts/study-smoke.py || (echo "::error::demo review study smoke failed; logcat tail:"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1)
+            if adb logcat -d | grep -E "FATAL EXCEPTION|Process io.github.frxdwashere.knowly .* has died"; then echo "::error::app crashed during demo review study smoke"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
+            ./gradlew :feature:home:connectedDebugAndroidTest --stacktrace > /tmp/study_tests.log 2>&1; status=$?; tail -40 /tmp/study_tests.log; if [ $status -ne 0 ]; then echo "::error::study instrumentation tests failed (Check-answer UI coverage)"; grep -B2 -A8 -E "FAILED|What went wrong" /tmp/study_tests.log | head -80 | while IFS= read -r line; do echo "::error::$line"; done; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
+            if adb logcat -d | grep -E "FATAL EXCEPTION"; then echo "::error::fatal crash in logcat after study tests"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
+            echo "Emulator smoke OK: process alive, MainActivity resumed, past loading screen, demo review reached feedback, study Check-answer instrumentation tests passed, no fatal crash in logcat."

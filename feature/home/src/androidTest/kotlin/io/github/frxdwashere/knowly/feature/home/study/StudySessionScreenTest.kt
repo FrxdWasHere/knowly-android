@@ -1,0 +1,609 @@
+package io.github.frxdwashere.knowly.feature.home.study
+
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import io.github.frxdwashere.knowly.core.contracts.ValidationReport
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
+import io.github.frxdwashere.knowly.core.domain.CommittedAnswer
+import io.github.frxdwashere.knowly.core.domain.SessionMode
+import io.github.frxdwashere.knowly.core.domain.SessionSummary
+import io.github.frxdwashere.knowly.core.model.Deck
+import io.github.frxdwashere.knowly.core.model.MatchPair
+import io.github.frxdwashere.knowly.core.model.Progress
+import io.github.frxdwashere.knowly.core.model.Question
+import io.github.frxdwashere.knowly.core.model.QuestionId
+import io.github.frxdwashere.knowly.core.model.QuestionType
+import io.github.frxdwashere.knowly.core.model.SrsCard
+import io.github.frxdwashere.knowly.data.library.AppProfile
+import io.github.frxdwashere.knowly.data.library.ExportPayload
+import io.github.frxdwashere.knowly.data.library.ImportOutcome
+import io.github.frxdwashere.knowly.data.library.ImportPreview
+import io.github.frxdwashere.knowly.data.library.KnowlyRepository
+import io.github.frxdwashere.knowly.data.library.LibraryState
+import io.github.frxdwashere.knowly.data.library.ReviewItem
+import io.github.frxdwashere.knowly.data.library.SearchResult
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * Compose UI coverage for the Check-answer path (Wave A crash fix).
+ *
+ * The 2026-12-20 crash happened only after tapping Check, in the
+ * feedback composition that no unit test ever composed. These tests
+ * drive the real [StudySessionScreen] (real ViewModel, real
+ * SavedStateHandle, fake repository) through every question type,
+ * correct and wrong, in STUDY and REVIEW, plus the empty/partial
+ * gating and persist-failure states. A feedback-composition crash
+ * fails here instead of on a learner's device.
+ */
+class StudySessionScreenTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val repo = FakeRepository()
+
+    // -- STUDY: every type, correct and wrong ---------------------------
+
+    @Test
+    fun multipleChoice_correct_showsFeedbackAndFinish() {
+        setStudy(listOf(mcQuestion()))
+        // Empty gating: nothing selected, Check must be disabled.
+        checkButton().assertIsNotEnabled()
+        clickText("Beta")
+        checkButton().assertIsEnabled()
+        clickText(CHECK)
+        assertFeedback(correct = true)
+        finishToSummary()
+        assertEquals(1, repo.commits.size)
+        assertTrue(repo.commits.single().correct)
+    }
+
+    @Test
+    fun multipleChoice_wrong_showsIncorrectFeedback() {
+        setStudy(listOf(mcQuestion()))
+        clickText("Alpha")
+        clickText(CHECK)
+        assertFeedback(correct = false)
+        rule.onNodeWithText("Correct answer: Beta").performScrollTo().assertIsDisplayed()
+        finishToSummary()
+        assertEquals(false, repo.commits.single().correct)
+    }
+
+    @Test
+    fun trueFalse_correctAndWrongPaths() {
+        setStudy(listOf(tfQuestion()))
+        checkButton().assertIsNotEnabled()
+        clickText("True")
+        clickText(CHECK)
+        assertFeedback(correct = true)
+        finishToSummary()
+    }
+
+    @Test
+    fun trueFalse_wrong_showsIncorrectFeedback() {
+        setStudy(listOf(tfQuestion()))
+        clickText("False")
+        clickText(CHECK)
+        assertFeedback(correct = false)
+        finishToSummary()
+    }
+
+    @Test
+    fun multipleSelect_correct_showsFeedback() {
+        setStudy(listOf(msQuestion()))
+        checkButton().assertIsNotEnabled()
+        clickText("Red")
+        clickText("Green")
+        clickText(CHECK)
+        assertFeedback(correct = true)
+        finishToSummary()
+    }
+
+    @Test
+    fun multipleSelect_partialSelection_gradesWrong() {
+        setStudy(listOf(msQuestion()))
+        clickText("Red")
+        // Partial selections may be checked (no partial credit).
+        checkButton().assertIsEnabled()
+        clickText(CHECK)
+        assertFeedback(correct = false)
+        finishToSummary()
+    }
+
+    @Test
+    fun fillBlank_correct_showsFeedback() {
+        setStudy(listOf(fillQuestion()))
+        checkButton().assertIsNotEnabled()
+        typeAnswer("Paris")
+        checkButton().assertIsEnabled()
+        clickText(CHECK)
+        assertFeedback(correct = true)
+        finishToSummary()
+    }
+
+    @Test
+    fun fillBlank_wrong_showsIncorrectFeedback() {
+        setStudy(listOf(fillQuestion()))
+        typeAnswer("London")
+        clickText(CHECK)
+        assertFeedback(correct = false)
+        finishToSummary()
+    }
+
+    @Test
+    fun shortAnswer_correct_showsFeedback() {
+        setStudy(listOf(shortQuestion()))
+        checkButton().assertIsNotEnabled()
+        typeAnswer("Photosynthesis")
+        clickText(CHECK)
+        assertFeedback(correct = true)
+        finishToSummary()
+    }
+
+    @Test
+    fun shortAnswer_wrong_showsIncorrectFeedback() {
+        setStudy(listOf(shortQuestion()))
+        typeAnswer("Respiration")
+        clickText(CHECK)
+        assertFeedback(correct = false)
+        finishToSummary()
+    }
+
+    @Test
+    fun flashcard_gotIt_showsCorrectFeedback() {
+        setStudy(listOf(flashcardQuestion()))
+        clickText("Show answer")
+        rule.onNodeWithText("Mitochondrion produces ATP")
+            .performScrollTo().assertIsDisplayed()
+        clickText("Got it")
+        assertFeedback(correct = true)
+        finishToSummary()
+    }
+
+    @Test
+    fun flashcard_missedIt_showsIncorrectFeedback() {
+        setStudy(listOf(flashcardQuestion()))
+        clickText("Show answer")
+        clickText("Missed it")
+        assertFeedback(correct = false)
+        finishToSummary()
+    }
+
+    @Test
+    fun matching_correct_showsFeedback() {
+        setStudy(listOf(matchingQuestion()))
+        // Partial gating: Check stays disabled until every pair is made.
+        checkButton().assertIsNotEnabled()
+        pair("Cat", "Meow")
+        checkButton().assertIsNotEnabled()
+        pair("Dog", "Bark")
+        pair("Cow", "Moo")
+        checkButton().assertIsEnabled()
+        clickText(CHECK)
+        assertFeedback(correct = true)
+        finishToSummary()
+    }
+
+    @Test
+    fun matching_wrongPairs_showIncorrectFeedback() {
+        setStudy(listOf(matchingQuestion()))
+        pair("Cat", "Bark")
+        pair("Dog", "Meow")
+        pair("Cow", "Moo")
+        clickText(CHECK)
+        assertFeedback(correct = false)
+        finishToSummary()
+    }
+
+    @Test
+    fun ordering_untouchedShuffle_gradesWrong() {
+        // The presented order is a derangement: checking without moving
+        // anything must grade wrong, never crash or pass.
+        setStudy(listOf(orderingQuestion()))
+        checkButton().assertIsEnabled()
+        clickText(CHECK)
+        assertFeedback(correct = false)
+        finishToSummary()
+    }
+
+    @Test
+    fun ordering_movedIntoPlace_showsCorrectFeedback() {
+        setStudy(listOf(orderingQuestion()))
+        sortOrdering(listOf("Seed", "Sprout", "Plant", "Tree"))
+        clickText(CHECK)
+        assertFeedback(correct = true)
+        finishToSummary()
+    }
+
+    @Test
+    fun wordBank_correct_showsFeedback() {
+        setStudy(listOf(wordBankQuestion()))
+        checkButton().assertIsNotEnabled()
+        clickContentDescription("Add Sun")
+        // Partial gating: one of two blanks filled is not checkable.
+        checkButton().assertIsNotEnabled()
+        clickContentDescription("Add Moon")
+        checkButton().assertIsEnabled()
+        clickText(CHECK)
+        assertFeedback(correct = true)
+        finishToSummary()
+    }
+
+    @Test
+    fun wordBank_wrongOrder_showsIncorrectFeedback() {
+        setStudy(listOf(wordBankQuestion()))
+        clickContentDescription("Add Moon")
+        clickContentDescription("Add Sun")
+        clickText(CHECK)
+        assertFeedback(correct = false)
+        finishToSummary()
+    }
+
+    // -- REVIEW: answer, feedback, self-grade commits -------------------
+
+    @Test
+    fun review_multipleChoice_gradesAfterFeedback() {
+        setStudy(listOf(mcQuestion()), mode = SessionMode.REVIEW)
+        clickText("Beta")
+        clickText(CHECK)
+        assertFeedback(correct = true)
+        // Nothing is committed until the self-grade is picked.
+        assertEquals(0, repo.commits.size)
+        rule.onNodeWithText("How well did you remember this?")
+            .performScrollTo().assertIsDisplayed()
+        clickText("Good")
+        rule.waitUntil(timeoutMillis = 5_000) { repo.commits.size == 1 }
+        assertFeedback(correct = true)
+        finishToSummary()
+    }
+
+    @Test
+    fun review_wrongAnswer_againGradeCommits() {
+        setStudy(listOf(mcQuestion()), mode = SessionMode.REVIEW)
+        clickText("Gamma")
+        clickText(CHECK)
+        assertFeedback(correct = false)
+        clickText("Again")
+        rule.waitUntil(timeoutMillis = 5_000) { repo.commits.size == 1 }
+        assertEquals(false, repo.commits.single().correct)
+        finishToSummary()
+    }
+
+    @Test
+    fun review_flashcard_gradeRowCommits() {
+        setStudy(listOf(flashcardQuestion()), mode = SessionMode.REVIEW)
+        clickText("Show answer")
+        clickText("Easy")
+        rule.waitUntil(timeoutMillis = 5_000) { repo.commits.size == 1 }
+        assertFeedback(correct = true)
+        finishToSummary()
+    }
+
+    @Test
+    fun review_flashcard_againGradesWrong() {
+        setStudy(listOf(flashcardQuestion()), mode = SessionMode.REVIEW)
+        clickText("Show answer")
+        clickText("Again")
+        rule.waitUntil(timeoutMillis = 5_000) { repo.commits.size == 1 }
+        assertFeedback(correct = false)
+        finishToSummary()
+    }
+
+    // -- Empty / persist states ------------------------------------------
+
+    @Test
+    fun emptySession_showsEmptyState() {
+        setStudy(emptyList())
+        rule.onNodeWithText("Nothing to study here").assertIsDisplayed()
+    }
+
+    @Test
+    fun persistFailure_blocksFinishUntilRetrySucceeds() {
+        repo.failuresRemaining = 1
+        setStudy(listOf(mcQuestion()))
+        clickText("Beta")
+        clickText(CHECK)
+        assertFeedback(correct = true)
+        // The failed save surfaces a retry and gates advancing.
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText("Try saving again")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Try saving again").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Finish").performScrollTo().assertIsNotEnabled()
+        clickText("Try saving again")
+        rule.waitUntil(timeoutMillis = 5_000) { repo.commits.size == 2 }
+        rule.onNodeWithText("Finish").performScrollTo().assertIsEnabled()
+        finishToSummary()
+    }
+
+    @Test
+    fun twoQuestions_nextAdvancesToSecondQuestion() {
+        setStudy(listOf(mcQuestion(), tfQuestion()))
+        clickText("Beta")
+        clickText(CHECK)
+        assertFeedback(correct = true)
+        clickText("Next")
+        rule.onNodeWithText("Question 2 of 2").performScrollTo().assertIsDisplayed()
+        clickText("True")
+        clickText(CHECK)
+        assertFeedback(correct = true)
+        finishToSummary()
+        assertEquals(2, repo.commits.size)
+    }
+
+    // -- Helpers ----------------------------------------------------------
+
+    private fun setStudy(
+        questions: List<Question>,
+        mode: SessionMode = SessionMode.STUDY,
+    ) {
+        rule.setContent {
+            KnowlyTheme {
+                StudySessionScreen(
+                    repository = repo,
+                    profile = AppProfile.LOCAL,
+                    title = "Test deck",
+                    deckId = "test-deck",
+                    mode = mode,
+                    questions = questions,
+                    initialSrs = emptyMap(),
+                    seed = 42,
+                    onBack = {},
+                    onFinished = {},
+                )
+            }
+        }
+    }
+
+    private fun checkButton() =
+        rule.onNodeWithText(CHECK).performScrollTo()
+
+    private fun clickText(text: String) {
+        rule.onNodeWithText(text).performScrollTo().performClick()
+        rule.waitForIdle()
+    }
+
+    private fun clickContentDescription(description: String) {
+        rule.onNodeWithContentDescription(description)
+            .performScrollTo().performClick()
+        rule.waitForIdle()
+    }
+
+    private fun typeAnswer(text: String) {
+        rule.onNode(hasSetTextAction()).performScrollTo().performTextInput(text)
+        rule.waitForIdle()
+    }
+
+    private fun pair(left: String, right: String) {
+        clickText(left)
+        clickText(right)
+    }
+
+    /** Current ordering, read from the move-up buttons' descriptions. */
+    private fun currentOrdering(): List<String> =
+        rule.onAllNodesWithContentDescription("Move ", substring = true)
+            .fetchSemanticsNodes()
+            .mapNotNull { node ->
+                node.config.getOrElseNullable(SemanticsProperties.ContentDescription) { null }
+                    ?.firstOrNull()
+            }
+            .filter { it.endsWith(" up") }
+            .map { it.removePrefix("Move ").removeSuffix(" up") }
+
+    private fun sortOrdering(target: List<String>) {
+        // Bubble each wanted item up into place, re-reading the order
+        // after every move (the presentation shuffle is seed-derived).
+        repeat(target.size * target.size) {
+            val current = currentOrdering()
+            if (current == target) return
+            val index = current.indices.first { current[it] != target[it] }
+            clickContentDescription("Move ${target[index]} up")
+        }
+        assertEquals(target, currentOrdering())
+    }
+
+    private fun assertFeedback(correct: Boolean) {
+        rule.waitForIdle()
+        rule.onNodeWithText(if (correct) "✓ Correct" else "✕ Incorrect")
+            .performScrollTo().assertIsDisplayed()
+    }
+
+    private fun finishToSummary() {
+        clickText("Finish")
+        rule.onNodeWithText("Session complete").performScrollTo().assertIsDisplayed()
+        rule.waitUntil(timeoutMillis = 5_000) { repo.finishCount == 1 }
+    }
+
+    private companion object {
+        const val CHECK = "Check answer"
+    }
+}
+
+// -- Question fixtures ----------------------------------------------------
+
+private fun mcQuestion() = Question(
+    id = QuestionId("q-mc"),
+    type = QuestionType.MULTIPLE_CHOICE,
+    question = "Which Greek letter comes second?",
+    answer = "Beta",
+    options = listOf("Alpha", "Beta", "Gamma", "Delta"),
+    explanation = "Alpha, then Beta.",
+)
+
+private fun tfQuestion() = Question(
+    id = QuestionId("q-tf"),
+    type = QuestionType.TRUE_FALSE,
+    question = "Water is made of hydrogen and oxygen.",
+    answer = "true",
+    options = listOf("true", "false"),
+)
+
+private fun msQuestion() = Question(
+    id = QuestionId("q-ms"),
+    type = QuestionType.MULTIPLE_SELECT,
+    question = "Which two colours mean stop and go on a traffic light?",
+    answer = "[\"Red\",\"Green\"]",
+    options = listOf("Red", "Green", "Purple", "Orange"),
+    correctOptions = listOf("Red", "Green"),
+)
+
+private fun fillQuestion() = Question(
+    id = QuestionId("q-fill"),
+    type = QuestionType.FILL_BLANK,
+    question = "The capital of France is ____.",
+    answer = "Paris",
+)
+
+private fun shortQuestion() = Question(
+    id = QuestionId("q-short"),
+    type = QuestionType.SHORT_ANSWER,
+    question = "What process do plants use to make food from sunlight?",
+    answer = "Photosynthesis",
+)
+
+private fun flashcardQuestion() = Question(
+    id = QuestionId("q-flash"),
+    type = QuestionType.FLASHCARD,
+    question = "What does the mitochondrion do?",
+    answer = "Mitochondrion produces ATP",
+)
+
+private fun matchingQuestion() = Question(
+    id = QuestionId("q-match"),
+    type = QuestionType.MATCHING,
+    question = "Match each animal to its sound.",
+    answer = "Cat => Meow | Dog => Bark | Cow => Moo",
+    pairs = listOf(
+        MatchPair("Cat", "Meow"),
+        MatchPair("Dog", "Bark"),
+        MatchPair("Cow", "Moo"),
+    ),
+)
+
+private fun orderingQuestion() = Question(
+    id = QuestionId("q-order"),
+    type = QuestionType.ORDERING,
+    question = "Put the growth stages in order.",
+    answer = "Seed | Sprout | Plant | Tree",
+    items = listOf("Seed", "Sprout", "Plant", "Tree"),
+)
+
+private fun wordBankQuestion() = Question(
+    id = QuestionId("q-wordbank"),
+    type = QuestionType.WORD_BANK,
+    question = "The ____ rises and the ____ shines at night.",
+    answer = "Sun | Moon",
+    blanks = listOf("Sun", "Moon"),
+    wordBank = listOf("Sun", "Moon", "Star"),
+)
+
+/** In-memory repository double; only the study-path calls do anything. */
+private class FakeRepository : KnowlyRepository {
+    val commits = mutableListOf<CommittedAnswer>()
+    var finishCount = 0
+    var failuresRemaining = 0
+
+    override fun observeLibrary(profile: AppProfile): Flow<LibraryState> =
+        flowOf(LibraryState(profile = profile, isDemo = profile == AppProfile.DEMO))
+
+    override suspend fun ensureProfile(profile: AppProfile, demoSeedJson: String?) = Unit
+
+    override suspend fun deck(profile: AppProfile, deckId: String): Deck? = null
+
+    override fun observeDeck(profile: AppProfile, deckId: String): Flow<Deck?> =
+        flowOf(null)
+
+    override suspend fun reviewQueue(
+        profile: AppProfile,
+        nowMs: Long,
+        newCap: Int,
+    ): List<ReviewItem> = emptyList()
+
+    override suspend fun search(
+        profile: AppProfile,
+        query: String,
+    ): List<SearchResult> = emptyList()
+
+    override suspend fun previewImport(
+        profile: AppProfile,
+        fileName: String,
+        text: String,
+    ): ImportPreview = ImportPreview(
+        id = "preview",
+        kind = io.github.frxdwashere.knowly.data.library.ImportSourceKind.UNKNOWN,
+        title = fileName,
+        report = ValidationReport(),
+    )
+
+    override suspend fun confirmImport(previewId: String): ImportOutcome =
+        ImportOutcome(success = false)
+
+    override suspend fun cancelImport(previewId: String) = Unit
+
+    override suspend fun exportBackup(profile: AppProfile): ExportPayload? = null
+
+    override suspend fun exportDeck(
+        profile: AppProfile,
+        deckId: String,
+    ): ExportPayload? = null
+
+    override suspend fun commitAnswer(
+        profile: AppProfile,
+        deckId: String,
+        answer: CommittedAnswer,
+        updatedSrs: SrsCard?,
+        nowMs: Long,
+        todayKey: String,
+        yesterdayKey: String,
+    ): Progress {
+        commits += answer
+        if (failuresRemaining > 0) {
+            failuresRemaining--
+            throw IllegalStateException("fake persist failure")
+        }
+        return Progress(streak = 1)
+    }
+
+    override suspend fun finishSession(
+        profile: AppProfile,
+        sessionId: String,
+        mode: SessionMode,
+        deckId: String?,
+        summary: SessionSummary,
+        startedAtMs: Long,
+        endedAtMs: Long,
+    ) {
+        finishCount++
+    }
+
+    override suspend fun setBookmarked(
+        profile: AppProfile,
+        deckId: String,
+        questionId: QuestionId,
+        bookmarked: Boolean,
+    ) = Unit
+
+    override suspend fun setSuspended(
+        profile: AppProfile,
+        deckId: String,
+        questionId: QuestionId,
+        suspended: Boolean,
+    ) = Unit
+}

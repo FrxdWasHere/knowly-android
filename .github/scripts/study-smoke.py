@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""API 26 emulator smoke: open the demo review, reach feedback.
+
+Drives the real app (MainActivity -> demo profile -> Daily Review)
+through UIAutomator dumps: tap "Start Daily Review", wait for the
+first question, then take the one path that works for every question
+type without knowing which type was dealt first (Skip, or
+Show answer -> Good for a flashcard) and assert the feedback card
+and Next/Finish appear.
+
+The deterministic answer -> Check answer -> feedback assertions for
+all nine types live in the Compose instrumentation tests
+(feature/home/src/androidTest/.../StudySessionScreenTest.kt), which
+CI runs on the same emulator right after this script. This script's
+job is the real navigation + feedback composition in the real app,
+which is where the 2026-12-20 Check crash lived.
+
+Exit 0 on success, 1 with a diagnostic dump tail on failure.
+"""
+
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+PACKAGE = "io.github.frxdwashere.knowly"
+DUMP_PATH = "/sdcard/window_dump.xml"
+
+
+def adb(*args):
+    return subprocess.run(
+        ["adb", *args], capture_output=True, text=True, timeout=60,
+    )
+
+
+def dump_nodes():
+    """Return [(text, content_desc, (x1, y1, x2, y2)), ...] or []."""
+    adb("shell", "uiautomator", "dump", DUMP_PATH)
+    result = adb("shell", "cat", DUMP_PATH)
+    xml = result.stdout
+    start = xml.find("<?xml")
+    if start < 0:
+        return []
+    try:
+        root = ET.fromstring(xml[start:])
+    except ET.ParseError:
+        return []
+    nodes = []
+    for node in root.iter("node"):
+        bounds = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",
+                          node.get("bounds", ""))
+        if not bounds:
+            continue
+        nodes.append((
+            node.get("text", ""),
+            node.get("content-desc", ""),
+            tuple(int(v) for v in bounds.groups()),
+        ))
+    return nodes
+
+
+def screen_height(nodes):
+    return max((b[3] for _, _, b in nodes), default=1920)
+
+
+def find(nodes, label):
+    for text, desc, bounds in nodes:
+        if text == label or desc == label:
+            return bounds
+    return None
+
+
+def find_containing(nodes, needle):
+    for text, desc, bounds in nodes:
+        if needle in text or needle in desc:
+            return bounds
+    return None
+
+
+def swipe_up(height):
+    adb("shell", "input", "swipe", "500", str(int(height * 0.75)),
+        "500", str(int(height * 0.3)), "300")
+    time.sleep(1)
+
+
+def tap_label(label, attempts=8):
+    """Tap the node with this exact text/description, scrolling to it."""
+    for _ in range(attempts):
+        nodes = dump_nodes()
+        bounds = find(nodes, label)
+        if bounds is not None:
+            height = screen_height(nodes)
+            cx = (bounds[0] + bounds[2]) // 2
+            cy = (bounds[1] + bounds[3]) // 2
+            if 0 <= cy < height:
+                adb("shell", "input", "tap", str(cx), str(cy))
+                time.sleep(2)
+                return True
+        swipe_up(screen_height(nodes) if nodes else 1920)
+    return False
+
+
+def wait_for(needle, attempts=12):
+    for _ in range(attempts):
+        nodes = dump_nodes()
+        if find_containing(nodes, needle) is not None:
+            return nodes
+        time.sleep(2)
+    return None
+
+
+def fail(message, nodes=None):
+    print(f"::error::study smoke: {message}")
+    if nodes:
+        texts = [t for t, _, _ in nodes if t]
+        print("visible texts:", " | ".join(texts[:40]))
+    sys.exit(1)
+
+
+def main():
+    # Home (demo profile) -> Daily Review over the demo decks.
+    if not tap_label("Start Daily Review"):
+        fail("'Start Daily Review' not found/tappable on home screen",
+             dump_nodes())
+
+    nodes = wait_for("Question 1 of")
+    if nodes is None:
+        fail("study session did not compose 'Question 1 of'", dump_nodes())
+    print("study smoke: demo review session composed")
+
+    # One type-agnostic path to feedback: flashcards reveal + grade,
+    # everything else can Skip straight to the feedback card.
+    if find(nodes, "Show answer") is not None:
+        if not tap_label("Show answer"):
+            fail("'Show answer' not tappable", dump_nodes())
+        if not tap_label("Good"):
+            fail("flashcard grade 'Good' not tappable", dump_nodes())
+    elif not tap_label("Skip"):
+        fail("neither 'Show answer' nor 'Skip' tappable", dump_nodes())
+
+    nodes = wait_for("Correct answer:")
+    if nodes is None:
+        fail("feedback card ('Correct answer:') never appeared",
+             dump_nodes())
+    if find(nodes, "Next") is None and find(nodes, "Finish") is None:
+        # Feedback may need a scroll for Next/Finish to compose visibly;
+        # the dump already proved feedback, so scroll and re-check.
+        swipe_up(screen_height(nodes))
+        nodes = dump_nodes()
+        if find(nodes, "Next") is None and find(nodes, "Finish") is None:
+            fail("feedback shown but neither Next nor Finish present",
+                 nodes)
+    print("study smoke: feedback card and Next/Finish present")
+
+    pid = adb("shell", "pidof", PACKAGE).stdout.strip()
+    if not pid:
+        fail("app process died during study smoke")
+    print("study smoke OK: demo review -> feedback, process alive")
+
+
+if __name__ == "__main__":
+    main()
