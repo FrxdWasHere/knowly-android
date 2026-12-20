@@ -154,3 +154,10 @@ jobs:
             ./gradlew :feature:home:connectedDebugAndroidTest :feature:reader:connectedDebugAndroidTest :feature:create:connectedDebugAndroidTest :feature:social:connectedDebugAndroidTest --stacktrace > /tmp/study_tests.log 2>&1; status=$?; tail -40 /tmp/study_tests.log; if [ $status -ne 0 ]; then echo "::error::study instrumentation tests failed (Check-answer UI coverage)"; grep -B2 -A8 -E "FAILED|What went wrong" /tmp/study_tests.log | head -80 | while IFS= read -r line; do echo "::error::$line"; done; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
             if adb logcat -d | grep -E "FATAL EXCEPTION"; then echo "::error::fatal crash in logcat after study tests"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
             echo "Emulator smoke OK: process alive, MainActivity resumed, past loading screen, demo review reached feedback, study Check-answer instrumentation tests passed, no fatal crash in logcat."
+      - name: Upload emulator screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: knowly-screenshots
+          path: screenshots/
+          if-no-files-found: ignore

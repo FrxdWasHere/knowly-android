@@ -18,6 +18,7 @@ which is where the 2026-12-20 Check crash lived.
 Exit 0 on success, 1 with a diagnostic dump tail on failure.
 """
 
+import os
 import re
 import subprocess
 import sys
@@ -25,6 +26,7 @@ import time
 import xml.etree.ElementTree as ET
 
 PACKAGE = "io.github.frxdwashere.knowly"
+SHOTS_DIR = os.environ.get("KNOWLY_SCREENSHOTS_DIR", "screenshots")
 DUMP_PATH = "/sdcard/window_dump.xml"
 
 
@@ -112,6 +114,22 @@ def wait_for(needle, attempts=12):
     return None
 
 
+def screenshot(name):
+    """Real emulator rendering capture (Fred asked for screenshots)."""
+    os.makedirs(SHOTS_DIR, exist_ok=True)
+    path = os.path.join(SHOTS_DIR, name + ".png")
+    result = subprocess.run(
+        ["adb", "exec-out", "screencap", "-p"],
+        capture_output=True, timeout=60,
+    )
+    if result.returncode == 0 and result.stdout.startswith(b"\x89PNG"):
+        with open(path, "wb") as fh:
+            fh.write(result.stdout)
+        print(f"study smoke: screenshot {path} ({len(result.stdout)} bytes)")
+    else:
+        print(f"study smoke: screenshot {name} FAILED rc={result.returncode}")
+
+
 def fail(message, nodes=None):
     print(f"::error::study smoke: {message}")
     if nodes:
@@ -121,6 +139,7 @@ def fail(message, nodes=None):
 
 
 def main():
+    screenshot("01-home")
     # Home (demo profile) -> Daily Review over the demo decks.
     if not tap_label("Start Daily Review"):
         fail("'Start Daily Review' not found/tappable on home screen",
@@ -130,6 +149,7 @@ def main():
     if nodes is None:
         fail("study session did not compose 'Question 1 of'", dump_nodes())
     print("study smoke: demo review session composed")
+    screenshot("06-study-question")
 
     # One type-agnostic path to feedback: flashcards reveal + grade,
     # everything else can Skip straight to the feedback card. A tap
@@ -168,6 +188,7 @@ def main():
             fail("feedback shown but neither Next nor Finish present",
                  nodes)
     print("study smoke: feedback card and Next/Finish present")
+    screenshot("07-study-check-feedback")
 
     # Wave 2 destinations: back to Home, then every new route must
     # compose in the real app (reader/create/study from Home entries;
@@ -178,13 +199,15 @@ def main():
             adb("shell", "input", "keyevent", "4")
             time.sleep(2)
 
-    def visit(entry, needle, backs=1):
+    def visit(entry, needle, backs=1, shot=None):
         if not tap_label(entry):
             fail(f"entry '{entry}' not found/tappable", dump_nodes())
         if wait_for(needle) is None:
             fail(f"destination '{entry}' never showed '{needle}'",
                  dump_nodes())
         print(f"study smoke: destination '{entry}' composed")
+        if shot:
+            screenshot(shot)
         # Some destinations own an in-app Back bar and swallow the
         # system back at their root; prefer the visible Back.
         if find(dump_nodes(), "Back") is not None:
@@ -198,12 +221,13 @@ def main():
     if wait_for("Leave session", attempts=4) is not None:
         if not tap_label("Leave session"):
             fail("'Leave session' not tappable", dump_nodes())
-    visit("Courses & modules", "Read")
-    visit("Create & Forge", "Create")
+    visit("Courses & modules", "Read", shot="08-reader")
+    visit("Create & Forge", "Create", shot="09-create-forge")
     if not tap_label("Study systems"):
         fail("entry 'Study systems' not found/tappable", dump_nodes())
     if wait_for("Exam sitting") is None:
         fail("study-systems hub never composed", dump_nodes())
+    screenshot("10-study-systems")
     if not tap_label("Exam sitting"):
         fail("'Exam sitting' not tappable", dump_nodes())
     if not tap_label("Start"):
@@ -220,13 +244,30 @@ def main():
     else:
         fail("exam sitting never showed Submit exam", dump_nodes())
     print("study smoke: exam sitting composed with Submit exam")
+    screenshot("11-exam-sitting")
     back(3)  # sitting -> surface -> hub -> Home
     if not tap_label("More"):
         fail("'More' tab not tappable", dump_nodes())
-    visit("Notebooks", "Notebooks")
-    visit("Print studio", "Print studio")
-    visit("Account & sync", "Account")
-    visit("Social", "Friends & study together")
+    visit("Notebooks", "Notebooks", shot="12-notebooks")
+    visit("Print studio", "Print studio", shot="13-print")
+    visit("Account & sync", "Account", shot="14-account-gated")
+    visit("Social", "Friends & study together", shot="15-social-gated")
+
+    # Shell tabs + deck detail.
+    screenshot("04-more")
+    if tap_label("Review"):
+        wait_for("Daily Review", attempts=4)
+        screenshot("02-review")
+    if tap_label("Library"):
+        time.sleep(2)
+        screenshot("03-library")
+        if tap_label("Demo: Science 10 Essentials"):
+            time.sleep(2)
+            screenshot("05-deck-detail")
+            back(1)
+    if tap_label("Home"):
+        time.sleep(2)
+        screenshot("01-home-final")
 
     pid = adb("shell", "pidof", PACKAGE).stdout.strip()
     if not pid:
