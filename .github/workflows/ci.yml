@@ -41,7 +41,7 @@ jobs:
           set -o pipefail
           ./gradlew :app:assembleDebug --stacktrace 2>&1 | tee /tmp/assemble.log || {
             echo "::error::assemble failed; last failure lines:"
-            grep -A6 -E "What went wrong|Could not|FAILED|error:" /tmp/assemble.log | head -60 | while IFS= read -r line; do echo "::error::$line"; done
+            grep -A12 -E "What went wrong" /tmp/assemble.log | head -80 | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           }
       - name: Unit tests
