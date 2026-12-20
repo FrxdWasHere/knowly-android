@@ -109,14 +109,16 @@ def find_containing(nodes, needle):
 
 
 def swipe_up(height):
-    adb("shell", "input", "swipe", "500", str(int(height * 0.75)),
-        "500", str(int(height * 0.25)), "600")
+    # Short, slow travel so tile rows are not flung past between
+    # dumps (see study-smoke Print studio overshoot).
+    adb("shell", "input", "swipe", "500", str(int(height * 0.72)),
+        "500", str(int(height * 0.50)), "900")
     time.sleep(1)
 
 
 def swipe_down(height):
-    adb("shell", "input", "swipe", "500", str(int(height * 0.35)),
-        "500", str(int(height * 0.75)), "600")
+    adb("shell", "input", "swipe", "500", str(int(height * 0.40)),
+        "500", str(int(height * 0.68)), "900")
     time.sleep(1)
 
 

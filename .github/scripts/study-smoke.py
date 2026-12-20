@@ -90,9 +90,12 @@ def swipe_up(height):
     # banner on Home, also not scrollable. Alternating 0.70/0.52
     # guarantees a start on scrollable content within two tries.
     _swipe_count[0] += 1
-    start = 0.70 if _swipe_count[0] % 2 else 0.52
+    # Short, slow travel: a fast 600ms swipe flings the list far
+    # past the gesture distance and skips whole tile rows between
+    # UIAutomator dumps (Print studio overshoot, bcbe360).
+    start = 0.72 if _swipe_count[0] % 2 else 0.52
     adb("shell", "input", "swipe", "500", str(int(height * start)),
-        "500", str(int(height * 0.42)), "600")
+        "500", str(int(height * (start - 0.17))), "1000")
     time.sleep(1)
 
 
