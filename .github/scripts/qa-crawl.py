@@ -196,6 +196,15 @@ def leave_until(needle=None, tab_root=False, attempts=6, exact=False):
             else find_containing(nodes, needle)) is not None
 
 
+def go_library():
+    # Feature entries (Reader/Create/Study systems) live on Library.
+    leave_until(tab_root=True)
+    tap_label("Library", attempts=3)
+    for _ in range(3):
+        swipe_down(screen_height(dump_nodes()))
+    time.sleep(1)
+
+
 def go_more():
     leave_until(tab_root=True)
     tap_label("More", attempts=3)
@@ -340,7 +349,7 @@ def main():
         back(1)
     else:
         fail("no demo deck row tappable in Library")
-    go_home()
+    go_library()
 
     # Reader: hub + its three tabs.
     if tap_label("Courses & modules"):
@@ -352,7 +361,7 @@ def main():
                 time.sleep(1)
                 record_screen(f"reader-{tab.lower().replace(' ', '-')}")
         screenshot("reader-cheat-sheets-light")
-        go_home()
+        go_library()
     else:
         fail("reader entry not tappable")
 
@@ -372,7 +381,7 @@ def main():
                 leave_until("New deck", exact=True)
             else:
                 fail(f"create entry '{entry}' not tappable")
-        go_home()
+        go_library()
     else:
         fail("create entry not tappable")
 
