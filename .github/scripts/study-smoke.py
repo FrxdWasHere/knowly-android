@@ -347,7 +347,24 @@ def main():
                 str((deny[1] + deny[3]) // 2))
             time.sleep(1)
         back(1)  # hide keyboard; the filtered tile stays
-        if not tap_label(entry, attempts=6):
+        # The query text itself is an exact-match node above the
+        # tile (Social), so tap the lowest exact-match node.
+        tapped = False
+        for _ in range(6):
+            nodes = dump_nodes()
+            candidates = [b for t, d, b in nodes
+                          if t == entry or d == entry]
+            if candidates:
+                bounds = max(candidates, key=lambda b: b[1])
+                if bounds[3] <= screen_height(nodes) - 40:
+                    adb("shell", "input", "tap",
+                        str((bounds[0] + bounds[2]) // 2),
+                        str((bounds[1] + bounds[3]) // 2))
+                    time.sleep(2)
+                    tapped = True
+                    break
+            swipe_up(screen_height(nodes) if nodes else 1920)
+        if not tapped:
             fail(f"entry '{entry}' not found/tappable", dump_nodes())
         if wait_for(needle) is None:
             fail(f"destination '{entry}' never showed '{needle}'",
