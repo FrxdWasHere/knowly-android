@@ -82,39 +82,26 @@ class CreateQaTest {
     }
 
     private fun click(text: String) {
-        val node = if (
-            rule.onAllNodes(hasText(text)).fetchSemanticsNodes().isEmpty() &&
-            rule.onAllNodes(
-                androidx.compose.ui.test.hasContentDescription(text),
-            ).fetchSemanticsNodes().isNotEmpty()
-        ) {
-            rule.onNodeWithContentDescription(text)
-        } else {
-            rule.scrollToText(text)
+        rule.scrollToText(text)
+        val exact = rule.onAllNodes(
+            hasClickAction() and (
+                hasText(text) or
+                    androidx.compose.ui.test.hasContentDescription(text)
+                ),
+        )
+        val node = when {
+            exact.fetchSemanticsNodes().isNotEmpty() -> exact.onFirst()
+            rule.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() ->
+                rule.onAllNodes(hasText(text)).onFirst()
+            else -> rule.onNodeWithContentDescription(text)
         }
         runCatching { node.performScrollTo() }
         try {
             node.performClick()
         } catch (e: AssertionError) {
-            // Merged-semantics parents carry the click, not the text
-            // child: find a clickable whose text/description matches.
-            val candidates = rule.onAllNodes(
-                hasClickAction() and (
-                    hasText(text, substring = true) or
-                        androidx.compose.ui.test.hasContentDescription(
-                            text, substring = true,
-                        )
-                    ),
+            node.performSemanticsAction(
+                androidx.compose.ui.semantics.SemanticsActions.OnClick,
             )
-            if (candidates.fetchSemanticsNodes().isNotEmpty()) {
-                candidates.onFirst().performSemanticsAction(
-                    androidx.compose.ui.semantics.SemanticsActions.OnClick,
-                )
-            } else {
-                node.performSemanticsAction(
-                    androidx.compose.ui.semantics.SemanticsActions.OnClick,
-                )
-            }
         }
         rule.waitForIdle()
     }
