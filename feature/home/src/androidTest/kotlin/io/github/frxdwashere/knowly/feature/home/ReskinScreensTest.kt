@@ -18,11 +18,9 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
-import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.onNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyDesignSystemGallery
