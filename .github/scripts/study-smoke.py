@@ -201,7 +201,15 @@ def main():
         fail("'Exam sitting' not tappable", dump_nodes())
     if not tap_label("Start"):
         fail("exam 'Start' not tappable", dump_nodes())
-    if wait_for("Check") is None and wait_for("Skip") is None:
+    if wait_for("Question 1 of") is None:
+        fail("exam sitting never showed Question 1", dump_nodes())
+    # Check/Skip sit below the options on small screens; scroll to them.
+    for _ in range(6):
+        nodes = dump_nodes()
+        if find(nodes, "Check") is not None or find(nodes, "Skip") is not None:
+            break
+        swipe_up(screen_height(nodes))
+    else:
         fail("exam sitting never showed Check/Skip", dump_nodes())
     print("study smoke: exam sitting composed with Check/Skip")
     back(3)  # sitting -> surface -> hub -> Home
