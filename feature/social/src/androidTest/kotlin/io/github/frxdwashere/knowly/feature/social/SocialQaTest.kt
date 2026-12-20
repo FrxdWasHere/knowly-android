@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
@@ -68,6 +69,22 @@ class SocialQaTest {
 
     private fun click(text: String) {
         rule.scrollToText(text)
+        // Header controls (Back) scroll out of Lazy composition;
+        // reset lists to the top and look again.
+        if (rule.onAllNodes(hasText(text)).fetchSemanticsNodes().isEmpty() &&
+            rule.onAllNodes(
+                androidx.compose.ui.test.hasContentDescription(text),
+            ).fetchSemanticsNodes().isEmpty()
+        ) {
+            val scrollables = rule.onAllNodes(hasScrollAction())
+            for (index in scrollables.fetchSemanticsNodes().indices) {
+                runCatching {
+                    scrollables[index]
+                        .performScrollToIndex(0)
+                }
+            }
+            rule.waitForIdle()
+        }
         val exact = rule.onAllNodes(
             hasClickAction() and (
                 hasText(text) or
