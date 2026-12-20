@@ -185,7 +185,14 @@ def main():
             fail(f"destination '{entry}' never showed '{needle}'",
                  dump_nodes())
         print(f"study smoke: destination '{entry}' composed")
-        back(backs)
+        # Some destinations own an in-app Back bar and swallow the
+        # system back at their root; prefer the visible Back.
+        if find(dump_nodes(), "Back") is not None:
+            tap_label("Back", attempts=2)
+            time.sleep(1)
+            backs -= 1
+        if backs > 0:
+            back(backs)
 
     back(1)  # study session -> leave confirmation -> Home
     if wait_for("Leave session", attempts=4) is not None:
