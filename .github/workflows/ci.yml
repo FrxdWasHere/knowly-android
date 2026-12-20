@@ -24,6 +24,16 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android SDK platform 37.2
+        # compileSdk is release(37) minorApiLevel 2; GitHub runners do not
+        # preinstall the minor platform, and AGP cannot auto-download it
+        # without accepted licences. First CI run (50565799660) failed at
+        # assemble with fixtures green; this step removes that variable.
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-37.2" "build-tools;36.0.0" "platform-tools"
+          ls "$ANDROID_HOME/platforms"
       - name: Verify fixture corpus hashes
         run: python3 fixtures/verify_manifest.py
       - name: Assemble debug APK
@@ -32,6 +42,20 @@ jobs:
         run: ./gradlew testDebugUnitTest test --stacktrace
       - name: Lint
         run: ./gradlew lintDebug --stacktrace
+      # Release/R8 assemble is NOT in CI yet: produceReleaseComposeMapping
+      # needs org.jetbrains.kotlin:compose-group-mapping:2.5.0, which is
+      # absent from gradle/verification-metadata.xml, so a release build
+      # fails dependency verification. Regenerate verification metadata
+      # online, then add :app:assembleRelease here (Wave 4 H14 remainder).
+      - name: Upload reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: knowly-ci-reports
+          path: |
+            **/build/reports/**
+            **/build/test-results/**
+          if-no-files-found: ignore
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
@@ -54,6 +78,16 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android SDK platform 37.2
+        # compileSdk is release(37) minorApiLevel 2; GitHub runners do not
+        # preinstall the minor platform, and AGP cannot auto-download it
+        # without accepted licences. First CI run (50565799660) failed at
+        # assemble with fixtures green; this step removes that variable.
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-37.2" "build-tools;36.0.0" "platform-tools"
+          ls "$ANDROID_HOME/platforms"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
