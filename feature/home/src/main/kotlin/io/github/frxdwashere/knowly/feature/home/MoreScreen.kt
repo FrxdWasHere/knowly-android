@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
@@ -108,6 +109,7 @@ fun MoreScreen(
         if (kept.isEmpty()) null else group.copy(tiles = kept)
     }
     val fontScale = LocalDensity.current.fontScale
+    val focusManager = LocalFocusManager.current
     // The page header scrolls with the content (first LazyColumn
     // item) instead of sitting fixed above the list: with a fixed
     // header the first tile row was hard-clipped at the list's top
@@ -195,6 +197,10 @@ fun MoreScreen(
                                 tile = tile,
                                 tintIndex = tile.titleRes + index,
                                 onClick = {
+                                    // Drop search focus so the
+                                    // keyboard does not re-show
+                                    // over the tiles on return.
+                                    focusManager.clearFocus()
                                     when (tile.route) {
                                         "import-export" -> onImportExport()
                                         "settings" -> scope.launch {
