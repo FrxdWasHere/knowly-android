@@ -22,7 +22,6 @@ allprojects {
                 "androidx.savedstate:savedstate-android:1.4.0",
                 "androidx.savedstate:savedstate-compose:1.4.0",
                 "androidx.savedstate:savedstate-compose-android:1.4.0",
-                "androidx.savedstate:savedstate-ktx:1.4.0",
             )
         }
     }
