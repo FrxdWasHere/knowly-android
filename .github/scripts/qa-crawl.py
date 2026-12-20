@@ -109,16 +109,17 @@ def find_containing(nodes, needle):
 
 
 def swipe_up(height):
-    # Short, slow travel so tile rows are not flung past between
-    # dumps (see study-smoke Print studio overshoot).
-    adb("shell", "input", "swipe", "500", str(int(height * 0.72)),
-        "500", str(int(height * 0.50)), "900")
+    # Original fast travel: the crawl's attempt budgets are tuned
+    # to it; slow short swipes exhausted attempts before entries
+    # composed (24eaf4e crawl failures). Smoke uses search instead.
+    adb("shell", "input", "swipe", "500", str(int(height * 0.75)),
+        "500", str(int(height * 0.25)), "600")
     time.sleep(1)
 
 
 def swipe_down(height):
-    adb("shell", "input", "swipe", "500", str(int(height * 0.40)),
-        "500", str(int(height * 0.68)), "900")
+    adb("shell", "input", "swipe", "500", str(int(height * 0.35)),
+        "500", str(int(height * 0.75)), "600")
     time.sleep(1)
 
 
