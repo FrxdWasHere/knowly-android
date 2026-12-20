@@ -33,6 +33,7 @@ kotlin {
 
 dependencies {
     implementation(project(":core:designsystem"))
+    implementation(project(":core:navigation"))
     implementation(project(":core:identity"))
     implementation(project(":core:sync"))
     // Align activity/core with every other feature module; without it
