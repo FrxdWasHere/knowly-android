@@ -215,4 +215,13 @@
     <string name="reader_leave_title">Umalis sa assessment na ito?</string>
     <string name="reader_leave_body">Mawawala ang mga sagot mo sa attempt na ito. Walang isusumite o ise-save.</string>
     <string name="reader_leave_confirm">Umalis</string>
+    <string name="reader_filter_all">Lahat</string>
+    <string name="reader_filter_reading">Binabasa</string>
+    <string name="reader_filter_saved">Naka-save</string>
+    <string name="reader_continue_heading">Ipagpatuloy ang pagbabasa</string>
+    <string name="reader_get_started_heading">Magsimula</string>
+    <string name="reader_view_all">Tingnan lahat</string>
+    <string name="reader_show_less">Mas kaunti</string>
+    <string name="reader_filter_empty_reading">Wala pang sinisimulan. Magbukas ng kurso o module at maghihintay ito rito.</string>
+    <string name="reader_filter_empty_saved">Wala pang paborito. I-star ang kurso o module para manatili rito.</string>
 </resources>

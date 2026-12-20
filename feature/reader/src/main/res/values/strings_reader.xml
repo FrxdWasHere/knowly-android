@@ -215,4 +215,13 @@
     <string name="reader_leave_title">Leave this assessment?</string>
     <string name="reader_leave_body">Your answers in this attempt will be lost. Nothing is submitted or saved.</string>
     <string name="reader_leave_confirm">Leave</string>
+    <string name="reader_filter_all">All</string>
+    <string name="reader_filter_reading">Reading</string>
+    <string name="reader_filter_saved">Saved</string>
+    <string name="reader_continue_heading">Continue reading</string>
+    <string name="reader_get_started_heading">Get started</string>
+    <string name="reader_view_all">View all</string>
+    <string name="reader_show_less">Show less</string>
+    <string name="reader_filter_empty_reading">Nothing in progress yet. Open a course or module and it will wait for you here.</string>
+    <string name="reader_filter_empty_saved">No favourites yet. Star a course or module to keep it here.</string>
 </resources>

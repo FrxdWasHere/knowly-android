@@ -132,6 +132,14 @@ def tap_label(label, attempts=14):
                 adb("shell", "input", "tap", str(cx), str(cy))
                 time.sleep(2)
                 return True
+            if bounds[3] > height - 40:
+                # Just below the fold: nudge by the excess instead of
+                # a full-page swipe that flings past the entry.
+                excess = bounds[3] - (height - 160)
+                adb("shell", "input", "swipe", "500", str(height - 300),
+                    "500", str(max(200, height - 300 - excess)), "400")
+                time.sleep(1)
+                continue
         swipe_up(screen_height(nodes) if nodes else 1920)
     return False
 
@@ -315,8 +323,11 @@ def fail(message):
 
 def visit(entry, needle, shot, backs=1, containing=False):
     tapped = tap_containing(entry) if containing else tap_label(entry)
-    if not tapped:
+    for _ in range(2):
+        if tapped:
+            break
         go_more()
+        time.sleep(1)
         tapped = tap_containing(entry) if containing else tap_label(entry)
     if not tapped:
         fail(f"entry '{entry}' not found/tappable")
@@ -364,11 +375,11 @@ def main():
         wait_for("Read")
         record_screen("reader")
         screenshot("reader-light")
-        for tab in ("Courses", "Modules", "Cheat sheets"):
+        for tab in ("Reading", "Saved", "All"):
             if tap_label(tab, attempts=3):
                 time.sleep(1)
                 record_screen(f"reader-{tab.lower().replace(' ', '-')}")
-        screenshot("reader-cheat-sheets-light")
+        screenshot("reader-all-light")
         go_library()
     else:
         fail("reader entry not tappable")

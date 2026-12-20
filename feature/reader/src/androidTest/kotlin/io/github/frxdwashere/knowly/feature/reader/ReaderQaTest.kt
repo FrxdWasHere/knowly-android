@@ -471,11 +471,12 @@ class ReaderQaTest {
     fun library_tabsSearchClearAndRowNavigation() {
         setRoot()
         waitShown("Biology Course")
-        click("Modules")
+        // All tab shows courses grid + modules + cheat sheets sections.
         waitShown("Acids Module")
-        click("Cheat sheets")
         waitShown("Bio Cheat Sheet")
-        click("Courses")
+        click("Reading")
+        click("Saved")
+        click("All")
         waitShown("Biology Course")
         // Search form: hit row, then clear, then no-results.
         rule.onNode(hasSetTextAction()).performTextInput("cell")

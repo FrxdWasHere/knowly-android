@@ -7,7 +7,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,7 +51,10 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlySearchField
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySegmented
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyBorder
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyRadius
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.domain.bestPercentage
 import io.github.frxdwashere.knowly.core.domain.courseCompletion
@@ -78,6 +89,7 @@ fun ReaderLibraryScreen(
         },
     )
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var showAllCourses by rememberSaveable { mutableStateOf(false) }
     val library = viewModel.library
     val isEmpty = library.courses.isEmpty() && library.modules.isEmpty() &&
         library.cheatSheets.isEmpty()
@@ -202,138 +214,316 @@ fun ReaderLibraryScreen(
                         )
                     }
                 } else {
-                    item {
+                    // All / Reading / Saved filter (Fred's courses
+                    // inspo), real local data only: Reading = started
+                    // but unfinished, Saved = favourites.
+                    item(key = "filter", contentType = "filter") {
                         KnowlySegmented(
                             options = listOf(
-                                stringResource(R.string.reader_tab_courses),
-                                stringResource(R.string.reader_tab_modules),
-                                stringResource(R.string.reader_tab_cheat_sheets),
+                                stringResource(R.string.reader_filter_all),
+                                stringResource(R.string.reader_filter_reading),
+                                stringResource(R.string.reader_filter_saved),
                             ),
                             selectedIndex = tab,
                             onSelect = { tab = it },
                         )
                     }
-                    when (tab) {
-                        0 -> if (library.courses.isEmpty()) {
-                            item {
-                                KnowlyEmptyState(
-                                    title = stringResource(
-                                        R.string.reader_tab_courses,
-                                    ),
-                                    body = stringResource(
-                                        R.string.reader_empty_courses,
-                                    ),
-                                    icon = KnowlyIcons.GraduationCap,
-                                )
-                            }
-                        } else {
-                            items(library.courses, key = { it.id.value }) { course ->
-                                ReaderRowCard(
-                                    title = course.title,
-                                    subtitle = course.description,
-                                    meta = listOf(
-                                        course.subject,
-                                        pluralStringResource(R.plurals.reader_lessons_count, course.lessonCount, course.lessonCount),
-                                        pluralStringResource(R.plurals.reader_checkpoints_count, course.checkpointCount, course.checkpointCount),
-                                    ).filter { it.isNotBlank() }
-                                        .joinToString(" · "),
-                                    emoji = course.emoji,
-                                    colorToken = course.color,
-                                    fallbackIcon = KnowlyIcons.GraduationCap,
-                                    favorite = course.favorite,
-                                    archived = course.archived,
-                                    progressFraction = course.completionFraction,
-                                    onClick = {
-                                        callbacks.onNavigate(
-                                            ReaderDestination.CourseDetail(
-                                                course.id.value,
-                                            ),
-                                        )
+                    val courses = library.courses.filter { course ->
+                        when (tab) {
+                            1 -> course.completionFraction > 0.0 &&
+                                course.completionFraction < 1.0
+                            2 -> course.favorite
+                            else -> true
+                        }
+                    }
+                    val modules = library.modules.filter { module ->
+                        when (tab) {
+                            1 -> module.completionFraction > 0.0 &&
+                                module.completionFraction < 1.0
+                            2 -> module.favorite
+                            else -> true
+                        }
+                    }
+                    val sheets = if (tab == 0) library.cheatSheets else emptyList()
+                    if (courses.isEmpty() && modules.isEmpty() && sheets.isEmpty()) {
+                        item(key = "filter-empty", contentType = "empty") {
+                            KnowlyEmptyState(
+                                title = stringResource(
+                                    when (tab) {
+                                        1 -> R.string.reader_filter_reading
+                                        2 -> R.string.reader_filter_saved
+                                        else -> R.string.reader_tab_courses
                                     },
-                                )
+                                ),
+                                body = stringResource(
+                                    when (tab) {
+                                        1 -> R.string.reader_filter_empty_reading
+                                        2 -> R.string.reader_filter_empty_saved
+                                        else -> R.string.reader_empty_courses
+                                    },
+                                ),
+                                icon = KnowlyIcons.GraduationCap,
+                            )
+                        }
+                    }
+                    // Continue rail: in-progress first (All tab only,
+                    // Reading tab already is that list).
+                    val inProgress = courses.filter {
+                        it.completionFraction > 0.0 && it.completionFraction < 1.0
+                    }
+                    if (tab == 0 && inProgress.isNotEmpty()) {
+                        item(key = "continue-header", contentType = "header") {
+                            KnowlySectionHeader(
+                                stringResource(R.string.reader_continue_heading),
+                            )
+                        }
+                        item(key = "continue-rail", contentType = "rail") {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(
+                                    KnowlySpacing.Sm,
+                                ),
+                            ) {
+                                items(
+                                    inProgress,
+                                    key = { "rail:" + it.id.value },
+                                    contentType = { "course-card" },
+                                ) { course ->
+                                    CourseGridCard(
+                                        course = course,
+                                        modifier = Modifier.width(220.dp),
+                                        onClick = {
+                                            callbacks.onNavigate(
+                                                ReaderDestination.CourseDetail(
+                                                    course.id.value,
+                                                ),
+                                            )
+                                        },
+                                    )
+                                }
                             }
                         }
-                        1 -> if (library.modules.isEmpty()) {
-                            item {
-                                KnowlyEmptyState(
-                                    title = stringResource(
-                                        R.string.reader_tab_modules,
+                    }
+                    // Courses grid: strong colour covers, real meta.
+                    if (courses.isNotEmpty()) {
+                        item(key = "courses-header", contentType = "header") {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                KnowlySectionHeader(
+                                    stringResource(
+                                        if (tab == 0 && inProgress.isEmpty()) {
+                                            R.string.reader_get_started_heading
+                                        } else {
+                                            R.string.reader_tab_courses
+                                        },
                                     ),
-                                    body = stringResource(
-                                        R.string.reader_empty_modules,
-                                    ),
-                                    icon = KnowlyIcons.BookOpen,
+                                    modifier = Modifier.weight(1f),
                                 )
-                            }
-                        } else {
-                            items(library.modules, key = { it.id.value }) { module ->
-                                ReaderRowCard(
-                                    title = module.title,
-                                    subtitle = module.description,
-                                    meta = listOf(
-                                        module.subject,
-                                        pluralStringResource(R.plurals.reader_blocks_count, module.blockCount, module.blockCount),
-                                        pluralStringResource(R.plurals.reader_checkpoints_count, module.checkpointCount, module.checkpointCount),
-                                    ).filter { it.isNotBlank() }
-                                        .joinToString(" · "),
-                                    emoji = module.emoji,
-                                    colorToken = module.color,
-                                    fallbackIcon = KnowlyIcons.BookOpen,
-                                    favorite = module.favorite,
-                                    archived = module.archived,
-                                    progressFraction = module.completionFraction,
-                                    onClick = {
-                                        callbacks.onNavigate(
-                                            ReaderDestination.Module(
-                                                module.id.value,
-                                            ),
-                                        )
-                                    },
-                                )
+                                if (courses.size > 4) {
+                                    KnowlySecondaryButton(
+                                        text = stringResource(
+                                            if (showAllCourses) {
+                                                R.string.reader_show_less
+                                            } else {
+                                                R.string.reader_view_all
+                                            },
+                                        ),
+                                        onClick = { showAllCourses = !showAllCourses },
+                                        fillWidth = false,
+                                    )
+                                }
                             }
                         }
-                        else -> if (library.cheatSheets.isEmpty()) {
-                            item {
-                                KnowlyEmptyState(
-                                    title = stringResource(
-                                        R.string.reader_tab_cheat_sheets,
-                                    ),
-                                    body = stringResource(
-                                        R.string.reader_empty_cheat_sheets,
-                                    ),
-                                    icon = KnowlyIcons.ListChecks,
-                                )
-                            }
+                        val visibleCourses = if (showAllCourses) {
+                            courses
                         } else {
-                            items(
-                                library.cheatSheets,
-                                key = { it.id.value },
-                            ) { sheet ->
-                                ReaderRowCard(
-                                    title = sheet.title,
-                                    subtitle = sheet.subject
-                                        .takeIf { it.isNotBlank() },
-                                    meta = stringResource(
-                                        R.string.reader_sections_points,
-                                        sheet.sectionCount,
-                                        sheet.pointCount,
-                                    ),
-                                    emoji = null,
-                                    colorToken = sheet.color,
-                                    fallbackIcon = KnowlyIcons.ListChecks,
-                                    onClick = {
-                                        callbacks.onNavigate(
-                                            ReaderDestination.CheatSheet(
-                                                sheet.id.value,
-                                            ),
-                                        )
-                                    },
-                                )
+                            courses.take(4)
+                        }
+                        items(
+                            visibleCourses.chunked(2),
+                            key = { row -> row.joinToString(":") { it.id.value } },
+                            contentType = { "course-row" },
+                        ) { row ->
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(
+                                    KnowlySpacing.Sm,
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                row.forEach { course ->
+                                    CourseGridCard(
+                                        course = course,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            callbacks.onNavigate(
+                                                ReaderDestination.CourseDetail(
+                                                    course.id.value,
+                                                ),
+                                            )
+                                        },
+                                    )
+                                }
+                                if (row.size == 1) {
+                                    Spacer(Modifier.weight(1f))
+                                }
                             }
+                        }
+                    }
+                    if (modules.isNotEmpty()) {
+                        item(key = "modules-header", contentType = "header") {
+                            KnowlySectionHeader(
+                                stringResource(R.string.reader_tab_modules),
+                            )
+                        }
+                        items(modules, key = { it.id.value }) { module ->
+                            ReaderRowCard(
+                                title = module.title,
+                                subtitle = module.description,
+                                meta = listOf(
+                                    module.subject,
+                                    pluralStringResource(R.plurals.reader_blocks_count, module.blockCount, module.blockCount),
+                                    pluralStringResource(R.plurals.reader_checkpoints_count, module.checkpointCount, module.checkpointCount),
+                                ).filter { it.isNotBlank() }
+                                    .joinToString(" · "),
+                                emoji = module.emoji,
+                                colorToken = module.color,
+                                fallbackIcon = KnowlyIcons.BookOpen,
+                                favorite = module.favorite,
+                                archived = module.archived,
+                                progressFraction = module.completionFraction,
+                                onClick = {
+                                    callbacks.onNavigate(
+                                        ReaderDestination.Module(module.id.value),
+                                    )
+                                },
+                            )
+                        }
+                    }
+                    if (sheets.isNotEmpty()) {
+                        item(key = "sheets-header", contentType = "header") {
+                            KnowlySectionHeader(
+                                stringResource(R.string.reader_tab_cheat_sheets),
+                            )
+                        }
+                        items(sheets, key = { it.id.value }) { sheet ->
+                            ReaderRowCard(
+                                title = sheet.title,
+                                subtitle = sheet.subject
+                                    .takeIf { it.isNotBlank() },
+                                meta = stringResource(
+                                    R.string.reader_sections_points,
+                                    sheet.sectionCount,
+                                    sheet.pointCount,
+                                ),
+                                emoji = null,
+                                colorToken = sheet.color,
+                                fallbackIcon = KnowlyIcons.ListChecks,
+                                onClick = {
+                                    callbacks.onNavigate(
+                                        ReaderDestination.CheatSheet(sheet.id.value),
+                                    )
+                                },
+                            )
                         }
                     }
                 }
                 item { Spacer(Modifier.height(KnowlySpacing.Xl)) }
+            }
+        }
+    }
+}
+
+
+/**
+ * Course card with a strong colour cover (authored colour token when
+ * present, else a Bound Edition block colour), real lessons/
+ * checkpoints/progress meta. No prices, ratings, or fake featured.
+ */
+@Composable
+private fun CourseGridCard(
+    course: io.github.frxdwashere.knowly.data.library.CourseSummary,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalKnowlyPalette.current
+    val cover = parseHexColor(course.color)
+        ?: palette.blockColors[
+            Math.floorMod(course.id.value.hashCode(), palette.blockColors.size)
+        ]
+    Column(
+        modifier = modifier
+            .background(palette.surface, RoundedCornerShape(KnowlyRadius.Card))
+            .border(
+                KnowlyBorder.Hairline,
+                palette.border,
+                RoundedCornerShape(KnowlyRadius.Card),
+            )
+            .clickable(onClick = onClick)
+            .semantics(mergeDescendants = true) {},
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(72.dp)
+                .background(
+                    cover,
+                    RoundedCornerShape(
+                        topStart = KnowlyRadius.Card,
+                        topEnd = KnowlyRadius.Card,
+                    ),
+                )
+                .padding(KnowlySpacing.Sm),
+            contentAlignment = Alignment.BottomStart,
+        ) {
+            if (!course.emoji.isNullOrBlank()) {
+                Text(
+                    text = course.emoji,
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+            } else {
+                KnowlyIcon(
+                    icon = KnowlyIcons.GraduationCap,
+                    tint = palette.ink,
+                )
+            }
+            if (course.favorite) {
+                KnowlyIcon(
+                    icon = KnowlyIcons.Star,
+                    tint = palette.ink,
+                    modifier = Modifier.align(Alignment.TopEnd),
+                )
+            }
+        }
+        Column(modifier = Modifier.padding(KnowlySpacing.Sm)) {
+            Text(
+                text = course.title,
+                style = KnowlyTextStyles.CardTitle,
+                color = palette.foreground,
+                maxLines = 2,
+            )
+            Spacer(Modifier.height(KnowlySpacing.Xxs))
+            Text(
+                text = listOf(
+                    course.subject,
+                    pluralStringResource(
+                        R.plurals.reader_lessons_count,
+                        course.lessonCount,
+                        course.lessonCount,
+                    ),
+                    pluralStringResource(
+                        R.plurals.reader_checkpoints_count,
+                        course.checkpointCount,
+                        course.checkpointCount,
+                    ),
+                ).filter { it.isNotBlank() }.joinToString(" · "),
+                style = KnowlyTextStyles.Description,
+                color = palette.mutedForeground,
+                maxLines = 2,
+            )
+            if (course.completionFraction > 0.0) {
+                Spacer(Modifier.height(KnowlySpacing.Xs))
+                ReaderProgressRow(course.completionFraction)
             }
         }
     }
