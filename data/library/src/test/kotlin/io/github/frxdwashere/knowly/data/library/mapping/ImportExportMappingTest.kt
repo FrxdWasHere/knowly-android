@@ -217,7 +217,15 @@ class ImportExportMappingTest {
         assertTrue(BlobPromotionRegistry.PROMOTED_MARKER_KEY in blobKeys)
         assertTrue("state:futureStateField" in blobKeys)
         assertTrue("state:onboardingComplete" in blobKeys)
-        assertTrue("notes" in blobKeys)
+        // Notebooks/journal are participant-modelled sections now:
+        // staged as backupSections + promoted markers, never blobs.
+        assertFalse("notes" in blobKeys)
+        assertFalse("state:journal" in blobKeys)
+        assertTrue(
+            io.github.frxdwashere.knowly.data.library.backup
+                .BackupSectionMarkers.NOTEBOOKS_PROMOTED in blobKeys,
+        )
+        assertEquals(1, staged.backupSections!!.notebooks.notebookCount)
         assertTrue("localContent" in blobKeys)
         assertTrue("envelope:futureEnvelopeField" in blobKeys)
         assertFalse("state:history" in blobKeys)
@@ -280,6 +288,9 @@ class ImportExportMappingTest {
             structuredQuestions = staged.questions.filter {
                 it.ownerKind != "deck"
             },
+            studySystems = staged.backupSections!!.studySystems,
+            productivity = staged.backupSections.productivity,
+            notebooks = staged.backupSections.notebooks.notes,
         )
         val text = buildBackupExportText(input)
 

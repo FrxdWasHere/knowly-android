@@ -116,6 +116,18 @@ data class ImportPreview(
      * cannot be confirmed. UI must surface this before confirm.
      */
     val impact: ImportImpact? = null,
+    /** Backup-section counts (study/journal/notebooks); 0 otherwise. */
+    val examAttemptCount: Int = 0,
+    val learningPathCount: Int = 0,
+    val achievementUnlockCount: Int = 0,
+    val focusBlockCount: Int = 0,
+    val journalEntryCount: Int = 0,
+    val notebookCount: Int = 0,
+    val notebookPageCount: Int = 0,
+    /** Damaged backup-section entries tolerant parsing will drop. */
+    val droppedBackupEntries: Int = 0,
+    /** False for web/pre-Wave-3 backups: study history restores empty. */
+    val studySystemsPresent: Boolean = false,
 ) {
     val canConfirm: Boolean get() = report.isValid && kind != ImportSourceKind.UNKNOWN
 }
@@ -141,6 +153,11 @@ data class ImportOutcome(
      * the user must preview again. Distinct from an apply failure.
      */
     val stalePreview: Boolean = false,
+    /** Backup-section counts actually restored. */
+    val restoredExamAttempts: Int = 0,
+    val restoredJournalEntries: Int = 0,
+    val restoredNotebooks: Int = 0,
+    val droppedBackupEntries: Int = 0,
 )
 
 data class ExportPayload(
@@ -151,7 +168,66 @@ data class ExportPayload(
     val courseCount: Int = 0,
     val moduleCount: Int = 0,
     val cheatSheetCount: Int = 0,
+    /** Backup-section counts included in a backup export. */
+    val examAttemptCount: Int = 0,
+    val journalEntryCount: Int = 0,
+    val notebookCount: Int = 0,
+    val notebookPageCount: Int = 0,
 )
+
+/**
+ * The editable content of an existing deck — everything the deck
+ * editor owns. Deliberately narrower than [Deck]: colour, label ids,
+ * linked module ids, favourite, created/last-studied, sort position,
+ * the learning path / length preset, unknown stored payload fields,
+ * and every per-question study-state row (SRS schedule, bookmarks,
+ * mastered/suspended flags, learner notes — including orphan rows for
+ * questions the edit removes) are NOT part of the update, so
+ * [KnowlyRepository.updateDeck] preserves them from the stored deck
+ * by construction instead of trusting the caller to carry them.
+ * Question identity is by [Question.id]: a kept id keeps its study
+ * state, a new id starts fresh, a removed id's state is retained as
+ * an orphan and resurrects if the id returns.
+ */
+data class DeckContentUpdate(
+    val title: String,
+    val subject: String = "General",
+    val description: String? = null,
+    val tags: List<String> = emptyList(),
+    val isSTEM: Boolean? = null,
+    val needsEquations: Boolean? = null,
+    val needsGraphs: Boolean? = null,
+    val questions: List<Question> = emptyList(),
+)
+
+/** Outcome of [KnowlyRepository.updateDeck]; never optimistic. */
+sealed interface DeckUpdateResult {
+    /**
+     * The edit applied transactionally (recovery generation kept).
+     * [deck] is the stored deck after the update, preserved fields
+     * included; [preservedCards] counts study-state rows now attached
+     * to questions in the deck, [retainedOrphanCards] rows retained
+     * for questions the edit removed.
+     */
+    data class Updated(
+        val deck: Deck,
+        val preservedCards: Int = 0,
+        val retainedOrphanCards: Int = 0,
+        val recoveryGenerationId: String? = null,
+    ) : DeckUpdateResult
+
+    /** No deck with that id in the profile's active generation. */
+    data object NotFound : DeckUpdateResult
+
+    /** The demo profile is read-only. */
+    data object DemoReadOnly : DeckUpdateResult
+
+    /** Validation refused the update; nothing was written. */
+    data class Invalid(val problems: List<String>) : DeckUpdateResult
+
+    /** The transactional apply failed; the library is unchanged. */
+    data class Failed(val problems: List<String>) : DeckUpdateResult
+}
 
 interface KnowlyRepository {
     fun observeLibrary(profile: AppProfile): Flow<LibraryState>
@@ -164,6 +240,25 @@ interface KnowlyRepository {
 
     suspend fun deck(profile: AppProfile, deckId: String): Deck?
     fun observeDeck(profile: AppProfile, deckId: String): Flow<Deck?>
+
+    /**
+     * Replace an existing deck's editable content in place (same id),
+     * losslessly: stored colour, labels, linked modules, favourite,
+     * learning path, unknown payload fields and all study state
+     * (SRS/bookmarks/mastered/suspended/notes, orphans included)
+     * survive — see [DeckContentUpdate]. Validated to the same bar as
+     * a lenient deck import before anything is written; the apply is
+     * transactional with a recovery generation, like a deck replace
+     * import. This is the deck editor's save path; creating a brand
+     * new deck still goes through preview/confirm import.
+     */
+    suspend fun updateDeck(
+        profile: AppProfile,
+        deckId: String,
+        update: DeckContentUpdate,
+    ): DeckUpdateResult = DeckUpdateResult.Failed(
+        listOf("updateDeck is not implemented by this repository."),
+    )
 
     /**
      * Daily Review queue: overdue cards first (uncapped, oldest due
@@ -221,7 +316,10 @@ interface KnowlyRepository {
     /**
      * Restore a previous/pinned generation as active. The generation
      * being replaced becomes the new previous (recovery) generation,
-     * so restore is itself reversible. False when not restorable.
+     * so restore is itself reversible. Study-systems history and
+     * participant sections revert from the recovery snapshot stored
+     * against that generation when one exists. False when not
+     * restorable.
      */
     suspend fun restoreGeneration(
         profile: AppProfile,
@@ -353,9 +451,12 @@ interface KnowlyRepository {
 
     /**
      * Lossless backup-v2 export incl. per-answer history (additive
-     * envelope `answerHistory`); null for demo (never exported) and
-     * null when the generation pointer is dangling, rather than
-     * emitting an empty backup that could overwrite a real one (M3).
+     * envelope `answerHistory`), study-systems history (additive
+     * `studySystems`), productivity goal/journal and notebooks/media
+     * via registered backup participants; null for demo (never
+     * exported, participants not called) and null when the
+     * generation pointer is dangling, rather than emitting an empty
+     * backup that could overwrite a real one (M3).
      */
     suspend fun exportBackup(profile: AppProfile): ExportPayload?
 

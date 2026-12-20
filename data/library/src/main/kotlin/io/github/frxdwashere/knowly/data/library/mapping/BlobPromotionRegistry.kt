@@ -72,6 +72,20 @@ object BlobPromotionRegistry {
         "readingHighlights" to FieldClass.OPAQUE,
     )
 
+    /**
+     * Fields modelled outside the generations by backup
+     * participants (Wave 3): `journal` (+ settings.dailyGoal) by the
+     * productivity participant, notebooks by the `notes` envelope
+     * participant. They stay OPAQUE here because the participant may
+     * be unregistered, in which case the blob is the preservation
+     * fallback. Once a participant has supplied/restored a section,
+     * its `meta:*-promoted` marker (backup/BackupSections.kt) is
+     * staged and export must ignore the blob even if the participant
+     * later disappears — otherwise a deleted journal/notebook would
+     * resurrect from the stale blob.
+     */
+    val participantFields: Set<String> = setOf("journal")
+
     /** Structured fields promoted in v3; export overlays rows for these. */
     val structuredFields: Set<String> = setOf(
         "courses", "courseProgress", "modules", "moduleProgress", "cheatSheets",
@@ -99,5 +113,6 @@ object BlobPromotionRegistry {
      * still be emitted rather than lost.
      */
     fun shouldEmitBlob(field: String, hasModelledValue: Boolean): Boolean =
-        !isModelled(field) || !hasModelledValue
+        !hasModelledValue ||
+            (!isModelled(field) && field !in participantFields)
 }

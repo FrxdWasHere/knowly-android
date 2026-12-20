@@ -6,6 +6,8 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import io.github.frxdwashere.knowly.backup.NotebooksBackupParticipant
+import io.github.frxdwashere.knowly.backup.ProductivityBackupParticipant
 import io.github.frxdwashere.knowly.data.library.DeviceSettingsStore
 import io.github.frxdwashere.knowly.data.library.KnowlyRepository
 import io.github.frxdwashere.knowly.data.library.RoomKnowlyRepository
@@ -33,8 +35,20 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideKnowlyRepository(database: KnowlyDatabase): KnowlyRepository =
-        RoomKnowlyRepository(database)
+    fun provideKnowlyRepository(
+        @ApplicationContext context: Context,
+        database: KnowlyDatabase,
+    ): KnowlyRepository = RoomKnowlyRepository(
+        database,
+        // Wave 3: productivity + notebooks live in per-profile file
+        // trees; registering both participants is what makes backup
+        // export/restore carry journal, daily goal, notebooks and
+        // media instead of silently dropping them.
+        backupParticipants = listOf(
+            ProductivityBackupParticipant(context.filesDir),
+            NotebooksBackupParticipant(context.filesDir),
+        ),
+    )
 
     @Provides
     @Singleton

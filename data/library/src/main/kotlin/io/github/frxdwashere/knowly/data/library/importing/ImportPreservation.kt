@@ -137,11 +137,16 @@ fun computeImportImpact(
 
 /**
  * Deck row after a content replace: incoming content fields win, but
- * user state the strict format does not carry (favourite, created-at,
- * last-studied, sort position) is preserved from the existing row.
+ * user state the authored format does not carry (colour, favourite,
+ * created-at, last-studied, sort position) is preserved from the
+ * existing row when the incoming deck does not carry it. Payload-level
+ * preservation (label ids, linked module ids, learning path, unknown
+ * fields) is layered on top by the mapping merge the applier runs;
+ * see `mergeStagedDeckPreservingState`.
  */
 fun mergeDeckPreservingState(existing: StagedDeck, incoming: StagedDeck): StagedDeck =
     incoming.copy(
+        colorToken = incoming.colorToken ?: existing.colorToken,
         favorite = existing.favorite || incoming.favorite,
         createdAtMs = when {
             existing.createdAtMs > 0L && incoming.createdAtMs > 0L ->

@@ -2,6 +2,10 @@ package io.github.frxdwashere.knowly.data.library.mapping
 
 import io.github.frxdwashere.knowly.core.contracts.BackupCounts
 import io.github.frxdwashere.knowly.core.model.Progress
+import io.github.frxdwashere.knowly.data.library.backup.BackupSectionMarkers
+import io.github.frxdwashere.knowly.data.library.backup.ProductivityBackup
+import io.github.frxdwashere.knowly.data.library.backup.StudySystemsBackup
+import io.github.frxdwashere.knowly.data.library.backup.progressPayloadWithAchievements
 import io.github.frxdwashere.knowly.data.library.importing.StagedQuestion
 import io.github.frxdwashere.knowly.data.library.importing.StagedStructuredContent
 import kotlinx.serialization.json.JsonArray
@@ -104,6 +108,29 @@ data class BackupExportInput(
     val structured: StagedStructuredContent? = null,
     /** Checkpoint/assessment questions belonging to [structured]. */
     val structuredQuestions: List<StagedQuestion> = emptyList(),
+    /**
+     * Study-systems history (Wave 3). Non-null (even when empty)
+     * emits the additive `studySystems` envelope section and
+     * suppresses any preserved `envelope:studySystems` blob, so a
+     * cleared history cannot resurrect. Null is the legacy shape
+     * where an opaque blob, if any, is the only copy.
+     */
+    val studySystems: StudySystemsBackup? = null,
+    /**
+     * Productivity participant payload. Non-null overlays
+     * `state.journal` + `settings.dailyGoal` and suppresses the
+     * stale `state:journal` blob. Null falls back to the blob
+     * unless the promoted marker is present (then journal exports
+     * empty rather than resurrecting).
+     */
+    val productivity: ProductivityBackup? = null,
+    /**
+     * Notebooks participant payload (normalized `notes` envelope,
+     * media inlined). Non-null replaces the `notes` opaque blob.
+     * Null falls back to the blob unless the promoted marker is
+     * present (then notebooks export empty).
+     */
+    val notebooks: JsonObject? = null,
     val appVersion: String,
     val createdAtIso: String,
 )
@@ -220,17 +247,32 @@ private fun objectSize(element: JsonElement?): Int =
 fun buildBackupExportText(input: BackupExportInput): String {
     val blobs = input.opaqueBlobs
 
-    val settings = stripPotatoModeFromObject(
+    val baseSettings = stripPotatoModeFromObject(
         parseJsonObjectOrNull(input.settingsJson) ?: JsonObject(emptyMap()),
     )
+    // Productivity participant is canonical for the daily goal; the
+    // settings row copy is the web-parity mirror from restore time.
+    val settings = input.productivity?.let { productivity ->
+        baseSettings.overlay(
+            mapOf("dailyGoal" to JsonPrimitive(productivity.dailyGoal)),
+        )
+    } ?: baseSettings
     val owner = settings.stringOrNull("displayName") ?: ""
 
-    val notes = opaqueObject(blobs, "notes") ?: JsonObject(
+    val emptyNotes = JsonObject(
         mapOf(
             "notebooks" to JsonArray(emptyList()),
             "pages" to JsonArray(emptyList()),
         ),
     )
+    val notes = input.notebooks
+        ?: if (BackupSectionMarkers.NOTEBOOKS_PROMOTED in blobs) {
+            // Participant modelled notebooks before; the blob is
+            // stale by definition and must not resurrect.
+            emptyNotes
+        } else {
+            opaqueObject(blobs, "notes") ?: emptyNotes
+        }
     val localContent = stripPotatoMode(
         opaqueObject(blobs, "localContent") ?: JsonObject(
             mapOf(
@@ -294,7 +336,9 @@ fun buildBackupExportText(input: BackupExportInput): String {
         val field = key.removePrefix("state:")
         val hasModelledValue = field in setOf(
             "decks", "progress", "settings", "version", "history",
-        ) || (structured != null && field in BlobPromotionRegistry.structuredFields)
+        ) || (structured != null && field in BlobPromotionRegistry.structuredFields) ||
+            (field == "journal" && (input.productivity != null ||
+                BackupSectionMarkers.PRODUCTIVITY_PROMOTED in blobs))
         if (!BlobPromotionRegistry.shouldEmitBlob(field, hasModelledValue)) {
             continue
         }
@@ -320,13 +364,23 @@ fun buildBackupExportText(input: BackupExportInput): String {
             },
         )
     }
+    if (input.productivity != null) {
+        stateFields["journal"] = JsonArray(input.productivity.journal)
+    } else if (BackupSectionMarkers.PRODUCTIVITY_PROMOTED in blobs &&
+        "journal" !in stateFields
+    ) {
+        stateFields["journal"] = JsonArray(emptyList())
+    }
     for (collection in listOf("courses", "modules")) {
         if (collection !in stateFields) stateFields[collection] = JsonArray(emptyList())
     }
     stateFields["decks"] = JsonArray(input.decks.map { deckToBackupJson(it) })
     stateFields["progress"] = progressToJson(
         input.progress,
-        parseJsonObjectOrNull(input.progressPayloadJson),
+        progressPayloadWithAchievements(
+            parseJsonObjectOrNull(input.progressPayloadJson),
+            input.studySystems?.achievementUnlocks?.map { it.id }.orEmpty(),
+        ),
     )
     stateFields["settings"] = settings
     stateFields["history"] = history
@@ -382,9 +436,13 @@ fun buildBackupExportText(input: BackupExportInput): String {
         fields["avatar"] = avatar?.let { JsonPrimitive(it) } ?: JsonNull
         fields["wallpaper"] = wallpaper?.let { JsonPrimitive(it) } ?: JsonNull
         answerHistoryJson?.let { fields["answerHistory"] = it }
+        input.studySystems?.let { fields["studySystems"] = it.toJson() }
         for ((key, blobJson) in blobs) {
             if (!key.startsWith("envelope:")) continue
             val field = key.removePrefix("envelope:")
+            // Modelled studySystems (above) wins; with no modelled
+            // value an opaque blob from an older build is emitted
+            // verbatim rather than dropped.
             if (field in fields || field == "answerHistory") continue
             val value = parseJsonOrNull(blobJson) ?: continue
             fields[field] = stripPotatoMode(value)

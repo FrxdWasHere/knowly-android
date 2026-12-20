@@ -5,6 +5,10 @@ import io.github.frxdwashere.knowly.core.contracts.DeckDto
 import io.github.frxdwashere.knowly.core.contracts.ParsedBackup
 import io.github.frxdwashere.knowly.core.contracts.QuestionDto
 import io.github.frxdwashere.knowly.core.model.Progress
+import io.github.frxdwashere.knowly.data.library.backup.BackupSectionMarkers
+import io.github.frxdwashere.knowly.data.library.backup.AchievementUnlockBackup
+import io.github.frxdwashere.knowly.data.library.backup.parseBackupSections
+import io.github.frxdwashere.knowly.data.library.backup.progressPayloadWithAchievements
 import io.github.frxdwashere.knowly.data.library.generation.GenerationSource
 import io.github.frxdwashere.knowly.data.library.generation.ProfileKind
 import io.github.frxdwashere.knowly.data.library.generation.ProfileIds
@@ -50,9 +54,19 @@ import kotlinx.serialization.json.JsonPrimitive
  *   moduleProgress/cheatSheets promote to the v3 structured tables.
  *   A `meta:structured-promoted` marker records the promotion so
  *   export never falls back to a stale blob.
- * - `notes`, `localContent`: the whole repaired envelopes.
- * - `envelope:<field>` for unknown top-level backup fields.
+ * - `localContent`: the whole repaired envelope.
+ * - `envelope:<field>` for unknown top-level backup fields, except
+ *   the modelled additive sections (`answerHistory`, `studySystems`).
  * - `avatar`, `wallpaper`: top-level media strings (JSON string values).
+ *
+ * Backup sections outside the generations (Wave 3) are staged as
+ * [io.github.frxdwashere.knowly.data.library.backup.ParsedBackupSections],
+ * never as blobs: `state:journal`, `notes` and
+ * `envelope:studySystems` blobs are not staged, and
+ * `meta:*-promoted` markers record that the participant/study
+ * tables are canonical so a stale blob can never resurrect on a
+ * later export. The repository re-adds a fallback blob only when
+ * no participant is registered for that section at confirm time.
  */
 
 // ------------------------------------------------------------ identity
@@ -491,14 +505,56 @@ fun parsedBackupToStagedImport(
     }
 
     val state = backup.state
+    // Sections outside the generations: study-systems history,
+    // productivity goal/journal, notebooks/media. Tolerant parse;
+    // absent sections restore empty/default (whole-library replace).
+    val parsedSections = parseBackupSections(
+        state = state,
+        notes = backup.notes,
+        studySystemsElement = backup.unknownEnvelopeFields["studySystems"],
+    )
+    // Web backups carry unlocks only as progress ids (no
+    // timestamps): union them into the unlock table with the
+    // unknown-timestamp sentinel so achievements survive restore
+    // on both surfaces. Study-section timestamps win when present.
+    val progressUnlockIds = (state["progress"] as? JsonObject)
+        ?.stringList("unlockedAchievements").orEmpty()
+    val knownUnlockIds = parsedSections.studySystems.achievementUnlocks
+        .map { it.id }.toSet()
+    val backupSections = if (progressUnlockIds.any { it !in knownUnlockIds }) {
+        parsedSections.copy(
+            studySystems = parsedSections.studySystems.copy(
+                achievementUnlocks = (
+                    parsedSections.studySystems.achievementUnlocks +
+                        progressUnlockIds
+                            .filter { it.isNotBlank() && it !in knownUnlockIds }
+                            .distinct()
+                            .map { AchievementUnlockBackup(it, 0L) }
+                    ).sortedBy { it.id },
+            ),
+        )
+    } else {
+        parsedSections
+    }
     val progressObj = state["progress"] as? JsonObject
     val progress = progressToStaged(
         progress = progressFromJson(progressObj),
-        payloadJson = progressObj
-            ?.let { stripPotatoModeFromObject(it).toJsonText() },
+        payloadJson = progressPayloadWithAchievements(
+            progressObj?.let { stripPotatoModeFromObject(it) },
+            backupSections.studySystems.achievementUnlocks.map { it.id },
+        )?.toJsonText(),
     )
     val settingsObj = (state["settings"] as? JsonObject) ?: JsonObject(emptyMap())
-    val settingsJson = stripPotatoModeFromObject(settingsObj).toJsonText()
+    // Daily goal normalized (clamped/defaulted) into the settings
+    // mirror so web parity holds even for damaged backups.
+    val settingsJson = stripPotatoModeFromObject(settingsObj)
+        .overlay(
+            mapOf(
+                "dailyGoal" to JsonPrimitive(
+                    backupSections.productivity.dailyGoal,
+                ),
+            ),
+        ).toJsonText()
 
     // Answer history (H3): modelled from the additive envelope field
     // (or a state field of the same name from another producer), never
@@ -519,7 +575,7 @@ fun parsedBackupToStagedImport(
     for ((key, value) in state) {
         if (key in setOf(
                 "decks", "progress", "settings", "version", "history",
-                "answerHistory",
+                "answerHistory", "journal",
             ) || key in BlobPromotionRegistry.structuredFields
         ) {
             continue
@@ -529,16 +585,21 @@ fun parsedBackupToStagedImport(
             stripPotatoMode(value).toJsonText(),
         )
     }
+    // notes/journal are participant-modelled sections, not blobs.
     opaque += StagedOpaqueBlob(
-        "notes",
-        stripPotatoMode(backup.notes).toJsonText(),
+        BackupSectionMarkers.PRODUCTIVITY_PROMOTED,
+        JsonPrimitive(true).toJsonText(),
+    )
+    opaque += StagedOpaqueBlob(
+        BackupSectionMarkers.NOTEBOOKS_PROMOTED,
+        JsonPrimitive(true).toJsonText(),
     )
     opaque += StagedOpaqueBlob(
         "localContent",
         stripPotatoMode(backup.localContent).toJsonText(),
     )
     for ((key, value) in backup.unknownEnvelopeFields) {
-        if (key == "answerHistory") continue
+        if (key == "answerHistory" || key == "studySystems") continue
         opaque += StagedOpaqueBlob(
             "envelope:$key",
             stripPotatoMode(value).toJsonText(),
@@ -569,6 +630,7 @@ fun parsedBackupToStagedImport(
         opaqueBlobs = opaque,
         structured = structuredImport.structured,
         structuredDroppedEntries = structuredImport.droppedEntries,
+        backupSections = backupSections,
     )
 }
 

@@ -33,6 +33,15 @@ import io.github.frxdwashere.knowly.core.model.DeckId
 import io.github.frxdwashere.knowly.core.model.Progress
 import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.SrsCard
+import io.github.frxdwashere.knowly.data.library.backup.BackupParticipant
+import io.github.frxdwashere.knowly.data.library.backup.BackupSection
+import io.github.frxdwashere.knowly.data.library.backup.BackupSectionMarkers
+import io.github.frxdwashere.knowly.data.library.backup.ExternalBackupSnapshot
+import io.github.frxdwashere.knowly.data.library.backup.PreparedBackupReplace
+import io.github.frxdwashere.knowly.data.library.backup.ProductivityBackup
+import io.github.frxdwashere.knowly.data.library.backup.parseNotebooksBackup
+import io.github.frxdwashere.knowly.data.library.backup.productivityFromParticipantPayload
+import io.github.frxdwashere.knowly.data.library.backup.readStudySystemsBackup
 import io.github.frxdwashere.knowly.data.library.db.AnswerHistoryEntity
 import io.github.frxdwashere.knowly.data.library.db.DeckEntity
 import io.github.frxdwashere.knowly.data.library.db.KnowlyDatabase
@@ -48,6 +57,7 @@ import io.github.frxdwashere.knowly.data.library.importing.ImportApplyResult
 import io.github.frxdwashere.knowly.data.library.importing.ExistingDeckState
 import io.github.frxdwashere.knowly.data.library.importing.StagedImport
 import io.github.frxdwashere.knowly.data.library.importing.StagedImportRegistry
+import io.github.frxdwashere.knowly.data.library.importing.StagedOpaqueBlob
 import io.github.frxdwashere.knowly.data.library.importing.StagedQuestion
 import io.github.frxdwashere.knowly.data.library.importing.StagedStructuredContent
 import io.github.frxdwashere.knowly.data.library.importing.StructuredOwnerKind
@@ -78,7 +88,9 @@ import io.github.frxdwashere.knowly.data.library.mapping.ExportQuestionInput
 import io.github.frxdwashere.knowly.data.library.mapping.ExportSrsInput
 import io.github.frxdwashere.knowly.data.library.mapping.buildBackupExportText
 import io.github.frxdwashere.knowly.data.library.mapping.conceptStatsFromProgressJson
+import io.github.frxdwashere.knowly.data.library.mapping.deckContentUpdateToStagedImport
 import io.github.frxdwashere.knowly.data.library.mapping.deckDtoToStagedImport
+import io.github.frxdwashere.knowly.data.library.mapping.validateDeckContentUpdate
 import io.github.frxdwashere.knowly.data.library.mapping.deckSlug
 import io.github.frxdwashere.knowly.data.library.mapping.deckToStrictJson
 import io.github.frxdwashere.knowly.data.library.mapping.demoSeedToStagedImport
@@ -90,6 +102,7 @@ import io.github.frxdwashere.knowly.data.library.mapping.questionPayloadToModel
 import io.github.frxdwashere.knowly.data.library.mapping.stringList
 import io.github.frxdwashere.knowly.data.library.mapping.stringOrNull
 import io.github.frxdwashere.knowly.data.library.mapping.studyDaysFromProgressJson
+import io.github.frxdwashere.knowly.data.library.mapping.toJsonText
 import io.github.frxdwashere.knowly.data.library.mapping.toPrettyJsonText
 import io.github.frxdwashere.knowly.data.library.mapping.unlockedAchievementsFromProgressJson
 import io.github.frxdwashere.knowly.data.library.search.SearchHit
@@ -100,6 +113,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
@@ -139,7 +153,23 @@ class RoomKnowlyRepository(
     private val clock: () -> Long = System::currentTimeMillis,
     private val appVersion: String = "0.1.0-dev",
     private val newPreviewId: () -> String = { "preview-" + UUID.randomUUID().toString() },
+    /**
+     * Productivity/notebook backup participants registered by the
+     * composition root (at most one per section). Without a
+     * participant, that section is preserved as an opaque blob on
+     * restore and exported from the blob; with one, the participant
+     * store is canonical and stale blobs are suppressed. Demo
+     * export/import never calls participants.
+     */
+    backupParticipants: List<BackupParticipant> = emptyList(),
 ) : KnowlyRepository {
+
+    private val participantsBySection: Map<BackupSection, BackupParticipant> =
+        backupParticipants.associateBy { it.section }.also { bySection ->
+            require(bySection.size == backupParticipants.size) {
+                "duplicate backup participant section"
+            }
+        }
 
     private val applier = ImportApplier(database, clock)
     private val writeMutex = Mutex()
@@ -286,6 +316,71 @@ class RoomKnowlyRepository(
                 }
             }
         }
+
+    /**
+     * Lossless editor save. Validation first (nothing written on
+     * refusal), existence checked under the write mutex, then the
+     * edit is staged as a same-id deck replace and applied through
+     * the import applier's recovery-snapshot path: the pre-edit
+     * generation becomes the recovery point, study state merges by
+     * question id (orphans retained), and the preserving deck merge
+     * keeps colour/labels/linked modules/favourite/learning path/
+     * unknown payload fields. Question payloads overlay the stored
+     * payload so unknown question fields survive too.
+     */
+    override suspend fun updateDeck(
+        profile: AppProfile,
+        deckId: String,
+        update: DeckContentUpdate,
+    ): DeckUpdateResult = withContext(Dispatchers.Default) {
+        // Validation serializes + parses the whole deck; keep it off
+        // the caller's (possibly main) thread like previewImport.
+        val problems = validateDeckContentUpdate(update)
+        if (problems.isNotEmpty()) {
+            return@withContext DeckUpdateResult.Invalid(problems)
+        }
+        writeMutex.withLock {
+            if (profile == AppProfile.DEMO) {
+                return@withLock DeckUpdateResult.DemoReadOnly
+            }
+            ensureProfileLocked(profile)
+            val generationId = activeGenerationId(profile)
+                ?: return@withLock DeckUpdateResult.NotFound
+            if (database.deckDao().deck(generationId, deckId) == null) {
+                return@withLock DeckUpdateResult.NotFound
+            }
+            val existingPayloads = database.questionDao()
+                .questions(generationId, deckId)
+                .associate { it.questionId to it.payloadJson }
+            val staged = deckContentUpdateToStagedImport(
+                deckId = deckId,
+                update = update,
+                profileId = profile.profileId,
+                existingQuestionPayloads = existingPayloads,
+            )
+            when (val result = applier.applyDecksIntoActiveGeneration(staged)) {
+                is ImportApplyResult.Failure ->
+                    DeckUpdateResult.Failed(result.report.problems)
+                is ImportApplyResult.Success -> {
+                    val updated = deck(profile, deckId)
+                    if (updated == null) {
+                        DeckUpdateResult.Failed(
+                            listOf("Deck $deckId vanished during update."),
+                        )
+                    } else {
+                        DeckUpdateResult.Updated(
+                            deck = updated,
+                            preservedCards = result.report.preservedCards,
+                            retainedOrphanCards =
+                                result.report.retainedOrphanCards,
+                            recoveryGenerationId =
+                                result.report.recoveryGenerationId,
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     private fun DeckEntity.toModel(
         questions: List<QuestionEntity>,
@@ -640,6 +735,24 @@ class RoomKnowlyRepository(
             repairs = repairs,
             replacesLibrary = replacesLibrary,
             impact = impact,
+            examAttemptCount =
+                staged.backupSections?.studySystems?.examAttempts?.size ?: 0,
+            learningPathCount =
+                staged.backupSections?.studySystems?.learningPaths?.size ?: 0,
+            achievementUnlockCount = staged.backupSections
+                ?.studySystems?.achievementUnlocks?.size ?: 0,
+            focusBlockCount =
+                staged.backupSections?.studySystems?.focusBlocks?.size ?: 0,
+            journalEntryCount =
+                staged.backupSections?.productivity?.journal?.size ?: 0,
+            notebookCount =
+                staged.backupSections?.notebooks?.notebookCount ?: 0,
+            notebookPageCount =
+                staged.backupSections?.notebooks?.pageCount ?: 0,
+            droppedBackupEntries =
+                staged.backupSections?.droppedEntries ?: 0,
+            studySystemsPresent =
+                staged.backupSections?.studySystemsPresent ?: false,
         )
     }
 
@@ -760,33 +873,104 @@ class RoomKnowlyRepository(
             } else {
                 holder.staged
             }
-            val result = when (holder.kind) {
-                ImportSourceKind.BACKUP_V2 -> applier.applyAsNewGeneration(staged)
-                ImportSourceKind.DECK_JSON ->
-                    applier.applyDecksIntoActiveGeneration(staged)
-                ImportSourceKind.UNKNOWN -> return@withLock ImportOutcome(
+            if (holder.kind == ImportSourceKind.UNKNOWN) {
+                return@withLock ImportOutcome(
                     success = false,
                     problems = listOf("That file kind cannot be imported in 0.1."),
                 )
             }
-            when (result) {
-                is ImportApplyResult.Success -> ImportOutcome(
-                    success = true,
-                    addedDecks = result.report.addedDecks,
-                    replacedDecks = result.report.replacedDecks,
-                    addedQuestions = result.report.addedQuestions,
-                    addedCourses = result.report.addedCourses,
-                    addedModules = result.report.addedModules,
-                    addedCheatSheets = result.report.addedCheatSheets,
-                    preservedCards = result.report.preservedCards,
-                    retainedOrphanCards = result.report.retainedOrphanCards,
-                    recoveryGenerationId = result.report.recoveryGenerationId,
+            // Capture pre-import external state (study history +
+            // participant sections) for the recovery snapshot, and
+            // stage participant replacements, before any write. A
+            // capture/prepare failure aborts with the library
+            // unchanged rather than restoring without a way back.
+            val prepared = mutableListOf<PreparedBackupReplace>()
+            try {
+                val snapshot = captureExternalSnapshot(holder.profile)
+                var stagedForApply = staged.copy(
+                    recoveryExternalSnapshotJson = snapshot.toJsonText(),
                 )
-                is ImportApplyResult.Failure -> ImportOutcome(
+                if (holder.kind == ImportSourceKind.BACKUP_V2) {
+                    stagedForApply =
+                        adjustStagedForParticipants(stagedForApply)
+                    prepared += prepareParticipantReplaces(
+                        holder.profile,
+                        stagedForApply,
+                    )
+                }
+                val result = when (holder.kind) {
+                    ImportSourceKind.BACKUP_V2 ->
+                        applier.applyAsNewGeneration(stagedForApply)
+                    ImportSourceKind.DECK_JSON ->
+                        applier.applyDecksIntoActiveGeneration(stagedForApply)
+                    ImportSourceKind.UNKNOWN -> error("unreachable")
+                }
+                when (result) {
+                    is ImportApplyResult.Success -> {
+                        try {
+                            prepared.forEach { it.commit() }
+                        } catch (error: Exception) {
+                            rollbackAll(prepared)
+                            return@withLock ImportOutcome(
+                                success = false,
+                                problems = listOf(
+                                    "Your library was restored, but a " +
+                                        "section (journal/notebooks) " +
+                                        "could not be written: " +
+                                        (error.message ?: "unknown error") +
+                                        ". The previous library is kept " +
+                                        "as a recovery generation.",
+                                ),
+                                recoveryGenerationId =
+                                    result.report.recoveryGenerationId,
+                            )
+                        }
+                        ImportOutcome(
+                            success = true,
+                            addedDecks = result.report.addedDecks,
+                            replacedDecks = result.report.replacedDecks,
+                            addedQuestions = result.report.addedQuestions,
+                            addedCourses = result.report.addedCourses,
+                            addedModules = result.report.addedModules,
+                            addedCheatSheets = result.report.addedCheatSheets,
+                            preservedCards = result.report.preservedCards,
+                            retainedOrphanCards =
+                                result.report.retainedOrphanCards,
+                            recoveryGenerationId =
+                                result.report.recoveryGenerationId,
+                            restoredExamAttempts =
+                                result.report.restoredExamAttempts,
+                            restoredJournalEntries =
+                                result.report.restoredJournalEntries,
+                            restoredNotebooks =
+                                result.report.restoredNotebooks,
+                            droppedBackupEntries =
+                                result.report.droppedBackupEntries,
+                        )
+                    }
+                    is ImportApplyResult.Failure -> {
+                        rollbackAll(prepared)
+                        ImportOutcome(
+                            success = false,
+                            problems = result.report.problems.ifEmpty {
+                                listOf(
+                                    "Import failed; your library is unchanged.",
+                                )
+                            },
+                        )
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                rollbackAll(prepared)
+                throw cancelled
+            } catch (error: Exception) {
+                rollbackAll(prepared)
+                ImportOutcome(
                     success = false,
-                    problems = result.report.problems.ifEmpty {
-                        listOf("Import failed; your library is unchanged.")
-                    },
+                    problems = listOf(
+                        "Import failed before anything was changed: " +
+                            (error.message ?: error.javaClass.simpleName),
+                    ),
                 )
             }
         }
@@ -826,7 +1010,63 @@ class RoomKnowlyRepository(
         if (profile == AppProfile.DEMO) return false
         return writeMutex.withLock {
             ensureProfileLocked(profile)
-            applier.restoreGeneration(profile.profileId, generationId)
+            val targetSnapshot = database.studySystemsDao()
+                .recoverySnapshot(profile.name, generationId)
+                ?.let { ExternalBackupSnapshot.fromJsonText(it.payloadJson) }
+            // Capture current external state first so this restore
+            // is itself reversible; failure aborts the restore.
+            val currentSnapshot = try {
+                captureExternalSnapshot(profile)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                return@withLock false
+            }
+            val replacedGenerationId = activeGenerationId(profile)
+            val prepared = mutableListOf<PreparedBackupReplace>()
+            try {
+                if (targetSnapshot != null) {
+                    for ((section, participant) in participantsBySection) {
+                        val payload = targetSnapshot.payloadFor(section)
+                            ?: continue
+                        prepared += participant.prepareReplace(
+                            profile,
+                            payload,
+                        )
+                    }
+                }
+                val restored = applier.restoreGeneration(
+                    profile.profileId,
+                    generationId,
+                    currentSnapshot.toJsonText(),
+                )
+                if (!restored) {
+                    rollbackAll(prepared)
+                    return@withLock false
+                }
+                try {
+                    prepared.forEach { it.commit() }
+                } catch (error: Exception) {
+                    rollbackAll(prepared)
+                    // Participant write failed after the swap: put
+                    // the library + study history back so the three
+                    // never disagree about which restore happened.
+                    if (replacedGenerationId != null) {
+                        applier.restoreGeneration(
+                            profile.profileId,
+                            replacedGenerationId,
+                            targetSnapshot?.toJsonText(),
+                        )
+                    }
+                    return@withLock false
+                }
+                true
+            } catch (cancelled: CancellationException) {
+                rollbackAll(prepared)
+                throw cancelled
+            } catch (error: Exception) {
+                rollbackAll(prepared)
+                false
+            }
         }
     }
 
@@ -838,13 +1078,33 @@ class RoomKnowlyRepository(
     // ------------------------------------------------------------ export
 
     override suspend fun exportBackup(profile: AppProfile): ExportPayload? {
+        // Demo never exports and participants are never called for
+        // it, so demo journal/notebooks cannot leak into a backup.
         if (profile == AppProfile.DEMO) return null
-        writeMutex.withLock {
+        val input = writeMutex.withLock {
             ensureProfileLocked(profile)
             promoteLegacyStructuredLocked(profile)
-        }
-        // Null (not an empty backup) when the pointer is dangling (M3).
-        val input = readBackupExportInput(profile) ?: return null
+            // Null (not an empty backup) when the pointer is
+            // dangling (M3), and null when a participant section
+            // cannot be read: an incomplete backup that overwrites
+            // a complete one is worse than no backup.
+            val base = readBackupExportInput(profile)
+                ?: return@withLock null
+            val productivity: ProductivityBackup?
+            val notebooks: JsonObject?
+            try {
+                productivity = participantProductivity(profile)
+                notebooks = participantNotebooks(profile)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                return@withLock null
+            }
+            base.copy(
+                studySystems = database.readStudySystemsBackup(profile.name),
+                productivity = productivity,
+                notebooks = notebooks,
+            )
+        } ?: return null
         val text = withContext(Dispatchers.Default) { buildBackupExportText(input) }
         val stamp = EXPORT_STAMP.format(
             Instant.ofEpochMilli(clock()).atZone(ZoneId.systemDefault()),
@@ -858,6 +1118,12 @@ class RoomKnowlyRepository(
             courseCount = input.structured?.courses?.size ?: 0,
             moduleCount = input.structured?.modules?.size ?: 0,
             cheatSheetCount = input.structured?.cheatSheets?.size ?: 0,
+            examAttemptCount = input.studySystems?.examAttempts?.size ?: 0,
+            journalEntryCount = input.productivity?.journal?.size ?: 0,
+            notebookCount = (input.notebooks?.get("notebooks") as? JsonArray)
+                ?.size ?: 0,
+            notebookPageCount = (input.notebooks?.get("pages") as? JsonArray)
+                ?.size ?: 0,
         )
     }
 
@@ -957,6 +1223,114 @@ class RoomKnowlyRepository(
             structured = structuredSnapshot.structured,
             structuredQuestions = structuredSnapshot.questions,
         )
+    }
+
+
+    // ------------------------------------------------------------ backup sections
+
+    /** Normalized productivity payload, or null when unregistered/uninitialized. */
+    private suspend fun participantProductivity(
+        profile: AppProfile,
+    ): ProductivityBackup? {
+        val participant = participantsBySection[BackupSection.PRODUCTIVITY]
+            ?: return null
+        val payload = participant.exportPayload(profile) ?: return null
+        return productivityFromParticipantPayload(payload)
+    }
+
+    /** Normalized notebooks payload, or null when unregistered/uninitialized. */
+    private suspend fun participantNotebooks(
+        profile: AppProfile,
+    ): JsonObject? {
+        val participant = participantsBySection[BackupSection.NOTEBOOKS]
+            ?: return null
+        val payload = participant.exportPayload(profile) ?: return null
+        return parseNotebooksBackup(payload).first.notes
+    }
+
+    /**
+     * Snapshot of everything outside the generations, normalized.
+     * Participant payloads are null when unregistered/uninitialized
+     * (restore then leaves that section untouched).
+     */
+    private suspend fun captureExternalSnapshot(
+        profile: AppProfile,
+    ): ExternalBackupSnapshot = ExternalBackupSnapshot(
+        studySystems = database.readStudySystemsBackup(profile.name),
+        productivity = participantProductivity(profile)?.toJson(),
+        notebooks = participantNotebooks(profile),
+    )
+
+    /**
+     * When no participant is registered for a section, preserve its
+     * restored payload as the opaque fallback blob (and drop the
+     * promoted marker) so a later participant migration can adopt
+     * it. With a participant, the marker stays and no blob is
+     * staged, so the stale copy can never resurrect.
+     */
+    private fun adjustStagedForParticipants(
+        staged: StagedImport,
+    ): StagedImport {
+        val sections = staged.backupSections ?: return staged
+        var blobs = staged.opaqueBlobs
+        if (BackupSection.PRODUCTIVITY !in participantsBySection) {
+            blobs = blobs.filterNot {
+                it.blobKey == BackupSectionMarkers.PRODUCTIVITY_PROMOTED
+            } + StagedOpaqueBlob(
+                "state:journal",
+                JsonArray(sections.productivity.journal).toJsonText(),
+            )
+        }
+        if (BackupSection.NOTEBOOKS !in participantsBySection) {
+            blobs = blobs.filterNot {
+                it.blobKey == BackupSectionMarkers.NOTEBOOKS_PROMOTED
+            } + StagedOpaqueBlob(
+                "notes",
+                sections.notebooks.notes.toJsonText(),
+            )
+        }
+        return if (blobs == staged.opaqueBlobs) staged
+        else staged.copy(opaqueBlobs = blobs)
+    }
+
+    /** Stage participant replacements for a backup restore. */
+    private suspend fun prepareParticipantReplaces(
+        profile: AppProfile,
+        staged: StagedImport,
+    ): List<PreparedBackupReplace> {
+        val sections = staged.backupSections ?: return emptyList()
+        val prepared = mutableListOf<PreparedBackupReplace>()
+        try {
+            participantsBySection[BackupSection.PRODUCTIVITY]?.let {
+                prepared += it.prepareReplace(
+                    profile,
+                    sections.productivity.toJson(),
+                )
+            }
+            participantsBySection[BackupSection.NOTEBOOKS]?.let {
+                prepared += it.prepareReplace(
+                    profile,
+                    sections.notebooks.notes,
+                )
+            }
+        } catch (error: Exception) {
+            rollbackAll(prepared)
+            throw error
+        }
+        return prepared
+    }
+
+    /** Best-effort rollback; a rollback failure must not mask the cause. */
+    private suspend fun rollbackAll(prepared: List<PreparedBackupReplace>) {
+        for (replace in prepared.asReversed()) {
+            try {
+                replace.rollback()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The original failure is already being reported.
+            }
+        }
     }
 
     private fun DeckEntity.toExportInput(

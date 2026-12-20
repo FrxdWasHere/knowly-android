@@ -1,6 +1,7 @@
 package io.github.frxdwashere.knowly.data.library.importing
 
 import io.github.frxdwashere.knowly.core.model.QuestionType
+import io.github.frxdwashere.knowly.data.library.backup.ParsedBackupSections
 import io.github.frxdwashere.knowly.data.library.generation.GenerationSource
 import io.github.frxdwashere.knowly.data.library.generation.ProfileKind
 
@@ -147,6 +148,22 @@ data class StagedImport(
     val structured: StagedStructuredContent = StagedStructuredContent(),
     /** Damaged structured entries dropped by tolerant backup parsing. */
     val structuredDroppedEntries: Int = 0,
+    /**
+     * Backup sections outside the generations (study-systems
+     * history, productivity goal/journal, notebooks/media).
+     * Non-null only for backup restore: applying replaces those
+     * sections whole (absent section = empty, never keep-current).
+     * Null for deck/structured imports, which must not touch them.
+     */
+    val backupSections: ParsedBackupSections? = null,
+    /**
+     * Pre-import external state (ExternalBackupSnapshot JSON)
+     * captured by the repository at confirm time; the applier
+     * stores it against the recovery (previous) generation in the
+     * same transaction as the swap. Null when capture was not
+     * possible / not applicable (demo seed).
+     */
+    val recoveryExternalSnapshotJson: String? = null,
 )
 
 /**
@@ -169,6 +186,16 @@ data class ImportApplyReport(
     val addedCourses: Int = 0,
     val addedModules: Int = 0,
     val addedCheatSheets: Int = 0,
+    /** Backup-section counts restored (0 for deck imports). */
+    val restoredExamAttempts: Int = 0,
+    val restoredLearningPaths: Int = 0,
+    val restoredAchievementUnlocks: Int = 0,
+    val restoredFocusBlocks: Int = 0,
+    val restoredJournalEntries: Int = 0,
+    val restoredNotebooks: Int = 0,
+    val restoredNotebookPages: Int = 0,
+    /** Damaged backup-section entries dropped by tolerant parsing. */
+    val droppedBackupEntries: Int = 0,
     val skippedDecks: Int = 0,
     val failedItems: Int = 0,
     val libraryUnchanged: Boolean = false,
@@ -291,6 +318,57 @@ fun validateStagedImport(staged: StagedImport): List<String> {
     }
 
     problems += validateStagedStructured(staged.structured, staged.questions)
+
+    staged.backupSections?.let { sections ->
+        if (staged.source != GenerationSource.BACKUP_RESTORE) {
+            problems += "backup sections staged for a non-backup import"
+        }
+        val study = sections.studySystems
+        val sessionIds = HashSet<String>()
+        for (attempt in study.examAttempts) {
+            if (attempt.sessionId.isBlank() ||
+                !sessionIds.add(attempt.sessionId)
+            ) {
+                problems += "exam attempt with blank/duplicate session id"
+            }
+            if (attempt.total < 0 || attempt.correct < 0 ||
+                attempt.correct > attempt.total ||
+                !attempt.accuracyPercent.isFinite() ||
+                attempt.durationMs < 0L || attempt.finishedAtMs < 0L
+            ) {
+                problems += "exam attempt ${attempt.sessionId} has " +
+                    "out-of-range values"
+            }
+        }
+        val pathIds = HashSet<String>()
+        for (path in study.learningPaths) {
+            if (path.id.isBlank() || path.deckId.isBlank() ||
+                !pathIds.add(path.id)
+            ) {
+                problems += "learning path with blank/duplicate id"
+            }
+        }
+        val unlockIds = HashSet<String>()
+        for (unlock in study.achievementUnlocks) {
+            if (unlock.id.isBlank() || !unlockIds.add(unlock.id) ||
+                unlock.unlockedAtMs < 0L
+            ) {
+                problems += "achievement unlock with blank/duplicate id"
+            }
+        }
+        val focusIds = HashSet<String>()
+        for (block in study.focusBlocks) {
+            if (block.id.isBlank() || !focusIds.add(block.id) ||
+                block.workMs <= 0L || block.finishedAtMs < 0L
+            ) {
+                problems += "focus block with blank/duplicate id or " +
+                    "out-of-range values"
+            }
+        }
+        if (sections.productivity.dailyGoal !in 1..500) {
+            problems += "daily goal out of range"
+        }
+    }
 
     val blobKeys = HashSet<String>()
     for (blob in staged.opaqueBlobs) {

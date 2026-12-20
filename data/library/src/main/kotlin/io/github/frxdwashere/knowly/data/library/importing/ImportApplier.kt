@@ -1,7 +1,11 @@
 package io.github.frxdwashere.knowly.data.library.importing
 
 import androidx.room.withTransaction
+import io.github.frxdwashere.knowly.data.library.backup.ExternalBackupSnapshot
+import io.github.frxdwashere.knowly.data.library.backup.replaceStudySystemsBackup
+import io.github.frxdwashere.knowly.data.library.backup.studySystemsProfileKey
 import io.github.frxdwashere.knowly.data.library.db.AnswerHistoryEntity
+import io.github.frxdwashere.knowly.data.library.db.BackupRecoverySnapshotEntity
 import io.github.frxdwashere.knowly.data.library.db.DeckEntity
 import io.github.frxdwashere.knowly.data.library.db.GenerationEntity
 import io.github.frxdwashere.knowly.data.library.db.KnowlyDatabase
@@ -20,6 +24,9 @@ import io.github.frxdwashere.knowly.data.library.generation.GenerationPointer
 import io.github.frxdwashere.knowly.data.library.generation.GenerationSource
 import io.github.frxdwashere.knowly.data.library.generation.GenerationState
 import io.github.frxdwashere.knowly.data.library.generation.ProfileKind
+import io.github.frxdwashere.knowly.data.library.mapping.mergeStagedDeckPreservingState
+import io.github.frxdwashere.knowly.data.library.mapping.parseJsonObjectOrNull
+import io.github.frxdwashere.knowly.data.library.mapping.stringList
 import io.github.frxdwashere.knowly.data.library.mapping.toEntity
 import io.github.frxdwashere.knowly.data.library.search.ShadowText
 import java.util.UUID
@@ -217,6 +224,26 @@ class ImportApplier(
                         historyCount = staged.answerHistory.size,
                     ),
                 )
+                // Backup sections replace whole, in the same
+                // transaction as the generation swap: study history
+                // can never half-restore or resurrect stale rows.
+                // Demo seed (backupSections null) touches nothing.
+                val sections = staged.backupSections
+                if (sections != null &&
+                    staged.source == GenerationSource.BACKUP_RESTORE &&
+                    staged.profileKind != ProfileKind.DEMO
+                ) {
+                    database.replaceStudySystemsBackup(
+                        studySystemsProfileKey(staged.profileId),
+                        sections.studySystems,
+                    )
+                }
+                writeRecoverySnapshot(
+                    profileId = staged.profileId,
+                    generationId = plan.pointer.previousGenerationId,
+                    snapshotJson = staged.recoveryExternalSnapshotJson,
+                    now = now,
+                )
                 ImportApplyReport(
                     generationId = candidateId,
                     previousGenerationId = plan.pointer.previousGenerationId,
@@ -227,6 +254,22 @@ class ImportApplier(
                     addedCheatSheets = staged.structured.cheatSheets.size,
                     preservedCards = staged.srsCards.size,
                     recoveryGenerationId = plan.pointer.previousGenerationId,
+                    restoredExamAttempts =
+                        staged.backupSections?.studySystems?.examAttempts?.size ?: 0,
+                    restoredLearningPaths =
+                        staged.backupSections?.studySystems?.learningPaths?.size ?: 0,
+                    restoredAchievementUnlocks = staged.backupSections
+                        ?.studySystems?.achievementUnlocks?.size ?: 0,
+                    restoredFocusBlocks =
+                        staged.backupSections?.studySystems?.focusBlocks?.size ?: 0,
+                    restoredJournalEntries =
+                        staged.backupSections?.productivity?.journal?.size ?: 0,
+                    restoredNotebooks =
+                        staged.backupSections?.notebooks?.notebookCount ?: 0,
+                    restoredNotebookPages =
+                        staged.backupSections?.notebooks?.pageCount ?: 0,
+                    droppedBackupEntries =
+                        staged.backupSections?.droppedEntries ?: 0,
                     libraryUnchanged = false,
                 )
             }
@@ -346,7 +389,12 @@ class ImportApplier(
                     if (existing == null) {
                         incoming
                     } else {
-                        mergeDeckPreservingState(existing.toStagedDeck(), incoming)
+                        // Colour/labels/linked modules/favourite/
+                        // learning path/unknown payload fields survive
+                        // every same-id replace (C1, editor save).
+                        mergeStagedDeckPreservingState(
+                            existing.toStagedDeck(), incoming,
+                        )
                     }
                 }
                 val preservedCards = mutableListOf<StagedSrsCard>()
@@ -490,6 +538,15 @@ class ImportApplier(
                             database.generationDao().answerHistoryCount(candidateId),
                     ),
                 )
+                // External sections are untouched by a deck import,
+                // but snapshot them against the recovery generation
+                // so restoring it later reverts them too.
+                writeRecoverySnapshot(
+                    profileId = staged.profileId,
+                    generationId = plan.pointer.previousGenerationId,
+                    snapshotJson = staged.recoveryExternalSnapshotJson,
+                    now = now,
+                )
                 ImportApplyReport(
                     generationId = candidateId,
                     previousGenerationId = plan.pointer.previousGenerationId,
@@ -539,7 +596,11 @@ class ImportApplier(
      * generation being replaced becomes PREVIOUS, so restore is
      * reversible; retention pruning runs in the same transaction.
      */
-    suspend fun restoreGeneration(profileId: String, generationId: String): Boolean =
+    suspend fun restoreGeneration(
+        profileId: String,
+        generationId: String,
+        currentExternalSnapshotJson: String? = null,
+    ): Boolean =
         database.withTransaction {
             val now = clock()
             val pointer = database.profileDao().pointer(profileId)
@@ -558,6 +619,11 @@ class ImportApplier(
             ) {
                 return@withTransaction false
             }
+            val profileKey = studySystemsProfileKey(profileId)
+            val targetSnapshot = database.studySystemsDao()
+                .recoverySnapshot(profileKey, generationId)
+                ?.let { ExternalBackupSnapshot.fromJsonText(it.payloadJson) }
+            val replacedGenerationId = pointer.activeGenerationId
             val plan = swapPlan(profileId, pointer, generationId)
             executeSwap(
                 plan = plan,
@@ -568,6 +634,22 @@ class ImportApplier(
                 currentLibraryVersion = pointer.libraryVersion,
                 manifestJson = row.manifestJson,
                 validatedAtMs = row.validatedAtMs ?: now,
+            )
+            // Revert study history with the library; participant
+            // sections are reverted by the repository from the same
+            // snapshot. No snapshot (pre-Wave-3 generation) leaves
+            // history untouched rather than guessing.
+            if (targetSnapshot != null) {
+                database.replaceStudySystemsBackup(
+                    profileKey,
+                    targetSnapshot.studySystems,
+                )
+            }
+            writeRecoverySnapshot(
+                profileId = profileId,
+                generationId = replacedGenerationId,
+                snapshotJson = currentExternalSnapshotJson,
+                now = now,
             )
             true
         }
@@ -671,7 +753,31 @@ class ImportApplier(
         deleteGenerations(plan.pruneGenerationIds)
     }
 
+    private suspend fun writeRecoverySnapshot(
+        profileId: String,
+        generationId: String?,
+        snapshotJson: String?,
+        now: Long,
+    ) {
+        if (generationId == null || snapshotJson == null) return
+        // Only store snapshots that parse back; a damaged capture
+        // must not become a false recovery promise.
+        if (ExternalBackupSnapshot.fromJsonText(snapshotJson) == null) return
+        database.studySystemsDao().upsertRecoverySnapshot(
+            BackupRecoverySnapshotEntity(
+                profile = studySystemsProfileKey(profileId),
+                generationId = generationId,
+                payloadJson = snapshotJson,
+                createdAtMs = now,
+            ),
+        )
+    }
+
     private suspend fun deleteGenerations(generationIds: List<String>) {
+        if (generationIds.isNotEmpty()) {
+            database.studySystemsDao()
+                .deleteRecoverySnapshotsForGenerations(generationIds)
+        }
         val dao = database.generationDao()
         for (generationId in generationIds) {
             dao.deleteSearchDocuments(generationId)
@@ -1179,15 +1285,27 @@ private fun GenerationEntity.toInfo(): GenerationInfo = GenerationInfo(
     pinned = pinned,
 )
 
-/** Existing-row snapshot for preservation merge (user-state fields only). */
+/**
+ * Existing-row snapshot for the preservation merge: the whole row,
+ * payload included, so colour/labels/linked modules/learning path
+ * and unknown fields can survive the replace.
+ */
 private fun DeckEntity.toStagedDeck(): StagedDeck = StagedDeck(
     deckId = deckId,
     title = title,
     subject = subject,
+    description = description,
+    colorToken = colorToken,
+    tags = parseJsonObjectOrNull("""{"tags":$tagsJson}""")?.stringList("tags")
+        ?: emptyList(),
     favorite = favorite,
+    isStem = isStem,
+    needsEquations = needsEquations,
+    needsGraphs = needsGraphs,
     createdAtMs = createdAtMs,
     lastStudiedAtMs = lastStudiedAtMs,
     sortIndex = sortIndex,
+    payloadJson = payloadJson,
 )
 
 private fun SrsCardEntity.toStagedCard(): StagedSrsCard = StagedSrsCard(

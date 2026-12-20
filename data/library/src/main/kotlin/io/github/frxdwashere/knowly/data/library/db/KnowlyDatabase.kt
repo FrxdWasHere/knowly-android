@@ -8,7 +8,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
- * Knowly local database, schema version 4.
+ * Knowly local database, schema version 5.
  *
  * v2 (Wave 4 slice A): `generations.pinned` (manual restore points are
  * never pruned), `profile_pointers.library_version` (stale-preview
@@ -25,6 +25,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *
  * v4 (Wave 2): study-systems tables (sitting snapshot, exam attempts,
  * learning paths, achievement unlocks, focus blocks), profile-scoped.
+ *
+ * v5 (Wave 3 backup coverage): `exam_attempt` primary key becomes
+ * (profile, session_id) — the v4 session-only key let demo/local
+ * attempts collide; `focus_block.block_id` stable backup identity;
+ * `backup_recovery_snapshot` table holding pre-restore external
+ * state (study-systems + productivity/notebook payloads) keyed by
+ * recovery generation. Backup wire format stays v2 (additive
+ * `studySystems` envelope section); this is a local schema bump only.
  *
  * exportSchema is false for this staging slice to avoid a schema-directory
  * requirement; the coordinator flips it on (with the schema dir checked in)
@@ -68,8 +76,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         LearningPathEntity::class,
         AchievementUnlockEntity::class,
         FocusBlockEntity::class,
+        BackupRecoverySnapshotEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class KnowlyDatabase : RoomDatabase() {
@@ -179,9 +188,32 @@ object KnowlyDatabaseFactory {
         }
     }
 
+    /**
+     * v4 -> v5 statements, exposed for host migration tests.
+     * exam_attempt is rebuilt for the composite PK (rows copied,
+     * none dropped: v4 session ids were globally unique, so the
+     * copy cannot collide); the rest is additive.
+     */
+    val MIGRATION_4_5_STATEMENTS: List<String> = listOf(
+        "CREATE TABLE IF NOT EXISTS `exam_attempt_new` (`session_id` TEXT NOT NULL, `profile` TEXT NOT NULL, `deck_ids_json` TEXT NOT NULL, `total` INTEGER NOT NULL, `correct` INTEGER NOT NULL, `accuracy_percent` REAL NOT NULL, `passed` INTEGER NOT NULL, `duration_ms` INTEGER NOT NULL, `finished_at_ms` INTEGER NOT NULL, PRIMARY KEY(`profile`, `session_id`))",
+        "INSERT INTO `exam_attempt_new` (`session_id`, `profile`, `deck_ids_json`, `total`, `correct`, `accuracy_percent`, `passed`, `duration_ms`, `finished_at_ms`) SELECT `session_id`, `profile`, `deck_ids_json`, `total`, `correct`, `accuracy_percent`, `passed`, `duration_ms`, `finished_at_ms` FROM `exam_attempt`",
+        "DROP TABLE `exam_attempt`",
+        "ALTER TABLE `exam_attempt_new` RENAME TO `exam_attempt`",
+        "CREATE INDEX IF NOT EXISTS `index_exam_attempt_profile_finished_at_ms` ON `exam_attempt` (`profile`, `finished_at_ms`)",
+        "ALTER TABLE `focus_block` ADD COLUMN `block_id` TEXT",
+        "CREATE UNIQUE INDEX IF NOT EXISTS `index_focus_block_profile_block_id` ON `focus_block` (`profile`, `block_id`)",
+        "CREATE TABLE IF NOT EXISTS `backup_recovery_snapshot` (`profile` TEXT NOT NULL, `generation_id` TEXT NOT NULL, `payload_json` TEXT NOT NULL, `created_at_ms` INTEGER NOT NULL, PRIMARY KEY(`profile`, `generation_id`))",
+    )
+
+    val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            MIGRATION_4_5_STATEMENTS.forEach { db.execSQL(it) }
+        }
+    }
+
     fun create(context: Context, name: String = DATABASE_NAME): KnowlyDatabase =
         Room.databaseBuilder(context.applicationContext, KnowlyDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
             .build()
 
     /** In-memory variant for instrumentation tests; never used in production. */
@@ -189,5 +221,5 @@ object KnowlyDatabaseFactory {
         Room.inMemoryDatabaseBuilder(
             context.applicationContext,
             KnowlyDatabase::class.java,
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
 }
