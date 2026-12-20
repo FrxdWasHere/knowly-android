@@ -48,7 +48,7 @@ jobs:
         run: |
           set -o pipefail
           ./gradlew testDebugUnitTest test --stacktrace 2>&1 | tee /tmp/unittests.log || {
-            grep -B2 -A8 -E "FAILED|What went wrong" /tmp/unittests.log | head -80 | while IFS= read -r line; do echo "::error::$line"; done
+            grep -A12 -E "What went wrong" /tmp/unittests.log | head -80 | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           }
       - name: Lint
