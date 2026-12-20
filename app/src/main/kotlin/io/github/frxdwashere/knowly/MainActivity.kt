@@ -81,6 +81,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyStatus
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyToastData
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyToastHost
+import io.github.frxdwashere.knowly.core.designsystem.knowlyPaperBackground
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.domain.SessionMode
 import io.github.frxdwashere.knowly.core.model.Deck
@@ -183,7 +184,7 @@ private enum class ShellMessage {
 private fun ShellLoading(label: String) {
     val palette = LocalKnowlyPalette.current
     Box(
-        modifier = Modifier.fillMaxSize().background(palette.background)
+        modifier = Modifier.fillMaxSize().background(palette.background).knowlyPaperBackground()
             .windowInsetsPadding(
                 WindowInsets.statusBars.union(WindowInsets.displayCutout)
                     .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
@@ -223,7 +224,7 @@ private fun ShellError(
 ) {
     val palette = LocalKnowlyPalette.current
     Box(
-        modifier = Modifier.fillMaxSize().background(palette.background)
+        modifier = Modifier.fillMaxSize().background(palette.background).knowlyPaperBackground()
             .windowInsetsPadding(
                 WindowInsets.statusBars.union(WindowInsets.displayCutout)
                     .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
@@ -611,7 +612,7 @@ private fun KnowlyShellContent(
     val bottomInset = WindowInsets.navigationBars.asPaddingValues()
         .calculateBottomPadding()
     BoxWithConstraints(
-        modifier = Modifier.fillMaxSize().background(palette.background),
+        modifier = Modifier.fillMaxSize().background(palette.background).knowlyPaperBackground(),
     ) {
         // Expanded windows get the rail variant of the same anatomy;
         // compact/medium get the floating sheet bar (web mobile shell).

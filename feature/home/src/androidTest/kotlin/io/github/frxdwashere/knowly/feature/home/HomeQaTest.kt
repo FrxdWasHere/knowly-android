@@ -118,14 +118,12 @@ class HomeQaTest {
         dueCount = 12, newCount = 5, totalQuestions = 48,
     )
 
+    // Home quick actions (dashboard redesign); the full feature
+    // entry list lives on Library/More and is covered there + crawl.
     private val featureLabels = listOf(
+        "Study systems" to "study",
         "Courses & modules" to "reader",
         "Create & Forge" to "create",
-        "Study systems" to "study",
-        "Notebooks" to "notebooks",
-        "Print studio" to "print",
-        "Account & sync" to "account",
-        "Social" to "social",
     )
 
     @Test

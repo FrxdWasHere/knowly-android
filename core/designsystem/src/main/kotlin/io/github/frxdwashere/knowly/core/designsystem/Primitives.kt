@@ -734,6 +734,105 @@ fun Modifier.knowlyDotGrid(): Modifier {
 }
 
 /**
+ * General app background, recreated in Compose canvas from Fred's
+ * reference pattern (lavender paper, wavy contour lines, grape/coral
+ * edge blobs, dot-grid clusters) — deliberately NOT the 1152x2048
+ * bitmap: rasterised once per size/theme into a cached bitmap and
+ * blitted, so scroll cost is one drawImage. Potato returns plain
+ * paper; dark keeps the same shapes at lower alpha so cards/text
+ * stay readable. Drawn behind content only; insets are the shell's.
+ */
+@Composable
+fun Modifier.knowlyPaperBackground(): Modifier {
+    val palette = LocalKnowlyPalette.current
+    val motion = LocalKnowlyMotion.current
+    if (motion.potato) return this
+    val dark = palette.isDark
+    val grape = palette.accent.copy(alpha = if (dark) 0.10f else 0.16f)
+    val grapeDeep = palette.accent.copy(alpha = if (dark) 0.14f else 0.22f)
+    val coral = palette.primaryGlow.copy(alpha = if (dark) 0.08f else 0.20f)
+    val contour = palette.accent.copy(alpha = if (dark) 0.12f else 0.20f)
+    val dot = palette.accent.copy(alpha = if (dark) 0.14f else 0.22f)
+    return this.drawWithCache {
+        val w = size.width
+        val h = size.height
+        val bitmap = ImageBitmap(
+            w.toInt().coerceAtLeast(1),
+            h.toInt().coerceAtLeast(1),
+        )
+        val canvas = Canvas(bitmap)
+        fun blob(cx: Float, cy: Float, r: Float, color: androidx.compose.ui.graphics.Color) {
+            canvas.drawCircle(
+                center = androidx.compose.ui.geometry.Offset(cx, cy),
+                radius = r,
+                paint = androidx.compose.ui.graphics.Paint().apply { this.color = color },
+            )
+        }
+        // Edge blobs (corners only; centre stays clean for cards).
+        blob(-w * 0.08f, -h * 0.04f, w * 0.42f, grape)
+        blob(w * 0.10f, h * 0.03f, w * 0.26f, coral)
+        blob(w * 1.06f, -h * 0.05f, w * 0.44f, grapeDeep)
+        blob(w * 0.98f, h * 0.06f, w * 0.24f, coral)
+        blob(-w * 0.10f, h * 1.03f, w * 0.40f, grape)
+        blob(w * 0.04f, h * 0.97f, w * 0.22f, coral)
+        blob(w * 1.08f, h * 1.02f, w * 0.46f, grapeDeep)
+        blob(w * 0.94f, h * 0.94f, w * 0.26f, coral)
+        // Wavy contour lines hugging the left/right edges.
+        val contourPaint = androidx.compose.ui.graphics.Paint().apply {
+            color = contour
+            style = androidx.compose.ui.graphics.PaintingStyle.Stroke
+            strokeWidth = 1.2.dp.toPx()
+        }
+        for (i in 0 until 4) {
+            val inset = w * (0.02f + i * 0.035f)
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(w - inset, -h * 0.02f)
+                cubicTo(
+                    w - inset - w * 0.16f, h * 0.10f,
+                    w - inset + w * 0.02f, h * 0.20f,
+                    w - inset - w * 0.10f, h * 0.34f,
+                )
+            }
+            canvas.drawPath(path, contourPaint)
+            val left = androidx.compose.ui.graphics.Path().apply {
+                moveTo(inset, h * 1.02f)
+                cubicTo(
+                    inset + w * 0.16f, h * 0.90f,
+                    inset - w * 0.02f, h * 0.80f,
+                    inset + w * 0.10f, h * 0.66f,
+                )
+            }
+            canvas.drawPath(left, contourPaint)
+        }
+        // Dot-grid clusters near two corners.
+        val dotPaint = androidx.compose.ui.graphics.Paint().apply { color = dot }
+        val pitch = 14.dp.toPx()
+        val radius = 1.1.dp.toPx()
+        for (col in 0 until 6) {
+            for (row in 0 until 5) {
+                canvas.drawCircle(
+                    center = androidx.compose.ui.geometry.Offset(
+                        w * 0.06f + col * pitch,
+                        h * 0.16f + row * pitch,
+                    ),
+                    radius = radius,
+                    paint = dotPaint,
+                )
+                canvas.drawCircle(
+                    center = androidx.compose.ui.geometry.Offset(
+                        w * 0.80f + col * pitch,
+                        h * 0.78f + row * pitch,
+                    ),
+                    radius = radius,
+                    paint = dotPaint,
+                )
+            }
+        }
+        onDrawBehind { drawImage(bitmap) }
+    }
+}
+
+/**
  * Knowly logo (web artwork, 512²) in a rounded tile. Decorative by
  * default; pass [contentDescription] where the brand itself is named.
  */
