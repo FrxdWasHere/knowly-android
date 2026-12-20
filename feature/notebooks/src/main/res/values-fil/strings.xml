@@ -7,7 +7,10 @@
     <string name="nb_empty_title">Wala pang notebook</string>
     <string name="nb_empty_body">Gumawa ng notebook para magsulat, mag-drawing, mag-annotate ng PDF at mag-record ng voice note.</string>
     <string name="nb_no_results">Walang notebook na tugma sa hinahanap mo.</string>
-    <string name="nb_pages">%1$d pahina</string>
+    <plurals name="nb_pages">
+        <item quantity="one">%1$d pahina</item>
+        <item quantity="other">%1$d pahina</item>
+    </plurals>
     <string name="nb_favorite">Paborito</string>
     <string name="nb_unfavorite">Alisin sa paborito</string>
     <string name="nb_rename">Palitan ang pangalan</string>
@@ -92,4 +95,6 @@
     <string name="nb_import_failed">Hindi ma-import ang bundle na iyon.</string>
     <string name="nb_pdf_truncated">Ang unang %1$d pahina lang ang na-import.</string>
     <string name="nb_stylus_hint">Ang pressure ng stylus ang kumokontrol sa kapal ng panulat. Hindi pinapansin ang touch habang nagsusulat ang stylus.</string>
+    <string name="nb_previous_page">Nakaraang pahina</string>
+    <string name="nb_next_page">Susunod na pahina</string>
 </resources>

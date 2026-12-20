@@ -57,7 +57,17 @@ fun QuestionInput(
                 var selected by remember(presented) { mutableStateOf<String?>(null) }
                 presented.options.forEach { option ->
                     KnowlyOptionRow(
-                        text = option,
+                        // True/false wire values render localized;
+                        // the submitted value stays the wire value.
+                        text = if (question.type == QuestionType.TRUE_FALSE) {
+                            when (option.lowercase()) {
+                                "true" -> strings.trueLabel
+                                "false" -> strings.falseLabel
+                                else -> option
+                            }
+                        } else {
+                            option
+                        },
                         selected = selected == option,
                         enabled = enabled,
                         revealedState = when {
@@ -78,7 +88,17 @@ fun QuestionInput(
                 Text(strings.selectAllThatApply, style = MaterialTheme.typography.labelMedium)
                 presented.options.forEach { option ->
                     KnowlyOptionRow(
-                        text = option, selected = option in selected,
+                        // True/false wire values render localized;
+                        // the submitted value stays the wire value.
+                        text = if (question.type == QuestionType.TRUE_FALSE) {
+                            when (option.lowercase()) {
+                                "true" -> strings.trueLabel
+                                "false" -> strings.falseLabel
+                                else -> option
+                            }
+                        } else {
+                            option
+                        }, selected = option in selected,
                         enabled = enabled, checkbox = true,
                         onClick = {
                             selected = if (option in selected) selected - option else selected + option
@@ -214,7 +234,7 @@ fun QuestionInput(
                 }
                 if (sequence.isNotEmpty()) {
                     KnowlyButton(
-                        text = strings.previous, variant = KnowlyButtonVariant.Ghost,
+                        text = strings.undo, variant = KnowlyButtonVariant.Ghost,
                         enabled = enabled,
                         onClick = {
                             sequence = sequence.dropLast(1)

@@ -51,4 +51,11 @@
     <string name="pr_margins_wide">Malawak</string>
     <string name="pr_preview_desc">Preview ng print, pahina %1$d sa %2$d. Maliwanag na papel, maitim na tinta.</string>
     <string name="pr_back">Bumalik</string>
+    <string name="pr_previous_page">Nakaraang pahina</string>
+    <string name="pr_next_page">Susunod na pahina</string>
+    <string name="pr_spacing_desc">Espasyo %1$d porsiyento</string>
+    <string name="pr_answer_lines_desc">Mga linyang pansagot %1$d</string>
+    <string name="pr_paper_custom">Pasadya</string>
+    <string name="pr_paper_letter">Letter</string>
+    <string name="pr_paper_legal">Legal</string>
 </resources>

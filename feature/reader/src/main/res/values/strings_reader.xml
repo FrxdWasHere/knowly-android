@@ -10,7 +10,10 @@
     <string name="reader_search_placeholder">Titles, lessons, blocks, points…</string>
     <string name="reader_clear_search">Clear search</string>
     <string name="reader_searching">Searching…</string>
-    <string name="reader_search_results">%1$d results</string>
+    <plurals name="reader_search_results">
+        <item quantity="one">%1$d result</item>
+        <item quantity="other">%1$d results</item>
+    </plurals>
     <string name="reader_search_no_results_title">No matches</string>
     <string name="reader_search_no_results_body">Try a different word. Search covers course and module titles, lessons, content blocks and cheat-sheet points.</string>
     <string name="reader_search_failed">Search failed. Check that your library is available, then try again.</string>
@@ -40,9 +43,18 @@
     <string name="reader_delete_failed">Delete failed. Nothing was removed.</string>
     <string name="reader_archived">Archived</string>
     <string name="reader_percent_complete">%1$d%% complete</string>
-    <string name="reader_lessons_count">%1$d lessons</string>
-    <string name="reader_checkpoints_count">%1$d checkpoints</string>
-    <string name="reader_blocks_count">%1$d blocks</string>
+    <plurals name="reader_lessons_count">
+        <item quantity="one">%1$d lesson</item>
+        <item quantity="other">%1$d lessons</item>
+    </plurals>
+    <plurals name="reader_checkpoints_count">
+        <item quantity="one">%1$d checkpoint</item>
+        <item quantity="other">%1$d checkpoints</item>
+    </plurals>
+    <plurals name="reader_blocks_count">
+        <item quantity="one">%1$d block</item>
+        <item quantity="other">%1$d blocks</item>
+    </plurals>
     <string name="reader_sections_points">%1$d sections · %2$d points</string>
     <string name="reader_minutes">about %1$d min</string>
     <string name="reader_objectives">Objectives</string>
@@ -202,4 +214,5 @@
     <string name="reader_dismiss">Dismiss</string>
     <string name="reader_leave_title">Leave this assessment?</string>
     <string name="reader_leave_body">Your answers in this attempt will be lost. Nothing is submitted or saved.</string>
+    <string name="reader_leave_confirm">Leave</string>
 </resources>

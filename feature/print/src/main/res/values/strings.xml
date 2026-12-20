@@ -51,4 +51,11 @@
     <string name="pr_margins_wide">Wide</string>
     <string name="pr_preview_desc">Print preview, page %1$d of %2$d. Light paper with dark ink.</string>
     <string name="pr_back">Back</string>
+    <string name="pr_previous_page">Previous page</string>
+    <string name="pr_next_page">Next page</string>
+    <string name="pr_spacing_desc">Spacing %1$d percent</string>
+    <string name="pr_answer_lines_desc">Answer lines %1$d</string>
+    <string name="pr_paper_custom">Custom</string>
+    <string name="pr_paper_letter">Letter</string>
+    <string name="pr_paper_legal">Legal</string>
 </resources>

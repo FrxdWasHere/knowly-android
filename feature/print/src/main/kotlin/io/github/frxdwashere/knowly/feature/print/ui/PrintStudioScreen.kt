@@ -192,7 +192,7 @@ fun PrintStudioScreen(
             ) {
                 KnowlyIconButton(
                     icon = KnowlyIcons.ChevronLeft,
-                    contentDescription = stringResource(R.string.pr_page_of, 1, pages.size),
+                    contentDescription = stringResource(R.string.pr_previous_page),
                     onClick = { pageIndex = (pageIndex - 1).coerceAtLeast(0) },
                     enabled = pageIndex > 0,
                 )
@@ -202,9 +202,7 @@ fun PrintStudioScreen(
                 )
                 KnowlyIconButton(
                     icon = KnowlyIcons.ChevronRight,
-                    contentDescription = stringResource(
-                        R.string.pr_page_of, pages.size, pages.size,
-                    ),
+                    contentDescription = stringResource(R.string.pr_next_page),
                     onClick = { pageIndex = (pageIndex + 1).coerceAtMost(pages.lastIndex) },
                     enabled = pageIndex < pages.lastIndex,
                 )
@@ -266,7 +264,15 @@ fun PrintStudioScreen(
         ChipRow {
             PaperSizeId.entries.forEach { size ->
                 KnowlyChip(
-                    text = size.wireName.uppercase(),
+                    text = when (size) {
+                        PaperSizeId.CUSTOM ->
+                            stringResource(R.string.pr_paper_custom)
+                        PaperSizeId.LETTER ->
+                            stringResource(R.string.pr_paper_letter)
+                        PaperSizeId.LEGAL ->
+                            stringResource(R.string.pr_paper_legal)
+                        else -> size.wireName.uppercase()
+                    },
                     selected = options.paper == size,
                     onClick = { options = options.copy(paper = size) },
                 )
@@ -352,6 +358,9 @@ fun PrintStudioScreen(
         OptionLabel(
             stringResource(R.string.pr_spacing) + " · ${options.spacingPercent}%",
         )
+        val spacingDescription = stringResource(
+            R.string.pr_spacing_desc, options.spacingPercent,
+        )
         Slider(
             value = options.spacingPercent.toFloat(),
             onValueChange = { value ->
@@ -365,7 +374,7 @@ fun PrintStudioScreen(
             },
             valueRange = PrintOptions.SPACING_MIN.toFloat()..PrintOptions.SPACING_MAX.toFloat(),
             modifier = Modifier.semantics {
-                contentDescription = "Spacing ${options.spacingPercent} percent"
+                contentDescription = spacingDescription
             },
         )
         OptionLabel(stringResource(R.string.pr_style))
@@ -425,11 +434,17 @@ fun PrintStudioScreen(
             )
         }
         OptionLabel(stringResource(R.string.pr_answer_lines) + " · ${options.answerLines}")
+        val answerLinesDescription = stringResource(
+            R.string.pr_answer_lines_desc, options.answerLines,
+        )
         Slider(
             value = options.answerLines.toFloat(),
             onValueChange = { options = options.copy(answerLines = it.toInt().coerceIn(0, 8)) },
             valueRange = 0f..8f,
             steps = 7,
+            modifier = Modifier.semantics {
+                contentDescription = answerLinesDescription
+            },
         )
         SwitchRow(
             label = stringResource(R.string.pr_cover),

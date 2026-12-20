@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -149,10 +150,7 @@ fun ReaderLibraryScreen(
                         else -> {
                             item {
                                 Text(
-                                    text = stringResource(
-                                        R.string.reader_search_results,
-                                        viewModel.hits.size,
-                                    ),
+                                    text = pluralStringResource(R.plurals.reader_search_results, viewModel.hits.size, viewModel.hits.size),
                                     style = MaterialTheme.typography.titleSmall,
                                     modifier = Modifier.semantics { heading() },
                                 )
@@ -235,14 +233,8 @@ fun ReaderLibraryScreen(
                                     subtitle = course.description,
                                     meta = listOf(
                                         course.subject,
-                                        stringResource(
-                                            R.string.reader_lessons_count,
-                                            course.lessonCount,
-                                        ),
-                                        stringResource(
-                                            R.string.reader_checkpoints_count,
-                                            course.checkpointCount,
-                                        ),
+                                        pluralStringResource(R.plurals.reader_lessons_count, course.lessonCount, course.lessonCount),
+                                        pluralStringResource(R.plurals.reader_checkpoints_count, course.checkpointCount, course.checkpointCount),
                                     ).filter { it.isNotBlank() }
                                         .joinToString(" · "),
                                     emoji = course.emoji,
@@ -280,14 +272,8 @@ fun ReaderLibraryScreen(
                                     subtitle = module.description,
                                     meta = listOf(
                                         module.subject,
-                                        stringResource(
-                                            R.string.reader_blocks_count,
-                                            module.blockCount,
-                                        ),
-                                        stringResource(
-                                            R.string.reader_checkpoints_count,
-                                            module.checkpointCount,
-                                        ),
+                                        pluralStringResource(R.plurals.reader_blocks_count, module.blockCount, module.blockCount),
+                                        pluralStringResource(R.plurals.reader_checkpoints_count, module.checkpointCount, module.checkpointCount),
                                     ).filter { it.isNotBlank() }
                                         .joinToString(" · "),
                                     emoji = module.emoji,
@@ -416,10 +402,7 @@ fun CourseDetailScreen(
                                     wholeMinutes(course.estimatedMinutes)?.let {
                                         stringResource(R.string.reader_minutes, it)
                                     },
-                                    stringResource(
-                                        R.string.reader_lessons_count,
-                                        course.lessons.size,
-                                    ),
+                                    pluralStringResource(R.plurals.reader_lessons_count, course.lessons.size, course.lessons.size),
                                     if (course.archived) {
                                         stringResource(R.string.reader_archived)
                                     } else {
@@ -537,10 +520,7 @@ fun CourseDetailScreen(
                                     stringResource(R.string.reader_minutes, it)
                                 },
                                 if (lesson.questions.isNotEmpty()) {
-                                    stringResource(
-                                        R.string.reader_checkpoints_count,
-                                        lesson.questions.size,
-                                    )
+                                    pluralStringResource(R.plurals.reader_checkpoints_count, lesson.questions.size, lesson.questions.size)
                                 } else {
                                     null
                                 },

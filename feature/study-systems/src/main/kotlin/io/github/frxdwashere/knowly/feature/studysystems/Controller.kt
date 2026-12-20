@@ -160,6 +160,9 @@ class StudySystemsController(
     suspend fun finishEarly(nowMs: Long): SittingState? =
         _sitting.value?.let { publish(it.finishEarly(nowMs)) }
 
+    suspend fun resumeBreak(nowMs: Long): SittingState? =
+        _sitting.value?.let { publish(it.resumeFromBreak(nowMs)) }
+
     /**
      * Commit the completed sitting once in this process (and
      * idempotently in the data layer across processes), then record

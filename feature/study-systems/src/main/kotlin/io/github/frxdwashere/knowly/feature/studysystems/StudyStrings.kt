@@ -39,8 +39,25 @@ data class StudyStrings(
     val selectAllThatApply: String, val tapInOrder: String,
     val matchPairs: String, val fillBlanks: String,
     val achievementTitles: Map<String, String>,
+    val level: String, val xp: String, val streak: String,
+    val achievementsBody: String, val statsBody: String,
+    val trueLabel: String, val falseLabel: String,
+    val undo: String, val showHint: String, val hintLabel: String,
+    val typeLabels: Map<String, String>,
+    val difficultyLabels: Map<String, String>,
+    val flagLabels: Map<String, String>,
+    val sortLabels: Map<String, String>,
+    val pathStateLabels: Map<String, String>,
+    val stageLabels: Map<String, String>,
 ) {
     fun achievementTitle(id: String): String = achievementTitles[id] ?: id
+    fun typeLabel(wireName: String): String = typeLabels[wireName] ?: wireName
+    fun difficultyLabel(wireName: String): String =
+        difficultyLabels[wireName] ?: wireName
+    fun flagLabel(name: String): String = flagLabels[name] ?: name
+    fun sortLabel(name: String): String = sortLabels[name] ?: name
+    fun pathStateLabel(name: String): String = pathStateLabels[name] ?: name
+    fun stageLabel(wireName: String): String = stageLabels[wireName] ?: wireName
 
     companion object {
         fun forTag(tag: String?): StudyStrings =
@@ -90,6 +107,44 @@ data class StudyStrings(
                 "deck-master" to "Deck master", "quiz-master" to "Quiz master",
                 "recall-expert" to "Recall expert", "combo-10" to "Combo ×10",
             ),
+            level = "Level", xp = "XP", streak = "Streak",
+            achievementsBody = "Badges you have earned by studying.",
+            statsBody = "Accuracy, XP and your due forecast.",
+            trueLabel = "True", falseLabel = "False",
+            undo = "Undo", showHint = "Show hint", hintLabel = "Hint: %1\$s",
+            typeLabels = mapOf(
+                "multiple-choice" to "Multiple choice",
+                "multiple-select" to "Multiple select",
+                "true-false" to "True or false",
+                "fill-blank" to "Fill in the blank",
+                "short-answer" to "Short answer",
+                "flashcard" to "Flashcard",
+                "matching" to "Matching",
+                "ordering" to "Ordering",
+                "word-bank" to "Word bank",
+            ),
+            difficultyLabels = mapOf(
+                "easy" to "Easy", "medium" to "Medium", "hard" to "Hard",
+            ),
+            flagLabels = mapOf(
+                "ANY" to "All", "BOOKMARKED" to "Bookmarked",
+                "SUSPENDED" to "Paused", "MASTERED" to "Mastered",
+                "DUE" to "Due", "NEW" to "New", "WEAK" to "Weak",
+                "LEECH" to "Leech",
+            ),
+            sortLabels = mapOf(
+                "AUTHORED" to "Authored order", "WEAKEST" to "Weakest first",
+                "MOST_LAPSED" to "Most lapsed", "DUE_SOONEST" to "Due soonest",
+                "HARDEST" to "Hardest first", "NEWEST_SEEN" to "Recently seen",
+            ),
+            pathStateLabels = mapOf(
+                "DONE" to "Done", "AVAILABLE" to "Available",
+                "LOCKED" to "Locked",
+            ),
+            stageLabels = mapOf(
+                "new" to "New", "learning" to "Learning",
+                "young" to "Young", "mature" to "Mature",
+            ),
         )
 
         val FIL = StudyStrings(
@@ -134,6 +189,49 @@ data class StudyStrings(
                 "night-owl" to "Night owl", "early-bird" to "Early bird",
                 "deck-master" to "Deck master", "quiz-master" to "Quiz master",
                 "recall-expert" to "Recall expert", "combo-10" to "Combo ×10",
+            ),
+            level = "Antas", xp = "XP", streak = "Streak",
+            achievementsBody = "Mga badge na nakuha mo sa pag-aaral.",
+            statsBody = "Accuracy, XP at forecast ng due mo.",
+            trueLabel = "Totoo", falseLabel = "Mali",
+            undo = "I-undo", showHint = "Ipakita ang pahiwatig",
+            hintLabel = "Pahiwatig: %1\$s",
+            typeLabels = mapOf(
+                "multiple-choice" to "Multiple choice",
+                "multiple-select" to "Multiple select",
+                "true-false" to "Totoo o mali",
+                "fill-blank" to "Punan ang patlang",
+                "short-answer" to "Maikling sagot",
+                "flashcard" to "Flashcard",
+                "matching" to "Pagtutugma",
+                "ordering" to "Pagkakasunod-sunod",
+                "word-bank" to "Word bank",
+            ),
+            difficultyLabels = mapOf(
+                "easy" to "Madali", "medium" to "Katamtaman",
+                "hard" to "Mahirap",
+            ),
+            flagLabels = mapOf(
+                "ANY" to "Lahat", "BOOKMARKED" to "Naka-bookmark",
+                "SUSPENDED" to "Naka-pause", "MASTERED" to "Mastered na",
+                "DUE" to "Due", "NEW" to "Bago", "WEAK" to "Mahina",
+                "LEECH" to "Leech",
+            ),
+            sortLabels = mapOf(
+                "AUTHORED" to "Ayon sa pagkakasulat",
+                "WEAKEST" to "Pinakamahina muna",
+                "MOST_LAPSED" to "Pinakamaraming nalimutan",
+                "DUE_SOONEST" to "Pinakamalapit na due",
+                "HARDEST" to "Pinakamahirap muna",
+                "NEWEST_SEEN" to "Kamakailang nakita",
+            ),
+            pathStateLabels = mapOf(
+                "DONE" to "Tapos na", "AVAILABLE" to "Puwede na",
+                "LOCKED" to "Naka-lock",
+            ),
+            stageLabels = mapOf(
+                "new" to "Bago", "learning" to "Natututunan",
+                "young" to "Bata pa", "mature" to "Mature na",
             ),
         )
     }

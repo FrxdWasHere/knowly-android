@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -67,6 +68,7 @@ data class SocialCallbacks(
     val onAcceptFriend: (AccountId) -> Unit = {},
     val onDeclineFriend: (AccountId) -> Unit = {},
     val onBlock: (AccountId) -> Unit = {},
+    val onUnblock: (AccountId) -> Unit = {},
     val onReportUser: (AccountId, ReportReason, String?) -> Unit = { _, _, _ -> },
     val onOpenThread: (String) -> Unit = {},
     val onJoinRoom: (String) -> Unit = {},
@@ -145,6 +147,7 @@ fun SocialScreen(
                 onAccept = callbacks.onAcceptFriend,
                 onDecline = callbacks.onDeclineFriend,
                 onBlock = { blockTarget = it },
+                onUnblock = callbacks.onUnblock,
                 onReport = { reportTarget = it },
             )
             1 -> ChatTab(state.threads, callbacks.onOpenThread)
@@ -205,6 +208,7 @@ private fun FriendsTab(
     onAccept: (AccountId) -> Unit,
     onDecline: (AccountId) -> Unit,
     onBlock: (Friend) -> Unit,
+    onUnblock: (AccountId) -> Unit,
     onReport: (Friend) -> Unit,
 ) {
     if (friends.isEmpty()) {
@@ -266,7 +270,21 @@ private fun FriendsTab(
                                 leadingIcon = KnowlyIcons.Flag,
                             )
                         }
-                        FriendshipState.BLOCKED -> Unit
+                        FriendshipState.BLOCKED -> {
+                            KnowlyChip(
+                                text = stringResource(
+                                    R.string.social_blocked_label,
+                                ),
+                                selected = true,
+                            )
+                            KnowlyButton(
+                                text = stringResource(R.string.social_unblock),
+                                onClick = {
+                                    onUnblock(friend.profile.accountId)
+                                },
+                                variant = KnowlyButtonVariant.Outline,
+                            )
+                        }
                     }
                 }
             }
@@ -331,10 +349,7 @@ private fun RoomsTab(rooms: List<StudyRoom>) {
                 Text(text = room.title, style = KnowlyTextStyles.CardTitle)
                 Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
                     KnowlyChip(
-                        text = stringResource(
-                            R.string.social_room_members,
-                            room.memberIds.size,
-                        ),
+                        text = pluralStringResource(R.plurals.social_room_members, room.memberIds.size, room.memberIds.size),
                     )
                     if (room.locked) {
                         KnowlyChip(text = stringResource(R.string.social_room_locked))

@@ -25,6 +25,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -520,10 +521,7 @@ fun ModuleReaderScreen(
                                                     R.string.reader_minutes, it,
                                                 )
                                             },
-                                        stringResource(
-                                            R.string.reader_blocks_count,
-                                            module.blocks.size,
-                                        ),
+                                        pluralStringResource(R.plurals.reader_blocks_count, module.blocks.size, module.blocks.size),
                                         if (module.archived) {
                                             stringResource(
                                                 R.string.reader_archived,
@@ -1158,7 +1156,7 @@ fun AssessmentScreen(
         KnowlyConfirmDialog(
             title = stringResource(R.string.reader_leave_title),
             body = stringResource(R.string.reader_leave_body),
-            confirmText = stringResource(R.string.reader_back),
+            confirmText = stringResource(R.string.reader_leave_confirm),
             dismissText = stringResource(R.string.reader_cancel),
             closeContentDescription = stringResource(R.string.reader_cancel),
             onConfirm = {

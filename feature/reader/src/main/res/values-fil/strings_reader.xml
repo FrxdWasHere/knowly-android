@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Reader (Filipino): structured courses / modules / lessons / cheat sheets. -->
+    <!-- Reader (Filipino): structured course / module / lesson / cheat sheet. -->
     <string name="reader_library_title">Basahin</string>
     <string name="reader_library_eyebrow">Mga kurso, module at cheat sheet</string>
     <string name="reader_tab_courses">Mga kurso</string>
@@ -10,22 +10,25 @@
     <string name="reader_search_placeholder">Mga pamagat, aralin, block, punto…</string>
     <string name="reader_clear_search">I-clear ang paghahanap</string>
     <string name="reader_searching">Naghahanap…</string>
-    <string name="reader_search_results">%1$d resulta</string>
+    <plurals name="reader_search_results">
+        <item quantity="one">%1$d resulta</item>
+        <item quantity="other">%1$d resulta</item>
+    </plurals>
     <string name="reader_search_no_results_title">Walang tugma</string>
     <string name="reader_search_no_results_body">Subukan ang ibang salita. Saklaw ng paghahanap ang mga pamagat ng kurso at module, mga aralin, content block at mga punto ng cheat sheet.</string>
-    <string name="reader_search_failed">Nabigo ang paghahanap. Tiyaking available ang library mo, saka subukan ulit.</string>
+    <string name="reader_search_failed">Nabigo ang paghahanap. Tiyaking available ang aklatan mo, saka subukan ulit.</string>
     <string name="reader_retry">Subukan ulit</string>
     <string name="reader_empty_title">Wala pang babasahin</string>
     <string name="reader_empty_body">Mag-import ng kurso, module o cheat sheet at lalabas ito rito, handang basahin offline.</string>
     <string name="reader_empty_courses">Wala pang kurso. Mag-import ng course file para magsimula ng gabay na hanay ng mga aralin.</string>
     <string name="reader_empty_modules">Wala pang module. Mag-import ng module file para sa isang standalone na aralin.</string>
-    <string name="reader_empty_cheat_sheets">Wala pang cheat sheet. Mag-import ng cheat sheet para sa mabilisang review points.</string>
+    <string name="reader_empty_cheat_sheets">Wala pang cheat sheet. Mag-import ng cheat sheet para sa mabilisang review point.</string>
     <string name="reader_demo_title">Demo profile</string>
     <string name="reader_demo_body">Maaari kang magbasa at sumagot dito, ngunit hindi nase-save ang demo progress at hindi kailanman ine-export ang demo material bilang data mo.</string>
     <string name="reader_back">Bumalik</string>
     <string name="reader_loading">Naglo-load…</string>
     <string name="reader_load_failed_title">Hindi ito na-load</string>
-    <string name="reader_load_failed_body">May nangyaring mali sa pagbabasa ng library mo. Walang nabago.</string>
+    <string name="reader_load_failed_body">May nangyaring mali sa pagbabasa ng aklatan mo. Walang nabago.</string>
     <string name="reader_not_found_title">Hindi natagpuan</string>
     <string name="reader_not_found_body">Wala ang item na ito sa kasalukuyang profile. Maaaring inalis ito o pinalitan ng import.</string>
     <string name="reader_favorite_add">Idagdag sa mga paborito</string>
@@ -40,9 +43,18 @@
     <string name="reader_delete_failed">Nabigo ang pagtanggal. Walang inalis.</string>
     <string name="reader_archived">Naka-archive</string>
     <string name="reader_percent_complete">%1$d%% tapos na</string>
-    <string name="reader_lessons_count">%1$d aralin</string>
-    <string name="reader_checkpoints_count">%1$d checkpoint</string>
-    <string name="reader_blocks_count">%1$d block</string>
+    <plurals name="reader_lessons_count">
+        <item quantity="one">%1$d aralin</item>
+        <item quantity="other">%1$d aralin</item>
+    </plurals>
+    <plurals name="reader_checkpoints_count">
+        <item quantity="one">%1$d checkpoint</item>
+        <item quantity="other">%1$d checkpoint</item>
+    </plurals>
+    <plurals name="reader_blocks_count">
+        <item quantity="one">%1$d block</item>
+        <item quantity="other">%1$d block</item>
+    </plurals>
     <string name="reader_sections_points">%1$d seksyon · %2$d punto</string>
     <string name="reader_minutes">mga %1$d min</string>
     <string name="reader_objectives">Mga layunin</string>
@@ -105,7 +117,7 @@
     <string name="reader_blank_filled">Patlang %1$d: %2$s. I-tap para i-clear.</string>
     <string name="reader_answer_saved">Naitala ang sagot</string>
     <string name="reader_demo_not_saved">Demo profile — hindi na-save ang sagot na ito.</string>
-    <string name="reader_question_missing_title">Nawawala ang checkpoint question</string>
+    <string name="reader_question_missing_title">Nawawala ang tanong sa checkpoint</string>
     <string name="reader_question_missing_body">Tumutukoy ang checkpoint na ito sa tanong na wala sa aralin o module na ito. Hindi apektado ang natitirang babasahin, at napapanatili ang orihinal na nilalaman sa export.</string>
     <string name="reader_activity_heading">Aktibidad</string>
     <string name="reader_activity_body">Magpraktis gamit ang naka-link na deck, saka bumalik para ipagpatuloy ang pagbabasa.</string>
@@ -202,4 +214,5 @@
     <string name="reader_dismiss">Isara</string>
     <string name="reader_leave_title">Umalis sa assessment na ito?</string>
     <string name="reader_leave_body">Mawawala ang mga sagot mo sa attempt na ito. Walang isusumite o ise-save.</string>
+    <string name="reader_leave_confirm">Umalis</string>
 </resources>

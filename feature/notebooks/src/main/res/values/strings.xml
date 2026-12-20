@@ -7,7 +7,10 @@
     <string name="nb_empty_title">No notebooks yet</string>
     <string name="nb_empty_body">Create a notebook to write, sketch, annotate PDFs and record voice notes.</string>
     <string name="nb_no_results">No notebooks match your search.</string>
-    <string name="nb_pages">%1$d pages</string>
+    <plurals name="nb_pages">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
     <string name="nb_favorite">Favourite</string>
     <string name="nb_unfavorite">Remove favourite</string>
     <string name="nb_rename">Rename</string>
@@ -92,4 +95,6 @@
     <string name="nb_import_failed">Could not import that bundle.</string>
     <string name="nb_pdf_truncated">Only the first %1$d pages were imported.</string>
     <string name="nb_stylus_hint">Stylus pressure controls pen width. Touch is ignored while the stylus is writing.</string>
+    <string name="nb_previous_page">Previous page</string>
+    <string name="nb_next_page">Next page</string>
 </resources>

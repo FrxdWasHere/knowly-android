@@ -61,7 +61,10 @@
     <string name="social_privacy_previews">Message previews in notifications</string>
     <string name="social_room_join_label">Room invite code</string>
     <string name="social_room_join">Join room</string>
-    <string name="social_room_members">%1$d members</string>
+    <plurals name="social_room_members">
+        <item quantity="one">%1$d member</item>
+        <item quantity="other">%1$d members</item>
+    </plurals>
     <string name="social_room_locked">Locked</string>
     <string name="social_duel_casual">Casual duel</string>
     <string name="social_league_xp">%1$d XP</string>
@@ -92,4 +95,5 @@
     <string name="sync_conflict_keep_both">Export mine, then use cloud</string>
     <string name="sync_status_title">Sync</string>
     <string name="sync_status_off_body">Sync is off. Your library stays on this device.</string>
+    <string name="social_blocked_label">Blocked</string>
 </resources>

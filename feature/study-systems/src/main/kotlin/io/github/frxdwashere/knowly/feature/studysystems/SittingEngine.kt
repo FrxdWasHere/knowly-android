@@ -397,6 +397,18 @@ fun SittingState.tick(nowMs: Long): SittingState {
     return this
 }
 
+/** End a Focus break early and start the next work round now. */
+fun SittingState.resumeFromBreak(nowMs: Long): SittingState =
+    if (phase != SittingPhase.BREAK || isComplete) {
+        this
+    } else {
+        copy(
+            phase = SittingPhase.ANSWERING, focusRound = focusRound + 1,
+            focusPhaseEndsAtMs = nowMs + config.focusWorkMs.coerceAtLeast(1L),
+            questionStartedAtMs = nowMs,
+        )
+    }
+
 /** End a Focus/Cram/Repair sitting early; committed attempts stand. */
 fun SittingState.finishEarly(nowMs: Long): SittingState = when {
     isComplete -> this

@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -289,7 +290,7 @@ private fun NotebookRow(
                 Text(meta.title, style = MaterialTheme.typography.titleMedium)
                 Text(
                     text = meta.subject + " · " +
-                        stringResource(R.string.nb_pages, meta.pageIds.size),
+                        pluralStringResource(R.plurals.nb_pages, meta.pageIds.size, meta.pageIds.size),
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.mutedForeground,
                 )
@@ -538,7 +539,9 @@ fun NotebookEditorScreen(
                 Text(
                     text = notebook?.meta?.title.orEmpty(),
                     style = MaterialTheme.typography.titleLarge,
-                    maxLines = 1,
+                    // 200% font scale: allow the title to wrap instead
+                    // of truncating to a single line.
+                    maxLines = 2,
                 )
                 if (page != null) {
                     Text(
@@ -676,12 +679,16 @@ fun NotebookEditorScreen(
                     stringResource(R.string.nb_width),
                     style = MaterialTheme.typography.labelMedium,
                 )
+                val strokeWidthDescription = stringResource(R.string.nb_width)
                 Slider(
                     value = state.strokeWidth.toFloat(),
                     onValueChange = { controller.setStrokeWidth(it.toDouble()) },
                     valueRange = 1f..16f,
                     modifier = Modifier.width(140.dp)
-                        .semantics { contentDescription = "Stroke width" },
+                        .semantics {
+                            contentDescription =
+                                strokeWidthDescription
+                        },
                 )
             }
         }
@@ -812,13 +819,13 @@ fun NotebookEditorScreen(
         ) {
             KnowlyIconButton(
                 icon = KnowlyIcons.ChevronLeft,
-                contentDescription = stringResource(R.string.nb_page_of, 1, state.pageCount),
+                contentDescription = stringResource(R.string.nb_previous_page),
                 onClick = { controller.selectPage(state.currentPageIndex - 1) },
                 enabled = state.currentPageIndex > 0,
             )
             KnowlyIconButton(
                 icon = KnowlyIcons.ChevronRight,
-                contentDescription = stringResource(R.string.nb_page_of, state.pageCount, state.pageCount),
+                contentDescription = stringResource(R.string.nb_next_page),
                 onClick = { controller.selectPage(state.currentPageIndex + 1) },
                 enabled = state.currentPageIndex < state.pageCount - 1,
             )

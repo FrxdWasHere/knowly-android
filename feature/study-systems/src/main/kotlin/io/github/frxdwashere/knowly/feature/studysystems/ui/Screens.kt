@@ -116,7 +116,7 @@ fun StudySystemsHub(
                     KnowlyKpi(stats.dueCount.toString(), strings.due)
                     KnowlyKpi(stats.weakCount.toString(), strings.weak)
                     KnowlyKpi(stats.leechCount.toString(), strings.leeches)
-                    KnowlyKpi(stats.level.toString(), "Level")
+                    KnowlyKpi(stats.level.toString(), strings.level)
                 }
             }
             item { SurfaceCard(strings.exam, strings.examBody, stats.cardCount, strings) { onOpen(StudySurface.EXAM) } }
@@ -130,8 +130,8 @@ fun StudySystemsHub(
             item { SurfaceCard(strings.tagExplorer, strings.tagExplorerBody, null, strings) { onOpen(StudySurface.TAGS) } }
             item { SurfaceCard(strings.questionBank, strings.questionBankBody, stats.cardCount, strings) { onOpen(StudySurface.QUESTION_BANK) } }
             item { SurfaceCard(strings.cardBrowser, strings.cardBrowserBody, stats.cardCount, strings) { onOpen(StudySurface.CARD_BROWSER) } }
-            item { SurfaceCard(strings.achievements, strings.stats, null, strings) { onOpen(StudySurface.ACHIEVEMENTS) } }
-            item { SurfaceCard(strings.stats, strings.accuracy, null, strings) { onOpen(StudySurface.STATS) } }
+            item { SurfaceCard(strings.achievements, strings.achievementsBody, null, strings) { onOpen(StudySurface.ACHIEVEMENTS) } }
+            item { SurfaceCard(strings.stats, strings.statsBody, null, strings) { onOpen(StudySurface.STATS) } }
         }
     }
 }
@@ -147,7 +147,10 @@ fun StudyCardRow(
     onToggleSuspended: ((StudyCard) -> Unit)? = null,
 ) {
     KnowlyCard(modifier = modifier) {
-        KnowlyEyebrow("${card.deckTitle} · ${card.question.type.wireName} · ${card.question.difficulty.wireName}")
+        KnowlyEyebrow(
+            "${card.deckTitle} · ${strings.typeLabel(card.question.type.wireName)}" +
+                " · ${strings.difficultyLabel(card.question.difficulty.wireName)}",
+        )
         Spacer(Modifier.height(KnowlySpacing.Xxs))
         Text(card.question.question, style = MaterialTheme.typography.bodyLarge)
         Spacer(Modifier.height(KnowlySpacing.Xs))
@@ -310,7 +313,7 @@ fun QuestionBankScreen(
                     KnowlyChip(strings.cards.format(results.size), selected = type == null,
                         onClick = { type = null })
                     QuestionType.entries.forEach { candidate ->
-                        KnowlyChip(candidate.wireName, selected = type == candidate,
+                        KnowlyChip(strings.typeLabel(candidate.wireName), selected = type == candidate,
                             onClick = { type = candidate })
                     }
                 }
@@ -339,13 +342,13 @@ fun CardBrowserScreen(
             Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
                     CardFlag.entries.forEach { candidate ->
-                        KnowlyChip(candidate.name.lowercase(), selected = flag == candidate,
+                        KnowlyChip(strings.flagLabel(candidate.name), selected = flag == candidate,
                             onClick = { flag = candidate })
                     }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
                     CardSort.entries.forEach { candidate ->
-                        KnowlyChip(candidate.name.lowercase(), selected = sort == candidate,
+                        KnowlyChip(strings.sortLabel(candidate.name), selected = sort == candidate,
                             onClick = { sort = candidate })
                     }
                 }
@@ -398,7 +401,7 @@ fun LearningPathScreen(
                 onClick = if (node.state == PathNodeState.AVAILABLE)
                     ({ onStartNode(node.cardKeys) }) else null,
             ) {
-                KnowlyEyebrow(node.state.name.lowercase())
+                KnowlyEyebrow(strings.pathStateLabel(node.state.name))
                 Text(node.title, style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.semantics { heading() })
                 Text(
@@ -456,10 +459,10 @@ fun StatsScreen(stats: LibraryStats, strings: StudyStrings, modifier: Modifier =
         item {
             KnowlyCard {
                 Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
-                    KnowlyKpi(stats.level.toString(), "Level")
-                    KnowlyKpi(stats.lifetimeXp.toString(), "XP")
+                    KnowlyKpi(stats.level.toString(), strings.level)
+                    KnowlyKpi(stats.lifetimeXp.toString(), strings.xp)
                     KnowlyKpi("${"%.0f".format(stats.accuracyPercent)}%", strings.accuracy)
-                    KnowlyKpi(stats.streak.toString(), "Streak")
+                    KnowlyKpi(stats.streak.toString(), strings.streak)
                 }
                 Spacer(Modifier.height(KnowlySpacing.Sm))
                 KnowlyProgressIndicator(
@@ -467,8 +470,8 @@ fun StatsScreen(stats: LibraryStats, strings: StudyStrings, modifier: Modifier =
                         if (stats.xpNeededForLevel <= 0) 0f
                         else (stats.xpIntoLevel.toFloat() / stats.xpNeededForLevel)
                     },
-                    contentDescription = "Level ${stats.level}, " +
-                        "${stats.xpIntoLevel} / ${stats.xpNeededForLevel} XP",
+                    contentDescription = "${strings.level} ${stats.level}, " +
+                        "${stats.xpIntoLevel} / ${stats.xpNeededForLevel} ${strings.xp}",
                 )
             }
         }
@@ -486,7 +489,7 @@ fun StatsScreen(stats: LibraryStats, strings: StudyStrings, modifier: Modifier =
                 )
                 Spacer(Modifier.height(KnowlySpacing.Xs))
                 stats.stageCounts.forEach { (stage, count) ->
-                    Text("${stage.wireName}: $count", style = MaterialTheme.typography.bodyMedium)
+                    Text("${strings.stageLabel(stage.wireName)}: $count", style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
@@ -527,6 +530,7 @@ fun SittingScreen(
     onGoTo: (Int) -> Unit,
     onSubmitExam: () -> Unit,
     onFinishEarly: () -> Unit,
+    onResume: () -> Unit = {},
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -610,6 +614,8 @@ fun SittingScreen(
                     icon = KnowlyIcons.Clock,
                 )
                 Spacer(Modifier.height(KnowlySpacing.Sm))
+                KnowlyButton(text = strings.resume, onClick = onResume)
+                Spacer(Modifier.height(KnowlySpacing.Xs))
                 KnowlyButton(
                     text = strings.finishEarly, variant = KnowlyButtonVariant.Outline,
                     onClick = onFinishEarly,
@@ -624,16 +630,42 @@ fun SittingScreen(
                     item {
                         KnowlyCard {
                             KnowlyEyebrow(
-                                "${card.deckTitle} · ${card.question.type.wireName}" +
-                                    " · ${card.question.difficulty.wireName}",
+                                "${card.deckTitle} · " +
+                                    strings.typeLabel(card.question.type.wireName) +
+                                    " · " +
+                                    strings.difficultyLabel(
+                                        card.question.difficulty.wireName,
+                                    ),
                             )
                             Spacer(Modifier.height(KnowlySpacing.Xs))
                             Text(card.question.question,
                                 style = MaterialTheme.typography.titleLarge)
-                            card.question.hint?.takeIf { it.isNotBlank() }?.let { hint ->
-                                Spacer(Modifier.height(KnowlySpacing.Xxs))
-                                Text(hint, style = MaterialTheme.typography.bodyMedium)
-                            }
+                            // Hint is revealed on demand, like Home/Reader,
+                            // never shown by default (QA SS-D6).
+                            card.question.hint?.takeIf { it.isNotBlank() }
+                                ?.let { hint ->
+                                    var hintShown by remember(card.key) {
+                                        mutableStateOf(false)
+                                    }
+                                    Spacer(Modifier.height(KnowlySpacing.Xxs))
+                                    if (hintShown) {
+                                        Text(
+                                            strings.hintLabel.format(hint),
+                                            style = MaterialTheme.typography
+                                                .bodyMedium,
+                                            modifier = Modifier.semantics {
+                                                liveRegion =
+                                                    LiveRegionMode.Polite
+                                            },
+                                        )
+                                    } else {
+                                        KnowlyButton(
+                                            text = strings.showHint,
+                                            variant = KnowlyButtonVariant.Ghost,
+                                            onClick = { hintShown = true },
+                                        )
+                                    }
+                                }
                             Spacer(Modifier.height(KnowlySpacing.Sm))
                             val lastAttempt = state.attempts.lastOrNull()
                             QuestionInput(
@@ -702,7 +734,9 @@ fun SittingScreen(
                                             val key = state.queue[position].key
                                             KnowlyChip(
                                                 text = (position + 1).toString() +
-                                                    if (key in state.flagged) " ⚑" else "",
+                                                    if (key in state.flagged)
+                                                        " · ${strings.flagged}"
+                                                    else "",
                                                 selected = position == state.index,
                                                 onClick = { onGoTo(position) },
                                             )

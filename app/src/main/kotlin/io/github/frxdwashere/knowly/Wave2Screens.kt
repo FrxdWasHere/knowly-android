@@ -416,6 +416,9 @@ internal fun StudySystemsRoute(
                 onFinishEarly = {
                     scope.launch { controller.finishEarly(System.currentTimeMillis()) }
                 },
+                onResume = {
+                    scope.launch { controller.resumeBreak(System.currentTimeMillis()) }
+                },
                 onDone = {
                     sittingVisible = false
                     surface = null

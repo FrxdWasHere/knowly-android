@@ -3,9 +3,9 @@
     <string name="social_title">Mga kaibigan at sabay na pag-aaral</string>
     <string name="social_eyebrow">Social</string>
     <string name="social_gated_title">Hindi pa naka-on ang social</string>
-    <string name="social_gated_body">Naka-off muna ang mga kaibigan, chat, rooms, duels at leagues hanggang pumasa ang safety checks ng Knowly sa live service. Gumagana nang buo offline ang library at pag-aaral mo habang wala pa ito.</string>
+    <string name="social_gated_body">Naka-off muna ang mga kaibigan, chat, rooms, duels at leagues hanggang pumasa ang safety checks ng Knowly sa live service. Gumagana nang buo offline ang aklatan at pag-aaral mo habang wala pa ito.</string>
     <string name="social_demo_title">Nananatili ang demo sa device na ito</string>
-    <string name="social_demo_body">Hindi kumokonekta ang demo sa account o sa ibang tao. Lumabas sa demo para gamitin ang sarili mong library.</string>
+    <string name="social_demo_body">Hindi kumokonekta ang demo sa account o sa ibang tao. Lumabas sa demo para gamitin ang sarili mong aklatan.</string>
     <string name="social_tab_friends">Mga kaibigan</string>
     <string name="social_tab_chat">Chat</string>
     <string name="social_tab_rooms">Rooms</string>
@@ -61,7 +61,10 @@
     <string name="social_privacy_previews">Preview ng mensahe sa notifications</string>
     <string name="social_room_join_label">Invite code ng room</string>
     <string name="social_room_join">Sumali sa room</string>
-    <string name="social_room_members">%1$d miyembro</string>
+    <plurals name="social_room_members">
+        <item quantity="one">%1$d miyembro</item>
+        <item quantity="other">%1$d miyembro</item>
+    </plurals>
     <string name="social_room_locked">Naka-lock</string>
     <string name="social_duel_casual">Casual na duel</string>
     <string name="social_league_xp">%1$d XP</string>
@@ -70,14 +73,14 @@
     <string name="account_title">Account</string>
     <string name="account_eyebrow">Account at sync</string>
     <string name="account_gated_title">Hindi pa naka-on ang mga account</string>
-    <string name="account_gated_body">Naka-off muna ang sync hanggang pumasa ang safety checks ng Knowly sa live service. Nananatili ang library mo sa device na ito at gumagana offline.</string>
+    <string name="account_gated_body">Naka-off muna ang sync hanggang pumasa ang safety checks ng Knowly sa live service. Nananatili ang aklatan mo sa device na ito at gumagana offline.</string>
     <string name="account_signed_in_as">Naka-sign in bilang %1$s</string>
-    <string name="account_sync_not_e2e">Hindi end-to-end encrypted ang sync. Naka-store ang library mo sa sync service para maibahagi ito ng mga device mo.</string>
+    <string name="account_sync_not_e2e">Hindi end-to-end encrypted ang sync. Naka-store ang aklatan mo sa sync service para maibahagi ito ng mga device mo.</string>
     <string name="account_sign_out">Mag-sign out sa device na ito</string>
     <string name="account_sign_out_everywhere">Mag-sign out sa lahat</string>
     <string name="account_delete_entry">Burahin ang account</string>
     <string name="account_delete_title">Burahin ang account mo?</string>
-    <string name="account_delete_body">Permanenteng buburahin nito ang account, cloud library, profile, mga kaibigan, mensahe, rooms, duels at shares mo. Hindi ito maibabalik. Mananatili ang library mo sa device na ito hangga\'t hindi mo binubura ang app data.</string>
+    <string name="account_delete_body">Permanenteng buburahin nito ang account, cloud aklatan, profile, mga kaibigan, mensahe, rooms, duels at shares mo. Hindi ito maibabalik. Mananatili ang aklatan mo sa device na ito hangga\'t hindi mo binubura ang app data.</string>
     <string name="account_delete_export_reminder">Na-export ko na ang backup ng anumang gusto kong itago</string>
     <string name="account_delete_password_label">Kumpirmahin ang password mo</string>
     <string name="account_delete_phrase_label">I-type ang DELETE para kumpirmahin</string>
@@ -85,11 +88,12 @@
     <string name="account_delete_unproven_title">Hindi nakumpirma ang pagbura</string>
     <string name="account_delete_unproven_body">Hindi napatunayan ng Knowly na nabura ang account mo, kaya walang iniulat na nabura. Suriin ang connection mo at subukan ulit, o makipag-ugnayan sa support.</string>
     <string name="account_delete_reauth_body">Para sa kaligtasan mo, mag-sign in ulit bago burahin ang account mo.</string>
-    <string name="sync_conflict_title">Nagbago ang library mo sa dalawang lugar</string>
-    <string name="sync_conflict_body">Naunang nag-sync ang ibang device, kaya walang na-overwrite. Piliin kung ano ang itatago. May recovery copy ng library ng device na ito bago may palitan.</string>
-    <string name="sync_conflict_keep_mine">Itago ang library ng device na ito</string>
-    <string name="sync_conflict_take_cloud">Gamitin ang cloud library</string>
+    <string name="sync_conflict_title">Nagbago ang aklatan mo sa dalawang lugar</string>
+    <string name="sync_conflict_body">Naunang nag-sync ang ibang device, kaya walang na-overwrite. Piliin kung ano ang itatago. May recovery copy ng aklatan ng device na ito bago may palitan.</string>
+    <string name="sync_conflict_keep_mine">Itago ang aklatan ng device na ito</string>
+    <string name="sync_conflict_take_cloud">Gamitin ang cloud aklatan</string>
     <string name="sync_conflict_keep_both">I-export ang sa akin, tapos gamitin ang cloud</string>
     <string name="sync_status_title">Sync</string>
-    <string name="sync_status_off_body">Naka-off ang sync. Nananatili ang library mo sa device na ito.</string>
+    <string name="sync_status_off_body">Naka-off ang sync. Nananatili ang aklatan mo sa device na ito.</string>
+    <string name="social_blocked_label">Naka-block</string>
 </resources>
