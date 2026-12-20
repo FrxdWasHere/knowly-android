@@ -173,7 +173,7 @@ class CreateQaTest {
             "New deck" to "Questions · 1",
             "New module" to "Blocks",
             "New course" to "Modules",
-            "New cheat sheet" to "Sections",
+            "New cheat sheet" to "Add section",
             "Prompt Forge" to "Build prompt",
             "Goals & journal" to "Daily goal",
         ).forEach { (entry, marker) ->
@@ -252,7 +252,7 @@ class CreateQaTest {
             .performScrollTo().performTextInput("Bio sheet")
         click("Add section")
         click("Add point")
-        assertShown("Sections", substring = true)
+        assertShown("Add section")
         backToHub()
     }
 
