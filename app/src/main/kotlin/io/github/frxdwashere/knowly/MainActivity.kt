@@ -1108,7 +1108,19 @@ private fun KnowlyShellContent(
                                 )
                             }
                             entry<AccountKey> {
-                                AccountRoute(profile = profile, onBack = { goBack() })
+                                AccountRoute(
+                                    profile = profile,
+                                    onBack = { goBack() },
+                                    onToggleDemo = {
+                                        switchProfile(
+                                            if (isDemo) {
+                                                AppProfile.LOCAL
+                                            } else {
+                                                AppProfile.DEMO
+                                            },
+                                        )
+                                    },
+                                )
                             }
                             entry<SocialKey> {
                                 SocialRoute(profile = profile, onBack = { goBack() })

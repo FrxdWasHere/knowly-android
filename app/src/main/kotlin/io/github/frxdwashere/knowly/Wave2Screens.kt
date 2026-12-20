@@ -63,6 +63,7 @@ import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
 import io.github.frxdwashere.knowly.feature.print.ui.PrintStudioScreen
 import io.github.frxdwashere.knowly.feature.social.AccountScreen
+import io.github.frxdwashere.knowly.feature.social.AccountCallbacks
 import io.github.frxdwashere.knowly.feature.social.AccountUiState
 import io.github.frxdwashere.knowly.feature.social.SocialScreen
 import io.github.frxdwashere.knowly.feature.social.SocialUiState
@@ -956,7 +957,7 @@ internal fun PrintRoute(
 // ------------------------------------------------------------ gated cloud
 
 @Composable
-internal fun AccountRoute(profile: AppProfile, onBack: () -> Unit) {
+internal fun AccountRoute(profile: AppProfile, onBack: () -> Unit, onToggleDemo: () -> Unit = {}) {
     // Fail-closed: gates closed, no config, no transport constructed.
     val gates = remember { FeatureGates.closed() }
     @Suppress("UNUSED_EXPRESSION") gates
@@ -971,6 +972,7 @@ internal fun AccountRoute(profile: AppProfile, onBack: () -> Unit) {
                 },
                 gateOpen = false,
             ),
+            callbacks = AccountCallbacks(onToggleDemo = onToggleDemo),
         )
     }
 }

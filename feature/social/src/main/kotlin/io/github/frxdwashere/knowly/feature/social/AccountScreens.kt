@@ -1,14 +1,19 @@
 package io.github.frxdwashere.knowly.feature.social
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -27,7 +32,11 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyBanner
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcon
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyLogo
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyRadius
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
@@ -55,6 +64,8 @@ data class AccountUiState(
 )
 
 data class AccountCallbacks(
+    /** Demo/local switch from the gated login hero. */
+    val onToggleDemo: () -> Unit = {},
     val onSignOut: () -> Unit = {},
     val onSignOutEverywhere: () -> Unit = {},
     /** Password is re-proved by the repository; never stored in state. */
@@ -82,6 +93,69 @@ fun AccountScreen(
         )
 
         if (!state.gateOpen) {
+            LoginHero()
+            Text(
+                text = stringResource(R.string.login_headline),
+                style = KnowlyTextStyles.PageTitleCompact,
+                color = LocalKnowlyPalette.current.foreground,
+            )
+            Text(
+                text = stringResource(R.string.login_sub),
+                style = KnowlyTextStyles.Description,
+                color = LocalKnowlyPalette.current.mutedForeground,
+            )
+            // Honest gated form: fields visible but disabled, Connect
+            // disabled, no social buttons we cannot honour.
+            KnowlyTextField(
+                value = "",
+                onValueChange = {},
+                label = stringResource(R.string.login_email_label),
+                placeholder = stringResource(R.string.login_email_placeholder),
+                enabled = false,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                modifier = Modifier.testTag("login_email_field"),
+            )
+            KnowlyTextField(
+                value = "",
+                onValueChange = {},
+                label = stringResource(R.string.login_password_label),
+                placeholder = stringResource(R.string.login_password_placeholder),
+                enabled = false,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.testTag("login_password_field"),
+            )
+            KnowlyPrimaryButton(
+                text = stringResource(R.string.login_connect),
+                onClick = {},
+                enabled = false,
+            )
+            Text(
+                text = stringResource(R.string.login_gated_note),
+                style = KnowlyTextStyles.Description,
+                color = LocalKnowlyPalette.current.mutedForeground,
+            )
+            KnowlyPrimaryButton(
+                text = stringResource(
+                    if (state.profileKind == ProfileKind.DEMO) {
+                        R.string.login_local_cta
+                    } else {
+                        R.string.login_demo_cta
+                    },
+                ),
+                onClick = callbacks.onToggleDemo,
+                leadingIcon = KnowlyIcons.FlaskConical,
+            )
+            Text(
+                text = stringResource(R.string.login_terms),
+                style = KnowlyTextStyles.Meta,
+                color = LocalKnowlyPalette.current.mutedForeground,
+            )
+            Text(
+                text = stringResource(R.string.login_no_social),
+                style = KnowlyTextStyles.Meta,
+                color = LocalKnowlyPalette.current.mutedForeground,
+            )
             KnowlyBanner(
                 title = stringResource(R.string.account_gated_title),
                 body = stringResource(R.string.account_gated_body),
@@ -295,5 +369,80 @@ fun SyncConflictScreen(
             fillWidth = true,
             modifier = Modifier.testTag("conflict_keep_mine"),
         )
+    }
+}
+
+/**
+ * Bold coral/grape login hero (Fred's inspo, original motif): canvas
+ * clouds + sparkles over a coral block, Knowly flame logo and book
+ * glyph. Static canvas — no animation cost, Potato-safe.
+ */
+@Composable
+private fun LoginHero() {
+    val palette = LocalKnowlyPalette.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(190.dp)
+            .background(palette.blockCoral, RoundedCornerShape(KnowlyRadius.Card)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val cloud = palette.blockPink.copy(alpha = 0.55f)
+            val grape = palette.blockGrape.copy(alpha = 0.35f)
+            // Clouds: overlapping circles along the top edge.
+            listOf(
+                Triple(0.12f, 0.10f, 0.20f),
+                Triple(0.30f, 0.04f, 0.26f),
+                Triple(0.78f, 0.08f, 0.24f),
+                Triple(0.95f, 0.16f, 0.18f),
+            ).forEach { (fx, fy, fr) ->
+                drawCircle(
+                    color = cloud,
+                    radius = size.width * fr,
+                    center = androidx.compose.ui.geometry.Offset(
+                        size.width * fx,
+                        size.height * fy,
+                    ),
+                )
+            }
+            drawCircle(
+                color = grape,
+                radius = size.width * 0.30f,
+                center = androidx.compose.ui.geometry.Offset(
+                    size.width * 1.02f,
+                    size.height * 1.05f,
+                ),
+            )
+            // Sparkles: four-point stars.
+            val sparkle = palette.surface.copy(alpha = 0.9f)
+            listOf(0.16f to 0.42f, 0.84f to 0.36f, 0.68f to 0.62f).forEach { (fx, fy) ->
+                val cx = size.width * fx
+                val cy = size.height * fy
+                val r = 12f
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(cx, cy - r)
+                    quadraticTo(cx, cy, cx + r, cy)
+                    quadraticTo(cx, cy, cx, cy + r)
+                    quadraticTo(cx, cy, cx - r, cy)
+                    quadraticTo(cx, cy, cx, cy - r)
+                    close()
+                }
+                drawPath(path, sparkle)
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            KnowlyLogo(size = 72.dp)
+            Spacer(Modifier.height(KnowlySpacing.Sm))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                KnowlyIcon(icon = KnowlyIcons.BookOpen, tint = palette.ink)
+                Spacer(Modifier.size(KnowlySpacing.Xs))
+                Text(
+                    text = stringResource(R.string.account_title),
+                    style = KnowlyTextStyles.CardTitle,
+                    color = palette.ink,
+                )
+            }
+        }
     }
 }
