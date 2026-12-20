@@ -20,6 +20,7 @@ import io.github.frxdwashere.knowly.data.library.generation.GenerationPointer
 import io.github.frxdwashere.knowly.data.library.generation.GenerationSource
 import io.github.frxdwashere.knowly.data.library.generation.GenerationState
 import io.github.frxdwashere.knowly.data.library.generation.ProfileKind
+import io.github.frxdwashere.knowly.data.library.mapping.toEntity
 import io.github.frxdwashere.knowly.data.library.search.ShadowText
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -174,17 +175,21 @@ class ImportApplier(
                         questionCount = actualQuestions,
                     ),
                     expectedDeckCount = staged.decks.size,
-                    expectedQuestionCount = staged.questions.size,
+                    expectedQuestionCount = staged.questions.count {
+                        it.ownerKind == StructuredOwnerKind.DECK
+                    },
                     actualDeckCount = actualDecks,
                     actualQuestionCount = actualQuestions,
                     actualSearchDocumentCount = actualDocuments,
+                    expectedSearchDocumentCount = actualDecks + actualQuestions +
+                        database.searchDao().structuredDocumentCount(candidateId),
                 )
                 val countProblems = validation.problems + countProblems(
                     generationId = candidateId,
                     expectedSrs = staged.srsCards.size,
                     expectedSessions = staged.sessionSummaries.size,
                     expectedHistory = staged.answerHistory.size,
-                )
+                ) + structuredCountProblems(candidateId, staged.structured)
                 if (countProblems.isNotEmpty()) {
                     // Throwing rolls back candidate rows and any pointer
                     // change: the prior generation remains active, whole.
@@ -217,6 +222,9 @@ class ImportApplier(
                     previousGenerationId = plan.pointer.previousGenerationId,
                     addedDecks = actualDecks,
                     addedQuestions = actualQuestions,
+                    addedCourses = staged.structured.courses.size,
+                    addedModules = staged.structured.modules.size,
+                    addedCheatSheets = staged.structured.cheatSheets.size,
                     preservedCards = staged.srsCards.size,
                     recoveryGenerationId = plan.pointer.previousGenerationId,
                     libraryUnchanged = false,
@@ -227,6 +235,75 @@ class ImportApplier(
             throw cancelled
         } catch (error: Exception) {
             failure(listOf(error.message ?: error.javaClass.simpleName))
+        }
+    }
+
+    /**
+     * One-way blob promotion for a pre-v3 generation: structured rows
+     * are inserted into the active generation, the promoted
+     * `state:*` blobs are deleted, and the promotion marker is
+     * written — all in one transaction, so export can never
+     * resurrect the stale blob copy afterwards. No-op (false) when
+     * the marker already exists or no promoted blob is present.
+     * [structured]/[questions] come from tolerant backup parsing of
+     * the blob state (repository side).
+     */
+    suspend fun promoteLegacyStructured(
+        profileId: String,
+        structured: StagedStructuredContent,
+        questions: List<StagedQuestion>,
+    ): Boolean {
+        val problems = validateStagedStructured(structured, questions)
+        if (problems.isNotEmpty()) return false
+        return database.withTransaction {
+            val pointer = database.profileDao().pointer(profileId)
+                ?: return@withTransaction false
+            val generationId = pointer.activeGenerationId
+            val blobs = database.settingsDao().opaqueBlobs(generationId)
+            val keys = blobs.map { it.blobKey }.toSet()
+            val markerKey = io.github.frxdwashere.knowly.data.library
+                .mapping.BlobPromotionRegistry.PROMOTED_MARKER_KEY
+            if (markerKey in keys) return@withTransaction false
+            val promotedKeys = listOf(
+                "state:courses", "state:courseProgress", "state:modules",
+                "state:moduleProgress", "state:cheatSheets",
+            )
+            if (promotedKeys.none { it in keys }) return@withTransaction false
+            val now = clock()
+            questions.chunked(INSERT_CHUNK).forEach { chunk ->
+                database.questionDao()
+                    .insertQuestions(chunk.map { it.toEntity(generationId) })
+            }
+            insertStructured(generationId, structured)
+            val stub = StagedImport(
+                profileId = profileId,
+                profileKind = ProfileKind.LOCAL,
+                source = GenerationSource.MIGRATION,
+                questions = questions,
+                structured = structured,
+            )
+            structuredSearchDocuments(generationId, stub, now)
+                .chunked(INSERT_CHUNK)
+                .forEach { chunk ->
+                    database.searchDao().insertDocuments(chunk)
+                }
+            for (key in promotedKeys) {
+                database.settingsDao().deleteOpaqueBlob(generationId, key)
+            }
+            database.settingsDao().upsertOpaqueBlobs(
+                listOf(
+                    OpaqueBlobEntity(
+                        generationId = generationId,
+                        blobKey = markerKey,
+                        blobJson = PROMOTED_MARKER_JSON,
+                        byteSize = PROMOTED_MARKER_JSON
+                            .toByteArray(Charsets.UTF_8).size.toLong(),
+                        updatedAtMs = now,
+                    ),
+                ),
+            )
+            database.profileDao().bumpLibraryVersion(profileId, now)
+            true
         }
     }
 
@@ -248,7 +325,7 @@ class ImportApplier(
                         "no active generation for profile ${staged.profileId}",
                     )
                 val activeId = pointer.activeGenerationId
-                if (staged.decks.isEmpty()) {
+                if (staged.decks.isEmpty() && staged.structured.isEmpty) {
                     return@withTransaction ImportApplyReport(
                         generationId = activeId,
                         previousGenerationId = pointer.previousGenerationId,
@@ -276,6 +353,7 @@ class ImportApplier(
                 var preservedCount = 0
                 var orphanCount = 0
                 val incomingQuestionIds = staged.questions
+                    .filter { it.ownerKind == StructuredOwnerKind.DECK }
                     .groupBy({ it.deckId }, { it.questionId })
                     .mapValues { it.value.toSet() }
                 for (deckId in replacedIds) {
@@ -318,11 +396,41 @@ class ImportApplier(
                     database.questionDao().deleteQuestionsForDeck(candidateId, deckId)
                     database.deckDao().deleteDeck(candidateId, deckId)
                 }
+                // Structured replace: content rows for same-id
+                // course/module/cheat sheet are rewritten in the copy;
+                // progress/stats/results/checkpoint SRS rows copied
+                // from the active generation stay, so study state
+                // survives the replace. Stale promoted blobs are
+                // deleted so export can never resurrect them.
+                deleteStructuredForReplace(candidateId, staged.structured)
                 val stagedForInsert = staged.copy(
                     decks = mergedDecks,
                     srsCards = preservedCards,
                 )
                 insertDecksQuestionsSearch(candidateId, stagedForInsert, now)
+                insertStructured(candidateId, staged.structured)
+                if (!staged.structured.isEmpty) {
+                    database.settingsDao().upsertOpaqueBlobs(
+                        listOf(
+                            OpaqueBlobEntity(
+                                generationId = candidateId,
+                                blobKey = io.github.frxdwashere.knowly.data.library
+                                    .mapping.BlobPromotionRegistry.PROMOTED_MARKER_KEY,
+                                blobJson = PROMOTED_MARKER_JSON,
+                                byteSize = PROMOTED_MARKER_JSON
+                                    .toByteArray(Charsets.UTF_8).size.toLong(),
+                                updatedAtMs = now,
+                            ),
+                        ),
+                    )
+                    for (field in listOf(
+                        "courses", "courseProgress", "modules",
+                        "moduleProgress", "cheatSheets",
+                    )) {
+                        database.settingsDao()
+                            .deleteOpaqueBlob(candidateId, "state:$field")
+                    }
+                }
                 preservedCards.chunked(INSERT_CHUNK).forEach { chunk ->
                     database.srsDao().insertCards(chunk.map { it.toEntity(candidateId) })
                 }
@@ -332,7 +440,10 @@ class ImportApplier(
                 val expectedDecks =
                     existingDecks.size - replacedIds.size + staged.decks.size
                 val expectedQuestions =
-                    existingQuestionCount - replacedQuestionCount + staged.questions.size
+                    existingQuestionCount - replacedQuestionCount +
+                        staged.questions.count {
+                            it.ownerKind == StructuredOwnerKind.DECK
+                        }
                 val validation = GenerationLogic.validateCandidate(
                     candidate = GenerationInfo(
                         generationId = candidateId,
@@ -349,6 +460,8 @@ class ImportApplier(
                     actualQuestionCount = actualQuestions,
                     actualSearchDocumentCount =
                         database.searchDao().documentCount(candidateId),
+                    expectedSearchDocumentCount = actualDecks + actualQuestions +
+                        database.searchDao().structuredDocumentCount(candidateId),
                 )
                 if (!validation.isValid) {
                     throw IllegalStateException(
@@ -382,7 +495,12 @@ class ImportApplier(
                     previousGenerationId = plan.pointer.previousGenerationId,
                     addedDecks = staged.decks.size - replacedIds.size,
                     replacedDecks = replacedIds.size,
-                    addedQuestions = staged.questions.size,
+                    addedQuestions = staged.questions.count {
+                        it.ownerKind == StructuredOwnerKind.DECK
+                    },
+                    addedCourses = staged.structured.courses.size,
+                    addedModules = staged.structured.modules.size,
+                    addedCheatSheets = staged.structured.cheatSheets.size,
                     preservedCards = preservedCount,
                     retainedOrphanCards = orphanCount,
                     recoveryGenerationId = plan.pointer.previousGenerationId,
@@ -565,6 +683,7 @@ class ImportApplier(
             dao.deleteProgress(generationId)
             dao.deleteSettings(generationId)
             dao.deleteOpaqueBlobs(generationId)
+            deleteStructuredForGeneration(generationId)
             dao.deleteGenerationRow(generationId)
         }
     }
@@ -579,6 +698,7 @@ class ImportApplier(
         dao.copySessionSummaries(fromGenerationId, toGenerationId)
         dao.copySettings(fromGenerationId, toGenerationId)
         dao.copyOpaqueBlobs(fromGenerationId, toGenerationId)
+        copyStructured(fromGenerationId, toGenerationId)
         dao.copySearchDocuments(fromGenerationId, toGenerationId)
     }
 
@@ -662,6 +782,7 @@ class ImportApplier(
         includeProfileState: Boolean,
     ) {
         insertDecksQuestionsSearch(generationId, staged, now)
+        insertStructured(generationId, staged.structured)
         staged.srsCards.chunked(INSERT_CHUNK).forEach { chunk ->
             database.srsDao().insertCards(chunk.map { it.toEntity(generationId) })
         }
@@ -738,6 +859,7 @@ class ImportApplier(
             )
         }
         for (question in staged.questions) {
+            if (question.ownerKind != StructuredOwnerKind.DECK) continue
             documents += SearchDocumentEntity(
                 generationId = generationId,
                 profileId = staged.profileId,
@@ -761,11 +883,288 @@ class ImportApplier(
                 updatedAtMs = now,
             )
         }
+        documents += structuredSearchDocuments(generationId, staged, now)
         return documents
+    }
+
+    /**
+     * Search docs for structured content. `deck_id` carries the owning
+     * top-level entity id (course/module/sheet) so replace deletes are
+     * one query; `question_id` carries the child id (lesson/block).
+     */
+    private fun structuredSearchDocuments(
+        generationId: String,
+        staged: StagedImport,
+        now: Long,
+    ): List<SearchDocumentEntity> {
+        val structured = staged.structured
+        if (structured.isEmpty) return emptyList()
+        val documents = mutableListOf<SearchDocumentEntity>()
+        fun doc(
+            entityKind: String,
+            entityId: String,
+            childId: String?,
+            title: String,
+            subtitle: String?,
+            tags: String,
+            body: String,
+        ) {
+            documents += SearchDocumentEntity(
+                generationId = generationId,
+                profileId = staged.profileId,
+                docId = structuredSearchDocId(entityKind, entityId, childId),
+                entityKind = entityKind,
+                deckId = entityId,
+                questionId = childId,
+                title = title,
+                subtitle = subtitle,
+                titleShadow = ShadowText.shadowField(title),
+                tagsShadow = ShadowText.shadowField(tags),
+                bodyShadow = ShadowText.shadowField(body),
+                updatedAtMs = now,
+            )
+        }
+        for (course in structured.courses) {
+            doc(
+                "course", course.courseId, null, course.title, course.subject,
+                course.tags.joinToString(" "),
+                listOfNotNull(
+                    course.description,
+                    course.objectives.joinToString(" "),
+                ).joinToString(" "),
+            )
+        }
+        val courseTitles = structured.courses.associate { it.courseId to it.title }
+        for (lesson in structured.lessons) {
+            val checkpointText = staged.questions
+                .filter {
+                    it.ownerKind == StructuredOwnerKind.LESSON &&
+                        it.courseId == lesson.courseId &&
+                        it.ownerId == lesson.lessonId
+                }
+                .joinToString(" ") { it.promptText + " " + it.searchBodyText }
+            doc(
+                "lesson", lesson.courseId, lesson.lessonId, lesson.title,
+                courseTitles[lesson.courseId],
+                lesson.objectives.joinToString(" "),
+                listOfNotNull(lesson.summary, checkpointText).joinToString(" "),
+            )
+        }
+        for (module in structured.modules) {
+            val checkpointText = staged.questions
+                .filter {
+                    it.ownerKind == StructuredOwnerKind.MODULE &&
+                        it.ownerId == module.moduleId
+                }
+                .joinToString(" ") { it.promptText + " " + it.searchBodyText }
+            doc(
+                "module", module.moduleId, null, module.title, module.subject,
+                module.tags.joinToString(" "),
+                listOfNotNull(
+                    module.description,
+                    module.objectives.joinToString(" "),
+                    checkpointText,
+                ).joinToString(" "),
+            )
+        }
+        for (sheet in structured.cheatSheets) {
+            val pointsText = structured.cheatPoints
+                .filter { it.sheetId == sheet.sheetId }
+                .joinToString(" ") { it.text }
+            val sectionsText = structured.cheatSections
+                .filter { it.sheetId == sheet.sheetId }
+                .joinToString(" ") { it.title }
+            doc(
+                "cheat-sheet", sheet.sheetId, null, sheet.title, sheet.subject,
+                sectionsText, pointsText,
+            )
+        }
+        val checkpointPrompts = staged.questions
+            .filter { it.ownerKind != StructuredOwnerKind.DECK }
+            .associateBy { it.questionId }
+        for (block in structured.blocks) {
+            val entityId = if (block.ownerKind == StructuredOwnerKind.LESSON) {
+                block.courseId
+            } else {
+                block.ownerId
+            }
+            val title = block.title
+                ?: block.markdown?.lineSequence()?.firstOrNull { it.isNotBlank() }
+                    ?.take(120)
+                ?: block.type
+            val checkpointText = block.questionId
+                ?.let { checkpointPrompts[it] }
+                ?.let { it.promptText + " " + it.searchBodyText }
+                ?: ""
+            doc(
+                "block", entityId, block.blockId, title, block.type,
+                block.type,
+                block.searchBodyText + " " + checkpointText,
+            )
+        }
+        return documents
+    }
+
+    private suspend fun insertStructured(
+        generationId: String,
+        structured: StagedStructuredContent,
+    ) {
+        if (structured.isEmpty && !structured.hasProgress) return
+        val dao = database.structuredDao()
+        structured.courses.chunked(INSERT_CHUNK).forEach { chunk ->
+            dao.insertCourses(chunk.map { it.toEntity(generationId) })
+        }
+        structured.courseSources.chunked(INSERT_CHUNK).forEach { chunk ->
+            dao.insertCourseSources(chunk.map { it.toEntity(generationId) })
+        }
+        structured.courseModules.chunked(INSERT_CHUNK).forEach { chunk ->
+            dao.insertCourseModules(chunk.map { it.toEntity(generationId) })
+        }
+        structured.lessons.chunked(INSERT_CHUNK).forEach { chunk ->
+            dao.insertLessons(chunk.map { it.toEntity(generationId) })
+        }
+        structured.assessments.chunked(INSERT_CHUNK).forEach { chunk ->
+            dao.insertAssessments(chunk.map { it.toEntity(generationId) })
+        }
+        structured.modules.chunked(INSERT_CHUNK).forEach { chunk ->
+            dao.insertModules(chunk.map { it.toEntity(generationId) })
+        }
+        structured.blocks.chunked(INSERT_CHUNK).forEach { chunk ->
+            dao.insertContentBlocks(chunk.map { it.toEntity(generationId) })
+        }
+        structured.cheatSheets.chunked(INSERT_CHUNK).forEach { chunk ->
+            dao.insertCheatSheets(chunk.map { it.toEntity(generationId) })
+        }
+        structured.cheatSections.chunked(INSERT_CHUNK).forEach { chunk ->
+            dao.insertCheatSections(chunk.map { it.toEntity(generationId) })
+        }
+        structured.cheatPoints.chunked(INSERT_CHUNK).forEach { chunk ->
+            dao.insertCheatPoints(chunk.map { it.toEntity(generationId) })
+        }
+        // Progress rows REPLACE: a backup restore builds a fresh
+        // generation, and a structured re-import must not clobber
+        // progress recorded since (staged progress is empty there).
+        structured.courseProgress.chunked(INSERT_CHUNK).forEach { chunk ->
+            dao.upsertCourseProgress(chunk.map { it.toEntity(generationId) })
+        }
+        structured.lessonProgress.chunked(INSERT_CHUNK).forEach { chunk ->
+            dao.upsertLessonProgress(chunk.map { it.toEntity(generationId) })
+        }
+        structured.moduleProgress.chunked(INSERT_CHUNK).forEach { chunk ->
+            dao.upsertModuleProgress(chunk.map { it.toEntity(generationId) })
+        }
+        structured.questionStats.chunked(INSERT_CHUNK).forEach { chunk ->
+            dao.upsertCheckpointQuestionStats(
+                chunk.map { it.toEntity(generationId) },
+            )
+        }
+        structured.assessmentResults.chunked(INSERT_CHUNK).forEach { chunk ->
+            dao.upsertAssessmentResults(chunk.map { it.toEntity(generationId) })
+        }
+        structured.checkpointSrs.chunked(INSERT_CHUNK).forEach { chunk ->
+            dao.upsertCheckpointSrs(chunk.map { it.toEntity(generationId) })
+        }
+    }
+
+    /** Delete content (not progress) rows a structured replace rewrites. */
+    private suspend fun deleteStructuredForReplace(
+        generationId: String,
+        structured: StagedStructuredContent,
+    ) {
+        val dao = database.structuredDao()
+        for (course in structured.courses) {
+            database.searchDao()
+                .deleteStructuredDocumentsForEntity(generationId, course.courseId)
+            dao.deleteCourseQuestions(generationId, course.courseId)
+            dao.deleteLessonBlocksForCourse(generationId, course.courseId)
+            dao.deleteAssessmentsForCourse(generationId, course.courseId)
+            dao.deleteLessonsForCourse(generationId, course.courseId)
+            dao.deleteCourseModules(generationId, course.courseId)
+            dao.deleteCourseSources(generationId, course.courseId)
+            dao.deleteCourse(generationId, course.courseId)
+        }
+        for (module in structured.modules) {
+            database.searchDao()
+                .deleteStructuredDocumentsForEntity(generationId, module.moduleId)
+            dao.deleteModuleQuestions(generationId, module.moduleId)
+            dao.deleteModuleBlocks(generationId, module.moduleId)
+            dao.deleteModule(generationId, module.moduleId)
+        }
+        for (sheet in structured.cheatSheets) {
+            database.searchDao()
+                .deleteStructuredDocumentsForEntity(generationId, sheet.sheetId)
+            dao.deleteCheatPoints(generationId, sheet.sheetId)
+            dao.deleteCheatSections(generationId, sheet.sheetId)
+            dao.deleteCheatSheet(generationId, sheet.sheetId)
+        }
+    }
+
+    private suspend fun copyStructured(fromGenerationId: String, toGenerationId: String) {
+        val dao = database.structuredDao()
+        dao.copyCourses(fromGenerationId, toGenerationId)
+        dao.copyCourseSources(fromGenerationId, toGenerationId)
+        dao.copyCourseModules(fromGenerationId, toGenerationId)
+        dao.copyLessons(fromGenerationId, toGenerationId)
+        dao.copyAssessments(fromGenerationId, toGenerationId)
+        dao.copyModules(fromGenerationId, toGenerationId)
+        dao.copyContentBlocks(fromGenerationId, toGenerationId)
+        dao.copyCheatSheets(fromGenerationId, toGenerationId)
+        dao.copyCheatSections(fromGenerationId, toGenerationId)
+        dao.copyCheatPoints(fromGenerationId, toGenerationId)
+        dao.copyCourseProgress(fromGenerationId, toGenerationId)
+        dao.copyLessonProgress(fromGenerationId, toGenerationId)
+        dao.copyModuleProgress(fromGenerationId, toGenerationId)
+        dao.copyCheckpointQuestionStats(fromGenerationId, toGenerationId)
+        dao.copyAssessmentResults(fromGenerationId, toGenerationId)
+        dao.copyCheckpointSrs(fromGenerationId, toGenerationId)
+    }
+
+    private suspend fun deleteStructuredForGeneration(generationId: String) {
+        val dao = database.structuredDao()
+        dao.deleteCheckpointSrsForGeneration(generationId)
+        dao.deleteAssessmentResultsForGeneration(generationId)
+        dao.deleteCheckpointQuestionStatsForGeneration(generationId)
+        dao.deleteModuleProgressForGeneration(generationId)
+        dao.deleteLessonProgressForGeneration(generationId)
+        dao.deleteCourseProgressForGeneration(generationId)
+        dao.deleteCheatPointsForGeneration(generationId)
+        dao.deleteCheatSectionsForGeneration(generationId)
+        dao.deleteCheatSheetsForGeneration(generationId)
+        dao.deleteContentBlocksForGeneration(generationId)
+        dao.deleteModulesForGeneration(generationId)
+        dao.deleteAssessmentsForGeneration(generationId)
+        dao.deleteLessonsForGeneration(generationId)
+        dao.deleteCourseModulesForGeneration(generationId)
+        dao.deleteCourseSourcesForGeneration(generationId)
+        dao.deleteCoursesForGeneration(generationId)
+    }
+
+    private suspend fun structuredCountProblems(
+        generationId: String,
+        structured: StagedStructuredContent,
+    ): List<String> {
+        val dao = database.structuredDao()
+        val problems = mutableListOf<String>()
+        val courses = dao.courseCount(generationId)
+        if (courses != structured.courses.size) {
+            problems += "courses $courses != expected ${structured.courses.size}"
+        }
+        val modules = dao.moduleCount(generationId)
+        if (modules != structured.modules.size) {
+            problems += "modules $modules != expected ${structured.modules.size}"
+        }
+        val sheets = dao.cheatSheetCount(generationId)
+        if (sheets != structured.cheatSheets.size) {
+            problems += "cheat sheets $sheets != expected ${structured.cheatSheets.size}"
+        }
+        return problems
     }
 
     private companion object {
         const val INSERT_CHUNK: Int = 500
+        const val PROMOTED_MARKER_JSON: String =
+            "[\"cheatSheets\",\"courseProgress\",\"courses\"," +
+                "\"moduleProgress\",\"modules\"]"
     }
 }
 
@@ -837,6 +1236,9 @@ private fun StagedQuestion.toEntity(generationId: String): QuestionEntity = Ques
     promptText = promptText,
     answerText = answerText,
     payloadJson = payloadJson,
+    ownerKind = ownerKind,
+    ownerId = if (ownerKind == StructuredOwnerKind.DECK) deckId else ownerId,
+    courseId = courseId,
 )
 
 private fun StagedSrsCard.toEntity(generationId: String): SrsCardEntity = SrsCardEntity(

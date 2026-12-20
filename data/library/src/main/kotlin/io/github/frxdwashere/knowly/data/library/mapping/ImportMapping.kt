@@ -43,11 +43,13 @@ import kotlinx.serialization.json.JsonPrimitive
  *   question id gets the same `<deckId>-q<index+1>` scheme.
  *
  * Opaque preservation keys (see ExportMapping for the inverse):
- * - `state:<field>` for every AppState field other than
- *   decks/progress/settings/version (courses, modules, cheatSheets,
- *   results, labels, unknown fields, …). `state:history` is NOT opaque:
- *   it maps to session_summaries rows so finishSession appends merge
- *   into the exported history.
+ * - `state:<field>` for every AppState field the blob-promotion
+ *   registry still classifies OPAQUE (results, labels, unknown fields,
+ *   …). Modelled fields never stage a blob: decks/progress/settings/
+ *   history map to their tables, and courses/courseProgress/modules/
+ *   moduleProgress/cheatSheets promote to the v3 structured tables.
+ *   A `meta:structured-promoted` marker records the promotion so
+ *   export never falls back to a stale blob.
  * - `notes`, `localContent`: the whole repaired envelopes.
  * - `envelope:<field>` for unknown top-level backup fields.
  * - `avatar`, `wallpaper`: top-level media strings (JSON string values).
@@ -509,12 +511,16 @@ fun parsedBackupToStagedImport(
             events.mapIndexed { index, event -> event.copy(eventId = ids[index]) }
         }
 
+    // Structured promotion (v3): courses/modules/cheat sheets and
+    // their progress become modelled rows, never opaque blobs.
+    val structuredImport = structuredFromBackupState(state)
+
     val opaque = mutableListOf<StagedOpaqueBlob>()
     for ((key, value) in state) {
         if (key in setOf(
                 "decks", "progress", "settings", "version", "history",
                 "answerHistory",
-            )
+            ) || key in BlobPromotionRegistry.structuredFields
         ) {
             continue
         }
@@ -543,18 +549,26 @@ fun parsedBackupToStagedImport(
         opaque += StagedOpaqueBlob("wallpaper", JsonPrimitive(it).toJsonText())
     }
 
+    opaque += StagedOpaqueBlob(
+        BlobPromotionRegistry.PROMOTED_MARKER_KEY,
+        stringArrayJson(BlobPromotionRegistry.structuredFields.sorted())
+            .toJsonText(),
+    )
+
     return StagedImport(
         profileId = profileId,
         profileKind = ProfileKind.LOCAL,
         source = GenerationSource.BACKUP_RESTORE,
         decks = decks,
-        questions = questions,
+        questions = questions + structuredImport.questions,
         srsCards = srsCards,
         progress = progress,
         sessionSummaries = historyToStagedSessions(state["history"]),
         answerHistory = answerHistory,
         settingsJson = settingsJson,
         opaqueBlobs = opaque,
+        structured = structuredImport.structured,
+        structuredDroppedEntries = structuredImport.droppedEntries,
     )
 }
 

@@ -2,6 +2,8 @@ package io.github.frxdwashere.knowly.data.library.mapping
 
 import io.github.frxdwashere.knowly.core.contracts.BackupCounts
 import io.github.frxdwashere.knowly.core.model.Progress
+import io.github.frxdwashere.knowly.data.library.importing.StagedQuestion
+import io.github.frxdwashere.knowly.data.library.importing.StagedStructuredContent
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -92,6 +94,16 @@ data class BackupExportInput(
     val historyEntryJson: List<String>,
     /** Per-answer events, emitted as envelope `answerHistory` (H3). */
     val answerHistory: List<ExportAnswerHistoryInput> = emptyList(),
+    /**
+     * Modelled structured content (v3). Non-null (even when empty)
+     * means promotion has run: courses/modules/cheatSheets/progress
+     * export from rows and any stale `state:*` blob for those fields
+     * is ignored (blob-promotion registry). Null is the legacy
+     * pre-promotion shape, where blobs are the only copy.
+     */
+    val structured: StagedStructuredContent? = null,
+    /** Checkpoint/assessment questions belonging to [structured]. */
+    val structuredQuestions: List<StagedQuestion> = emptyList(),
     val appVersion: String,
     val createdAtIso: String,
 )
@@ -270,16 +282,43 @@ fun buildBackupExportText(input: BackupExportInput): String {
         else -> null
     }
 
-    // AppState: version 9, opaque state fields restored, then the
-    // modelled decks/progress/settings/history overlaid.
+    // AppState: version 9, opaque state fields restored, then modelled
+    // fields overlaid. The blob-promotion registry decides per field:
+    // modelled fields with modelled values never emit their blob, so a
+    // stale pre-promotion blob cannot resurrect over newer rows.
+    val structured = input.structured
     val stateFields = LinkedHashMap<String, JsonElement>()
     stateFields["version"] = JsonPrimitive(9)
     for ((key, blobJson) in blobs) {
         if (!key.startsWith("state:")) continue
         val field = key.removePrefix("state:")
-        if (field in setOf("decks", "progress", "settings", "version", "history")) continue
+        val hasModelledValue = field in setOf(
+            "decks", "progress", "settings", "version", "history",
+        ) || (structured != null && field in BlobPromotionRegistry.structuredFields)
+        if (!BlobPromotionRegistry.shouldEmitBlob(field, hasModelledValue)) {
+            continue
+        }
         val value = parseJsonOrNull(blobJson) ?: continue
         stateFields[field] = stripPotatoMode(value)
+    }
+    if (structured != null) {
+        stateFields["courses"] = JsonArray(
+            structured.courses.sortedBy { it.sortIndex }.map { course ->
+                courseToJson(course, structured, input.structuredQuestions)
+            },
+        )
+        stateFields["courseProgress"] = courseProgressToJson(structured)
+        stateFields["modules"] = JsonArray(
+            structured.modules.sortedBy { it.sortIndex }.map { module ->
+                moduleToJson(module, structured, input.structuredQuestions)
+            },
+        )
+        stateFields["moduleProgress"] = moduleProgressToJson(structured)
+        stateFields["cheatSheets"] = JsonArray(
+            structured.cheatSheets.sortedBy { it.sortIndex }.map { sheet ->
+                cheatSheetToJson(sheet, structured)
+            },
+        )
     }
     for (collection in listOf("courses", "modules")) {
         if (collection !in stateFields) stateFields[collection] = JsonArray(emptyList())

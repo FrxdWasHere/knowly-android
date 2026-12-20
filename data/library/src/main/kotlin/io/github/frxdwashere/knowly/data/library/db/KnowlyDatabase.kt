@@ -8,11 +8,20 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
- * Knowly local database, schema version 2.
+ * Knowly local database, schema version 3.
  *
  * v2 (Wave 4 slice A): `generations.pinned` (manual restore points are
  * never pruned), `profile_pointers.library_version` (stale-preview
  * binding), `srs_cards.payload_json` (unknown SRS fields preserved).
+ *
+ * v3 (Read layer): structured-content tables (courses, course modules,
+ * lessons, assessments, modules, content blocks, cheat sheets and their
+ * progress/checkpoint state) plus the `questions` owner discriminator
+ * (deck/lesson/module/assessment). Additive only; existing deck
+ * questions backfill owner_kind='deck', owner_id=deck_id. Structured
+ * content previously carried as `state:courses/modules/cheatSheets/…`
+ * opaque blobs is promoted to these tables by the repository on first
+ * read/import (blob-promotion registry), not by SQL migration.
  *
  * exportSchema is false for this staging slice to avoid a schema-directory
  * requirement; the coordinator flips it on (with the schema dir checked in)
@@ -35,8 +44,24 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         OpaqueBlobEntity::class,
         SearchDocumentEntity::class,
         SearchFtsEntity::class,
+        CourseEntity::class,
+        CourseSourceEntity::class,
+        CourseModuleEntity::class,
+        LessonEntity::class,
+        AssessmentEntity::class,
+        ModuleEntity::class,
+        ContentBlockEntity::class,
+        CheatSheetEntity::class,
+        CheatSectionEntity::class,
+        CheatPointEntity::class,
+        CourseProgressEntity::class,
+        LessonProgressEntity::class,
+        ModuleProgressEntity::class,
+        CheckpointQuestionStatEntity::class,
+        AssessmentResultEntity::class,
+        CheckpointSrsEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class KnowlyDatabase : RoomDatabase() {
@@ -48,6 +73,7 @@ abstract class KnowlyDatabase : RoomDatabase() {
     abstract fun progressDao(): ProgressDao
     abstract fun settingsDao(): SettingsDao
     abstract fun searchDao(): SearchDao
+    abstract fun structuredDao(): StructuredDao
 }
 
 /**
@@ -72,9 +98,64 @@ object KnowlyDatabaseFactory {
         }
     }
 
+    /**
+     * v2 -> v3 statements, exposed so host tests can execute them against
+     * a real SQLite database and assert the migrated schema. Additive:
+     * new tables/indexes plus three `questions` columns backfilled to
+     * deck ownership. No existing row is rewritten beyond that backfill.
+     */
+    val MIGRATION_2_3_STATEMENTS: List<String> = listOf(
+        "ALTER TABLE questions ADD COLUMN owner_kind TEXT NOT NULL DEFAULT 'deck'",
+        "ALTER TABLE questions ADD COLUMN owner_id TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE questions ADD COLUMN course_id TEXT",
+        "UPDATE questions SET owner_id = deck_id",
+        "CREATE INDEX IF NOT EXISTS `index_questions_generation_id_owner_kind_owner_id` " +
+            "ON `questions` (`generation_id`, `owner_kind`, `owner_id`)",
+        "CREATE TABLE IF NOT EXISTS `courses` (`generation_id` TEXT NOT NULL, `course_id` TEXT NOT NULL, `title` TEXT NOT NULL, `subject` TEXT NOT NULL, `description` TEXT, `level` TEXT, `color_token` TEXT, `emoji` TEXT, `tags_json` TEXT NOT NULL, `is_stem` INTEGER, `needs_equations` INTEGER, `needs_graphs` INTEGER, `label_ids_json` TEXT NOT NULL, `favorite` INTEGER NOT NULL, `objectives_json` TEXT NOT NULL, `estimated_minutes` REAL, `linked_deck_ids_json` TEXT NOT NULL, `created_at_ms` INTEGER NOT NULL, `updated_at_ms` INTEGER NOT NULL, `archived` INTEGER NOT NULL, `sort_index` INTEGER NOT NULL, `payload_json` TEXT, PRIMARY KEY(`generation_id`, `course_id`))",
+        "CREATE INDEX IF NOT EXISTS `index_courses_generation_id_sort_index` ON `courses` (`generation_id`, `sort_index`)",
+        "CREATE INDEX IF NOT EXISTS `index_courses_generation_id_favorite` ON `courses` (`generation_id`, `favorite`)",
+        "CREATE INDEX IF NOT EXISTS `index_courses_generation_id_archived` ON `courses` (`generation_id`, `archived`)",
+        "CREATE TABLE IF NOT EXISTS `course_sources` (`generation_id` TEXT NOT NULL, `course_id` TEXT NOT NULL, `source_id` TEXT NOT NULL, `title` TEXT NOT NULL, `content` TEXT NOT NULL, `sort_index` INTEGER NOT NULL, `payload_json` TEXT, PRIMARY KEY(`generation_id`, `course_id`, `source_id`))",
+        "CREATE INDEX IF NOT EXISTS `index_course_sources_generation_id_course_id_sort_index` ON `course_sources` (`generation_id`, `course_id`, `sort_index`)",
+        "CREATE TABLE IF NOT EXISTS `course_modules` (`generation_id` TEXT NOT NULL, `course_id` TEXT NOT NULL, `course_module_id` TEXT NOT NULL, `title` TEXT NOT NULL, `summary` TEXT, `objectives_json` TEXT NOT NULL, `linked_deck_ids_json` TEXT NOT NULL, `sort_index` INTEGER NOT NULL, `payload_json` TEXT, PRIMARY KEY(`generation_id`, `course_id`, `course_module_id`))",
+        "CREATE INDEX IF NOT EXISTS `index_course_modules_generation_id_course_id_sort_index` ON `course_modules` (`generation_id`, `course_id`, `sort_index`)",
+        "CREATE TABLE IF NOT EXISTS `lessons` (`generation_id` TEXT NOT NULL, `course_id` TEXT NOT NULL, `course_module_id` TEXT NOT NULL, `lesson_id` TEXT NOT NULL, `title` TEXT NOT NULL, `summary` TEXT, `objectives_json` TEXT NOT NULL, `estimated_minutes` REAL, `linked_deck_ids_json` TEXT NOT NULL, `sort_index` INTEGER NOT NULL, `payload_json` TEXT, PRIMARY KEY(`generation_id`, `course_id`, `lesson_id`))",
+        "CREATE INDEX IF NOT EXISTS `index_lessons_generation_id_course_id_course_module_id_sort_index` ON `lessons` (`generation_id`, `course_id`, `course_module_id`, `sort_index`)",
+        "CREATE TABLE IF NOT EXISTS `assessments` (`generation_id` TEXT NOT NULL, `course_id` TEXT NOT NULL, `assessment_id` TEXT NOT NULL, `owner_kind` TEXT NOT NULL, `course_module_id` TEXT NOT NULL, `title` TEXT NOT NULL, `passing_score` REAL NOT NULL, `time_limit_minutes` REAL, `sort_index` INTEGER NOT NULL, `payload_json` TEXT, PRIMARY KEY(`generation_id`, `course_id`, `assessment_id`))",
+        "CREATE INDEX IF NOT EXISTS `index_assessments_generation_id_course_id_owner_kind` ON `assessments` (`generation_id`, `course_id`, `owner_kind`)",
+        "CREATE TABLE IF NOT EXISTS `modules` (`generation_id` TEXT NOT NULL, `module_id` TEXT NOT NULL, `title` TEXT NOT NULL, `subject` TEXT NOT NULL, `description` TEXT, `color_token` TEXT, `emoji` TEXT, `tags_json` TEXT NOT NULL, `is_stem` INTEGER, `needs_equations` INTEGER, `needs_graphs` INTEGER, `objectives_json` TEXT NOT NULL, `linked_deck_ids_json` TEXT NOT NULL, `estimated_minutes` REAL NOT NULL, `difficulty` INTEGER NOT NULL, `notes` TEXT, `notebook_id` TEXT, `label_ids_json` TEXT NOT NULL, `favorite` INTEGER NOT NULL, `created_at_ms` INTEGER NOT NULL, `updated_at_ms` INTEGER NOT NULL, `archived` INTEGER NOT NULL, `sort_index` INTEGER NOT NULL, `payload_json` TEXT, PRIMARY KEY(`generation_id`, `module_id`))",
+        "CREATE INDEX IF NOT EXISTS `index_modules_generation_id_sort_index` ON `modules` (`generation_id`, `sort_index`)",
+        "CREATE INDEX IF NOT EXISTS `index_modules_generation_id_favorite` ON `modules` (`generation_id`, `favorite`)",
+        "CREATE INDEX IF NOT EXISTS `index_modules_generation_id_archived` ON `modules` (`generation_id`, `archived`)",
+        "CREATE TABLE IF NOT EXISTS `content_blocks` (`generation_id` TEXT NOT NULL, `owner_kind` TEXT NOT NULL, `course_id` TEXT NOT NULL, `owner_id` TEXT NOT NULL, `block_id` TEXT NOT NULL, `type` TEXT NOT NULL, `markdown` TEXT, `highlighted_text_json` TEXT NOT NULL, `tone` TEXT, `title` TEXT, `url` TEXT, `alt` TEXT, `caption` TEXT, `question_id` TEXT, `deck_id` TEXT, `content_json` TEXT, `sort_index` INTEGER NOT NULL, `payload_json` TEXT, PRIMARY KEY(`generation_id`, `owner_kind`, `course_id`, `owner_id`, `block_id`))",
+        "CREATE INDEX IF NOT EXISTS `index_content_blocks_generation_id_owner_kind_course_id_owner_id_sort_index` ON `content_blocks` (`generation_id`, `owner_kind`, `course_id`, `owner_id`, `sort_index`)",
+        "CREATE INDEX IF NOT EXISTS `index_content_blocks_generation_id_type` ON `content_blocks` (`generation_id`, `type`)",
+        "CREATE TABLE IF NOT EXISTS `cheat_sheets` (`generation_id` TEXT NOT NULL, `sheet_id` TEXT NOT NULL, `title` TEXT NOT NULL, `subject` TEXT NOT NULL, `color_token` TEXT, `created_at_ms` INTEGER NOT NULL, `updated_at_ms` INTEGER NOT NULL, `sort_index` INTEGER NOT NULL, `payload_json` TEXT, PRIMARY KEY(`generation_id`, `sheet_id`))",
+        "CREATE INDEX IF NOT EXISTS `index_cheat_sheets_generation_id_sort_index` ON `cheat_sheets` (`generation_id`, `sort_index`)",
+        "CREATE TABLE IF NOT EXISTS `cheat_sections` (`generation_id` TEXT NOT NULL, `sheet_id` TEXT NOT NULL, `section_id` TEXT NOT NULL, `title` TEXT NOT NULL, `sort_index` INTEGER NOT NULL, `payload_json` TEXT, PRIMARY KEY(`generation_id`, `sheet_id`, `section_id`))",
+        "CREATE INDEX IF NOT EXISTS `index_cheat_sections_generation_id_sheet_id_sort_index` ON `cheat_sections` (`generation_id`, `sheet_id`, `sort_index`)",
+        "CREATE TABLE IF NOT EXISTS `cheat_points` (`generation_id` TEXT NOT NULL, `sheet_id` TEXT NOT NULL, `section_id` TEXT NOT NULL, `point_id` TEXT NOT NULL, `text` TEXT NOT NULL, `sort_index` INTEGER NOT NULL, `payload_json` TEXT, PRIMARY KEY(`generation_id`, `sheet_id`, `section_id`, `point_id`))",
+        "CREATE INDEX IF NOT EXISTS `index_cheat_points_generation_id_sheet_id_section_id_sort_index` ON `cheat_points` (`generation_id`, `sheet_id`, `section_id`, `sort_index`)",
+        "CREATE TABLE IF NOT EXISTS `course_progress` (`generation_id` TEXT NOT NULL, `course_id` TEXT NOT NULL, `started_at_ms` INTEGER NOT NULL, `last_studied_at_ms` INTEGER, `payload_json` TEXT, PRIMARY KEY(`generation_id`, `course_id`))",
+        "CREATE TABLE IF NOT EXISTS `lesson_progress` (`generation_id` TEXT NOT NULL, `course_id` TEXT NOT NULL, `lesson_id` TEXT NOT NULL, `status` TEXT NOT NULL, `opened_at_ms` INTEGER, `completed_at_ms` INTEGER, `read_fraction` REAL, `notes` TEXT, `bookmarks_json` TEXT NOT NULL, `payload_json` TEXT, PRIMARY KEY(`generation_id`, `course_id`, `lesson_id`))",
+        "CREATE INDEX IF NOT EXISTS `index_lesson_progress_generation_id_course_id_status` ON `lesson_progress` (`generation_id`, `course_id`, `status`)",
+        "CREATE TABLE IF NOT EXISTS `module_progress` (`generation_id` TEXT NOT NULL, `module_id` TEXT NOT NULL, `status` TEXT NOT NULL, `opened_at_ms` INTEGER NOT NULL, `completed_at_ms` INTEGER, `read_fraction` REAL, `notes` TEXT, `bookmarks_json` TEXT NOT NULL, `payload_json` TEXT, PRIMARY KEY(`generation_id`, `module_id`))",
+        "CREATE TABLE IF NOT EXISTS `checkpoint_question_stats` (`generation_id` TEXT NOT NULL, `owner_kind` TEXT NOT NULL, `owner_id` TEXT NOT NULL, `question_id` TEXT NOT NULL, `attempts` INTEGER NOT NULL, `correct` INTEGER NOT NULL, `last_answered_at_ms` INTEGER NOT NULL, `payload_json` TEXT, PRIMARY KEY(`generation_id`, `owner_kind`, `owner_id`, `question_id`))",
+        "CREATE TABLE IF NOT EXISTS `assessment_results` (`generation_id` TEXT NOT NULL, `course_id` TEXT NOT NULL, `assessment_id` TEXT NOT NULL, `result_id` TEXT NOT NULL, `created_at_ms` INTEGER NOT NULL, `score` REAL NOT NULL, `total` REAL NOT NULL, `percentage` REAL NOT NULL, `passed` INTEGER NOT NULL, `duration_ms` INTEGER NOT NULL, `sort_index` INTEGER NOT NULL, `payload_json` TEXT, PRIMARY KEY(`generation_id`, `course_id`, `assessment_id`, `result_id`))",
+        "CREATE INDEX IF NOT EXISTS `index_assessment_results_generation_id_course_id_assessment_id_sort_index` ON `assessment_results` (`generation_id`, `course_id`, `assessment_id`, `sort_index`)",
+        "CREATE TABLE IF NOT EXISTS `checkpoint_srs` (`generation_id` TEXT NOT NULL, `course_id` TEXT NOT NULL, `lesson_id` TEXT NOT NULL, `question_id` TEXT NOT NULL, `ease` REAL NOT NULL, `interval_days` REAL NOT NULL, `due_at_ms` INTEGER NOT NULL, `reps` INTEGER NOT NULL, `lapses` INTEGER NOT NULL, `last_reviewed_at_ms` INTEGER NOT NULL, `streak` INTEGER NOT NULL, `payload_json` TEXT, PRIMARY KEY(`generation_id`, `course_id`, `lesson_id`, `question_id`))",
+        "CREATE INDEX IF NOT EXISTS `index_checkpoint_srs_generation_id_due_at_ms` ON `checkpoint_srs` (`generation_id`, `due_at_ms`)",
+    )
+
+    val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            MIGRATION_2_3_STATEMENTS.forEach { db.execSQL(it) }
+        }
+    }
+
     fun create(context: Context, name: String = DATABASE_NAME): KnowlyDatabase =
         Room.databaseBuilder(context.applicationContext, KnowlyDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
 
     /** In-memory variant for instrumentation tests; never used in production. */
@@ -82,5 +163,5 @@ object KnowlyDatabaseFactory {
         Room.inMemoryDatabaseBuilder(
             context.applicationContext,
             KnowlyDatabase::class.java,
-        ).addMigrations(MIGRATION_1_2).build()
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
 }

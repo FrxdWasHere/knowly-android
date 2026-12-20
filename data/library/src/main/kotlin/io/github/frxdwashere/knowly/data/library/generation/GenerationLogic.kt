@@ -60,6 +60,7 @@ object GenerationLogic {
         actualDeckCount: Int,
         actualQuestionCount: Int,
         actualSearchDocumentCount: Int,
+        expectedSearchDocumentCount: Int? = null,
     ): CandidateValidation {
         val problems = mutableListOf<String>()
         if (candidate.state != GenerationState.CANDIDATE) {
@@ -71,9 +72,12 @@ object GenerationLogic {
         if (actualQuestionCount != expectedQuestionCount) {
             problems += "question count $actualQuestionCount != expected $expectedQuestionCount"
         }
-        val expectedDocuments = actualDeckCount + actualQuestionCount
+        // Deck+question docs plus structured-content docs (v3) when the
+        // caller counted them; default keeps the 0.1 decks+questions rule.
+        val expectedDocuments = expectedSearchDocumentCount
+            ?: (actualDeckCount + actualQuestionCount)
         if (actualSearchDocumentCount != expectedDocuments) {
-            problems += "search documents $actualSearchDocumentCount != decks+questions $expectedDocuments"
+            problems += "search documents $actualSearchDocumentCount != expected $expectedDocuments"
         }
         if (actualDeckCount < 0 || actualQuestionCount < 0) {
             problems += "negative counts"

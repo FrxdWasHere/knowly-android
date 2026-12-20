@@ -52,7 +52,7 @@ object StrictImportParser {
     private const val MAX_PATH_REFS = 50_000
 
     /** Whole-file work budget shared across nested containers. */
-    private class Budget {
+    private class Budget(val lenientTutor: Boolean = false) {
         var questions = 0
         var blocks = 0
         var lessons = 0
@@ -100,7 +100,18 @@ object StrictImportParser {
         return parse(String(bytes, Charsets.UTF_8))
     }
 
-    fun parse(text: String): StrictImportResult {
+    fun parse(text: String): StrictImportResult = parseInternal(text, lenientTutor = false)
+
+    /**
+     * Lenient-tutor variant backing [LenientImportParser]: identical to
+     * strict except tutor-coverage defects (missing whyCorrect, incomplete
+     * / stale / duplicate whyWrong) are warnings, not errors. Every other
+     * strict rule still errors. Generator validation must use [parse].
+     */
+    internal fun parseLenientTutor(text: String): StrictImportResult =
+        parseInternal(text, lenientTutor = true)
+
+    private fun parseInternal(text: String, lenientTutor: Boolean): StrictImportResult {
         val bag = ErrorBag()
         // Byte-accurate cap (UTF-16 length understates multi-byte text),
         // measured without copying the string into a byte array.
@@ -133,7 +144,7 @@ object StrictImportParser {
         }
         JsonSupport.huntNulls(root, bag)
         return try {
-            dispatch(root, bag, Budget())
+            dispatch(root, bag, Budget(lenientTutor))
         } catch (e: Exception) {
             bag.err(ContractCodes.TYPE_MISMATCH, "$", "Import could not be validated: ${e.message}")
             StrictImportResult(null, report = bag.report())
@@ -396,7 +407,7 @@ object StrictImportParser {
                     bag.err(ContractCodes.TYPE_MISMATCH, qPath, "Question must be an object.")
                 }
             } else {
-                validateQuestion(obj, qPath, bag)?.let {
+                validateQuestion(obj, qPath, bag, budget.lenientTutor)?.let {
                     questions += it
                     indices += i
                 }
@@ -418,7 +429,9 @@ object StrictImportParser {
         return questions
     }
 
-    private fun validateQuestion(obj: JsonObject, path: String, bag: ErrorBag): QuestionDto? {
+    private fun validateQuestion(
+        obj: JsonObject, path: String, bag: ErrorBag, lenientTutor: Boolean = false,
+    ): QuestionDto? {
         unknownFields(obj, questionFields, path, bag)
         val typeName = reqString(obj, "type", path, bag)
         val type = typeName?.let { QuestionType.fromWireName(it) }
@@ -597,8 +610,19 @@ object StrictImportParser {
                 QuestionType.MULTIPLE_CHOICE, QuestionType.MULTIPLE_SELECT, QuestionType.TRUE_FALSE,
             )
         ) {
+            // Lenient import (existing content) downgrades tutor-coverage
+            // defects to warnings: the question imports without the tutor
+            // explanation instead of the whole file being refused. Strict
+            // generator validation keeps them as errors (P0-05).
+            fun tutorIssue(code: String, issuePath: String, message: String) {
+                if (lenientTutor) {
+                    bag.warn(code, issuePath, "$message Imported without it (lenient repair).")
+                } else {
+                    bag.err(code, issuePath, message)
+                }
+            }
             if (tutor?.whyCorrect.isNullOrBlank()) {
-                bag.err(
+                tutorIssue(
                     ContractCodes.WHYCORRECT_MISSING, "$path.tutor.whyCorrect",
                     "MC/MS/TF questions need a non-blank tutor.whyCorrect explanation.",
                 )
@@ -624,17 +648,17 @@ object StrictImportParser {
                 val ePath = "$path.tutor.whyWrong[$i].option"
                 val key = keyOf(entry.option)
                 when {
-                    key in correctKeys -> bag.err(
+                    key in correctKeys -> tutorIssue(
                         ContractCodes.WHYWRONG_CORRECT_OPTION, ePath,
                         "whyWrong explains the correct option '${entry.option.take(64)}'; " +
                             "it must explain an incorrect option.",
                     )
-                    key !in incorrectKeys -> bag.err(
+                    key !in incorrectKeys -> tutorIssue(
                         ContractCodes.WHYWRONG_STALE, ePath,
                         "whyWrong option '${entry.option.take(64)}' is not an incorrect option " +
                             "of this question (stale entry).",
                     )
-                    !coveredKeys.add(key) -> bag.err(
+                    !coveredKeys.add(key) -> tutorIssue(
                         ContractCodes.WHYWRONG_DUPLICATE, ePath,
                         "Duplicate whyWrong entry for '${entry.option.take(64)}'.",
                     )
@@ -642,7 +666,7 @@ object StrictImportParser {
             }
             val uncovered = incorrect.filter { keyOf(it) !in coveredKeys }
             if (uncovered.isNotEmpty()) {
-                bag.err(
+                tutorIssue(
                     ContractCodes.WHYWRONG_INCOMPLETE, "$path.tutor.whyWrong",
                     "Missing whyWrong for: ${uncovered.joinToString(", ") { it.take(64) }}.",
                 )
@@ -1610,9 +1634,11 @@ object StrictImportParser {
         unknownFields(
             obj,
             setOf(
-                "title", "subject", "description", "difficulty", "emoji", "color",
+                "id", "title", "subject", "description", "difficulty", "emoji", "color",
                 "tags", "isSTEM", "needsEquations", "needsGraphs", "objectives",
                 "estimatedMinutes", "blocks", "questions", "linkedDeckIds",
+                "labelIds", "favorite", "archived", "createdAt", "updatedAt",
+                "notes", "notebookId",
             ),
             path, bag,
         )
@@ -1636,6 +1662,7 @@ object StrictImportParser {
             bag.warn(ContractCodes.EMPTY_MODULE, path, "Module has no blocks and no questions.")
         }
         return ModuleDto(
+            id = optId(obj, path, bag),
             title = title,
             subject = optString(obj, "subject", path, bag) ?: "General",
             description = optString(obj, "description", path, bag, maxLen = 10_000),
@@ -1651,6 +1678,13 @@ object StrictImportParser {
             blocks = blocks,
             questions = questions,
             linkedDeckIds = stringList(obj, "linkedDeckIds", path, bag, maxItems = 1_000, maxLen = 500),
+            labelIds = stringList(obj, "labelIds", path, bag, maxItems = 1_000, maxLen = 500),
+            favorite = optBool(obj, "favorite", path, bag) ?: false,
+            archived = optBool(obj, "archived", path, bag) ?: false,
+            createdAt = nonNegativeInt(obj, "createdAt", path, bag),
+            updatedAt = nonNegativeInt(obj, "updatedAt", path, bag),
+            notes = optString(obj, "notes", path, bag, maxLen = 200_000),
+            notebookId = optString(obj, "notebookId", path, bag, maxLen = 500, nonBlank = true),
         )
     }
 
@@ -1724,9 +1758,10 @@ object StrictImportParser {
         unknownFields(
             obj,
             setOf(
-                "title", "subject", "description", "level", "emoji", "color", "tags",
+                "id", "title", "subject", "description", "level", "emoji", "color", "tags",
                 "isSTEM", "needsEquations", "needsGraphs", "objectives",
                 "estimatedMinutes", "sources", "modules", "finalExam", "linkedDeckIds",
+                "labelIds", "favorite", "archived", "createdAt", "updatedAt",
             ),
             path, bag,
         )
@@ -1798,6 +1833,7 @@ object StrictImportParser {
         }
 
         return CourseDto(
+            id = optId(obj, path, bag),
             title = title,
             subject = optString(obj, "subject", path, bag) ?: "General",
             description = optString(obj, "description", path, bag, maxLen = 10_000),
@@ -1814,6 +1850,11 @@ object StrictImportParser {
             modules = modules,
             finalExam = finalExam,
             linkedDeckIds = stringList(obj, "linkedDeckIds", path, bag, maxItems = 1_000, maxLen = 500),
+            labelIds = stringList(obj, "labelIds", path, bag, maxItems = 1_000, maxLen = 500),
+            favorite = optBool(obj, "favorite", path, bag) ?: false,
+            archived = optBool(obj, "archived", path, bag) ?: false,
+            createdAt = nonNegativeInt(obj, "createdAt", path, bag),
+            updatedAt = nonNegativeInt(obj, "updatedAt", path, bag),
         )
     }
 
@@ -1903,7 +1944,7 @@ object StrictImportParser {
     }
 
     private fun validateCheatSheet(obj: JsonObject, path: String, bag: ErrorBag): CheatSheetDto {
-        unknownFields(obj, setOf("title", "subject", "color", "sections"), path, bag)
+        unknownFields(obj, setOf("id", "title", "subject", "color", "sections", "createdAt", "updatedAt"), path, bag)
         val title = reqString(obj, "title", path, bag, maxLen = 500) ?: ""
         val sections = mutableListOf<CheatSectionDto>()
         val rawSections = obj["sections"]
@@ -1926,7 +1967,7 @@ object StrictImportParser {
                     continue
                 }
                 unknownFields(section, setOf("id", "title", "points"), sPath, bag)
-                val points = mutableListOf<String>()
+                val points = mutableListOf<CheatPointDto>()
                 val rawPoints = section["points"]
                 val pointArr = rawPoints as? JsonArray
                 if (pointArr == null) {
@@ -1946,7 +1987,7 @@ object StrictImportParser {
                             if (text.length > 20_000) {
                                 bag.err(ContractCodes.SIZE_CAP, pPath, "Point exceeds 20000 characters.")
                             }
-                            points += text
+                            points += CheatPointDto(text = text)
                         } else {
                             val pointObj = point as? JsonObject
                             if (pointObj == null) {
@@ -1955,7 +1996,10 @@ object StrictImportParser {
                                 }
                             } else {
                                 unknownFields(pointObj, setOf("id", "text"), pPath, bag)
-                                reqString(pointObj, "text", pPath, bag)?.let { points += it }
+                                val pointId = optId(pointObj, pPath, bag)
+                                reqString(pointObj, "text", pPath, bag)?.let {
+                                    points += CheatPointDto(id = pointId, text = it)
+                                }
                             }
                         }
                     }
@@ -1971,11 +2015,23 @@ object StrictImportParser {
             sections.mapIndexed { i, s -> s.id to "$path.sections[$i].id" },
             ContractCodes.DUPLICATE_ID, bag, "cheat-sheet section",
         )
+        // Duplicate point ids across the sheet would break point identity.
+        checkDuplicateIds(
+            sections.flatMapIndexed { si, section ->
+                section.points.mapIndexed { pi, point ->
+                    point.id to "$path.sections[$si].points[$pi].id"
+                }
+            },
+            ContractCodes.DUPLICATE_ID, bag, "cheat-sheet point",
+        )
         return CheatSheetDto(
+            id = optId(obj, path, bag),
             title = title,
             subject = optString(obj, "subject", path, bag) ?: "General",
             color = optString(obj, "color", path, bag, maxLen = 100),
             sections = sections,
+            createdAt = nonNegativeInt(obj, "createdAt", path, bag),
+            updatedAt = nonNegativeInt(obj, "updatedAt", path, bag),
         )
     }
 

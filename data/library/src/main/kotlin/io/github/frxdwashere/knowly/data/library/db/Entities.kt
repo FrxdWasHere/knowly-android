@@ -171,6 +171,7 @@ data class DeckEntity(
         Index(value = ["generation_id", "deck_id", "sort_index"]),
         Index(value = ["generation_id", "type"]),
         Index(value = ["generation_id", "concept"]),
+        Index(value = ["generation_id", "owner_kind", "owner_id"]),
     ],
 )
 data class QuestionEntity(
@@ -198,6 +199,22 @@ data class QuestionEntity(
     /** Complete structured question JSON, verbatim. Never null. */
     @ColumnInfo(name = "payload_json")
     val payloadJson: String,
+    /**
+     * Owner discriminator (v3): "deck" | "lesson" | "module" | "assessment".
+     * Checkpoint/assessment questions share this table so grading, search
+     * and payload preservation work unchanged. For non-deck owners,
+     * [deckId] holds the length-prefixed owner scope key (see
+     * importing/StructuredStaged.kt) so the composite PK stays unique
+     * across owners that reuse question ids; [ownerId] is the verbatim
+     * lesson/module/assessment id and [courseId] scopes lesson/assessment
+     * owners. Deck queries must filter owner_kind = 'deck'.
+     */
+    @ColumnInfo(name = "owner_kind", defaultValue = "'deck'")
+    val ownerKind: String = "deck",
+    @ColumnInfo(name = "owner_id", defaultValue = "''")
+    val ownerId: String = "",
+    @ColumnInfo(name = "course_id")
+    val courseId: String? = null,
 )
 
 /**

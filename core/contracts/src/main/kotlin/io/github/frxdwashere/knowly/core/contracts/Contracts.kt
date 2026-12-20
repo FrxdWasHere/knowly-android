@@ -90,6 +90,9 @@ object ContractCodes {
     const val ENTRY_DROPPED = "ENTRY_DROPPED"
     const val ENTRY_REPAIRED = "ENTRY_REPAIRED"
     const val UNKNOWN_PRESERVED = "UNKNOWN_PRESERVED"
+
+    // Lenient import repairs (existing-content compatibility).
+    const val WHYCORRECT_REPAIRED = "WHYCORRECT_REPAIRED"
 }
 
 // ---------------------------------------------------------------- DTOs
@@ -167,6 +170,8 @@ data class BlockDto(
 )
 
 data class ModuleDto(
+    /** Stored-shape id; absent in authored files, minted at import. */
+    val id: String? = null,
     val title: String,
     val subject: String = "General",
     val description: String? = null,
@@ -182,6 +187,14 @@ data class ModuleDto(
     val blocks: List<BlockDto> = emptyList(),
     val questions: List<QuestionDto> = emptyList(),
     val linkedDeckIds: List<String> = emptyList(),
+    // Stored-shape fields (web Module); absent in authored files.
+    val labelIds: List<String> = emptyList(),
+    val favorite: Boolean = false,
+    val archived: Boolean = false,
+    val createdAt: Long? = null,
+    val updatedAt: Long? = null,
+    val notes: String? = null,
+    val notebookId: String? = null,
 )
 
 data class AssessmentDto(
@@ -220,6 +233,8 @@ data class SourceDto(
 )
 
 data class CourseDto(
+    /** Stored-shape id; absent in authored files, minted at import. */
+    val id: String? = null,
     val title: String,
     val subject: String = "General",
     val description: String? = null,
@@ -236,19 +251,35 @@ data class CourseDto(
     val modules: List<CourseModuleDto> = emptyList(),
     val finalExam: AssessmentDto? = null,
     val linkedDeckIds: List<String> = emptyList(),
+    // Stored-shape fields (web Course); absent in authored files.
+    val labelIds: List<String> = emptyList(),
+    val favorite: Boolean = false,
+    val archived: Boolean = false,
+    val createdAt: Long? = null,
+    val updatedAt: Long? = null,
+)
+
+/** One cheat-sheet point; [id] is the stored point identity when present. */
+data class CheatPointDto(
+    val id: String? = null,
+    val text: String,
 )
 
 data class CheatSectionDto(
     val id: String? = null,
     val title: String,
-    val points: List<String> = emptyList(),
+    val points: List<CheatPointDto> = emptyList(),
 )
 
 data class CheatSheetDto(
+    /** Stored-shape id; absent in authored files, minted at import. */
+    val id: String? = null,
     val title: String,
     val subject: String = "General",
     val color: String? = null,
     val sections: List<CheatSectionDto> = emptyList(),
+    val createdAt: Long? = null,
+    val updatedAt: Long? = null,
 )
 
 enum class ImportKind { DECK, QUESTION_PACK, MODULE, COURSE, CHEAT_SHEET }

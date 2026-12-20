@@ -44,6 +44,15 @@ data class StagedQuestion(
     val payloadJson: String,
     /** Extra plain text for search (tags, explanation, options text). */
     val searchBodyText: String = "",
+    /**
+     * Owner discriminator: "deck" (default) or lesson/module/assessment
+     * for checkpoint questions. For non-deck owners [deckId] is the
+     * owner scope key (see structuredQuestionScope), [ownerId] the
+     * verbatim owner id and [courseId] the scoping course when any.
+     */
+    val ownerKind: String = StructuredOwnerKind.DECK,
+    val ownerId: String = "",
+    val courseId: String? = null,
 )
 
 data class StagedSrsCard(
@@ -134,6 +143,10 @@ data class StagedImport(
     /** Settings JSON with device/Potato fields already stripped upstream. */
     val settingsJson: String? = null,
     val opaqueBlobs: List<StagedOpaqueBlob> = emptyList(),
+    /** Structured content (courses/modules/cheat sheets/progress). */
+    val structured: StagedStructuredContent = StagedStructuredContent(),
+    /** Damaged structured entries dropped by tolerant backup parsing. */
+    val structuredDroppedEntries: Int = 0,
 )
 
 /**
@@ -153,6 +166,9 @@ data class ImportApplyReport(
     val retainedOrphanCards: Int = 0,
     /** Generation holding the pre-import library (recovery point). */
     val recoveryGenerationId: String? = null,
+    val addedCourses: Int = 0,
+    val addedModules: Int = 0,
+    val addedCheatSheets: Int = 0,
     val skippedDecks: Int = 0,
     val failedItems: Int = 0,
     val libraryUnchanged: Boolean = false,
@@ -186,8 +202,15 @@ fun validateStagedImport(staged: StagedImport): List<String> {
         if (question.questionId.isBlank()) {
             problems += "question with blank id in deck ${question.deckId}"
         }
-        if (question.deckId !in deckIds) {
+        if (question.ownerKind == StructuredOwnerKind.DECK &&
+            question.deckId !in deckIds
+        ) {
             problems += "question ${question.questionId} references unknown deck ${question.deckId}"
+        }
+        if (question.ownerKind != StructuredOwnerKind.DECK &&
+            question.ownerId.isBlank()
+        ) {
+            problems += "structured question ${question.questionId} has blank owner id"
         }
         if (!questionKeys.add(question.deckId to question.questionId)) {
             problems += "duplicate question id ${question.questionId} in deck ${question.deckId}"
@@ -266,6 +289,8 @@ fun validateStagedImport(staged: StagedImport): List<String> {
             problems += "session summary ${session.sessionId} has out-of-range values"
         }
     }
+
+    problems += validateStagedStructured(staged.structured, staged.questions)
 
     val blobKeys = HashSet<String>()
     for (blob in staged.opaqueBlobs) {

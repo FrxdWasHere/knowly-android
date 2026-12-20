@@ -206,10 +206,15 @@ class ImportExportMappingTest {
         assertEquals(1, staged.sessionSummaries.size)
         assertEquals("session-1", staged.sessionSummaries[0].sessionId)
         assertFalse(staged.settingsJson!!.contains("potatoMode"))
-        // Opaque blobs: state fields, notes, localContent, envelope.
+        // Structured content is modelled, not blobbed (v3 promotion):
+        // courses/modules land in staged rows, promoted blobs are gone,
+        // and the promotion marker records the one-way overlay.
+        assertEquals(listOf("course-1"), staged.structured.courses.map { it.courseId })
+        assertEquals(listOf("module-1"), staged.structured.modules.map { it.moduleId })
         val blobKeys = staged.opaqueBlobs.map { it.blobKey }.toSet()
-        assertTrue("state:courses" in blobKeys)
-        assertTrue("state:modules" in blobKeys)
+        assertFalse("state:courses" in blobKeys)
+        assertFalse("state:modules" in blobKeys)
+        assertTrue(BlobPromotionRegistry.PROMOTED_MARKER_KEY in blobKeys)
         assertTrue("state:futureStateField" in blobKeys)
         assertTrue("state:onboardingComplete" in blobKeys)
         assertTrue("notes" in blobKeys)
@@ -271,6 +276,10 @@ class ImportExportMappingTest {
             historyEntryJson = staged.sessionSummaries.map { it.payloadJson!! },
             appVersion = "0.1.0-dev",
             createdAtIso = "2026-12-19T12:00:00Z",
+            structured = staged.structured,
+            structuredQuestions = staged.questions.filter {
+                it.ownerKind != "deck"
+            },
         )
         val text = buildBackupExportText(input)
 

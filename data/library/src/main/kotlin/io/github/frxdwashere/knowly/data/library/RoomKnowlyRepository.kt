@@ -4,14 +4,30 @@ import androidx.room.withTransaction
 import io.github.frxdwashere.knowly.core.contracts.BackupParser
 import io.github.frxdwashere.knowly.core.contracts.ContractCodes
 import io.github.frxdwashere.knowly.core.contracts.ImportKind
-import io.github.frxdwashere.knowly.core.contracts.StrictImportParser
+import io.github.frxdwashere.knowly.core.contracts.LenientImportParser
 import io.github.frxdwashere.knowly.core.contracts.ValidationError
 import io.github.frxdwashere.knowly.core.contracts.ValidationReport
 import io.github.frxdwashere.knowly.core.domain.CommittedAnswer
 import io.github.frxdwashere.knowly.core.domain.SessionMode
 import io.github.frxdwashere.knowly.core.domain.SessionSummary
 import io.github.frxdwashere.knowly.core.domain.nextStreak
+import io.github.frxdwashere.knowly.core.domain.recordCheckpoint
+import io.github.frxdwashere.knowly.core.domain.schedule
+import io.github.frxdwashere.knowly.core.domain.withAssessmentResult
+import io.github.frxdwashere.knowly.core.model.AssessmentId
+import io.github.frxdwashere.knowly.core.model.AssessmentResult
+import io.github.frxdwashere.knowly.core.model.CheatSheet
+import io.github.frxdwashere.knowly.core.model.CheatSheetId
 import io.github.frxdwashere.knowly.core.model.ConceptStat
+import io.github.frxdwashere.knowly.core.model.Course
+import io.github.frxdwashere.knowly.core.model.CourseId
+import io.github.frxdwashere.knowly.core.model.CourseProgress
+import io.github.frxdwashere.knowly.core.model.LessonId
+import io.github.frxdwashere.knowly.core.model.ModuleId
+import io.github.frxdwashere.knowly.core.model.ModuleProgress
+import io.github.frxdwashere.knowly.core.model.ReadingStatus
+import io.github.frxdwashere.knowly.core.model.SrsGrade
+import io.github.frxdwashere.knowly.core.model.StudyModule
 import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.DeckId
 import io.github.frxdwashere.knowly.core.model.Progress
@@ -32,9 +48,30 @@ import io.github.frxdwashere.knowly.data.library.importing.ImportApplyResult
 import io.github.frxdwashere.knowly.data.library.importing.ExistingDeckState
 import io.github.frxdwashere.knowly.data.library.importing.StagedImport
 import io.github.frxdwashere.knowly.data.library.importing.StagedImportRegistry
+import io.github.frxdwashere.knowly.data.library.importing.StagedQuestion
+import io.github.frxdwashere.knowly.data.library.importing.StagedStructuredContent
+import io.github.frxdwashere.knowly.data.library.importing.StructuredOwnerKind
 import io.github.frxdwashere.knowly.data.library.importing.StagedSrsCard
 import io.github.frxdwashere.knowly.data.library.importing.computeImportImpact
 import io.github.frxdwashere.knowly.data.library.mapping.BackupExportInput
+import io.github.frxdwashere.knowly.data.library.mapping.BlobPromotionRegistry
+import io.github.frxdwashere.knowly.data.library.mapping.cheatSheetDtoToStructuredImport
+import io.github.frxdwashere.knowly.data.library.mapping.cheatSheetToJson
+import io.github.frxdwashere.knowly.data.library.mapping.courseDtoToStructuredImport
+import io.github.frxdwashere.knowly.data.library.mapping.courseProgressToStaged
+import io.github.frxdwashere.knowly.data.library.mapping.courseToJson
+import io.github.frxdwashere.knowly.data.library.mapping.moduleDtoToStructuredImport
+import io.github.frxdwashere.knowly.data.library.mapping.moduleProgressToStaged
+import io.github.frxdwashere.knowly.data.library.mapping.moduleToJson
+import io.github.frxdwashere.knowly.data.library.mapping.stagedToCheatSheet
+import io.github.frxdwashere.knowly.data.library.mapping.stagedToCourse
+import io.github.frxdwashere.knowly.data.library.mapping.stagedToCourseProgress
+import io.github.frxdwashere.knowly.data.library.mapping.stagedToModule
+import io.github.frxdwashere.knowly.data.library.mapping.stagedToModuleProgress
+import io.github.frxdwashere.knowly.data.library.mapping.structuredFromBackupState
+import io.github.frxdwashere.knowly.data.library.mapping.toEntity
+import io.github.frxdwashere.knowly.data.library.mapping.toStaged
+import io.github.frxdwashere.knowly.data.library.mapping.toStagedStructured
 import io.github.frxdwashere.knowly.data.library.mapping.ExportAnswerHistoryInput
 import io.github.frxdwashere.knowly.data.library.mapping.ExportDeckInput
 import io.github.frxdwashere.knowly.data.library.mapping.ExportQuestionInput
@@ -74,6 +111,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -133,7 +171,11 @@ class RoomKnowlyRepository(
             kind = profile.profileKind,
             displayName = if (profile == AppProfile.DEMO) "Demo" else "Local",
         )
-        if (profile != AppProfile.DEMO || demoSeedJson.isNullOrBlank()) return
+        if (profile != AppProfile.DEMO) {
+            promoteLegacyStructuredLocked(profile)
+            return
+        }
+        if (demoSeedJson.isNullOrBlank()) return
         // Seed exactly once: only while the demo generation is empty.
         if (database.deckDao().deckCount(pointer.activeGenerationId) > 0) return
         val staged = demoSeedToStagedImport(demoSeedJson)
@@ -447,7 +489,10 @@ class RoomKnowlyRepository(
             )
         }
 
-        val strict = StrictImportParser.parse(text)
+        // Lenient import (Fred ruling): existing content with missing
+        // or null whyCorrect imports with warnings/repairs; strict
+        // generator validation stays available via StrictImportParser.
+        val strict = LenientImportParser.parse(text)
         return when (strict.kind) {
             ImportKind.DECK, ImportKind.QUESTION_PACK -> {
                 val dto = strict.deck
@@ -472,40 +517,53 @@ class RoomKnowlyRepository(
                 }
             }
             ImportKind.MODULE, ImportKind.COURSE, ImportKind.CHEAT_SHEET -> {
-                val (title, questionCount) = when (strict.kind) {
-                    ImportKind.MODULE ->
-                        (strict.module?.title ?: fileName) to
-                            (strict.module?.questions?.size ?: 0)
-                    ImportKind.COURSE -> {
-                        val course = strict.course
-                        val count = course?.modules?.sumOf { module ->
-                            module.lessons.sumOf { it.questions.size } +
-                                (module.quiz?.questions?.size ?: 0)
-                        }?.plus(course.finalExam?.questions?.size ?: 0) ?: 0
-                        (course?.title ?: fileName) to count
+                val structuredKind = when (strict.kind) {
+                    ImportKind.MODULE -> StructuredKind.MODULE
+                    ImportKind.COURSE -> StructuredKind.COURSE
+                    else -> StructuredKind.CHEAT_SHEET
+                }
+                val title = when (strict.kind) {
+                    ImportKind.MODULE -> strict.module?.title ?: fileName
+                    ImportKind.COURSE -> strict.course?.title ?: fileName
+                    else -> strict.cheatSheet?.title ?: fileName
+                }
+                if (!strict.report.isValid) {
+                    ImportPreview(
+                        id = newPreviewId(),
+                        kind = ImportSourceKind.DECK_JSON,
+                        title = title,
+                        structuredKind = structuredKind,
+                        report = strict.report,
+                    )
+                } else {
+                    val imported = when (strict.kind) {
+                        ImportKind.MODULE ->
+                            moduleDtoToStructuredImport(strict.module!!, clock())
+                        ImportKind.COURSE ->
+                            courseDtoToStructuredImport(strict.course!!, clock())
+                        else ->
+                            cheatSheetDtoToStructuredImport(strict.cheatSheet!!, clock())
                     }
-                    else -> (strict.cheatSheet?.title ?: fileName) to 0
+                    val staged = StagedImport(
+                        profileId = profile.profileId,
+                        profileKind = ProfileKind.LOCAL,
+                        source = io.github.frxdwashere.knowly.data.library
+                            .generation.GenerationSource.DECK_IMPORT,
+                        questions = imported.questions,
+                        structured = imported.structured,
+                        structuredDroppedEntries = imported.droppedEntries,
+                    )
+                    stagePreview(
+                        profile = profile,
+                        kind = ImportSourceKind.DECK_JSON,
+                        staged = staged,
+                        title = title,
+                        report = strict.report,
+                        repairs = null,
+                        replacesLibrary = false,
+                        structuredKind = structuredKind,
+                    )
                 }
-                val kindName = when (strict.kind) {
-                    ImportKind.MODULE -> "Module"
-                    ImportKind.COURSE -> "Course"
-                    else -> "Cheat-sheet"
-                }
-                ImportPreview(
-                    id = newPreviewId(),
-                    kind = ImportSourceKind.UNKNOWN,
-                    title = title,
-                    questionCount = questionCount,
-                    report = ValidationReport(
-                        errors = strict.report.errors + ValidationError(
-                            ContractCodes.UNKNOWN_IMPORT_KIND,
-                            "$",
-                            "$kindName import is not in Knowly 0.1 yet; " +
-                                "deck, question-pack, and backup files import now.",
-                        ),
-                        warnings = strict.report.warnings,
-                    ),
-                )
             }
             null -> ImportPreview(
                 id = newPreviewId(),
@@ -529,8 +587,15 @@ class RoomKnowlyRepository(
         report: ValidationReport,
         repairs: io.github.frxdwashere.knowly.core.contracts.RepairSummary?,
         replacesLibrary: Boolean,
+        structuredKind: StructuredKind? = null,
     ): ImportPreview = writeMutex.withLock {
         ensureProfileLocked(profile)
+        promoteLegacyStructuredLocked(profile)
+        val staged = if (replacesLibrary) {
+            staged
+        } else {
+            adjustStructuredForExisting(profile, staged)
+        }
         val pointer = database.profileDao().pointer(profile.profileId)
         val existing = existingDeckStates(pointer?.activeGenerationId)
         val impact = computeImportImpact(staged, existing, replacesLibrary)
@@ -544,14 +609,34 @@ class RoomKnowlyRepository(
                 libraryVersion = pointer?.libraryVersion ?: 0L,
             ),
         )
+        val effectiveReport = if (staged.structuredDroppedEntries > 0) {
+            report.copy(
+                warnings = report.warnings + ValidationError(
+                    ContractCodes.UNKNOWN_IMPORT_KIND,
+                    "$",
+                    "${staged.structuredDroppedEntries} damaged structured " +
+                        "entr" + if (staged.structuredDroppedEntries == 1) {
+                            "y was"
+                        } else {
+                            "ies were"
+                        } + " dropped during tolerant import.",
+                ),
+            )
+        } else {
+            report
+        }
         ImportPreview(
             id = previewId,
             kind = kind,
             title = title,
             deckCount = staged.decks.size,
             questionCount = staged.questions.size,
+            structuredKind = structuredKind,
+            courseCount = staged.structured.courses.size,
+            moduleCount = staged.structured.modules.size,
+            cheatSheetCount = staged.structured.cheatSheets.size,
             duplicateDeckIds = impact.replacedDeckIds,
-            report = report,
+            report = effectiveReport,
             repairs = repairs,
             replacesLibrary = replacesLibrary,
             impact = impact,
@@ -690,6 +775,9 @@ class RoomKnowlyRepository(
                     addedDecks = result.report.addedDecks,
                     replacedDecks = result.report.replacedDecks,
                     addedQuestions = result.report.addedQuestions,
+                    addedCourses = result.report.addedCourses,
+                    addedModules = result.report.addedModules,
+                    addedCheatSheets = result.report.addedCheatSheets,
                     preservedCards = result.report.preservedCards,
                     retainedOrphanCards = result.report.retainedOrphanCards,
                     recoveryGenerationId = result.report.recoveryGenerationId,
@@ -751,6 +839,10 @@ class RoomKnowlyRepository(
 
     override suspend fun exportBackup(profile: AppProfile): ExportPayload? {
         if (profile == AppProfile.DEMO) return null
+        writeMutex.withLock {
+            ensureProfileLocked(profile)
+            promoteLegacyStructuredLocked(profile)
+        }
         // Null (not an empty backup) when the pointer is dangling (M3).
         val input = readBackupExportInput(profile) ?: return null
         val text = withContext(Dispatchers.Default) { buildBackupExportText(input) }
@@ -761,7 +853,11 @@ class RoomKnowlyRepository(
             fileName = "knowly-backup-$stamp.json",
             jsonText = text,
             deckCount = input.decks.size,
-            questionCount = input.decks.sumOf { it.questions.size },
+            questionCount = input.decks.sumOf { it.questions.size } +
+                input.structuredQuestions.size,
+            courseCount = input.structured?.courses?.size ?: 0,
+            moduleCount = input.structured?.modules?.size ?: 0,
+            cheatSheetCount = input.structured?.cheatSheets?.size ?: 0,
         )
     }
 
@@ -827,6 +923,7 @@ class RoomKnowlyRepository(
             .associate { it.blobKey to it.blobJson }
         val sessions = database.progressDao().sessionSummaries(generationId)
         val answerEvents = database.progressDao().answerEvents(generationId)
+        val structuredSnapshot = readStructuredSnapshot(generationId)
         BackupExportInput(
             decks = decks.map { deck ->
                 deck.toExportInput(
@@ -855,6 +952,10 @@ class RoomKnowlyRepository(
             },
             appVersion = appVersion,
             createdAtIso = Instant.ofEpochMilli(clock()).toString(),
+            // Non-null even when empty: modelled rows are the source
+            // of truth and stale promoted blobs must not resurrect.
+            structured = structuredSnapshot.structured,
+            structuredQuestions = structuredSnapshot.questions,
         )
     }
 
@@ -919,6 +1020,761 @@ class RoomKnowlyRepository(
         fields["createdAt"] = JsonPrimitive(endedAtMs)
         return JsonObject(fields).toString()
     }
+
+    // ------------------------------------------------------------ structured
+
+    /**
+     * Lazy one-way blob promotion (pre-v3 generations): if promoted
+     * `state:*` blobs exist without the marker, parse them tolerantly
+     * and hand them to the applier, which inserts rows + deletes the
+     * blobs + writes the marker atomically. Caller holds [writeMutex]
+     * (or is ensureProfileLocked, which runs under it).
+     */
+    private suspend fun promoteLegacyStructuredLocked(profile: AppProfile) {
+        if (profile == AppProfile.DEMO) return
+        val generationId = activeGenerationId(profile) ?: return
+        val blobs = database.settingsDao().opaqueBlobs(generationId)
+            .associate { it.blobKey to it.blobJson }
+        if (BlobPromotionRegistry.PROMOTED_MARKER_KEY in blobs) return
+        val stateFields = LinkedHashMap<String, JsonElement>()
+        for (field in BlobPromotionRegistry.structuredFields) {
+            val raw = blobs["state:$field"] ?: continue
+            val parsed = runCatching {
+                kotlinx.serialization.json.Json.parseToJsonElement(raw)
+            }.getOrNull() ?: continue
+            stateFields[field] = parsed
+        }
+        if (stateFields.isEmpty()) return
+        val imported = structuredFromBackupState(JsonObject(stateFields))
+        applier.promoteLegacyStructured(
+            profileId = profile.profileId,
+            structured = imported.structured,
+            questions = imported.questions,
+        )
+    }
+
+    private data class StructuredSnapshot(
+        val structured: StagedStructuredContent,
+        val questions: List<StagedQuestion>,
+    )
+
+    private suspend fun readStructuredSnapshot(
+        generationId: String,
+    ): StructuredSnapshot {
+        val dao = database.structuredDao()
+        return StructuredSnapshot(
+            structured = StagedStructuredContent(
+                courses = dao.courses(generationId).map { it.toStaged() },
+                courseSources = dao.courseSources(generationId).map { it.toStaged() },
+                courseModules = dao.courseModules(generationId).map { it.toStaged() },
+                lessons = dao.lessons(generationId).map { it.toStaged() },
+                assessments = dao.assessments(generationId).map { it.toStaged() },
+                modules = dao.modules(generationId).map { it.toStaged() },
+                blocks = dao.blocks(generationId).map { it.toStaged() },
+                cheatSheets = dao.cheatSheets(generationId).map { it.toStaged() },
+                cheatSections = dao.cheatSections(generationId).map { it.toStaged() },
+                cheatPoints = dao.cheatPoints(generationId).map { it.toStaged() },
+                courseProgress = dao.courseProgress(generationId).map { it.toStaged() },
+                lessonProgress = dao.lessonProgress(generationId).map { it.toStaged() },
+                moduleProgress = dao.moduleProgress(generationId).map { it.toStaged() },
+                questionStats = dao.questionStats(generationId)
+                    .map { it.toStaged() },
+                assessmentResults = dao.assessmentResults(generationId)
+                    .map { it.toStaged() },
+                checkpointSrs = dao.checkpointSrs(generationId).map { it.toStaged() },
+            ),
+            questions = database.questionDao().structuredQuestions(generationId)
+                .map { it.toStagedStructured() },
+        )
+    }
+
+    private fun structuredLibraryState(
+        snapshot: StructuredSnapshot,
+    ): StructuredLibraryState {
+        val structured = snapshot.structured
+        val lessonsByCourse = structured.lessons.groupBy { it.courseId }
+        val blocksByModule = structured.blocks
+            .filter { it.ownerKind == StructuredOwnerKind.MODULE }
+            .groupBy { it.ownerId }
+        val courseQuestions = snapshot.questions
+            .filter { it.courseId != null }
+            .groupBy { it.courseId }
+        val moduleQuestions = snapshot.questions
+            .filter { it.ownerKind == StructuredOwnerKind.MODULE }
+            .groupBy { it.ownerId }
+        return StructuredLibraryState(
+            courses = structured.courses.map { course ->
+                val lessons = lessonsByCourse[course.courseId].orEmpty()
+                val progress = stagedToCourseProgress(
+                    course.courseId, structured,
+                )
+                CourseSummary(
+                    id = CourseId(course.courseId),
+                    title = course.title,
+                    subject = course.subject,
+                    description = course.description,
+                    level = course.level,
+                    color = course.colorToken,
+                    emoji = course.emoji,
+                    favorite = course.favorite,
+                    archived = course.archived,
+                    labelIds = course.labelIds,
+                    lessonCount = lessons.size,
+                    checkpointCount = courseQuestions[course.courseId]
+                        .orEmpty().size,
+                    completionFraction = if (lessons.isEmpty()) {
+                        0.0
+                    } else {
+                        lessons.sumOf { lesson ->
+                            val state = progress?.lessons
+                                ?.get(LessonId(lesson.lessonId))
+                            when (state?.status) {
+                                ReadingStatus.COMPLETED -> 1.0
+                                ReadingStatus.IN_PROGRESS ->
+                                    (state.readFraction ?: 0.0)
+                                        .coerceIn(0.0, 1.0)
+                                else -> 0.0
+                            }
+                        } / lessons.size
+                    },
+                    updatedAtMs = course.updatedAtMs,
+                )
+            },
+            modules = structured.modules.map { module ->
+                val progress = stagedToModuleProgress(module.moduleId, structured)
+                ModuleSummary(
+                    id = ModuleId(module.moduleId),
+                    title = module.title,
+                    subject = module.subject,
+                    description = module.description,
+                    color = module.colorToken,
+                    emoji = module.emoji,
+                    favorite = module.favorite,
+                    archived = module.archived,
+                    labelIds = module.labelIds,
+                    blockCount = blocksByModule[module.moduleId].orEmpty().size,
+                    checkpointCount = moduleQuestions[module.moduleId]
+                        .orEmpty().size,
+                    completionFraction = when (progress?.status) {
+                        ReadingStatus.COMPLETED -> 1.0
+                        ReadingStatus.IN_PROGRESS ->
+                            (progress.readFraction ?: 0.0).coerceIn(0.0, 1.0)
+                        else -> 0.0
+                    },
+                    updatedAtMs = module.updatedAtMs,
+                )
+            },
+            cheatSheets = structured.cheatSheets.map { sheet ->
+                CheatSheetSummary(
+                    id = CheatSheetId(sheet.sheetId),
+                    title = sheet.title,
+                    subject = sheet.subject,
+                    color = sheet.colorToken,
+                    sectionCount = structured.cheatSections
+                        .count { it.sheetId == sheet.sheetId },
+                    pointCount = structured.cheatPoints
+                        .count { it.sheetId == sheet.sheetId },
+                    updatedAtMs = sheet.updatedAtMs,
+                )
+            },
+        )
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observeStructuredLibrary(
+        profile: AppProfile,
+    ): Flow<StructuredLibraryState> =
+        database.profileDao().observePointer(profile.profileId)
+            .flatMapLatest { pointer ->
+                if (pointer == null) {
+                    flowOf(StructuredLibraryState())
+                } else {
+                    val generationId = pointer.activeGenerationId
+                    combine(
+                        database.structuredDao().observeCourses(generationId),
+                        database.structuredDao().observeModules(generationId),
+                        database.structuredDao().observeCheatSheets(generationId),
+                    ) { _, _, _ -> generationId }
+                        .map { structuredLibraryState(readStructuredSnapshot(it)) }
+                }
+            }
+
+    override suspend fun structuredLibrary(
+        profile: AppProfile,
+    ): StructuredLibraryState = writeMutex.withLock {
+        ensureProfileLocked(profile)
+        promoteLegacyStructuredLocked(profile)
+        val generationId = activeGenerationId(profile)
+            ?: return@withLock StructuredLibraryState()
+        structuredLibraryState(readStructuredSnapshot(generationId))
+    }
+
+    override suspend fun course(
+        profile: AppProfile,
+        courseId: CourseId,
+    ): Course? = writeMutex.withLock {
+        ensureProfileLocked(profile)
+        promoteLegacyStructuredLocked(profile)
+        val generationId = activeGenerationId(profile) ?: return@withLock null
+        val snapshot = readStructuredSnapshot(generationId)
+        val course = snapshot.structured.courses
+            .firstOrNull { it.courseId == courseId.value }
+            ?: return@withLock null
+        stagedToCourse(course, snapshot.structured, snapshot.questions)
+    }
+
+    override suspend fun studyModule(
+        profile: AppProfile,
+        moduleId: ModuleId,
+    ): StudyModule? = writeMutex.withLock {
+        ensureProfileLocked(profile)
+        promoteLegacyStructuredLocked(profile)
+        val generationId = activeGenerationId(profile) ?: return@withLock null
+        val snapshot = readStructuredSnapshot(generationId)
+        val module = snapshot.structured.modules
+            .firstOrNull { it.moduleId == moduleId.value }
+            ?: return@withLock null
+        stagedToModule(module, snapshot.structured, snapshot.questions)
+    }
+
+    override suspend fun cheatSheet(
+        profile: AppProfile,
+        sheetId: CheatSheetId,
+    ): CheatSheet? = writeMutex.withLock {
+        ensureProfileLocked(profile)
+        promoteLegacyStructuredLocked(profile)
+        val generationId = activeGenerationId(profile) ?: return@withLock null
+        val snapshot = readStructuredSnapshot(generationId)
+        val sheet = snapshot.structured.cheatSheets
+            .firstOrNull { it.sheetId == sheetId.value }
+            ?: return@withLock null
+        stagedToCheatSheet(sheet, snapshot.structured)
+    }
+
+    override suspend fun courseProgress(
+        profile: AppProfile,
+        courseId: CourseId,
+    ): CourseProgress? = writeMutex.withLock {
+        ensureProfileLocked(profile)
+        promoteLegacyStructuredLocked(profile)
+        val generationId = activeGenerationId(profile) ?: return@withLock null
+        val snapshot = readStructuredSnapshot(generationId)
+        stagedToCourseProgress(courseId.value, snapshot.structured)
+    }
+
+    override suspend fun moduleProgress(
+        profile: AppProfile,
+        moduleId: ModuleId,
+    ): ModuleProgress? = writeMutex.withLock {
+        ensureProfileLocked(profile)
+        promoteLegacyStructuredLocked(profile)
+        val generationId = activeGenerationId(profile) ?: return@withLock null
+        val snapshot = readStructuredSnapshot(generationId)
+        stagedToModuleProgress(moduleId.value, snapshot.structured)
+    }
+
+    /**
+     * Persist [progress] into the active generation, preserving
+     * unknown payload fields already stored on its rows. Caller holds
+     * [writeMutex]; returns false for demo/missing generation.
+     */
+    private suspend fun saveCourseProgressLocked(
+        profile: AppProfile,
+        progress: CourseProgress,
+    ): Boolean {
+        if (profile == AppProfile.DEMO) return false
+        ensureProfileLocked(profile)
+        promoteLegacyStructuredLocked(profile)
+        val generationId = activeGenerationId(profile) ?: return false
+        val existing = readStructuredSnapshot(generationId).structured
+        val staged = courseProgressToStaged(progress, existing)
+        database.withTransaction {
+            val dao = database.structuredDao()
+            dao.upsertCourseProgress(
+                staged.courseProgress.map { it.toEntity(generationId) },
+            )
+            dao.upsertLessonProgress(
+                staged.lessonProgress.map { it.toEntity(generationId) },
+            )
+            dao.upsertCheckpointQuestionStats(
+                staged.questionStats.map { it.toEntity(generationId) },
+            )
+            dao.upsertAssessmentResults(
+                staged.assessmentResults.map { it.toEntity(generationId) },
+            )
+            dao.upsertCheckpointSrs(
+                staged.checkpointSrs.map { it.toEntity(generationId) },
+            )
+            database.profileDao().bumpLibraryVersion(profile.profileId, clock())
+        }
+        return true
+    }
+
+    private suspend fun saveModuleProgressLocked(
+        profile: AppProfile,
+        progress: ModuleProgress,
+    ): Boolean {
+        if (profile == AppProfile.DEMO) return false
+        ensureProfileLocked(profile)
+        promoteLegacyStructuredLocked(profile)
+        val generationId = activeGenerationId(profile) ?: return false
+        val existing = readStructuredSnapshot(generationId).structured
+        val staged = moduleProgressToStaged(progress, existing)
+        database.withTransaction {
+            val dao = database.structuredDao()
+            dao.upsertModuleProgress(
+                staged.moduleProgress.map { it.toEntity(generationId) },
+            )
+            dao.upsertCheckpointQuestionStats(
+                staged.questionStats.map { it.toEntity(generationId) },
+            )
+            database.profileDao().bumpLibraryVersion(profile.profileId, clock())
+        }
+        return true
+    }
+
+    override suspend fun saveCourseProgress(
+        profile: AppProfile,
+        progress: CourseProgress,
+    ): Boolean = writeMutex.withLock { saveCourseProgressLocked(profile, progress) }
+
+    override suspend fun saveModuleProgress(
+        profile: AppProfile,
+        progress: ModuleProgress,
+    ): Boolean = writeMutex.withLock { saveModuleProgressLocked(profile, progress) }
+
+    override suspend fun recordCourseCheckpointAnswer(
+        profile: AppProfile,
+        courseId: CourseId,
+        lessonId: LessonId,
+        questionId: QuestionId,
+        correct: Boolean,
+        grade: SrsGrade?,
+    ): CourseProgress? = writeMutex.withLock {
+        if (profile == AppProfile.DEMO) return@withLock null
+        ensureProfileLocked(profile)
+        promoteLegacyStructuredLocked(profile)
+        val generationId = activeGenerationId(profile) ?: return@withLock null
+        val snapshot = readStructuredSnapshot(generationId)
+        val current = stagedToCourseProgress(courseId.value, snapshot.structured)
+            ?: CourseProgress(courseId = courseId, startedAtMs = clock())
+        val existingCard = current.lessons[lessonId]?.srs?.get(questionId)
+        val effectiveGrade = grade ?: if (correct) {
+            SrsGrade.GOOD
+        } else {
+            SrsGrade.AGAIN
+        }
+        val now = clock()
+        val updated = current.recordCheckpoint(
+            lessonId = lessonId,
+            questionId = questionId,
+            correct = correct,
+            updatedSrs = schedule(existingCard, effectiveGrade, now),
+            nowMs = now,
+        )
+        if (saveCourseProgressLocked(profile, updated)) updated else null
+    }
+
+    override suspend fun recordModuleCheckpointAnswer(
+        profile: AppProfile,
+        moduleId: ModuleId,
+        questionId: QuestionId,
+        correct: Boolean,
+    ): ModuleProgress? = writeMutex.withLock {
+        if (profile == AppProfile.DEMO) return@withLock null
+        ensureProfileLocked(profile)
+        promoteLegacyStructuredLocked(profile)
+        val generationId = activeGenerationId(profile) ?: return@withLock null
+        val snapshot = readStructuredSnapshot(generationId)
+        val current = stagedToModuleProgress(moduleId.value, snapshot.structured)
+            ?: ModuleProgress(moduleId = moduleId)
+        val updated = current.recordCheckpoint(
+            questionId = questionId,
+            correct = correct,
+            nowMs = clock(),
+        )
+        if (saveModuleProgressLocked(profile, updated)) updated else null
+    }
+
+    override suspend fun recordAssessmentResult(
+        profile: AppProfile,
+        courseId: CourseId,
+        assessmentId: String,
+        score: Int,
+        total: Int,
+    ): CourseProgress? = writeMutex.withLock {
+        if (profile == AppProfile.DEMO) return@withLock null
+        ensureProfileLocked(profile)
+        promoteLegacyStructuredLocked(profile)
+        val generationId = activeGenerationId(profile) ?: return@withLock null
+        val snapshot = readStructuredSnapshot(generationId)
+        val current = stagedToCourseProgress(courseId.value, snapshot.structured)
+            ?: CourseProgress(courseId = courseId, startedAtMs = clock())
+        val now = clock()
+        val percentage = if (total > 0) {
+            score.toDouble() * 100.0 / total.toDouble()
+        } else {
+            0.0
+        }
+        val passingScore = snapshot.structured.assessments
+            .firstOrNull {
+                it.courseId == courseId.value &&
+                    it.assessmentId == assessmentId
+            }?.passingScore
+        val updated = current.withAssessmentResult(
+            AssessmentResult(
+                id = assessmentId + "#" +
+                    (current.assessments[AssessmentId(assessmentId)]
+                        ?.size ?: 0),
+                assessmentId = AssessmentId(assessmentId),
+                createdAtMs = now,
+                score = score.toDouble(),
+                total = total.toDouble(),
+                percentage = percentage,
+                passed = passingScore?.let { percentage >= it } ?: (percentage >= 80.0),
+            ),
+        )
+        if (saveCourseProgressLocked(profile, updated)) updated else null
+    }
+
+    override suspend fun setCourseFavorite(
+        profile: AppProfile,
+        courseId: CourseId,
+        favorite: Boolean,
+    ): Boolean = writeMutex.withLock {
+        if (profile == AppProfile.DEMO) return@withLock false
+        ensureProfileLocked(profile)
+        promoteLegacyStructuredLocked(profile)
+        val generationId = activeGenerationId(profile) ?: return@withLock false
+        val existing = database.structuredDao().course(generationId, courseId.value)
+            ?: return@withLock false
+        database.withTransaction {
+            database.structuredDao().upsertCourses(
+                listOf(existing.copy(favorite = favorite, updatedAtMs = clock())),
+            )
+            database.profileDao().bumpLibraryVersion(profile.profileId, clock())
+        }
+        true
+    }
+
+    override suspend fun setModuleFavorite(
+        profile: AppProfile,
+        moduleId: ModuleId,
+        favorite: Boolean,
+    ): Boolean = writeMutex.withLock {
+        if (profile == AppProfile.DEMO) return@withLock false
+        ensureProfileLocked(profile)
+        promoteLegacyStructuredLocked(profile)
+        val generationId = activeGenerationId(profile) ?: return@withLock false
+        val existing = database.structuredDao().module(generationId, moduleId.value)
+            ?: return@withLock false
+        database.withTransaction {
+            database.structuredDao().upsertModules(
+                listOf(existing.copy(favorite = favorite, updatedAtMs = clock())),
+            )
+            database.profileDao().bumpLibraryVersion(profile.profileId, clock())
+        }
+        true
+    }
+
+    override suspend fun deleteCourse(
+        profile: AppProfile,
+        courseId: CourseId,
+    ): Boolean = writeMutex.withLock {
+        if (profile == AppProfile.DEMO) return@withLock false
+        ensureProfileLocked(profile)
+        promoteLegacyStructuredLocked(profile)
+        val generationId = activeGenerationId(profile) ?: return@withLock false
+        if (database.structuredDao().course(generationId, courseId.value) == null) {
+            return@withLock false
+        }
+        database.withTransaction {
+            val dao = database.structuredDao()
+            database.searchDao()
+                .deleteStructuredDocumentsForEntity(generationId, courseId.value)
+            dao.deleteCourseQuestions(generationId, courseId.value)
+            dao.deleteLessonBlocksForCourse(generationId, courseId.value)
+            dao.deleteAssessmentsForCourse(generationId, courseId.value)
+            dao.deleteLessonsForCourse(generationId, courseId.value)
+            dao.deleteCourseModules(generationId, courseId.value)
+            dao.deleteCourseSources(generationId, courseId.value)
+            dao.deleteCheckpointSrsForCourse(generationId, courseId.value)
+            dao.deleteAssessmentResultsForCourse(generationId, courseId.value)
+            dao.deleteCheckpointQuestionStatsForCourse(
+                generationId,
+                courseId.value,
+            )
+            dao.deleteLessonProgressForCourse(generationId, courseId.value)
+            dao.deleteCourseProgress(generationId, courseId.value)
+            dao.deleteCourse(generationId, courseId.value)
+            database.profileDao().bumpLibraryVersion(profile.profileId, clock())
+        }
+        true
+    }
+
+    override suspend fun deleteModule(
+        profile: AppProfile,
+        moduleId: ModuleId,
+    ): Boolean = writeMutex.withLock {
+        if (profile == AppProfile.DEMO) return@withLock false
+        ensureProfileLocked(profile)
+        promoteLegacyStructuredLocked(profile)
+        val generationId = activeGenerationId(profile) ?: return@withLock false
+        if (database.structuredDao().module(generationId, moduleId.value) == null) {
+            return@withLock false
+        }
+        database.withTransaction {
+            val dao = database.structuredDao()
+            database.searchDao()
+                .deleteStructuredDocumentsForEntity(generationId, moduleId.value)
+            dao.deleteModuleQuestions(generationId, moduleId.value)
+            dao.deleteModuleBlocks(generationId, moduleId.value)
+            dao.deleteCheckpointQuestionStatsForModule(
+                generationId,
+                moduleId.value,
+            )
+            dao.deleteModuleProgress(generationId, moduleId.value)
+            dao.deleteModule(generationId, moduleId.value)
+            database.profileDao().bumpLibraryVersion(profile.profileId, clock())
+        }
+        true
+    }
+
+    override suspend fun deleteCheatSheet(
+        profile: AppProfile,
+        sheetId: CheatSheetId,
+    ): Boolean = writeMutex.withLock {
+        if (profile == AppProfile.DEMO) return@withLock false
+        ensureProfileLocked(profile)
+        promoteLegacyStructuredLocked(profile)
+        val generationId = activeGenerationId(profile) ?: return@withLock false
+        if (database.structuredDao()
+                .cheatSheet(generationId, sheetId.value) == null
+        ) {
+            return@withLock false
+        }
+        database.withTransaction {
+            val dao = database.structuredDao()
+            database.searchDao()
+                .deleteStructuredDocumentsForEntity(generationId, sheetId.value)
+            dao.deleteCheatPoints(generationId, sheetId.value)
+            dao.deleteCheatSections(generationId, sheetId.value)
+            dao.deleteCheatSheet(generationId, sheetId.value)
+            database.profileDao().bumpLibraryVersion(profile.profileId, clock())
+        }
+        true
+    }
+
+    override suspend fun exportCourse(
+        profile: AppProfile,
+        courseId: CourseId,
+    ): ExportPayload? = writeMutex.withLock {
+        if (profile == AppProfile.DEMO) return@withLock null
+        ensureProfileLocked(profile)
+        promoteLegacyStructuredLocked(profile)
+        val generationId = activeGenerationId(profile) ?: return@withLock null
+        val snapshot = readStructuredSnapshot(generationId)
+        val course = snapshot.structured.courses
+            .firstOrNull { it.courseId == courseId.value }
+            ?: return@withLock null
+        val json = courseToJson(
+            course,
+            snapshot.structured,
+            snapshot.questions,
+            includePayload = false,
+        )
+        ExportPayload(
+            fileName = deckSlug(course.title) + ".course.json",
+            jsonText = json.toPrettyJsonText(),
+            deckCount = 0,
+            questionCount = snapshot.questions.count { it.courseId == courseId.value },
+            courseCount = 1,
+        )
+    }
+
+    override suspend fun exportModule(
+        profile: AppProfile,
+        moduleId: ModuleId,
+    ): ExportPayload? = writeMutex.withLock {
+        if (profile == AppProfile.DEMO) return@withLock null
+        ensureProfileLocked(profile)
+        promoteLegacyStructuredLocked(profile)
+        val generationId = activeGenerationId(profile) ?: return@withLock null
+        val snapshot = readStructuredSnapshot(generationId)
+        val module = snapshot.structured.modules
+            .firstOrNull { it.moduleId == moduleId.value }
+            ?: return@withLock null
+        val json = moduleToJson(
+            module,
+            snapshot.structured,
+            snapshot.questions,
+            includePayload = false,
+        )
+        ExportPayload(
+            fileName = deckSlug(module.title) + ".module.json",
+            jsonText = json.toPrettyJsonText(),
+            deckCount = 0,
+            questionCount = snapshot.questions.count {
+                it.ownerKind == StructuredOwnerKind.MODULE &&
+                    it.ownerId == moduleId.value
+            },
+            moduleCount = 1,
+        )
+    }
+
+    override suspend fun exportCheatSheet(
+        profile: AppProfile,
+        sheetId: CheatSheetId,
+    ): ExportPayload? = writeMutex.withLock {
+        if (profile == AppProfile.DEMO) return@withLock null
+        ensureProfileLocked(profile)
+        promoteLegacyStructuredLocked(profile)
+        val generationId = activeGenerationId(profile) ?: return@withLock null
+        val snapshot = readStructuredSnapshot(generationId)
+        val sheet = snapshot.structured.cheatSheets
+            .firstOrNull { it.sheetId == sheetId.value }
+            ?: return@withLock null
+        val json = cheatSheetToJson(
+            sheet,
+            snapshot.structured,
+            includePayload = false,
+        )
+        ExportPayload(
+            fileName = deckSlug(sheet.title) + ".cheat-sheet.json",
+            jsonText = json.toPrettyJsonText(),
+            deckCount = 0,
+            questionCount = 0,
+            cheatSheetCount = 1,
+        )
+    }
+
+    override suspend fun searchStructured(
+        profile: AppProfile,
+        query: String,
+    ): List<StructuredSearchHit> {
+        val matchQuery = SearchQuery.buildMatchQuery(query) ?: return emptyList()
+        return writeMutex.withLock {
+            ensureProfileLocked(profile)
+            promoteLegacyStructuredLocked(profile)
+            val generationId = activeGenerationId(profile)
+                ?: return@withLock emptyList()
+            database.searchDao().searchStructured(
+                generationId = generationId,
+                profileId = profile.profileId,
+                matchQuery = matchQuery,
+                limit = SEARCH_CANDIDATE_LIMIT,
+            ).map { doc ->
+                StructuredSearchHit(
+                    entityKind = doc.entityKind,
+                    entityId = doc.deckId,
+                    childId = doc.questionId,
+                    title = doc.title,
+                    subtitle = doc.subtitle,
+                )
+            }.take(SEARCH_RESULT_LIMIT)
+        }
+    }
+
+    /**
+     * Adjust a staged structured import against the existing library:
+     * same-id items keep their sort position, new items append, and a
+     * re-imported cheat sheet keeps its existing point ids (exact text
+     * match first, then same section/index) so per-point state keyed
+     * by point id survives edits. Caller holds [writeMutex].
+     */
+    private suspend fun adjustStructuredForExisting(
+        profile: AppProfile,
+        staged: StagedImport,
+    ): StagedImport {
+        if (staged.structured.isEmpty) return staged
+        val generationId = activeGenerationId(profile) ?: return staged
+        val existing = readStructuredSnapshot(generationId).structured
+        val structured = staged.structured
+        val courses = structured.courses.map { course ->
+            val prior = existing.courses.firstOrNull { it.courseId == course.courseId }
+            course.copy(
+                sortIndex = prior?.sortIndex
+                    ?: ((existing.courses.maxOfOrNull { it.sortIndex } ?: -1) + 1),
+            )
+        }
+        val modules = structured.modules.map { module ->
+            val prior = existing.modules.firstOrNull { it.moduleId == module.moduleId }
+            module.copy(
+                sortIndex = prior?.sortIndex
+                    ?: ((existing.modules.maxOfOrNull { it.sortIndex } ?: -1) + 1),
+            )
+        }
+        val sheets = structured.cheatSheets.map { sheet ->
+            val prior = existing.cheatSheets.firstOrNull { it.sheetId == sheet.sheetId }
+            sheet.copy(
+                sortIndex = prior?.sortIndex
+                    ?: ((existing.cheatSheets.maxOfOrNull { it.sortIndex } ?: -1) + 1),
+            )
+        }
+        var sections = structured.cheatSections
+        var points = structured.cheatPoints
+        for (sheet in structured.cheatSheets) {
+            val priorSections = existing.cheatSections
+                .filter { it.sheetId == sheet.sheetId }
+            if (priorSections.isEmpty()) continue
+            val priorPoints = existing.cheatPoints
+                .filter { it.sheetId == sheet.sheetId }
+            val sectionIdRemap = HashMap<String, String>()
+            sections = sections.map { section ->
+                if (section.sheetId != sheet.sheetId) {
+                    section
+                } else {
+                    val prior = priorSections.firstOrNull {
+                        it.title == section.title
+                    } ?: priorSections.getOrNull(section.sortIndex)
+                    if (prior == null) {
+                        section
+                    } else {
+                        sectionIdRemap[section.sectionId] = prior.sectionId
+                        section.copy(sectionId = prior.sectionId)
+                    }
+                }
+            }
+            val usedPointIds = HashSet<String>()
+            points = points.map { point ->
+                if (point.sheetId != sheet.sheetId) {
+                    point
+                } else {
+                    val remappedSection = sectionIdRemap[point.sectionId]
+                        ?: point.sectionId
+                    val byText = priorPoints.firstOrNull {
+                        it.text == point.text && it.pointId !in usedPointIds
+                    }
+                    val byPosition = priorPoints.firstOrNull {
+                        it.sectionId == remappedSection &&
+                            it.sortIndex == point.sortIndex &&
+                            it.pointId !in usedPointIds
+                    }
+                    val chosen = byText ?: byPosition
+                    if (chosen == null) {
+                        usedPointIds += point.pointId
+                        point.copy(sectionId = remappedSection)
+                    } else {
+                        usedPointIds += chosen.pointId
+                        point.copy(
+                            sectionId = remappedSection,
+                            pointId = chosen.pointId,
+                        )
+                    }
+                }
+            }
+        }
+        return staged.copy(
+            structured = structured.copy(
+                courses = courses,
+                modules = modules,
+                cheatSheets = sheets,
+                cheatSections = sections,
+                cheatPoints = points,
+            ),
+        )
+    }
+
 
     // ------------------------------------------------------------ study writes
 

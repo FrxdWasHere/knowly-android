@@ -5,7 +5,17 @@ import io.github.frxdwashere.knowly.core.contracts.ValidationReport
 import io.github.frxdwashere.knowly.core.domain.CommittedAnswer
 import io.github.frxdwashere.knowly.core.domain.SessionMode
 import io.github.frxdwashere.knowly.core.domain.SessionSummary
+import io.github.frxdwashere.knowly.core.model.CheatSheet
+import io.github.frxdwashere.knowly.core.model.CheatSheetId
+import io.github.frxdwashere.knowly.core.model.Course
+import io.github.frxdwashere.knowly.core.model.CourseId
+import io.github.frxdwashere.knowly.core.model.CourseProgress
 import io.github.frxdwashere.knowly.core.model.Deck
+import io.github.frxdwashere.knowly.core.model.LessonId
+import io.github.frxdwashere.knowly.core.model.ModuleId
+import io.github.frxdwashere.knowly.core.model.ModuleProgress
+import io.github.frxdwashere.knowly.core.model.SrsGrade
+import io.github.frxdwashere.knowly.core.model.StudyModule
 import io.github.frxdwashere.knowly.core.model.Progress
 import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.QuestionId
@@ -13,6 +23,7 @@ import io.github.frxdwashere.knowly.core.model.SrsCard
 import io.github.frxdwashere.knowly.data.library.generation.GenerationInfo
 import io.github.frxdwashere.knowly.data.library.importing.ImportImpact
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * Wave 3 shared contract (coordinator-frozen before fan-out).
@@ -87,6 +98,11 @@ data class ImportPreview(
     val title: String,
     val deckCount: Int = 0,
     val questionCount: Int = 0,
+    /** Structured kind when the file is a course/module/cheat sheet. */
+    val structuredKind: StructuredKind? = null,
+    val courseCount: Int = 0,
+    val moduleCount: Int = 0,
+    val cheatSheetCount: Int = 0,
     val duplicateDeckIds: List<String> = emptyList(),
     val report: ValidationReport = ValidationReport(),
     val repairs: RepairSummary? = null,
@@ -109,6 +125,9 @@ data class ImportOutcome(
     val addedDecks: Int = 0,
     val replacedDecks: Int = 0,
     val addedQuestions: Int = 0,
+    val addedCourses: Int = 0,
+    val addedModules: Int = 0,
+    val addedCheatSheets: Int = 0,
     val problems: List<String> = emptyList(),
     /** Study-state rows preserved across the replace (C1). */
     val preservedCards: Int = 0,
@@ -129,6 +148,9 @@ data class ExportPayload(
     val jsonText: String,
     val deckCount: Int,
     val questionCount: Int,
+    val courseCount: Int = 0,
+    val moduleCount: Int = 0,
+    val cheatSheetCount: Int = 0,
 )
 
 interface KnowlyRepository {
@@ -209,6 +231,126 @@ interface KnowlyRepository {
     /** Prune generations beyond retention; returns pruned ids. */
     suspend fun pruneGenerations(profile: AppProfile): List<String> = emptyList()
 
+    // -- Structured content (courses/modules/cheat sheets) ---------------
+    // Default empty/no-op implementations keep test doubles compiling;
+    // RoomKnowlyRepository overrides all of them. Demo profile reads are
+    // allowed (seeded demo content), writes/exports return false/null.
+
+    /** Live structured library for reader home/library screens. */
+    fun observeStructuredLibrary(
+        profile: AppProfile,
+    ): Flow<StructuredLibraryState> = flowOf(StructuredLibraryState())
+
+    suspend fun structuredLibrary(profile: AppProfile): StructuredLibraryState =
+        StructuredLibraryState()
+
+    suspend fun course(profile: AppProfile, courseId: CourseId): Course? = null
+
+    suspend fun studyModule(
+        profile: AppProfile,
+        moduleId: ModuleId,
+    ): StudyModule? = null
+
+    suspend fun cheatSheet(
+        profile: AppProfile,
+        sheetId: CheatSheetId,
+    ): CheatSheet? = null
+
+    suspend fun courseProgress(
+        profile: AppProfile,
+        courseId: CourseId,
+    ): CourseProgress? = null
+
+    suspend fun moduleProgress(
+        profile: AppProfile,
+        moduleId: ModuleId,
+    ): ModuleProgress? = null
+
+    /** Persist reader progress (lesson states, bookmarks, notes, SRS). */
+    suspend fun saveCourseProgress(
+        profile: AppProfile,
+        progress: CourseProgress,
+    ): Boolean = false
+
+    suspend fun saveModuleProgress(
+        profile: AppProfile,
+        progress: ModuleProgress,
+    ): Boolean = false
+
+    /**
+     * Record one checkpoint answer in a course lesson: question stat +
+     * SM-2 checkpoint SRS (grade derived from [correct] unless given).
+     */
+    suspend fun recordCourseCheckpointAnswer(
+        profile: AppProfile,
+        courseId: CourseId,
+        lessonId: LessonId,
+        questionId: QuestionId,
+        correct: Boolean,
+        grade: SrsGrade? = null,
+    ): CourseProgress? = null
+
+    suspend fun recordModuleCheckpointAnswer(
+        profile: AppProfile,
+        moduleId: ModuleId,
+        questionId: QuestionId,
+        correct: Boolean,
+    ): ModuleProgress? = null
+
+    /** Append an assessment attempt result (web append-only history). */
+    suspend fun recordAssessmentResult(
+        profile: AppProfile,
+        courseId: CourseId,
+        assessmentId: String,
+        score: Int,
+        total: Int,
+    ): CourseProgress? = null
+
+    suspend fun setCourseFavorite(
+        profile: AppProfile,
+        courseId: CourseId,
+        favorite: Boolean,
+    ): Boolean = false
+
+    suspend fun setModuleFavorite(
+        profile: AppProfile,
+        moduleId: ModuleId,
+        favorite: Boolean,
+    ): Boolean = false
+
+    suspend fun deleteCourse(profile: AppProfile, courseId: CourseId): Boolean =
+        false
+
+    suspend fun deleteModule(profile: AppProfile, moduleId: ModuleId): Boolean =
+        false
+
+    suspend fun deleteCheatSheet(
+        profile: AppProfile,
+        sheetId: CheatSheetId,
+    ): Boolean = false
+
+    /** Single-file exports (authored shape; re-importable leniently). */
+    suspend fun exportCourse(
+        profile: AppProfile,
+        courseId: CourseId,
+    ): ExportPayload? = null
+
+    suspend fun exportModule(
+        profile: AppProfile,
+        moduleId: ModuleId,
+    ): ExportPayload? = null
+
+    suspend fun exportCheatSheet(
+        profile: AppProfile,
+        sheetId: CheatSheetId,
+    ): ExportPayload? = null
+
+    /** Search courses/modules/lessons/cheat sheets/blocks. */
+    suspend fun searchStructured(
+        profile: AppProfile,
+        query: String,
+    ): List<StructuredSearchHit> = emptyList()
+
     /**
      * Lossless backup-v2 export incl. per-answer history (additive
      * envelope `answerHistory`); null for demo (never exported) and
@@ -259,3 +401,66 @@ interface KnowlyRepository {
         suspended: Boolean,
     )
 }
+
+/** Which structured top-level kind an import/export carries. */
+enum class StructuredKind { COURSE, MODULE, CHEAT_SHEET }
+
+data class CourseSummary(
+    val id: CourseId,
+    val title: String,
+    val subject: String = "",
+    val description: String? = null,
+    val level: String? = null,
+    val color: String? = null,
+    val emoji: String? = null,
+    val favorite: Boolean = false,
+    val archived: Boolean = false,
+    val labelIds: List<String> = emptyList(),
+    val lessonCount: Int = 0,
+    val checkpointCount: Int = 0,
+    val completionFraction: Double = 0.0,
+    val updatedAtMs: Long? = null,
+)
+
+data class ModuleSummary(
+    val id: ModuleId,
+    val title: String,
+    val subject: String = "",
+    val description: String? = null,
+    val color: String? = null,
+    val emoji: String? = null,
+    val favorite: Boolean = false,
+    val archived: Boolean = false,
+    val labelIds: List<String> = emptyList(),
+    val blockCount: Int = 0,
+    val checkpointCount: Int = 0,
+    val completionFraction: Double = 0.0,
+    val updatedAtMs: Long? = null,
+)
+
+data class CheatSheetSummary(
+    val id: CheatSheetId,
+    val title: String,
+    val subject: String = "",
+    val color: String? = null,
+    val sectionCount: Int = 0,
+    val pointCount: Int = 0,
+    val updatedAtMs: Long? = null,
+)
+
+data class StructuredLibraryState(
+    val courses: List<CourseSummary> = emptyList(),
+    val modules: List<ModuleSummary> = emptyList(),
+    val cheatSheets: List<CheatSheetSummary> = emptyList(),
+)
+
+data class StructuredSearchHit(
+    /** course | module | lesson | cheat-sheet | block */
+    val entityKind: String,
+    /** Top-level entity id (course/module/sheet). */
+    val entityId: String,
+    /** Lesson/block id for child hits. */
+    val childId: String? = null,
+    val title: String,
+    val subtitle: String? = null,
+)

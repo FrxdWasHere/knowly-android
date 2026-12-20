@@ -121,9 +121,11 @@ interface GenerationDao {
 
     @Query(
         "INSERT INTO questions (generation_id, deck_id, question_id, type, difficulty, " +
-            "concept, sort_index, prompt_text, answer_text, payload_json) " +
+            "concept, sort_index, prompt_text, answer_text, payload_json, " +
+            "owner_kind, owner_id, course_id) " +
             "SELECT :toGenerationId, deck_id, question_id, type, difficulty, concept, " +
-            "sort_index, prompt_text, answer_text, payload_json FROM questions " +
+            "sort_index, prompt_text, answer_text, payload_json, " +
+            "owner_kind, owner_id, course_id FROM questions " +
             "WHERE generation_id = :fromGenerationId",
     )
     suspend fun copyQuestions(fromGenerationId: String, toGenerationId: String)
@@ -192,8 +194,10 @@ interface GenerationDao {
             "SELECT :toGenerationId, profile_id, " +
             "CASE WHEN entity_kind = 'deck' " +
             "THEN 'deck:' || length(deck_id) || ':' || deck_id " +
-            "ELSE 'question:' || length(deck_id) || ':' || deck_id || ':' || " +
-            "length(question_id) || ':' || question_id END, " +
+            "WHEN entity_kind = 'question' " +
+            "THEN 'question:' || length(deck_id) || ':' || deck_id || ':' || " +
+            "length(question_id) || ':' || question_id " +
+            "ELSE doc_id END, " +
             "entity_kind, deck_id, question_id, title, subtitle, title_shadow, " +
             "tags_shadow, body_shadow, updated_at_ms FROM search_documents " +
             "WHERE generation_id = :fromGenerationId",
@@ -259,6 +263,7 @@ interface DeckDao {
             "FROM decks AS d " +
             "LEFT JOIN questions AS q " +
             "ON q.generation_id = d.generation_id AND q.deck_id = d.deck_id " +
+            "AND q.owner_kind = 'deck' " +
             "LEFT JOIN srs_cards AS s " +
             "ON s.generation_id = q.generation_id AND s.deck_id = q.deck_id " +
             "AND s.question_id = q.question_id " +
@@ -277,6 +282,7 @@ interface DeckDao {
             "FROM decks AS d " +
             "LEFT JOIN questions AS q " +
             "ON q.generation_id = d.generation_id AND q.deck_id = d.deck_id " +
+            "AND q.owner_kind = 'deck' " +
             "LEFT JOIN srs_cards AS s " +
             "ON s.generation_id = q.generation_id AND s.deck_id = q.deck_id " +
             "AND s.question_id = q.question_id " +
@@ -325,19 +331,19 @@ interface QuestionDao {
 
     @Query(
         "SELECT * FROM questions WHERE generation_id = :generationId " +
-            "AND deck_id = :deckId ORDER BY sort_index ASC",
+            "AND deck_id = :deckId AND owner_kind = 'deck' ORDER BY sort_index ASC",
     )
     fun observeQuestions(generationId: String, deckId: String): Flow<List<QuestionEntity>>
 
     @Query(
         "SELECT * FROM questions WHERE generation_id = :generationId " +
-            "AND deck_id = :deckId ORDER BY sort_index ASC",
+            "AND deck_id = :deckId AND owner_kind = 'deck' ORDER BY sort_index ASC",
     )
     suspend fun questions(generationId: String, deckId: String): List<QuestionEntity>
 
     @Query(
         "SELECT * FROM questions WHERE generation_id = :generationId " +
-            "AND deck_id = :deckId AND question_id = :questionId",
+            "AND deck_id = :deckId AND question_id = :questionId AND owner_kind = 'deck'",
     )
     suspend fun question(
         generationId: String,
@@ -347,27 +353,50 @@ interface QuestionDao {
 
     @Query(
         "SELECT * FROM questions WHERE generation_id = :generationId " +
-            "ORDER BY deck_id ASC, sort_index ASC",
+            "AND owner_kind = 'deck' ORDER BY deck_id ASC, sort_index ASC",
     )
     suspend fun questionsForGeneration(generationId: String): List<QuestionEntity>
 
     @Query(
         "SELECT * FROM questions WHERE generation_id = :generationId " +
-            "ORDER BY deck_id ASC, sort_index ASC",
+            "AND owner_kind = 'deck' ORDER BY deck_id ASC, sort_index ASC",
     )
     fun observeQuestionsForGeneration(generationId: String): Flow<List<QuestionEntity>>
 
-    @Query("SELECT COUNT(*) FROM questions WHERE generation_id = :generationId")
+    @Query(
+        "SELECT COUNT(*) FROM questions WHERE generation_id = :generationId " +
+            "AND owner_kind = 'deck'",
+    )
     suspend fun questionCount(generationId: String): Int
+
+    /** Checkpoint/assessment questions only (structured reads). */
+    @Query(
+        "SELECT * FROM questions WHERE generation_id = :generationId " +
+            "AND owner_kind != 'deck' ORDER BY owner_kind ASC, course_id ASC, " +
+            "owner_id ASC, sort_index ASC",
+    )
+    suspend fun structuredQuestions(generationId: String): List<QuestionEntity>
+
+    @Query(
+        "SELECT * FROM questions WHERE generation_id = :generationId " +
+            "AND owner_kind = :ownerKind AND owner_id = :ownerId " +
+            "ORDER BY sort_index ASC",
+    )
+    suspend fun questionsForOwner(
+        generationId: String,
+        ownerKind: String,
+        ownerId: String,
+    ): List<QuestionEntity>
 
     @Query(
         "SELECT COUNT(*) FROM questions WHERE generation_id = :generationId " +
-            "AND deck_id = :deckId",
+            "AND deck_id = :deckId AND owner_kind = 'deck'",
     )
     suspend fun questionCountForDeck(generationId: String, deckId: String): Int
 
     @Query(
-        "DELETE FROM questions WHERE generation_id = :generationId AND deck_id = :deckId",
+        "DELETE FROM questions WHERE generation_id = :generationId AND deck_id = :deckId " +
+            "AND owner_kind = 'deck'",
     )
     suspend fun deleteQuestionsForDeck(generationId: String, deckId: String)
 }
@@ -548,6 +577,7 @@ interface SearchDao {
             "AND search_fts.rowid = d.row_id " +
             "AND d.generation_id = :generationId " +
             "AND d.profile_id = :profileId " +
+            "AND d.entity_kind IN ('deck', 'question') " +
             "ORDER BY d.row_id DESC LIMIT :limit",
     )
     suspend fun search(
@@ -563,6 +593,7 @@ interface SearchDao {
             "AND search_fts.rowid = d.row_id " +
             "AND d.generation_id = :generationId " +
             "AND d.profile_id = :profileId " +
+            "AND d.entity_kind IN ('deck', 'question') " +
             "ORDER BY d.row_id DESC LIMIT :limit",
     )
     fun observeSearch(
@@ -572,10 +603,54 @@ interface SearchDao {
         limit: Int,
     ): Flow<List<SearchDocumentEntity>>
 
+    /** FTS search over structured kinds (course/module/lesson/cheat/block). */
+    @Query(
+        "SELECT d.* FROM search_documents AS d, search_fts " +
+            "WHERE search_fts MATCH :matchQuery " +
+            "AND search_fts.rowid = d.row_id " +
+            "AND d.generation_id = :generationId " +
+            "AND d.profile_id = :profileId " +
+            "AND d.entity_kind IN ('course', 'module', 'lesson', 'cheat-sheet', 'block') " +
+            "ORDER BY d.row_id DESC LIMIT :limit",
+    )
+    suspend fun searchStructured(
+        generationId: String,
+        profileId: String,
+        matchQuery: String,
+        limit: Int,
+    ): List<SearchDocumentEntity>
+
     @Query(
         "SELECT COUNT(*) FROM search_documents WHERE generation_id = :generationId",
     )
     suspend fun documentCount(generationId: String): Int
+
+    @Query(
+        "SELECT COUNT(*) FROM search_documents WHERE generation_id = :generationId " +
+            "AND entity_kind IN ('course', 'module', 'lesson', 'cheat-sheet', 'block')",
+    )
+    suspend fun structuredDocumentCount(generationId: String): Int
+
+    /** Structured docs store their entity id in deck_id (see ImportApplier). */
+    @Query(
+        "DELETE FROM search_documents WHERE generation_id = :generationId " +
+            "AND entity_kind = :entityKind AND deck_id = :entityId",
+    )
+    suspend fun deleteDocumentsForEntity(
+        generationId: String,
+        entityKind: String,
+        entityId: String,
+    )
+
+    @Query(
+        "DELETE FROM search_documents WHERE generation_id = :generationId " +
+            "AND entity_kind IN ('course', 'module', 'lesson', 'cheat-sheet', 'block') " +
+            "AND deck_id = :entityId",
+    )
+    suspend fun deleteStructuredDocumentsForEntity(
+        generationId: String,
+        entityId: String,
+    )
 
     @Query(
         "DELETE FROM search_documents WHERE generation_id = :generationId " +
