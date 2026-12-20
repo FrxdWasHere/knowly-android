@@ -49,4 +49,7 @@
     <string name="qa_due_badge">%1$d due</string>
     <string name="qa_demo_badge">Demo</string>
     <string name="qa_no_matches">No tiles match that search.</string>
+    <string name="qa_plan_title">Study plan</string>
+    <string name="qa_plan_body">Goal, subjects, daily minutes and preferred mode from onboarding.</string>
+    <string name="qa_plan_edit">Edit study plan</string>
 </resources>

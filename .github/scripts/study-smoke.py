@@ -139,6 +139,27 @@ def fail(message, nodes=None):
 
 
 def main():
+    # First run: onboarding intro + questionnaire + summary, then Home.
+    if wait_for("Study anything", attempts=5) is not None:
+        screenshot("00-onboarding-intro")
+        for _ in range(3):
+            if not tap_label("Next"):
+                fail("onboarding Next not tappable", dump_nodes())
+            time.sleep(1)
+        if wait_for("What are you studying for") is None:
+            fail("onboarding questionnaire did not compose", dump_nodes())
+        screenshot("00-onboarding-questionnaire")
+        tap_label("Exams")
+        for _ in range(6):
+            if not tap_label("Continue"):
+                fail("onboarding Continue not tappable", dump_nodes())
+            time.sleep(1)
+        if wait_for("Your study plan") is None:
+            fail("onboarding summary did not compose", dump_nodes())
+        screenshot("00-onboarding-summary")
+        if not tap_label("Start studying"):
+            fail("onboarding Start not tappable", dump_nodes())
+        time.sleep(2)
     screenshot("01-home")
     # Home (demo profile) -> Daily Review over the demo decks.
     if not tap_label("Start Daily Review"):

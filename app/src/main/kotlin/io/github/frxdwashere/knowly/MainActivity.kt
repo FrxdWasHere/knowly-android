@@ -403,6 +403,7 @@ private fun KnowlyShellContent(
     val isDemo = profile == AppProfile.DEMO
 
     var pendingMessage by remember { mutableStateOf<ShellMessage?>(null) }
+    var editingPlan by rememberSaveable { mutableStateOf(false) }
     val messageText = pendingMessage?.let { message ->
         stringResource(
             when (message) {
@@ -585,7 +586,7 @@ private fun KnowlyShellContent(
 
     val loadedLibrary = library
     val palette = LocalKnowlyPalette.current
-    val navVisible = bottomBarVisible(current) && loadedLibrary != null
+    val navVisible = bottomBarVisible(current) && loadedLibrary != null && settings.onboardingDone && !editingPlan
     val dueCount = loadedLibrary?.dueCount?.coerceAtLeast(0) ?: 0
     val tabKeys = listOf(HomeKey, ReviewKey, LibraryKey, MoreKey)
     val navItems = listOf(
@@ -662,6 +663,30 @@ private fun KnowlyShellContent(
                     ShellLoading(stringResource(R.string.shell_loading))
                 }
 
+                !settings.onboardingDone || editingPlan -> {
+                    OnboardingScreen(
+                        initial = settings,
+                        onSkip = {
+                            editingPlan = false
+                            saveSetting { settingsStore.setOnboardingDone(true) }
+                        },
+                        onFinish = { answers ->
+                            editingPlan = false
+                            saveSetting {
+                                settingsStore.saveOnboarding(
+                                    goal = answers.goal,
+                                    subjects = answers.subjects,
+                                    level = answers.level,
+                                    dailyMinutes = answers.dailyMinutes,
+                                    examDate = answers.examDate,
+                                    preferredMode = answers.preferredMode,
+                                    notificationsWanted = answers.notificationsWanted,
+                                )
+                            }
+                        },
+                    )
+                }
+
                 else -> {
                     NavDisplay(
                         backStack = backStack,
@@ -678,6 +703,7 @@ private fun KnowlyShellContent(
                                     onExitDemo = { switchProfile(AppProfile.LOCAL) },
                                     onReenterDemo = { switchProfile(AppProfile.DEMO) },
                                     onOpenFeature = ::openFeature,
+                                    preferredMode = settings.preferredMode,
                                 )
                             }
                             entry<ReviewKey> {
@@ -764,6 +790,7 @@ private fun KnowlyShellContent(
                                     onImportExport = { push(ImportExportKey) },
                                     onOpenFeature = ::openFeature,
                                     dueCount = loadedLibrary.dueCount,
+                                    onEditPlan = { editingPlan = true },
                                 )
                             }
                             entry<ImportExportKey> {

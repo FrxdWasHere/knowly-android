@@ -171,6 +171,7 @@ fun HomeScreen(
     onExitDemo: () -> Unit,
     onReenterDemo: () -> Unit,
     onOpenFeature: (String) -> Unit = {},
+    preferredMode: String = "",
 ) {
     val summary = remember(state) { reviewSummary(state) }
     val palette = LocalKnowlyPalette.current
@@ -416,27 +417,29 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        QuickAction(
-                            label = stringResource(R.string.w2_study),
-                            icon = KnowlyIcons.Brain,
-                            container = palette.blockGrape,
-                            onClick = { onOpenFeature(FeatureRoute.STUDY) },
-                            modifier = Modifier.weight(1f),
-                        )
-                        QuickAction(
-                            label = stringResource(R.string.w2_reader),
-                            icon = KnowlyIcons.BookOpen,
-                            container = palette.blockSky,
-                            onClick = { onOpenFeature(FeatureRoute.READER) },
-                            modifier = Modifier.weight(1f),
-                        )
-                        QuickAction(
-                            label = stringResource(R.string.w2_create),
-                            icon = KnowlyIcons.Sparkles,
-                            container = palette.blockCoral,
-                            onClick = { onOpenFeature(FeatureRoute.CREATE) },
-                            modifier = Modifier.weight(1f),
-                        )
+                        // Onboarding preferred mode puts that action first.
+                        val actions = listOf(
+                            Triple("review", stringResource(R.string.w2_study), FeatureRoute.STUDY),
+                            Triple("courses", stringResource(R.string.w2_reader), FeatureRoute.READER),
+                            Triple("create", stringResource(R.string.w2_create), FeatureRoute.CREATE),
+                        ).sortedByDescending { it.first == preferredMode }
+                        actions.forEach { (modeKey, label, route) ->
+                            QuickAction(
+                                label = label,
+                                icon = when (modeKey) {
+                                    "courses" -> KnowlyIcons.BookOpen
+                                    "create" -> KnowlyIcons.Sparkles
+                                    else -> KnowlyIcons.Brain
+                                },
+                                container = when (modeKey) {
+                                    "courses" -> palette.blockSky
+                                    "create" -> palette.blockCoral
+                                    else -> palette.blockGrape
+                                },
+                                onClick = { onOpenFeature(route) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
             }

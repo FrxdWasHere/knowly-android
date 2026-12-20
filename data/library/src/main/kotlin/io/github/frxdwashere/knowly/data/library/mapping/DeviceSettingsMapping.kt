@@ -23,6 +23,14 @@ fun deviceSettingsFrom(
     languageTag: String?,
     potatoMode: Boolean?,
     activeProfile: String?,
+    onboardingDone: Boolean? = null,
+    studyGoal: String? = null,
+    subjects: String? = null,
+    studyLevel: String? = null,
+    dailyMinutes: Int? = null,
+    examDate: String? = null,
+    preferredMode: String? = null,
+    notificationsWanted: Boolean? = null,
 ): DeviceSettings = DeviceSettings(
     theme = theme?.takeIf { it in validThemes } ?: "system",
     languageTag = languageTag?.takeIf { it in validLanguageTags } ?: "system",
@@ -30,5 +38,13 @@ fun deviceSettingsFrom(
     activeProfile = activeProfile
         ?.let { runCatching { AppProfile.valueOf(it) }.getOrNull() }
         ?: AppProfile.DEMO,
+    onboardingDone = onboardingDone ?: false,
+    studyGoal = studyGoal ?: "",
+    subjects = subjects ?: "",
+    studyLevel = studyLevel ?: "",
+    dailyMinutes = dailyMinutes ?: 0,
+    examDate = examDate ?: "",
+    preferredMode = preferredMode ?: "",
+    notificationsWanted = notificationsWanted ?: false,
 )
 

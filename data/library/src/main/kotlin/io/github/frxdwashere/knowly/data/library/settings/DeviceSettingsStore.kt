@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -37,6 +38,14 @@ private object DeviceSettingsKeys {
     val LANGUAGE_TAG = stringPreferencesKey("language_tag")
     val POTATO_MODE = booleanPreferencesKey("potato_mode")
     val ACTIVE_PROFILE = stringPreferencesKey("active_profile")
+    val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+    val STUDY_GOAL = stringPreferencesKey("study_goal")
+    val SUBJECTS = stringPreferencesKey("subjects")
+    val STUDY_LEVEL = stringPreferencesKey("study_level")
+    val DAILY_MINUTES = intPreferencesKey("daily_minutes")
+    val EXAM_DATE = stringPreferencesKey("exam_date")
+    val PREFERRED_MODE = stringPreferencesKey("preferred_mode")
+    val NOTIFICATIONS = booleanPreferencesKey("notifications_wanted")
 }
 
 class DataStoreDeviceSettingsStore(
@@ -55,6 +64,14 @@ class DataStoreDeviceSettingsStore(
                 languageTag = preferences[DeviceSettingsKeys.LANGUAGE_TAG],
                 potatoMode = preferences[DeviceSettingsKeys.POTATO_MODE],
                 activeProfile = preferences[DeviceSettingsKeys.ACTIVE_PROFILE],
+                onboardingDone = preferences[DeviceSettingsKeys.ONBOARDING_DONE],
+                studyGoal = preferences[DeviceSettingsKeys.STUDY_GOAL],
+                subjects = preferences[DeviceSettingsKeys.SUBJECTS],
+                studyLevel = preferences[DeviceSettingsKeys.STUDY_LEVEL],
+                dailyMinutes = preferences[DeviceSettingsKeys.DAILY_MINUTES],
+                examDate = preferences[DeviceSettingsKeys.EXAM_DATE],
+                preferredMode = preferences[DeviceSettingsKeys.PREFERRED_MODE],
+                notificationsWanted = preferences[DeviceSettingsKeys.NOTIFICATIONS],
             )
         }
 
@@ -74,5 +91,22 @@ class DataStoreDeviceSettingsStore(
 
     override suspend fun setActiveProfile(profile: AppProfile) {
         dataStore.edit { it[DeviceSettingsKeys.ACTIVE_PROFILE] = profile.name }
+    }
+
+    override suspend fun saveOnboarding(goal: String, subjects: String, level: String, dailyMinutes: Int, examDate: String, preferredMode: String, notificationsWanted: Boolean) {
+        dataStore.edit {
+            it[DeviceSettingsKeys.STUDY_GOAL] = goal
+            it[DeviceSettingsKeys.SUBJECTS] = subjects
+            it[DeviceSettingsKeys.STUDY_LEVEL] = level
+            it[DeviceSettingsKeys.DAILY_MINUTES] = dailyMinutes
+            it[DeviceSettingsKeys.EXAM_DATE] = examDate
+            it[DeviceSettingsKeys.PREFERRED_MODE] = preferredMode
+            it[DeviceSettingsKeys.NOTIFICATIONS] = notificationsWanted
+            it[DeviceSettingsKeys.ONBOARDING_DONE] = true
+        }
+    }
+
+    override suspend fun setOnboardingDone(done: Boolean) {
+        dataStore.edit { it[DeviceSettingsKeys.ONBOARDING_DONE] = done }
     }
 }

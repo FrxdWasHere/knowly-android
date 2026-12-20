@@ -76,6 +76,7 @@ fun MoreScreen(
     onImportExport: () -> Unit,
     onOpenFeature: (String) -> Unit = {},
     dueCount: Int = 0,
+    onEditPlan: () -> Unit = {},
 ) {
     val themeChoice = themeChoiceForWire(settings.theme)
     val palette = LocalKnowlyPalette.current
@@ -159,6 +160,18 @@ fun MoreScreen(
                         }
                         repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
+                }
+            }
+            item(key = "study-plan", contentType = "settings") {
+                KnowlyCard {
+                    KnowlySectionHeader(stringResource(R.string.qa_plan_title))
+                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                    NoteText(stringResource(R.string.qa_plan_body))
+                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                    KnowlySecondaryButton(
+                        text = stringResource(R.string.qa_plan_edit),
+                        onClick = onEditPlan,
+                    )
                 }
             }
             item {

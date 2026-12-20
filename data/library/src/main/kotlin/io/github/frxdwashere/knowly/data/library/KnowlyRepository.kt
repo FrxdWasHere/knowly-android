@@ -47,6 +47,15 @@ data class DeviceSettings(
     val potatoMode: Boolean = false,
     /** Which profile the shell opens in; persisted so exit-demo sticks. */
     val activeProfile: AppProfile = AppProfile.DEMO,
+    // Onboarding study plan (device-local, never exported).
+    val onboardingDone: Boolean = false,
+    val studyGoal: String = "",
+    val subjects: String = "",
+    val studyLevel: String = "",
+    val dailyMinutes: Int = 0,
+    val examDate: String = "",
+    val preferredMode: String = "",
+    val notificationsWanted: Boolean = false,
 )
 
 interface DeviceSettingsStore {
@@ -55,6 +64,8 @@ interface DeviceSettingsStore {
     suspend fun setLanguageTag(tag: String)
     suspend fun setPotatoMode(enabled: Boolean)
     suspend fun setActiveProfile(profile: AppProfile)
+    suspend fun saveOnboarding(goal: String, subjects: String, level: String, dailyMinutes: Int, examDate: String, preferredMode: String, notificationsWanted: Boolean) {}
+    suspend fun setOnboardingDone(done: Boolean) {}
 }
 
 data class LibraryState(

@@ -49,4 +49,7 @@
     <string name="qa_due_badge">%1$d due</string>
     <string name="qa_demo_badge">Demo</string>
     <string name="qa_no_matches">Walang tile na tumutugma sa hanap.</string>
+    <string name="qa_plan_title">Study plan</string>
+    <string name="qa_plan_body">Layunin, subjects, araw-araw na minuto at gustong mode mula sa onboarding.</string>
+    <string name="qa_plan_edit">Baguhin ang study plan</string>
 </resources>
