@@ -167,6 +167,39 @@ def back(times=1):
         time.sleep(2)
 
 
+def at_tab_root(nodes=None):
+    nodes = nodes if nodes is not None else dump_nodes()
+    return find(nodes, "Home") is not None and find(nodes, "More") is not None
+
+
+def leave_until(needle=None, tab_root=False, attempts=6):
+    """Leave a destination: prefer the in-app Back bar (some roots
+    swallow system back), else keyevent, until the target shows.
+    A focused search field eats the first back, so retry."""
+    for _ in range(attempts):
+        nodes = dump_nodes()
+        if tab_root and at_tab_root(nodes):
+            return True
+        if needle and find_containing(nodes, needle) is not None:
+            return True
+        if find(nodes, "Back") is not None:
+            tap_label("Back", attempts=1)
+        else:
+            back(1)
+    nodes = dump_nodes()
+    if tab_root:
+        return at_tab_root(nodes)
+    return needle is not None and find_containing(nodes, needle) is not None
+
+
+def go_more():
+    leave_until(tab_root=True)
+    tap_label("More", attempts=3)
+    for _ in range(3):
+        swipe_down(screen_height(dump_nodes()))
+    time.sleep(1)
+
+
 def gated_reason(label):
     low = label.lower()
     for pattern, reason in GATED_PATTERNS:
@@ -180,8 +213,19 @@ def record_screen(name):
     nodes = dump_nodes()
     controls = []
     for n in nodes:
+        if not n["clickable"]:
+            continue
         label = n["text"] or n["desc"]
-        if not n["clickable"] or not label:
+        if not label:
+            # Merged semantics: the label lives on child text nodes
+            # inside the clickable bounds.
+            x0, y0, x1, y1 = n["bounds"]
+            label = " ".join(
+                t["text"] for t in nodes
+                if t["text"] and x0 <= (t["bounds"][0] + t["bounds"][2]) // 2 <= x1
+                and y0 <= (t["bounds"][1] + t["bounds"][3]) // 2 <= y1
+            )[:120]
+        if not label:
             continue
         reason = gated_reason(label)
         entry = {
@@ -262,19 +306,15 @@ def visit(entry, needle, shot, backs=1, containing=False):
         return False
     record_screen(shot)
     screenshot(shot)
-    if find(dump_nodes(), "Back") is not None:
-        tap_label("Back", attempts=2)
-        time.sleep(1)
-        backs -= 1
-    if backs > 0:
-        back(backs)
+    leave_until(tab_root=True)
     return True
 
 
 def go_home():
-    if find_containing(dump_nodes(), "Ready to") is not None:
-        return
+    leave_until(tab_root=True)
     tap_label("Home", attempts=3)
+    for _ in range(3):
+        swipe_down(screen_height(dump_nodes()))
     time.sleep(1)
 
 
@@ -308,7 +348,7 @@ def main():
                 time.sleep(1)
                 record_screen(f"reader-{tab.lower().replace(' ', '-')}")
         screenshot("reader-cheat-sheets-light")
-        back(1)
+        go_home()
     else:
         fail("reader entry not tappable")
 
@@ -325,10 +365,10 @@ def main():
                 record_screen(f"create-{entry.lower().replace(' ', '-')}")
                 if entry == "Prompt Forge":
                     screenshot("create-forge-light")
-                back(1)
+                leave_until("New deck")
             else:
                 fail(f"create entry '{entry}' not tappable")
-        back(1)
+        go_home()
     else:
         fail("create entry not tappable")
 
@@ -348,15 +388,15 @@ def main():
                 if surface in ("Stats", "Question bank"):
                     screenshot(
                         f"study-{surface.lower().replace(' ', '-')}-light")
-                back(1)
+                leave_until("Exam sitting")
             else:
                 fail(f"study surface '{surface}' not tappable")
-        back(1)
+        go_home()
     else:
         fail("study systems entry not tappable")
 
     # More-tab destinations.
-    tap_label("More")
+    go_more()
     wait_for("More")
     record_screen("more")
     screenshot("more-light")
@@ -372,17 +412,19 @@ def main():
                 screenshot("notebooks-create-dialog-light")
             if not tap_label("Cancel", attempts=4):
                 back(1)
-        back(1)
+        go_more()
     else:
         fail("notebooks entry not tappable")
 
     # Print studio (paper must stay light in dark variant below).
     visit("Print studio", "Print studio", "print-light")
-    # Import/export demo gate.
+    go_more()
     visit("Import / export", "Import", "import-export-demo-gate")
-    # Account + Social gated.
+    go_more()
     visit("Account & sync", "Account", "account-gated-light")
+    go_more()
     visit("Social", "Friends & study together", "social-gated-light")
+    go_more()
 
     # --- Dark variant ---
     if tap_label("Dark"):
@@ -400,11 +442,11 @@ def main():
         if tap_label("Print studio"):
             wait_for("Print studio")
             screenshot("print-dark-paper-light")
-            back(1)
+            go_more()
         if tap_label("Social"):
             wait_for("Friends & study together")
             screenshot("social-gated-dark")
-            back(1)
+            go_more()
         # Restore system theme.
         tap_label("System", attempts=6)
         time.sleep(1)
