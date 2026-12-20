@@ -3,6 +3,7 @@
 <resources>
     <string name="qa_title">Quick access</string>
     <string name="qa_search_label">Search quick access</string>
+    <string name="qa_search_clear">Clear search</string>
     <string name="qa_search_placeholder">Exam, notebooks, tags…</string>
     <string name="qa_group_create_read">Create and read</string>
     <string name="qa_group_study">Study</string>

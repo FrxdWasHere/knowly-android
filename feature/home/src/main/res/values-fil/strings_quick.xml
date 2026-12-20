@@ -3,6 +3,7 @@
 <resources>
     <string name="qa_title">Mabilisang access</string>
     <string name="qa_search_label">Hanapin sa mabilisang access</string>
+    <string name="qa_search_clear">I-clear ang hanap</string>
     <string name="qa_search_placeholder">Exam, notebook, tag…</string>
     <string name="qa_group_create_read">Gumawa at magbasa</string>
     <string name="qa_group_study">Pag-aaral</string>

@@ -300,10 +300,60 @@ def main():
     back(3)  # sitting -> surface -> hub -> Home
     if not tap_label("More"):
         fail("'More' tab not tappable", dump_nodes())
-    visit("Notebooks", "Notebooks", shot="12-notebooks")
-    visit("Print studio", "Print studio", shot="13-print")
-    visit("Account & sync", "Account", shot="14-account-gated")
-    visit("Social", "Friends & study together", shot="15-social-gated")
+
+    def swipe_down(height):
+        adb("shell", "input", "swipe", "500", str(int(height * 0.40)),
+            "500", str(int(height * 0.68)), "900")
+        time.sleep(1)
+
+    def more_visit(entry, needle, shot):
+        """Open a Quick Access tile via the More search field.
+
+        Scroll-hunting tile rows with synthetic swipes kept
+        overshooting whole rows between dumps; filtering by search
+        leaves exactly one tile, deterministically tappable. This
+        also exercises the search + clear affordance for real.
+        """
+        for _ in range(10):
+            nodes = dump_nodes()
+            bounds = find(nodes, "Exam, notebooks, tags\u2026")
+            if bounds is not None and bounds[3] <= screen_height(nodes) - 40:
+                break
+            swipe_down(screen_height(nodes) if nodes else 1920)
+        else:
+            fail("More search field not found", dump_nodes())
+        cx = (bounds[0] + bounds[2]) // 2
+        cy = (bounds[1] + bounds[3]) // 2
+        adb("shell", "input", "tap", str(cx), str(cy))
+        time.sleep(1)
+        adb("shell", "input", "text", entry.split()[0])
+        time.sleep(1)
+        back(1)  # hide keyboard; the filtered tile stays
+        if not tap_label(entry, attempts=6):
+            fail(f"entry '{entry}' not found/tappable", dump_nodes())
+        if wait_for(needle) is None:
+            fail(f"destination '{entry}' never showed '{needle}'",
+                 dump_nodes())
+        print(f"study smoke: destination '{entry}' composed")
+        screenshot(shot)
+        if find(dump_nodes(), "Back") is not None:
+            tap_label("Back", attempts=2)
+            time.sleep(1)
+        else:
+            back(1)
+        # Clear the filter for the next visit if it survived.
+        nodes = dump_nodes()
+        clear = find(nodes, "Clear search")
+        if clear is not None:
+            adb("shell", "input", "tap",
+                str((clear[0] + clear[2]) // 2),
+                str((clear[1] + clear[3]) // 2))
+            time.sleep(1)
+
+    more_visit("Notebooks", "Notebooks", "12-notebooks")
+    more_visit("Print studio", "Print studio", "13-print")
+    more_visit("Account & sync", "Account", "14-account-gated")
+    more_visit("Social", "Friends & study together", "15-social-gated")
 
     # Shell tabs + deck detail.
     screenshot("04-more")

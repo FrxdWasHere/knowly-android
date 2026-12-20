@@ -160,6 +160,9 @@ fun MoreScreen(
                         onValueChange = { query = it },
                         label = stringResource(R.string.qa_search_label),
                         placeholder = stringResource(R.string.qa_search_placeholder),
+                        clearContentDescription = stringResource(
+                            R.string.qa_search_clear,
+                        ),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
