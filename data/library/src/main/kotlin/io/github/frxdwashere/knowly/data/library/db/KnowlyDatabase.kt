@@ -8,7 +8,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
- * Knowly local database, schema version 3.
+ * Knowly local database, schema version 4.
  *
  * v2 (Wave 4 slice A): `generations.pinned` (manual restore points are
  * never pruned), `profile_pointers.library_version` (stale-preview
@@ -22,6 +22,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * content previously carried as `state:courses/modules/cheatSheets/…`
  * opaque blobs is promoted to these tables by the repository on first
  * read/import (blob-promotion registry), not by SQL migration.
+ *
+ * v4 (Wave 2): study-systems tables (sitting snapshot, exam attempts,
+ * learning paths, achievement unlocks, focus blocks), profile-scoped.
  *
  * exportSchema is false for this staging slice to avoid a schema-directory
  * requirement; the coordinator flips it on (with the schema dir checked in)
@@ -60,8 +63,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CheckpointQuestionStatEntity::class,
         AssessmentResultEntity::class,
         CheckpointSrsEntity::class,
+        StudySittingSnapshotEntity::class,
+        ExamAttemptEntity::class,
+        LearningPathEntity::class,
+        AchievementUnlockEntity::class,
+        FocusBlockEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class KnowlyDatabase : RoomDatabase() {
@@ -74,6 +82,7 @@ abstract class KnowlyDatabase : RoomDatabase() {
     abstract fun settingsDao(): SettingsDao
     abstract fun searchDao(): SearchDao
     abstract fun structuredDao(): StructuredDao
+    abstract fun studySystemsDao(): StudySystemsDao
 }
 
 /**
@@ -153,9 +162,26 @@ object KnowlyDatabaseFactory {
         }
     }
 
+    /** v3 -> v4 statements, exposed for host migration tests. Additive. */
+    val MIGRATION_3_4_STATEMENTS: List<String> = listOf(
+        "CREATE TABLE IF NOT EXISTS `study_sitting_snapshot` (`profile` TEXT NOT NULL, `snapshot` TEXT NOT NULL, `updated_at_ms` INTEGER NOT NULL, PRIMARY KEY(`profile`))",
+        "CREATE TABLE IF NOT EXISTS `exam_attempt` (`session_id` TEXT NOT NULL, `profile` TEXT NOT NULL, `deck_ids_json` TEXT NOT NULL, `total` INTEGER NOT NULL, `correct` INTEGER NOT NULL, `accuracy_percent` REAL NOT NULL, `passed` INTEGER NOT NULL, `duration_ms` INTEGER NOT NULL, `finished_at_ms` INTEGER NOT NULL, PRIMARY KEY(`session_id`))",
+        "CREATE INDEX IF NOT EXISTS `index_exam_attempt_profile_finished_at_ms` ON `exam_attempt` (`profile`, `finished_at_ms`)",
+        "CREATE TABLE IF NOT EXISTS `learning_path` (`profile` TEXT NOT NULL, `path_id` TEXT NOT NULL, `deck_id` TEXT NOT NULL, `title` TEXT NOT NULL, `nodes_json` TEXT NOT NULL, `updated_at_ms` INTEGER NOT NULL, PRIMARY KEY(`profile`, `path_id`))",
+        "CREATE TABLE IF NOT EXISTS `achievement_unlock` (`profile` TEXT NOT NULL, `achievement_id` TEXT NOT NULL, `unlocked_at_ms` INTEGER NOT NULL, PRIMARY KEY(`profile`, `achievement_id`))",
+        "CREATE TABLE IF NOT EXISTS `focus_block` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `profile` TEXT NOT NULL, `work_ms` INTEGER NOT NULL, `finished_at_ms` INTEGER NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS `index_focus_block_profile_finished_at_ms` ON `focus_block` (`profile`, `finished_at_ms`)",
+    )
+
+    val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            MIGRATION_3_4_STATEMENTS.forEach { db.execSQL(it) }
+        }
+    }
+
     fun create(context: Context, name: String = DATABASE_NAME): KnowlyDatabase =
         Room.databaseBuilder(context.applicationContext, KnowlyDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
 
     /** In-memory variant for instrumentation tests; never used in production. */
@@ -163,5 +189,5 @@ object KnowlyDatabaseFactory {
         Room.inMemoryDatabaseBuilder(
             context.applicationContext,
             KnowlyDatabase::class.java,
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
 }

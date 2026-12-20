@@ -40,3 +40,27 @@ data object ImportExportKey : NavKey
 
 /** Reserved [StudyKey.deckId] value meaning "all decks, mixed". */
 const val MIXED_DECK_ID: String = "mixed"
+
+/** Wave 2 destinations. Reader keys live in :feature:reader. */
+@Serializable
+data object CreateKey : NavKey
+
+/** Study-systems hub/surface; [surface] is a StudySurface name or "HUB". */
+@Serializable
+data class StudySystemsKey(val surface: String = "HUB") : NavKey
+
+@Serializable
+data object NotebooksKey : NavKey
+
+@Serializable
+data class NotebookEditorKey(val notebookId: String) : NavKey
+
+/** Print studio; [kind] deck|module|course|cheat-sheet|exam, [id] may be empty for picker. */
+@Serializable
+data class PrintKey(val kind: String = "picker", val id: String = "") : NavKey
+
+@Serializable
+data object AccountKey : NavKey
+
+@Serializable
+data object SocialKey : NavKey

@@ -2051,6 +2051,44 @@ class RoomKnowlyRepository(
         suspended: Boolean,
     ) = updateCardFlags(profile, deckId, questionId) { it.copy(suspended = suspended) }
 
+    override suspend fun setDeckFavorite(
+        profile: AppProfile,
+        deckId: String,
+        favorite: Boolean,
+    ): Boolean = writeMutex.withLock {
+        if (profile == AppProfile.DEMO) return@withLock false
+        ensureProfileLocked(profile)
+        val generationId = activeGenerationId(profile) ?: return@withLock false
+        val existing = database.deckDao().deck(generationId, deckId)
+            ?: return@withLock false
+        database.withTransaction {
+            database.deckDao().upsertDeck(existing.copy(favorite = favorite))
+            database.profileDao().bumpLibraryVersion(profile.profileId, clock())
+        }
+        true
+    }
+
+    override suspend fun setQuestionNote(
+        profile: AppProfile,
+        deckId: String,
+        questionId: QuestionId,
+        note: String?,
+    ): Boolean {
+        if (profile == AppProfile.DEMO) return false
+        val cleaned = note?.trim()?.takeIf { it.isNotEmpty() }
+        var applied = false
+        // Reuse the flag-row path: it refuses bogus question ids and
+        // creates a flag-only SRS row when the card was never reviewed.
+        // Detect application by re-reading through the deck projection
+        // is racy; instead check existence first under the same mutex
+        // discipline via a deck read.
+        val deck = deck(profile, deckId) ?: return false
+        if (deck.questions.none { it.id == questionId }) return false
+        updateCardFlags(profile, deckId, questionId) { it.copy(note = cleaned) }
+        applied = true
+        return applied
+    }
+
     private suspend fun updateCardFlags(
         profile: AppProfile,
         deckId: String,

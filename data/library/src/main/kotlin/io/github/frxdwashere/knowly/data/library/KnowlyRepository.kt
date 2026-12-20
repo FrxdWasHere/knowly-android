@@ -400,6 +400,25 @@ interface KnowlyRepository {
         questionId: QuestionId,
         suspended: Boolean,
     )
+
+    /** Set/clear deck favourite. False for demo/missing deck. */
+    suspend fun setDeckFavorite(
+        profile: AppProfile,
+        deckId: String,
+        favorite: Boolean,
+    ): Boolean = false
+
+    /**
+     * Set/clear the learner note on one deck question. Blank/null clears.
+     * False for demo/missing deck/question. Note lives on the SRS row
+     * (web shape) and round-trips through backup `notes`.
+     */
+    suspend fun setQuestionNote(
+        profile: AppProfile,
+        deckId: String,
+        questionId: QuestionId,
+        note: String?,
+    ): Boolean = false
 }
 
 /** Which structured top-level kind an import/export carries. */
