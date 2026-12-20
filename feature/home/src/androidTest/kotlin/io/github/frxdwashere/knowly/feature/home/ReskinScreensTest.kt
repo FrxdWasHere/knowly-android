@@ -59,10 +59,13 @@ private fun ComposeContentTestRule.scrollToText(
     substring: Boolean = false,
 ): androidx.compose.ui.test.SemanticsNodeInteraction {
     val scrollables = onAllNodes(hasScrollAction())
-    if (scrollables.fetchSemanticsNodes().isNotEmpty()) {
+    for (index in scrollables.fetchSemanticsNodes().indices) {
         runCatching {
-            scrollables.onFirst().performScrollToNode(hasText(text, substring = substring))
+            scrollables[index].performScrollToNode(hasText(text, substring = substring))
         }
+        if (onAllNodes(hasText(text, substring = substring))
+                .fetchSemanticsNodes().isNotEmpty()
+        ) break
     }
     val clickable = onAllNodes(hasText(text, substring = substring) and hasClickAction())
     return if (clickable.fetchSemanticsNodes().isNotEmpty()) {

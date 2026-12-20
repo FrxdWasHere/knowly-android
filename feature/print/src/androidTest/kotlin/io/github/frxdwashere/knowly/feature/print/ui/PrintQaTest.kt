@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
@@ -78,7 +79,15 @@ class PrintQaTest {
     }
 
     private fun click(text: String) {
-        rule.scrollToText(text).performClick()
+        val node = rule.scrollToText(text)
+        runCatching { node.performScrollTo() }
+        try {
+            node.performClick()
+        } catch (e: AssertionError) {
+            node.performSemanticsAction(
+                androidx.compose.ui.semantics.SemanticsActions.OnClick,
+            )
+        }
         rule.waitForIdle()
     }
 

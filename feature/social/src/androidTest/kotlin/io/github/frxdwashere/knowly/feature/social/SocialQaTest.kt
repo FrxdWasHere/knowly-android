@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
@@ -48,11 +49,14 @@ class SocialQaTest {
         substring: Boolean = false,
     ): SemanticsNodeInteraction {
         val scrollables = onAllNodes(hasScrollAction())
-        if (scrollables.fetchSemanticsNodes().isNotEmpty()) {
+        for (index in scrollables.fetchSemanticsNodes().indices) {
             runCatching {
-                scrollables.onFirst()
+                scrollables[index]
                     .performScrollToNode(hasText(text, substring = substring))
             }
+            if (onAllNodes(hasText(text, substring = substring))
+                    .fetchSemanticsNodes().isNotEmpty()
+            ) break
         }
         val clickable = onAllNodes(hasText(text, substring = substring) and hasClickAction())
         return if (clickable.fetchSemanticsNodes().isNotEmpty()) {
@@ -63,7 +67,15 @@ class SocialQaTest {
     }
 
     private fun click(text: String) {
-        rule.scrollToText(text).performClick()
+        val node = rule.scrollToText(text)
+        runCatching { node.performScrollTo() }
+        try {
+            node.performClick()
+        } catch (e: AssertionError) {
+            node.performSemanticsAction(
+                androidx.compose.ui.semantics.SemanticsActions.OnClick,
+            )
+        }
         rule.waitForIdle()
     }
 

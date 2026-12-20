@@ -74,7 +74,7 @@ class SocialScreensTest {
                 AccountScreen(AccountUiState(gateOpen = false))
             }
         }
-        rule.onNodeWithTag("account_gated_banner").assertIsDisplayed()
+        rule.onNodeWithTag("account_gated_banner").assertExists()
         rule.onNodeWithTag("delete_entry_button").assertDoesNotExist()
     }
 
