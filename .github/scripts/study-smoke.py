@@ -316,14 +316,16 @@ def main():
         """
         for _ in range(10):
             nodes = dump_nodes()
-            bounds = find(nodes, "Exam, notebooks, tags\u2026")
-            if bounds is not None and bounds[3] <= screen_height(nodes) - 40:
+            # Placeholder text is not exposed in the dump; the
+            # field label is, and the field sits just below it.
+            bounds = find(nodes, "Search quick access")
+            if bounds is not None and bounds[3] + 160 <= screen_height(nodes) - 40:
                 break
             swipe_down(screen_height(nodes) if nodes else 1920)
         else:
             fail("More search field not found", dump_nodes())
         cx = (bounds[0] + bounds[2]) // 2
-        cy = (bounds[1] + bounds[3]) // 2
+        cy = bounds[3] + 80  # into the field below its label
         adb("shell", "input", "tap", str(cx), str(cy))
         time.sleep(1)
         adb("shell", "input", "text", entry.split()[0])
