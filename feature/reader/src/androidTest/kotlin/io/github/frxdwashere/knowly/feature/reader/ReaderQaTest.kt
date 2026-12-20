@@ -482,7 +482,26 @@ class ReaderQaTest {
 
     private fun clickNode(node: SemanticsNodeInteraction) {
         runCatching { node.performScrollTo() }
+        rule.waitForIdle()
+        // A row scrolled to the viewport edge can have its centre
+        // outside the window; touch injection then lands on whatever
+        // is under that point (or nothing) without throwing. Fire
+        // the semantics action directly in that case.
+        val bounds = runCatching {
+            node.fetchSemanticsNode().boundsInRoot
+        }.getOrNull()
+        val rootBounds = runCatching {
+            rule.onRoot().fetchSemanticsNode().boundsInRoot
+        }.getOrNull()
+        val centreOutside = bounds != null && rootBounds != null &&
+            (bounds.center.x < rootBounds.left ||
+                bounds.center.x > rootBounds.right ||
+                bounds.center.y < rootBounds.top ||
+                bounds.center.y > rootBounds.bottom)
         try {
+            if (centreOutside) {
+                throw AssertionError("centre outside viewport: $bounds")
+            }
             node.performClick()
         } catch (e: AssertionError) {
             var current: SemanticsNodeInteraction? = node
@@ -665,10 +684,13 @@ class ReaderQaTest {
             androidx.compose.ui.test.hasContentDescription("Bookmark this block"),
         ).onFirst().performScrollTo().performClick()
         rule.waitForIdle()
-        // Notes form + save.
+        // Notes form + save. Compose the notes item first: it is
+        // below the fold and no text field exists until scrolled to.
+        assertShown("Save notes")
         val notes = rule.onAllNodes(hasSetTextAction())
         notes[notes.fetchSemanticsNodes().lastIndex]
-            .performScrollTo().performTextInput("Review ATP")
+            .performTextInput("Review ATP")
+        rule.waitForIdle()
         click("Save notes")
         // Mark complete + next/previous lesson.
         click("Mark complete")
@@ -689,9 +711,11 @@ class ReaderQaTest {
         click("Beta")
         click("Check answer")
         waitShown("Correct")
+        assertShown("Save notes")
         val notes = rule.onAllNodes(hasSetTextAction())
         notes[notes.fetchSemanticsNodes().lastIndex]
-            .performScrollTo().performTextInput("pH scale")
+            .performTextInput("pH scale")
+        rule.waitForIdle()
         click("Save notes")
         click("Back")
         waitShown("Biology Course")

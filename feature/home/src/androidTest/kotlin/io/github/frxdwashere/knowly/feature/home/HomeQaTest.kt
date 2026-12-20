@@ -164,7 +164,26 @@ class HomeQaTest {
 
     private fun clickNode(node: SemanticsNodeInteraction) {
         runCatching { node.performScrollTo() }
+        rule.waitForIdle()
+        // A row scrolled to the viewport edge can have its centre
+        // outside the window; touch injection then lands on whatever
+        // is under that point (or nothing) without throwing. Fire
+        // the semantics action directly in that case.
+        val bounds = runCatching {
+            node.fetchSemanticsNode().boundsInRoot
+        }.getOrNull()
+        val rootBounds = runCatching {
+            rule.onRoot().fetchSemanticsNode().boundsInRoot
+        }.getOrNull()
+        val centreOutside = bounds != null && rootBounds != null &&
+            (bounds.center.x < rootBounds.left ||
+                bounds.center.x > rootBounds.right ||
+                bounds.center.y < rootBounds.top ||
+                bounds.center.y > rootBounds.bottom)
         try {
+            if (centreOutside) {
+                throw AssertionError("centre outside viewport: $bounds")
+            }
             node.performClick()
         } catch (e: AssertionError) {
             var current: SemanticsNodeInteraction? = node

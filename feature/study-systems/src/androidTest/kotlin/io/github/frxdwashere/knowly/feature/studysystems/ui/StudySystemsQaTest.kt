@@ -647,8 +647,15 @@ class StudySystemsQaTest {
 
     @Test
     fun sitting_emptyQueue_showsEmptyState() {
-        setSitting(emptyList())
-        assertShown("Nothing here yet")
+        // startSitting completes an empty queue immediately
+        // (phase COMPLETE), so the sitting shows Results 0/0, not
+        // the no-cards empty state used by queue-building screens.
+        var done = false
+        setSitting(emptyList(), onDone = { done = true })
+        assertShown("Results")
+        assertShown("0/0")
+        click("Next")
+        assertTrue(done)
     }
 
     @Test

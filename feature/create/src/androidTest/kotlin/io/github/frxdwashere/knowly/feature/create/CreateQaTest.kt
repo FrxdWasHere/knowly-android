@@ -153,7 +153,26 @@ class CreateQaTest {
 
     private fun clickNode(node: SemanticsNodeInteraction) {
         runCatching { node.performScrollTo() }
+        rule.waitForIdle()
+        // A row scrolled to the viewport edge can have its centre
+        // outside the window; touch injection then lands on whatever
+        // is under that point (or nothing) without throwing. Fire
+        // the semantics action directly in that case.
+        val bounds = runCatching {
+            node.fetchSemanticsNode().boundsInRoot
+        }.getOrNull()
+        val rootBounds = runCatching {
+            rule.onRoot().fetchSemanticsNode().boundsInRoot
+        }.getOrNull()
+        val centreOutside = bounds != null && rootBounds != null &&
+            (bounds.center.x < rootBounds.left ||
+                bounds.center.x > rootBounds.right ||
+                bounds.center.y < rootBounds.top ||
+                bounds.center.y > rootBounds.bottom)
         try {
+            if (centreOutside) {
+                throw AssertionError("centre outside viewport: $bounds")
+            }
             node.performClick()
         } catch (e: AssertionError) {
             var current: SemanticsNodeInteraction? = node
@@ -357,9 +376,13 @@ class CreateQaTest {
         // leaves Check JSON disabled and no result ever appears.
         assertShown("Pick file")
         assertShown("Paste")
+        // No performScrollTo here: scrolling de-composes the request
+        // item, shifting field indices so the captured index points
+        // at a node no longer in the tree. Pick file/Paste above
+        // already scrolled the reply field into view.
         val fields = rule.onAllNodes(hasSetTextAction())
         fields[fields.fetchSemanticsNodes().lastIndex]
-            .performScrollTo().performTextInput("not json at all")
+            .performTextInput("not json at all")
         rule.waitForIdle()
         click("Check JSON")
         assertShown("No JSON found")
