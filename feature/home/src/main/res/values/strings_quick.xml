@@ -46,6 +46,15 @@
     <string name="qa_leeches_sub">Cards that keep lapsing</string>
     <string name="qa_settings">Settings</string>
     <string name="qa_settings_sub">Theme, language, Potato</string>
+    <!-- Dedicated short tile subtitles: reusing long body strings
+         (w2_print_body, w3l_more_import_export_body, ...) truncated
+         in the narrow tile; the app module also overrides some of
+         those names with even longer copy. -->
+    <string name="qa_notebooks_sub">Ink, media, PDF pages</string>
+    <string name="qa_print_sub">Preview, print, PDF, DOCX</string>
+    <string name="qa_import_export_sub">Decks and backups as files</string>
+    <string name="qa_account_sub">Local-first; cloud gated</string>
+    <string name="qa_social_sub">Friends and study rooms</string>
     <string name="qa_due_badge">%1$d due</string>
     <string name="qa_demo_badge">Demo</string>
     <string name="qa_no_matches">No tiles match that search.</string>

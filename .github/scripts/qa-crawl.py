@@ -120,6 +120,34 @@ def swipe_down(height):
     time.sleep(1)
 
 
+def scroll_aligned(label, top=170, attempts=10):
+    """Scroll so `label` rests near the top of the viewport.
+
+    Tile-grid proof frames must not be captured mid-row: a row
+    sliced by the scroll viewport edge reads as clipping even when
+    the layout is fine (dab15c9 04-more.png). Slow swipes only, so
+    no fling carries the list past the alignment point.
+    """
+    for _ in range(attempts):
+        nodes = dump_nodes()
+        bounds = find(nodes, label)
+        height = screen_height(nodes) if nodes else 1920
+        if bounds is None:
+            swipe_up(height)
+            continue
+        delta = bounds[1] - top
+        if abs(delta) <= 40:
+            return True
+        start = int(height * 0.65)
+        end = max(240, min(height - 240, start - delta))
+        adb("shell", "input", "swipe", "500", str(start),
+            "500", str(end), "800")
+        time.sleep(1)
+    nodes = dump_nodes()
+    bounds = find(nodes, label)
+    return bounds is not None and abs(bounds[1] - top) <= 120
+
+
 def tap_label(label, attempts=14):
     for _ in range(attempts):
         nodes = dump_nodes()
@@ -434,6 +462,17 @@ def main():
     wait_for("More")
     record_screen("more")
     screenshot("more-light")
+    # Tile-grid proof: every group aligned to the viewport top so
+    # no row is sliced by the scroll edge in the frame.
+    for group, shot in (("Create and read", "more-tiles-create-read"),
+                        ("Study", "more-tiles-study"),
+                        ("Library tools", "more-tiles-tools"),
+                        ("Account and settings", "more-tiles-account")):
+        if scroll_aligned(group):
+            screenshot(shot)
+        else:
+            fail(f"tile group '{group}' not alignable for screenshot")
+    go_more()
 
     # Notebooks: library + create dialog (cancel).
     if tap_containing("Notebooks"):
@@ -464,6 +503,10 @@ def main():
     if tap_label("Dark"):
         time.sleep(2)
         screenshot("more-dark")
+        go_more()
+        if scroll_aligned("Create and read"):
+            screenshot("more-tiles-dark")
+        go_more()
         tap_label("Home", attempts=3)
         time.sleep(1)
         screenshot("home-dark")
@@ -502,6 +545,9 @@ def main():
         adb("shell", "input", "tap", str(cx), str(cy))
         time.sleep(2)
         screenshot("more-potato")
+        go_more()
+        if scroll_aligned("Create and read"):
+            screenshot("more-tiles-potato")
         tap_label("Home", attempts=3)
         time.sleep(1)
         screenshot("home-potato")
@@ -531,8 +577,11 @@ def main():
         time.sleep(2)
         record_screen("more-filipino")
         screenshot("more-filipino")
-        swipe_down(screen_height(dump_nodes()))
+        for _ in range(4):
+            swipe_down(screen_height(dump_nodes()))
         screenshot("more-filipino-top")
+        if scroll_aligned("Gumawa at magbasa"):
+            screenshot("more-tiles-filipino")
         if not tap_label("English", attempts=8):
             fail("could not switch language back to English")
         time.sleep(2)
@@ -547,7 +596,11 @@ def main():
         screenshot("home-200pct")
         tap_label("More", attempts=4)
         time.sleep(1)
+        for _ in range(4):
+            swipe_down(screen_height(dump_nodes()))
         screenshot("more-200pct")
+        if scroll_aligned("Create and read"):
+            screenshot("more-tiles-200pct")
         tap_label("Library", attempts=4)
         time.sleep(1)
         screenshot("library-200pct")

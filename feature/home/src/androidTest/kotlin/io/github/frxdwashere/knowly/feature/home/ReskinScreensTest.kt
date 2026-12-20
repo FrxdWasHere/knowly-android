@@ -292,6 +292,15 @@ class ReskinScreensTest {
                 }
             }
         }
+        // Quick Access tiles at 200% dark/Potato: one wide tile per
+        // row, full title + subtitle in the merged description and
+        // actually displayed (no line-cap truncation, dab15c9).
+        rule.onNodeWithContentDescription(
+            "Print studio. Preview, print, PDF, DOCX",
+        ).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithContentDescription(
+            "Import / export. Decks and backups as files",
+        ).performScrollTo().assertIsDisplayed()
         // Large text swaps the segmented theme picker for option rows.
         rule.scrollToText("Dark").assertIsDisplayed()
     }

@@ -1,12 +1,19 @@
 package io.github.frxdwashere.knowly.feature.home
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -23,12 +30,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyInfoRow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyLogo
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyOptionRow
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
@@ -98,16 +107,47 @@ fun MoreScreen(
         }.map { it.first }
         if (kept.isEmpty()) null else group.copy(tiles = kept)
     }
-    // Index of the theme/settings card for the Settings tile scroll.
-    val settingsIndex = (if (isDemo) 1 else 0) + 1 +
-        visibleGroups.sumOf { 1 + (it.tiles.size + 2) / 3 } +
-        if (visibleGroups.isEmpty()) 1 else 0
-    ScreenScaffold(
-        title = stringResource(R.string.more_title),
-        eyebrow = stringResource(R.string.w5_more_eyebrow),
-        description = stringResource(R.string.w5_more_description),
-    ) {
-        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+    val fontScale = LocalDensity.current.fontScale
+    // The page header scrolls with the content (first LazyColumn
+    // item) instead of sitting fixed above the list: with a fixed
+    // header the first tile row was hard-clipped at the list's top
+    // edge under the description (dab15c9 04-more.png). One scroll
+    // surface, content padding at both ends, no sliced row at rest.
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val gutter = KnowlySpacing.gutterForWidth(maxWidth)
+        val columns = quickAccessColumns(
+            widthDp = maxWidth.value.toInt(),
+            fontScale = fontScale,
+        )
+        // Index of the theme card for the Settings tile scroll:
+        // header + demo? + search + groups/empty + study-plan.
+        val settingsIndex = 1 + (if (isDemo) 1 else 0) + 1 +
+            visibleGroups.sumOf {
+                1 + (it.tiles.size + columns - 1) / columns
+            } +
+            (if (visibleGroups.isEmpty()) 1 else 0) + 1
+        LazyColumn(
+            state = listState,
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+            contentPadding = PaddingValues(
+                top = KnowlySpacing.Md,
+                bottom = KnowlySpacing.Xl,
+            ),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .widthIn(max = 840.dp)
+                .fillMaxSize()
+                .padding(horizontal = gutter),
+        ) {
+            item(key = "more-header", contentType = "header") {
+                KnowlyPageHeader(
+                    title = stringResource(R.string.more_title),
+                    eyebrow = stringResource(R.string.w5_more_eyebrow),
+                    description = stringResource(
+                        R.string.w5_more_description,
+                    ),
+                )
+            }
             if (isDemo) {
                 item { DemoBanner() }
             }
@@ -134,13 +174,18 @@ fun MoreScreen(
                     KnowlySectionHeader(stringResource(group.titleRes))
                 }
                 items(
-                    group.tiles.chunked(3),
+                    group.tiles.chunked(columns),
                     key = { row -> row.joinToString(":") { it.titleRes.toString() } },
                     contentType = { "quick-row" },
                 ) { row ->
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
-                        modifier = Modifier.fillMaxWidth(),
+                        // Equal-height tiles per row: a tile whose
+                        // text wraps taller stretches its row-mates
+                        // instead of leaving ragged bottoms.
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max),
                     ) {
                         row.forEachIndexed { index, tile ->
                             QuickAccessTile(
@@ -155,10 +200,11 @@ fun MoreScreen(
                                         else -> onOpenFeature(tile.route)
                                     }
                                 },
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                wide = columns == 1,
                             )
                         }
-                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
@@ -184,7 +230,7 @@ fun MoreScreen(
                     // Segmented at normal text sizes; at large text
                     // (200% gate) the same choices become full-width
                     // option rows so labels never squeeze or clip.
-                    if (LocalDensity.current.fontScale > 1.3f) {
+                    if (fontScale > 1.3f) {
                         Column(
                             modifier = Modifier.selectableGroup(),
                             verticalArrangement = Arrangement.spacedBy(

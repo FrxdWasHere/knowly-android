@@ -46,6 +46,11 @@
     <string name="qa_leeches_sub">Card na laging nalilimutan</string>
     <string name="qa_settings">Mga setting</string>
     <string name="qa_settings_sub">Tema, wika, Potato</string>
+    <string name="qa_notebooks_sub">Ink, media, pahina ng PDF</string>
+    <string name="qa_print_sub">Preview, print, PDF, DOCX</string>
+    <string name="qa_import_export_sub">Deck at backup bilang file</string>
+    <string name="qa_account_sub">Local-first; naka-gate ang cloud</string>
+    <string name="qa_social_sub">Mga kaibigan at study room</string>
     <string name="qa_due_badge">%1$d due</string>
     <string name="qa_demo_badge">Demo</string>
     <string name="qa_no_matches">Walang tile na tumutugma sa hanap.</string>

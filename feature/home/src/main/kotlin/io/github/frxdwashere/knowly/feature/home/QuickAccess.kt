@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -33,7 +35,6 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcon
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyRadius
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
-import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 
 /**
@@ -70,7 +71,7 @@ fun quickAccessGroups(dueCount: Int, isDemo: Boolean): List<QuickGroup> {
                 QuickTile(R.string.qa_courses, R.string.qa_courses_sub, KnowlyIcons.GraduationCap, FeatureRoute.READER),
                 QuickTile(R.string.qa_modules, R.string.qa_modules_sub, KnowlyIcons.BookOpen, FeatureRoute.READER),
                 QuickTile(R.string.qa_cheat_sheets, R.string.qa_cheat_sheets_sub, KnowlyIcons.ListChecks, FeatureRoute.READER),
-                QuickTile(R.string.w2_notebooks, R.string.w2_notebooks_body, KnowlyIcons.Pencil, FeatureRoute.NOTEBOOKS),
+                QuickTile(R.string.w2_notebooks, R.string.qa_notebooks_sub, KnowlyIcons.Pencil, FeatureRoute.NOTEBOOKS),
             ),
         ),
         QuickGroup(
@@ -94,28 +95,51 @@ fun quickAccessGroups(dueCount: Int, isDemo: Boolean): List<QuickGroup> {
                 QuickTile(R.string.qa_card_browser, R.string.qa_card_browser_sub, KnowlyIcons.Layers, "study:CARD_BROWSER"),
                 QuickTile(R.string.qa_weak_spots, R.string.qa_weak_spots_sub, KnowlyIcons.Brain, "study:WEAK_SPOTS"),
                 QuickTile(R.string.qa_leeches, R.string.qa_leeches_sub, KnowlyIcons.RotateCcw, "study:LEECHES"),
-                QuickTile(R.string.w2_print, R.string.w2_print_body, KnowlyIcons.FileUp, FeatureRoute.PRINT),
+                QuickTile(R.string.w2_print, R.string.qa_print_sub, KnowlyIcons.FileUp, FeatureRoute.PRINT),
             ),
         ),
         QuickGroup(
             R.string.qa_group_account,
             listOf(
-                QuickTile(R.string.w3l_import_export, R.string.w3l_more_import_export_body, KnowlyIcons.Upload, "import-export", demoBadge),
-                QuickTile(R.string.w2_account, R.string.w2_account_body, KnowlyIcons.User, FeatureRoute.ACCOUNT),
-                QuickTile(R.string.w2_social, R.string.w2_social_body, KnowlyIcons.Heart, FeatureRoute.SOCIAL),
+                QuickTile(R.string.w3l_import_export, R.string.qa_import_export_sub, KnowlyIcons.Upload, "import-export", demoBadge),
+                QuickTile(R.string.w2_account, R.string.qa_account_sub, KnowlyIcons.User, FeatureRoute.ACCOUNT),
+                QuickTile(R.string.w2_social, R.string.qa_social_sub, KnowlyIcons.Heart, FeatureRoute.SOCIAL),
                 QuickTile(R.string.qa_settings, R.string.qa_settings_sub, KnowlyIcons.Settings, "settings"),
             ),
         ),
     )
 }
 
-/** One pastel tile; whole tile is the 48dp+ target. */
+/**
+ * Column count for the tile grid. Three across only when each tile
+ * stays wide enough for its title/subtitle at the current font
+ * scale; large text (the 200% gate) drops to one wide tile per row
+ * instead of squeezing three narrow columns until text truncates.
+ */
+internal fun quickAccessColumns(widthDp: Int, fontScale: Float): Int = when {
+    fontScale >= 1.6f -> 1
+    fontScale >= 1.25f -> 2
+    widthDp < 360 -> 2
+    widthDp >= 720 -> 4
+    else -> 3
+}
+
+/**
+ * One pastel tile; whole tile is the 48dp+ target. Title and
+ * subtitle are never line-capped: the tile grows (rows equalise
+ * height in MoreScreen) so no description is truncated in English,
+ * Filipino, or at 200% text. [wide] is the single-column large-text
+ * layout: icon disc left, text column, chevron right. The badge
+ * sits under the subtitle, never squeezed beside the icon disc
+ * where it used to overlap the chevron in a narrow tile.
+ */
 @Composable
 fun QuickAccessTile(
     tile: QuickTile,
     tintIndex: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    wide: Boolean = false,
 ) {
     val palette = LocalKnowlyPalette.current
     val title = stringResource(tile.titleRes)
@@ -132,67 +156,88 @@ fun QuickAccessTile(
     val disc: Color = palette.blockColors[
         Math.floorMod(tintIndex, palette.blockColors.size)
     ]
-    Column(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .background(
-                containers[Math.floorMod(tintIndex, containers.size)],
-                RoundedCornerShape(KnowlyRadius.Card),
+    val shape = RoundedCornerShape(KnowlyRadius.Card)
+    val tileModifier = modifier
+        .heightIn(min = 48.dp)
+        .clip(shape)
+        .background(
+            containers[Math.floorMod(tintIndex, containers.size)],
+            shape,
+        )
+        .border(KnowlyBorder.Hairline, palette.border, shape)
+        .clickable(onClick = onClick)
+        .padding(KnowlySpacing.Sm)
+        .semantics(mergeDescendants = true) {
+            role = Role.Button
+            contentDescription = "$title. $subtitle" +
+                (tile.badge?.let { ". $it" } ?: "")
+        }
+    val iconDisc: @Composable () -> Unit = {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .background(disc, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            KnowlyIcon(icon = tile.icon, tint = palette.ink)
+        }
+    }
+    val texts: @Composable () -> Unit = {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = palette.foreground,
+        )
+        Spacer(Modifier.height(KnowlySpacing.Xxs))
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.mutedForeground,
+        )
+        if (tile.badge != null) {
+            Spacer(Modifier.height(KnowlySpacing.Xs))
+            Text(
+                text = tile.badge,
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.onPrimary,
+                modifier = Modifier
+                    .background(palette.primary, RoundedCornerShape(50))
+                    .padding(
+                        horizontal = KnowlySpacing.Xs,
+                        vertical = 2.dp,
+                    ),
             )
-            .border(
-                KnowlyBorder.Hairline,
-                palette.border,
-                RoundedCornerShape(KnowlyRadius.Card),
-            )
-            .clickable(onClick = onClick)
-            .padding(KnowlySpacing.Sm)
-            .semantics(mergeDescendants = true) {
-                role = Role.Button
-                contentDescription = "$title. $subtitle" +
-                    (tile.badge?.let { ". $it" } ?: "")
-            },
-    ) {
+        }
+    }
+    if (wide) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = tileModifier,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .background(disc, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                KnowlyIcon(icon = tile.icon, tint = palette.ink)
-            }
-            Spacer(Modifier.weight(1f))
-            if (tile.badge != null) {
-                Text(
-                    text = tile.badge,
-                    style = KnowlyTextStyles.Meta,
-                    color = palette.onPrimary,
-                    modifier = Modifier
-                        .background(palette.primary, RoundedCornerShape(50))
-                        .padding(horizontal = KnowlySpacing.Xs, vertical = 2.dp),
-                )
-                Spacer(Modifier.width(KnowlySpacing.Xxs))
-            }
+            iconDisc()
+            Spacer(Modifier.width(KnowlySpacing.Sm))
+            Column(modifier = Modifier.weight(1f)) { texts() }
+            Spacer(Modifier.width(KnowlySpacing.Xs))
             KnowlyIcon(
                 icon = KnowlyIcons.ChevronRight,
                 tint = palette.mutedForeground,
             )
         }
-        Spacer(Modifier.height(KnowlySpacing.Xs))
-        Text(
-            text = title,
-            style = KnowlyTextStyles.CardTitle,
-            color = palette.foreground,
-            maxLines = 2,
-        )
-        Text(
-            text = subtitle,
-            style = KnowlyTextStyles.Description,
-            color = palette.mutedForeground,
-            maxLines = 2,
-        )
+    } else {
+        Column(modifier = tileModifier) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                iconDisc()
+                Spacer(Modifier.weight(1f))
+                KnowlyIcon(
+                    icon = KnowlyIcons.ChevronRight,
+                    tint = palette.mutedForeground,
+                )
+            }
+            Spacer(Modifier.height(KnowlySpacing.Xs))
+            texts()
+        }
     }
 }
