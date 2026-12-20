@@ -187,7 +187,10 @@ def main():
         print(f"study smoke: destination '{entry}' composed")
         back(backs)
 
-    back(1)  # study session -> Home
+    back(1)  # study session -> leave confirmation -> Home
+    if wait_for("Leave session", attempts=4) is not None:
+        if not tap_label("Leave session"):
+            fail("'Leave session' not tappable", dump_nodes())
     visit("Courses & modules", "Read")
     visit("Create & Forge", "Create")
     if not tap_label("Study systems"):
