@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- More Quick Access grid tiles. -->
+<resources>
+    <string name="qa_title">Quick access</string>
+    <string name="qa_search_label">Search quick access</string>
+    <string name="qa_search_placeholder">Exam, notebooks, tags…</string>
+    <string name="qa_group_create_read">Create and read</string>
+    <string name="qa_group_study">Study</string>
+    <string name="qa_group_tools">Library tools</string>
+    <string name="qa_group_account">Account and settings</string>
+    <string name="qa_create">Create</string>
+    <string name="qa_create_sub">Decks, modules, courses</string>
+    <string name="qa_forge">Prompt Forge</string>
+    <string name="qa_forge_sub">Build an LLM prompt</string>
+    <string name="qa_courses">Courses</string>
+    <string name="qa_courses_sub">Guided lesson sets</string>
+    <string name="qa_modules">Modules</string>
+    <string name="qa_modules_sub">Standalone lessons</string>
+    <string name="qa_cheat_sheets">Cheat sheets</string>
+    <string name="qa_cheat_sheets_sub">Quick review points</string>
+    <string name="qa_exam">Exam sitting</string>
+    <string name="qa_exam_sub">Timed paper, submit once</string>
+    <string name="qa_cram">Cram</string>
+    <string name="qa_cram_sub">Misses come back</string>
+    <string name="qa_arena">Arena</string>
+    <string name="qa_arena_sub">Combo challenge</string>
+    <string name="qa_focus">Focus</string>
+    <string name="qa_focus_sub">Timed focus blocks</string>
+    <string name="qa_stats">Stats</string>
+    <string name="qa_stats_sub">Accuracy and history</string>
+    <string name="qa_achievements">Achievements</string>
+    <string name="qa_achievements_sub">Badges you earned</string>
+    <string name="qa_goals">Goals</string>
+    <string name="qa_goals_sub">Daily goal in Create</string>
+    <string name="qa_journal">Journal</string>
+    <string name="qa_journal_sub">Reflections in Create</string>
+    <string name="qa_tags">Tag explorer</string>
+    <string name="qa_tags_sub">Browse by tag</string>
+    <string name="qa_question_bank">Question bank</string>
+    <string name="qa_question_bank_sub">Every question, searchable</string>
+    <string name="qa_card_browser">Card browser</string>
+    <string name="qa_card_browser_sub">Filter and flag cards</string>
+    <string name="qa_weak_spots">Weak spots</string>
+    <string name="qa_weak_spots_sub">Concepts to repair</string>
+    <string name="qa_leeches">Leeches</string>
+    <string name="qa_leeches_sub">Cards that keep lapsing</string>
+    <string name="qa_settings">Settings</string>
+    <string name="qa_settings_sub">Theme, language, Potato</string>
+    <string name="qa_due_badge">%1$d due</string>
+    <string name="qa_demo_badge">Demo</string>
+    <string name="qa_no_matches">No tiles match that search.</string>
+</resources>

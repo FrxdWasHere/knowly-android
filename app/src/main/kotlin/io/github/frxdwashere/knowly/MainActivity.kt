@@ -517,6 +517,10 @@ private fun KnowlyShellContent(
         if (backStack.size > 1) backStack.removeLastOrNull()
     }
     fun openFeature(route: String) {
+        if (route.startsWith("study:")) {
+            push(StudySystemsKey(route.removePrefix("study:")))
+            return
+        }
         push(
             when (route) {
                 FeatureRoute.CREATE -> CreateKey
@@ -759,6 +763,7 @@ private fun KnowlyShellContent(
                                     onReenterDemo = { switchProfile(AppProfile.DEMO) },
                                     onImportExport = { push(ImportExportKey) },
                                     onOpenFeature = ::openFeature,
+                                    dueCount = loadedLibrary.dueCount,
                                 )
                             }
                             entry<ImportExportKey> {

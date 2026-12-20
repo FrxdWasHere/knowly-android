@@ -436,7 +436,7 @@ def main():
     screenshot("more-light")
 
     # Notebooks: library + create dialog (cancel).
-    if tap_label("Notebooks"):
+    if tap_containing("Notebooks"):
         wait_for("Notebooks")
         record_screen("notebooks")
         screenshot("notebooks-light")
@@ -451,13 +451,13 @@ def main():
         fail("notebooks entry not tappable")
 
     # Print studio (paper must stay light in dark variant below).
-    visit("Print studio", "Print studio", "print-light")
+    visit("Print studio", "Print studio", "print-light", containing=True)
     go_more()
-    visit("Import / export", "Import", "import-export-demo-gate")
+    visit("Import / export", "Import", "import-export-demo-gate", containing=True)
     go_more()
-    visit("Account & sync", "Account", "account-gated-light")
+    visit("Account & sync", "Account", "account-gated-light", containing=True)
     go_more()
-    visit("Social", "Friends & study together", "social-gated-light")
+    visit("Social", "Friends & study together", "social-gated-light", containing=True)
     go_more()
 
     # --- Dark variant ---
@@ -473,11 +473,11 @@ def main():
         tap_label("More", attempts=3)
         time.sleep(1)
         # Paper-light proof inside Print studio under dark theme.
-        if tap_label("Print studio"):
+        if tap_containing("Print studio"):
             wait_for("Print studio")
             screenshot("print-dark-paper-light")
             go_more()
-        if tap_label("Social"):
+        if tap_containing("Social"):
             wait_for("Friends & study together")
             screenshot("social-gated-dark")
             go_more()

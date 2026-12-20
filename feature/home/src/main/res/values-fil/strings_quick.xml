@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- More Quick Access grid tiles, Filipino (draft, native review pending). -->
+<resources>
+    <string name="qa_title">Mabilisang access</string>
+    <string name="qa_search_label">Hanapin sa mabilisang access</string>
+    <string name="qa_search_placeholder">Exam, notebook, tag…</string>
+    <string name="qa_group_create_read">Gumawa at magbasa</string>
+    <string name="qa_group_study">Pag-aaral</string>
+    <string name="qa_group_tools">Mga tool sa aklatan</string>
+    <string name="qa_group_account">Account at mga setting</string>
+    <string name="qa_create">Gumawa</string>
+    <string name="qa_create_sub">Deck, module, kurso</string>
+    <string name="qa_forge">Prompt Forge</string>
+    <string name="qa_forge_sub">Gumawa ng LLM prompt</string>
+    <string name="qa_courses">Mga kurso</string>
+    <string name="qa_courses_sub">Ginabayang hanay ng aralin</string>
+    <string name="qa_modules">Mga module</string>
+    <string name="qa_modules_sub">Hiwalay na mga aralin</string>
+    <string name="qa_cheat_sheets">Mga cheat sheet</string>
+    <string name="qa_cheat_sheets_sub">Mabilisang review points</string>
+    <string name="qa_exam">Exam sitting</string>
+    <string name="qa_exam_sub">May oras, isang submit</string>
+    <string name="qa_cram">Cram</string>
+    <string name="qa_cram_sub">Bumabalik ang mga mali</string>
+    <string name="qa_arena">Arena</string>
+    <string name="qa_arena_sub">Combo challenge</string>
+    <string name="qa_focus">Focus</string>
+    <string name="qa_focus_sub">May oras na focus blocks</string>
+    <string name="qa_stats">Stats</string>
+    <string name="qa_stats_sub">Katumpakan at kasaysayan</string>
+    <string name="qa_achievements">Mga achievement</string>
+    <string name="qa_achievements_sub">Mga badge na nakuha mo</string>
+    <string name="qa_goals">Mga goal</string>
+    <string name="qa_goals_sub">Arawang goal sa Create</string>
+    <string name="qa_journal">Journal</string>
+    <string name="qa_journal_sub">Mga repleksyon sa Create</string>
+    <string name="qa_tags">Tag explorer</string>
+    <string name="qa_tags_sub">Mag-browse ayon sa tag</string>
+    <string name="qa_question_bank">Question bank</string>
+    <string name="qa_question_bank_sub">Lahat ng tanong, nahahanap</string>
+    <string name="qa_card_browser">Card browser</string>
+    <string name="qa_card_browser_sub">I-filter at i-flag ang card</string>
+    <string name="qa_weak_spots">Weak spots</string>
+    <string name="qa_weak_spots_sub">Mga konseptong aayusin</string>
+    <string name="qa_leeches">Leeches</string>
+    <string name="qa_leeches_sub">Card na laging nalilimutan</string>
+    <string name="qa_settings">Mga setting</string>
+    <string name="qa_settings_sub">Tema, wika, Potato</string>
+    <string name="qa_due_badge">%1$d due</string>
+    <string name="qa_demo_badge">Demo</string>
+    <string name="qa_no_matches">Walang tile na tumutugma sa hanap.</string>
+</resources>

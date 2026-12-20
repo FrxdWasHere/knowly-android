@@ -8,6 +8,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,6 +32,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyOptionRow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySearchField
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySegmented
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySheet
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
@@ -70,24 +75,91 @@ fun MoreScreen(
     onReenterDemo: () -> Unit,
     onImportExport: () -> Unit,
     onOpenFeature: (String) -> Unit = {},
+    dueCount: Int = 0,
 ) {
     val themeChoice = themeChoiceForWire(settings.theme)
     val palette = LocalKnowlyPalette.current
     var showAbout by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val groups = quickAccessGroups(dueCount = dueCount, isDemo = isDemo)
+    // Resolve tile text for search filtering (title + subtitle).
+    val resolved = groups.map { group ->
+        group to group.tiles.map { tile ->
+            tile to (stringResource(tile.titleRes) + " " +
+                stringResource(tile.subtitleRes)).lowercase()
+        }
+    }
+    val visibleGroups = resolved.mapNotNull { (group, tiles) ->
+        val kept = tiles.filter { (_, text) ->
+            query.isBlank() || query.lowercase() in text
+        }.map { it.first }
+        if (kept.isEmpty()) null else group.copy(tiles = kept)
+    }
+    // Index of the theme/settings card for the Settings tile scroll.
+    val settingsIndex = (if (isDemo) 1 else 0) + 1 +
+        visibleGroups.sumOf { 1 + (it.tiles.size + 2) / 3 } +
+        if (visibleGroups.isEmpty()) 1 else 0
     ScreenScaffold(
         title = stringResource(R.string.more_title),
         eyebrow = stringResource(R.string.w5_more_eyebrow),
         description = stringResource(R.string.w5_more_description),
     ) {
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
+        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
             if (isDemo) {
                 item { DemoBanner() }
             }
-            item {
-                FeatureEntriesCard(
-                    routes = FeatureRoute.ALL,
-                    onOpenFeature = onOpenFeature,
-                )
+            item(key = "quick-search", contentType = "search") {
+                Column {
+                    KnowlySectionHeader(stringResource(R.string.qa_title))
+                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                    KnowlySearchField(
+                        value = query,
+                        onValueChange = { query = it },
+                        label = stringResource(R.string.qa_search_label),
+                        placeholder = stringResource(R.string.qa_search_placeholder),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+            if (visibleGroups.isEmpty()) {
+                item(key = "quick-empty", contentType = "empty") {
+                    BodyText(stringResource(R.string.qa_no_matches))
+                }
+            }
+            visibleGroups.forEach { group ->
+                item(key = "group:" + group.titleRes, contentType = "header") {
+                    KnowlySectionHeader(stringResource(group.titleRes))
+                }
+                items(
+                    group.tiles.chunked(3),
+                    key = { row -> row.joinToString(":") { it.titleRes.toString() } },
+                    contentType = { "quick-row" },
+                ) { row ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        row.forEachIndexed { index, tile ->
+                            QuickAccessTile(
+                                tile = tile,
+                                tintIndex = tile.titleRes + index,
+                                onClick = {
+                                    when (tile.route) {
+                                        "import-export" -> onImportExport()
+                                        "settings" -> scope.launch {
+                                            listState.animateScrollToItem(settingsIndex)
+                                        }
+                                        else -> onOpenFeature(tile.route)
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
             }
             item {
                 KnowlyCard {
