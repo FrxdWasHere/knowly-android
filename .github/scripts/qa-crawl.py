@@ -244,9 +244,13 @@ def leave_until(needle=None, tab_root=False, attempts=6, exact=False, also=None)
 
 def hide_keyboard():
     """Hide the soft keyboard if smoke's search left it open, so
-    crawl screenshots/navigation are not covered by it."""
+    crawl screenshots/navigation are not covered by it. The search
+    field keeps focus, so the keyboard re-shows on returning to
+    More; call this after every go_more()."""
     out = adb("shell", "dumpsys", "input_method").stdout
-    if "mInputShown=true" in out or "mShowRequested=true" in out:
+    nodes = dump_nodes()
+    keyboard_keys = find(nodes, "q") is not None and find(nodes, "p") is not None
+    if keyboard_keys or "mInputShown=true" in out or "mShowRequested=true" in out:
         adb("shell", "input", "keyevent", "4")
         time.sleep(1)
 
@@ -262,8 +266,10 @@ def go_library():
 def go_more():
     leave_until(tab_root=True)
     tap_label("More", attempts=3)
+    hide_keyboard()
     for _ in range(3):
         swipe_down(screen_height(dump_nodes()))
+    hide_keyboard()
     time.sleep(1)
 
 
