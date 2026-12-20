@@ -45,9 +45,19 @@ jobs:
             exit 1
           }
       - name: Unit tests
-        run: ./gradlew testDebugUnitTest test --stacktrace
+        run: |
+          set -o pipefail
+          ./gradlew testDebugUnitTest test --stacktrace 2>&1 | tee /tmp/unittests.log || {
+            grep -B2 -A8 -E "FAILED|What went wrong" /tmp/unittests.log | head -80 | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
       - name: Lint
-        run: ./gradlew lintDebug --stacktrace
+        run: |
+          set -o pipefail
+          ./gradlew lintDebug --stacktrace 2>&1 | tee /tmp/lint.log || {
+            grep -B2 -A8 -E "FAILED|Error:|What went wrong" /tmp/lint.log | head -80 | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
       # Release/R8 assemble is NOT in CI yet: produceReleaseComposeMapping
       # needs org.jetbrains.kotlin:compose-group-mapping:2.5.0, which is
       # absent from gradle/verification-metadata.xml, so a release build
