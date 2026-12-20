@@ -92,17 +92,22 @@ def swipe_up(height):
     _swipe_count[0] += 1
     start = 0.70 if _swipe_count[0] % 2 else 0.52
     adb("shell", "input", "swipe", "500", str(int(height * start)),
-        "500", str(int(height * 0.28)), "600")
+        "500", str(int(height * 0.42)), "600")
     time.sleep(1)
 
 
-def tap_label(label, attempts=12):
-    """Tap the node with this exact text/description, scrolling to it."""
+def tap_label(label, attempts=16):
+    """Tap the node with this exact text/description, scrolling to it.
+
+    Nudge by the exact excess when the node is composed but below
+    (or above) the fold: full-page swipes overshot tile rows on
+    More and landed at the list bottom (Print studio, b62d0e7).
+    """
     for _ in range(attempts):
         nodes = dump_nodes()
         bounds = find(nodes, label)
+        height = screen_height(nodes) if nodes else 1920
         if bounds is not None:
-            height = screen_height(nodes)
             cx = (bounds[0] + bounds[2]) // 2
             cy = (bounds[1] + bounds[3]) // 2
             # Fully on screen, not clipped by the bottom edge:
@@ -111,7 +116,20 @@ def tap_label(label, attempts=12):
                 adb("shell", "input", "tap", str(cx), str(cy))
                 time.sleep(2)
                 return True
-        swipe_up(screen_height(nodes) if nodes else 1920)
+            if bounds[3] > height - 40:
+                excess = bounds[3] - (height - 240)
+                start = int(height * 0.70)
+                adb("shell", "input", "swipe", "500", str(start),
+                    "500", str(max(240, start - excess)), "700")
+                time.sleep(1)
+                continue
+            if bounds[1] < 0:
+                start = int(height * 0.35)
+                adb("shell", "input", "swipe", "500", str(start),
+                    "500", str(start - bounds[1] + 80), "700")
+                time.sleep(1)
+                continue
+        swipe_up(height)
     return False
 
 
