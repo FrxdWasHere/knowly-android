@@ -13,7 +13,7 @@
     <string name="social_tab_leagues">Leagues</string>
     <string name="social_tab_activity">Aktibidad</string>
     <string name="social_friends_empty_title">Wala pang kaibigan</string>
-    <string name="social_friends_empty_body">Kapag nagbukas ang social, dito lalabas ang mga kaibigang idadagdag mo. Walang ibinabahagi hangga't hindi mo pinipili.</string>
+    <string name="social_friends_empty_body">Kapag nagbukas ang social, dito lalabas ang mga kaibigang idadagdag mo. Walang ibinabahagi hangga\'t hindi mo pinipili.</string>
     <string name="social_chat_empty_title">Walang usapan</string>
     <string name="social_chat_empty_body">Ang direct messages ay sa pagitan lang ng tinanggap na magkaibigan.</string>
     <string name="social_rooms_empty_title">Wala pang room</string>
@@ -21,7 +21,7 @@
     <string name="social_duels_empty_title">Wala pang duel</string>
     <string name="social_duels_empty_body">Casual at friendly ang duels. Binibilang ang scores sa bawat device, kaya practice lang ito, hindi patunay.</string>
     <string name="social_leagues_empty_title">Wala pang league</string>
-    <string name="social_leagues_empty_body">Private ang league standings hangga't hindi ka nag-o-opt in.</string>
+    <string name="social_leagues_empty_body">Private ang league standings hangga\'t hindi ka nag-o-opt in.</string>
     <string name="social_activity_empty_title">Walang maipapakita</string>
     <string name="social_activity_empty_body">Private ang aktibidad bilang default at ibinabahagi lang sa mga kaibigan kung i-on mo ito.</string>
     <string name="social_friend_pending_out">Naipadala ang request</string>
@@ -77,7 +77,7 @@
     <string name="account_sign_out_everywhere">Mag-sign out sa lahat</string>
     <string name="account_delete_entry">Burahin ang account</string>
     <string name="account_delete_title">Burahin ang account mo?</string>
-    <string name="account_delete_body">Permanenteng buburahin nito ang account, cloud library, profile, mga kaibigan, mensahe, rooms, duels at shares mo. Hindi ito maibabalik. Mananatili ang library mo sa device na ito hangga't hindi mo binubura ang app data.</string>
+    <string name="account_delete_body">Permanenteng buburahin nito ang account, cloud library, profile, mga kaibigan, mensahe, rooms, duels at shares mo. Hindi ito maibabalik. Mananatili ang library mo sa device na ito hangga\'t hindi mo binubura ang app data.</string>
     <string name="account_delete_export_reminder">Na-export ko na ang backup ng anumang gusto kong itago</string>
     <string name="account_delete_password_label">Kumpirmahin ang password mo</string>
     <string name="account_delete_phrase_label">I-type ang DELETE para kumpirmahin</string>
