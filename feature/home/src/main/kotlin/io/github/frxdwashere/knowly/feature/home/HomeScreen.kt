@@ -208,14 +208,6 @@ fun HomeScreen(
     ) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
             item {
-                FeatureEntriesCard(
-                    routes = listOf(
-                        FeatureRoute.READER, FeatureRoute.CREATE, FeatureRoute.STUDY,
-                    ),
-                    onOpenFeature = onOpenFeature,
-                )
-            }
-            item {
                 KnowlyCard {
                     KnowlySectionHeader(
                         stringResource(
@@ -347,6 +339,14 @@ fun HomeScreen(
                 items(continueDecks(state.decks), key = { it.id.value }) { deck ->
                     DeckSummaryRow(deck = deck, onClick = { onOpenDeck(deck.id.value) })
                 }
+            }
+            item {
+                FeatureEntriesCard(
+                    routes = listOf(
+                        FeatureRoute.READER, FeatureRoute.CREATE, FeatureRoute.STUDY,
+                    ),
+                    onOpenFeature = onOpenFeature,
+                )
             }
             item {
                 val level = levelFromXp(state.progress.xp)
