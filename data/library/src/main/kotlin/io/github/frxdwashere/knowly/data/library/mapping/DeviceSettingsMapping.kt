@@ -11,7 +11,7 @@ import io.github.frxdwashere.knowly.data.library.DeviceSettings
  */
 
 val validThemes: Set<String> = setOf("system", "light", "dark")
-val validLanguageTags: Set<String> = setOf("en", "fil")
+val validLanguageTags: Set<String> = setOf("system", "en", "fil")
 
 /**
  * Pure validation/defaulting for stored values, unit-tested without
@@ -25,7 +25,7 @@ fun deviceSettingsFrom(
     activeProfile: String?,
 ): DeviceSettings = DeviceSettings(
     theme = theme?.takeIf { it in validThemes } ?: "system",
-    languageTag = languageTag?.takeIf { it in validLanguageTags } ?: "en",
+    languageTag = languageTag?.takeIf { it in validLanguageTags } ?: "system",
     potatoMode = potatoMode ?: false,
     activeProfile = activeProfile
         ?.let { runCatching { AppProfile.valueOf(it) }.getOrNull() }

@@ -162,6 +162,74 @@ object GenerationLogic {
     }
 
     /**
+     * Full state-transition + retention plan for a pointer swap (H2):
+     * which generations change state (old active -> PREVIOUS, older
+     * PREVIOUS -> RETIRED) and which are pruned afterwards. The Room
+     * applier executes this plan inside the swap transaction on every
+     * apply/restore, so pruning always has a real caller and retention
+     * stays bounded at active + previous + pinned (+ in-flight
+     * candidates). FAILED generations stay FAILED until pruned;
+     * pinned generations are never pruned.
+     */
+    data class SwapPlan(
+        val pointer: GenerationPointer,
+        /** generationId -> new state, only for rows that change. */
+        val stateChanges: Map<String, GenerationState>,
+        val pruneGenerationIds: List<String>,
+    )
+
+    fun planSwap(
+        generations: List<GenerationInfo>,
+        currentPointer: GenerationPointer?,
+        profileId: String,
+        candidateGenerationId: String,
+        keepPrevious: Int = 1,
+        maxGenerations: Int = 4,
+    ): SwapPlan {
+        val pointer = swapPointer(currentPointer, profileId, candidateGenerationId)
+        val stateChanges = LinkedHashMap<String, GenerationState>()
+        val afterStates = generations.map { generation ->
+            val newState = when {
+                generation.generationId == candidateGenerationId ->
+                    GenerationState.ACTIVE
+                generation.state == GenerationState.FAILED ||
+                    generation.state == GenerationState.CANDIDATE ->
+                    generation.state
+                else -> stateAfterSwap(generation, pointer)
+            }
+            if (newState != generation.state) {
+                stateChanges[generation.generationId] = newState
+            }
+            generation.copy(state = newState)
+        }
+        // The candidate may not be in [generations] yet (freshly built);
+        // retention counts it either way.
+        val counted = if (afterStates.any { it.generationId == candidateGenerationId }) {
+            afterStates
+        } else {
+            afterStates + GenerationInfo(
+                generationId = candidateGenerationId,
+                profileId = profileId,
+                state = GenerationState.ACTIVE,
+                source = GenerationSource.BACKUP_RESTORE,
+                createdAtMs = Long.MAX_VALUE,
+                deckCount = 0,
+                questionCount = 0,
+            )
+        }
+        return SwapPlan(
+            pointer = pointer,
+            stateChanges = stateChanges,
+            pruneGenerationIds = selectGenerationsToPrune(
+                generations = counted,
+                pointer = pointer,
+                keepPrevious = keepPrevious,
+                maxGenerations = maxGenerations,
+            ),
+        )
+    }
+
+    /**
      * Demo isolation guard: demo content may only be read/written/exported
      * (labelled) inside the demo profile, and real content never inside it.
      * The structural half (no network client exists to construct) lives in

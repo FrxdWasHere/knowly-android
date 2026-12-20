@@ -4,9 +4,15 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
- * Knowly local database, schema version 1.
+ * Knowly local database, schema version 2.
+ *
+ * v2 (Wave 4 slice A): `generations.pinned` (manual restore points are
+ * never pruned), `profile_pointers.library_version` (stale-preview
+ * binding), `srs_cards.payload_json` (unknown SRS fields preserved).
  *
  * exportSchema is false for this staging slice to avoid a schema-directory
  * requirement; the coordinator flips it on (with the schema dir checked in)
@@ -30,7 +36,7 @@ import androidx.room.RoomDatabase
         SearchDocumentEntity::class,
         SearchFtsEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class KnowlyDatabase : RoomDatabase() {
@@ -52,8 +58,23 @@ abstract class KnowlyDatabase : RoomDatabase() {
 object KnowlyDatabaseFactory {
     const val DATABASE_NAME: String = "knowly.db"
 
+    /** v1 -> v2: additive columns only; no data is rewritten. */
+    val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE generations ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",
+            )
+            db.execSQL(
+                "ALTER TABLE profile_pointers ADD COLUMN library_version " +
+                    "INTEGER NOT NULL DEFAULT 0",
+            )
+            db.execSQL("ALTER TABLE srs_cards ADD COLUMN payload_json TEXT")
+        }
+    }
+
     fun create(context: Context, name: String = DATABASE_NAME): KnowlyDatabase =
         Room.databaseBuilder(context.applicationContext, KnowlyDatabase::class.java, name)
+            .addMigrations(MIGRATION_1_2)
             .build()
 
     /** In-memory variant for instrumentation tests; never used in production. */
@@ -61,5 +82,5 @@ object KnowlyDatabaseFactory {
         Room.inMemoryDatabaseBuilder(
             context.applicationContext,
             KnowlyDatabase::class.java,
-        ).build()
+        ).addMigrations(MIGRATION_1_2).build()
 }

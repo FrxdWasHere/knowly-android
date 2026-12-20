@@ -8,6 +8,7 @@ import io.github.frxdwashere.knowly.core.model.Progress
 import io.github.frxdwashere.knowly.data.library.generation.GenerationSource
 import io.github.frxdwashere.knowly.data.library.generation.ProfileKind
 import io.github.frxdwashere.knowly.data.library.generation.ProfileIds
+import io.github.frxdwashere.knowly.data.library.importing.StagedAnswerHistory
 import io.github.frxdwashere.knowly.data.library.importing.StagedDeck
 import io.github.frxdwashere.knowly.data.library.importing.StagedImport
 import io.github.frxdwashere.knowly.data.library.importing.StagedOpaqueBlob
@@ -15,6 +16,9 @@ import io.github.frxdwashere.knowly.data.library.importing.StagedProgress
 import io.github.frxdwashere.knowly.data.library.importing.StagedQuestion
 import io.github.frxdwashere.knowly.data.library.importing.StagedSessionSummary
 import io.github.frxdwashere.knowly.data.library.importing.StagedSrsCard
+import io.github.frxdwashere.knowly.data.library.importing.dedupeIds
+import io.github.frxdwashere.knowly.data.library.importing.resolveChildIds
+import java.security.MessageDigest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -23,15 +27,17 @@ import kotlinx.serialization.json.JsonPrimitive
 /**
  * Pure contracts-DTO -> staged-import mapping (Wave 3 slice A).
  *
- * Identity policy (strict deck JSON carries no deck id):
- * - a strict deck import gets a deterministic id from its title slug
- *   (`deck-<slug>`), so re-importing the same titled deck replaces the
- *   same-id deck in the active generation (preview lists it as a
- *   duplicate first). The generic question-pack title "Imported Deck"
- *   also mixes in a short content hash so unrelated packs do not
- *   replace each other, while an exact re-import still replaces.
+ * Identity policy (strict deck JSON carries no deck id) — Wave 4 C1:
+ * - a strict deck import gets `deck-<slug>-<content-hash>`: the slug is
+ *   only a readable prefix, identity is the SHA-256 of the canonical
+ *   deck content. Re-importing identical content replaces the same-id
+ *   deck (study state preserved); a same-title deck with different
+ *   content gets a different id and is kept alongside, never silently
+ *   replacing the existing deck. Titles differing only in punctuation
+ *   or after the slug truncation point cannot collide.
  * - question ids are the authored ids when present, else
- *   `<deckId>-q<index+1>` in authored order.
+ *   `<deckId>-q<index+1>` in authored order; duplicates and generated
+ *   collisions are suffixed deterministically (see resolveChildIds).
  * - backup deck/question ids are preserved verbatim; a missing deck id
  *   gets `deck-restored-<index+1>` (suffixed until unique), a missing
  *   question id gets the same `<deckId>-q<index+1>` scheme.
@@ -70,17 +76,79 @@ fun contentHash(text: String): String {
     return (hash.toLong() and 0xffffffffL).toString(16).padStart(8, '0')
 }
 
-fun strictDeckId(dto: DeckDto): String {
-    val base = "deck-" + deckSlug(dto.title)
-    return if (dto.title == "Imported Deck") {
-        val fingerprint = dto.questions.joinToString("\n") {
-            "${it.type.wireName}|${it.question}|${it.answer}"
+/** Canonical content fingerprint for strict-deck identity (C1). Every
+ *  authored field participates, length-prefixed so field boundaries
+ *  cannot be smuggled across values. */
+fun strictDeckFingerprint(dto: DeckDto): String {
+    val out = StringBuilder()
+    fun field(value: String?) {
+        if (value == null) {
+            out.append("-1:")
+        } else {
+            out.append(value.length).append(':').append(value)
         }
-        "$base-${contentHash(fingerprint)}"
-    } else {
-        base
+        out.append('\n')
     }
+    fun fields(values: List<String>) {
+        out.append(values.size).append('\n')
+        values.forEach { field(it) }
+    }
+    field(dto.title)
+    field(dto.subject)
+    field(dto.description)
+    fields(dto.tags)
+    field(dto.isSTEM?.toString())
+    field(dto.needsEquations?.toString())
+    field(dto.needsGraphs?.toString())
+    field(dto.learningPathRaw?.toString())
+    field(dto.lengthPreset)
+    out.append(dto.questions.size).append('\n')
+    for (q in dto.questions) {
+        field(q.id)
+        field(q.type.wireName)
+        field(q.question)
+        field(q.answer)
+        field(q.difficulty)
+        fields(q.options)
+        fields(q.correctOptions)
+        field(q.explanation)
+        field(q.incorrectExplanation)
+        field(q.concept)
+        field(q.hint)
+        fields(q.tags)
+        fields(q.items)
+        out.append(q.pairs.size).append('\n')
+        for (pair in q.pairs) {
+            field(pair.left)
+            field(pair.right)
+        }
+        fields(q.blanks)
+        fields(q.wordBank)
+        field(q.tutor?.simple)
+        field(q.tutor?.whyCorrect)
+        field(q.tutor?.mnemonic)
+        field(q.tutor?.example)
+        val whyWrong = q.tutor?.whyWrong.orEmpty()
+        out.append(whyWrong.size).append('\n')
+        for (entry in whyWrong) {
+            field(entry.option)
+            field(entry.why)
+        }
+    }
+    return out.toString()
 }
+
+/** SHA-256 hex (first 16 chars) of [text]; collision-safe identity. */
+fun strongContentHash(text: String): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+        .digest(text.toByteArray(Charsets.UTF_8))
+    return digest.joinToString("") { byte ->
+        (byte.toInt() and 0xff).toString(16).padStart(2, '0')
+    }.take(16)
+}
+
+fun strictDeckId(dto: DeckDto): String =
+    "deck-" + deckSlug(dto.title) + "-" + strongContentHash(strictDeckFingerprint(dto))
 
 fun stagedQuestionId(deckId: String, dto: QuestionDto, index: Int): String =
     dto.id?.takeIf { it.isNotBlank() } ?: "$deckId-q${index + 1}"
@@ -92,16 +160,20 @@ fun questionDtoToStaged(
     dto: QuestionDto,
     index: Int,
     rawPayload: JsonObject? = null,
+    resolvedQuestionId: String? = null,
 ): StagedQuestion {
-    val questionId = stagedQuestionId(deckId, dto, index)
+    val questionId = resolvedQuestionId ?: stagedQuestionId(deckId, dto, index)
     // Backup restore passes the repaired raw question object so unknown
     // question fields survive; strict import rebuilds from the DTO.
-    // Either way the stored payload carries the resolved id.
-    val payload = if (rawPayload != null) {
-        rawPayload.overlay(mapOf("id" to JsonPrimitive(questionId)))
-    } else {
-        questionDtoToJson(dto, questionId)
-    }
+    // Either way the stored payload carries the resolved id, and a
+    // device-local potatoMode key never enters stored payloads (M1).
+    val payload = stripPotatoModeFromObject(
+        if (rawPayload != null) {
+            rawPayload.overlay(mapOf("id" to JsonPrimitive(questionId)))
+        } else {
+            questionDtoToJson(dto, questionId)
+        },
+    )
     return StagedQuestion(
         deckId = deckId,
         questionId = questionId,
@@ -144,7 +216,7 @@ val deckStudyStateKeys: Set<String> = setOf(
 
 /** Deck payload_json: deck JSON minus questions and minus study state. */
 fun deckPayloadJson(rawDeck: JsonObject): String =
-    rawDeck.withoutKeys(deckStudyStateKeys).toJsonText()
+    stripPotatoModeFromObject(rawDeck.withoutKeys(deckStudyStateKeys)).toJsonText()
 
 // ------------------------------------------------------------ strict deck
 
@@ -187,8 +259,14 @@ fun deckDtoToStagedImport(
         profileKind = ProfileKind.LOCAL,
         source = GenerationSource.DECK_IMPORT,
         decks = listOf(deck),
-        questions = dto.questions.mapIndexed { index, question ->
-            questionDtoToStaged(deckId, question, index)
+        questions = run {
+            val resolvedIds = resolveChildIds(deckId, dto.questions.map { it.id })
+            dto.questions.mapIndexed { index, question ->
+                questionDtoToStaged(
+                    deckId, question, index,
+                    resolvedQuestionId = resolvedIds[index],
+                )
+            }
         },
     )
 }
@@ -198,14 +276,14 @@ fun deckDtoToStagedImport(
 /**
  * SRS/flag rows for one backup deck, from its raw `srs` map plus
  * masteredIds/bookmarks/suspended/notes. Rows are created for the union
- * of those keys, pruned to questions that actually exist in the deck.
+ * of those keys, including orphans whose question was removed by a deck
+ * update (C1/N2: preservation survives backup/restore).
  * A flag-only row (never reviewed) carries reps=0; the repository reads
  * reps==0 as "new" and export omits such rows from the `srs` map.
  */
 fun backupDeckSrsCards(
     deckId: String,
     raw: JsonObject,
-    questionIds: Set<String>,
 ): List<StagedSrsCard> {
     val srsMap = raw["srs"] as? JsonObject
     val mastered = raw.stringList("masteredIds").toSet()
@@ -222,22 +300,37 @@ fun backupDeckSrsCards(
     ids += suspended
     ids += notes.keys
 
-    return ids.filter { it in questionIds }.map { questionId ->
+    val knownSrsKeys = setOf(
+        "ease", "interval", "due", "reps", "lapses", "lastReviewed", "streak",
+    )
+    return ids.map { questionId ->
         val card = srsMap?.get(questionId) as? JsonObject
+        // Unknown SRS-card fields are preserved opaquely (M2), with any
+        // device-local potatoMode stripped (M1).
+        val unknown = card?.withoutKeys(knownSrsKeys)
+            ?.let { stripPotatoModeFromObject(it) }
+            ?.takeIf { it.isNotEmpty() }
         StagedSrsCard(
             deckId = deckId,
             questionId = questionId,
-            ease = card?.doubleOrNull("ease")?.takeIf { it.isFinite() } ?: 2.5,
-            intervalDays = card?.doubleOrNull("interval")?.takeIf { it.isFinite() } ?: 0.0,
-            dueAtMs = card?.longOrNull("due") ?: 0L,
-            reps = card?.longOrNull("reps")?.toInt() ?: 0,
-            lapses = card?.longOrNull("lapses")?.toInt() ?: 0,
-            lastReviewedAtMs = card?.longOrNull("lastReviewed") ?: 0L,
-            streak = card?.longOrNull("streak")?.toInt() ?: 0,
+            ease = card?.doubleOrNull("ease")
+                ?.takeIf { it.isFinite() && it > 0.0 } ?: 2.5,
+            intervalDays = card?.doubleOrNull("interval")
+                ?.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0,
+            dueAtMs = (card?.longOrNull("due") ?: 0L).coerceAtLeast(0L),
+            reps = (card?.longOrNull("reps") ?: 0L)
+                .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+            lapses = (card?.longOrNull("lapses") ?: 0L)
+                .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+            lastReviewedAtMs = (card?.longOrNull("lastReviewed") ?: 0L)
+                .coerceAtLeast(0L),
+            streak = (card?.longOrNull("streak") ?: 0L)
+                .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
             suspended = questionId in suspended,
             bookmarked = questionId in bookmarks,
             mastered = questionId in mastered,
             note = notes[questionId],
+            payloadJson = unknown?.toJsonText(),
         )
     }
 }
@@ -269,8 +362,12 @@ private fun backupDeckToStaged(
     val rawQuestions = (raw["questions"] as? JsonArray)
         ?.map { it as? JsonObject }
         ?.takeIf { it.size == dto.questions.size }
+    val resolvedIds = resolveChildIds(deckId, dto.questions.map { it.id })
     val questions = dto.questions.mapIndexed { index, question ->
-        questionDtoToStaged(deckId, question, index, rawQuestions?.get(index))
+        questionDtoToStaged(
+            deckId, question, index, rawQuestions?.get(index),
+            resolvedQuestionId = resolvedIds[index],
+        )
     }
     return deck to questions
 }
@@ -290,8 +387,12 @@ fun historyToStagedSessions(history: JsonElement?): List<StagedSessionSummary> {
         }
         val createdAt = entry.longOrNull("createdAt") ?: 0L
         val durationMs = entry.longOrNull("durationMs") ?: 0L
-        val answered = entry.longOrNull("answered")?.toInt() ?: 0
-        val skipped = entry.longOrNull("skipped")?.toInt() ?: 0
+        val answered = (entry.longOrNull("answered") ?: 0L)
+            .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+        val skipped = (entry.longOrNull("skipped") ?: 0L)
+            .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+        val correctCount = (entry.longOrNull("correct") ?: 0L)
+            .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
         StagedSessionSummary(
             sessionId = sessionId,
             deckId = entry.stringOrNull("deckId"),
@@ -299,11 +400,59 @@ fun historyToStagedSessions(history: JsonElement?): List<StagedSessionSummary> {
             startedAtMs = entry.longOrNull("startedAt")
                 ?: (createdAt - durationMs).coerceAtLeast(0L),
             endedAtMs = entry.longOrNull("endedAt") ?: createdAt,
-            total = entry.longOrNull("total")?.toInt() ?: (answered + skipped),
-            correct = entry.longOrNull("correct")?.toInt() ?: 0,
-            xpAwarded = entry.longOrNull("xpEarned")?.toInt()
-                ?: entry.longOrNull("xpAwarded")?.toInt() ?: 0,
-            payloadJson = entry.toJsonText(),
+            total = maxOf(
+                (entry.longOrNull("total") ?: (answered + skipped).toLong())
+                    .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+                correctCount,
+            ),
+            correct = correctCount,
+            xpAwarded = (entry.longOrNull("xpEarned")
+                ?: entry.longOrNull("xpAwarded") ?: 0L)
+                .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+            payloadJson = stripPotatoModeFromObject(entry).toJsonText(),
+        )
+    }
+}
+
+/**
+ * Additive envelope `answerHistory` array -> staged events (H3).
+ * Tolerant: non-array / non-object entries are skipped, duplicate
+ * event ids are suffixed deterministically, out-of-range numbers are
+ * clamped. Old backups have no such field and restore empty history;
+ * old Android builds preserve the field opaquely as an unknown
+ * envelope field, so nothing is lost in either direction.
+ */
+fun answerHistoryFromJson(element: JsonElement?): List<StagedAnswerHistory> {
+    val entries = (element as? JsonArray)
+        ?.mapNotNull { it as? JsonObject }
+        ?: return emptyList()
+    val resolvedIds = dedupeIds(
+        entries.map { it.stringOrNull("eventId") },
+        fallbackPrefix = "answer-event",
+    )
+    return entries.mapIndexedNotNull { index, entry ->
+        val deckId = entry.stringOrNull("deckId")?.takeIf { it.isNotBlank() }
+            ?: return@mapIndexedNotNull null
+        val questionId = entry.stringOrNull("questionId")
+            ?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
+        val payload = when {
+            entry["payload"] is JsonObject ->
+                stripPotatoModeFromObject(entry["payload"] as JsonObject).toJsonText()
+            entry.stringOrNull("payloadJson") != null -> entry.stringOrNull("payloadJson")
+            else -> null
+        }
+        StagedAnswerHistory(
+            eventId = resolvedIds[index],
+            deckId = deckId,
+            questionId = questionId,
+            sessionId = entry.stringOrNull("sessionId"),
+            answeredAtMs = (entry.longOrNull("answeredAtMs") ?: 0L).coerceAtLeast(0L),
+            correct = entry.boolOrNull("correct"),
+            grade = entry.stringOrNull("grade"),
+            responseMs = entry.longOrNull("responseMs")?.coerceAtLeast(0L),
+            xpAwarded = (entry.longOrNull("xpAwarded") ?: 0L)
+                .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+            payloadJson = payload,
         )
     }
 }
@@ -336,7 +485,6 @@ fun parsedBackupToStagedImport(
         srsCards += backupDeckSrsCards(
             deckId = deckId,
             raw = dto.raw,
-            questionIds = deckQuestions.map { it.questionId }.toSet(),
         )
     }
 
@@ -344,23 +492,51 @@ fun parsedBackupToStagedImport(
     val progressObj = state["progress"] as? JsonObject
     val progress = progressToStaged(
         progress = progressFromJson(progressObj),
-        payloadJson = progressObj?.toJsonText(),
+        payloadJson = progressObj
+            ?.let { stripPotatoModeFromObject(it).toJsonText() },
     )
     val settingsObj = (state["settings"] as? JsonObject) ?: JsonObject(emptyMap())
     val settingsJson = stripPotatoModeFromObject(settingsObj).toJsonText()
 
+    // Answer history (H3): modelled from the additive envelope field
+    // (or a state field of the same name from another producer), never
+    // left as an opaque blob, so it lands in answer_history rows.
+    val answerHistory = (
+        answerHistoryFromJson(backup.unknownEnvelopeFields["answerHistory"]) +
+            answerHistoryFromJson(state["answerHistory"])
+        ).let { events ->
+            val ids = dedupeIds(events.map { it.eventId }, "answer-event")
+            events.mapIndexed { index, event -> event.copy(eventId = ids[index]) }
+        }
+
     val opaque = mutableListOf<StagedOpaqueBlob>()
     for ((key, value) in state) {
-        if (key in setOf("decks", "progress", "settings", "version", "history")) continue
-        opaque += StagedOpaqueBlob("state:$key", value.toJsonText())
+        if (key in setOf(
+                "decks", "progress", "settings", "version", "history",
+                "answerHistory",
+            )
+        ) {
+            continue
+        }
+        opaque += StagedOpaqueBlob(
+            "state:$key",
+            stripPotatoMode(value).toJsonText(),
+        )
     }
-    opaque += StagedOpaqueBlob("notes", backup.notes.toJsonText())
+    opaque += StagedOpaqueBlob(
+        "notes",
+        stripPotatoMode(backup.notes).toJsonText(),
+    )
     opaque += StagedOpaqueBlob(
         "localContent",
         stripPotatoMode(backup.localContent).toJsonText(),
     )
     for ((key, value) in backup.unknownEnvelopeFields) {
-        opaque += StagedOpaqueBlob("envelope:$key", value.toJsonText())
+        if (key == "answerHistory") continue
+        opaque += StagedOpaqueBlob(
+            "envelope:$key",
+            stripPotatoMode(value).toJsonText(),
+        )
     }
     backup.avatar?.let { opaque += StagedOpaqueBlob("avatar", JsonPrimitive(it).toJsonText()) }
     backup.wallpaper?.let {
@@ -376,6 +552,7 @@ fun parsedBackupToStagedImport(
         srsCards = srsCards,
         progress = progress,
         sessionSummaries = historyToStagedSessions(state["history"]),
+        answerHistory = answerHistory,
         settingsJson = settingsJson,
         opaqueBlobs = opaque,
     )
@@ -386,7 +563,8 @@ fun parsedBackupToStagedImport(
 /**
  * Bundled demo seed (`{decks:[{id,title,subject,description,questions}]}`)
  * -> staged import for the DEMO profile. Tolerant: malformed decks or
- * questions are skipped, duplicate ids keep the first copy. Demo content
+ * questions are skipped, duplicate question ids are suffixed
+ * deterministically (content is kept, H1). Demo content
  * is seeded once into its own generations and never exported/merged.
  */
 fun demoSeedToStagedImport(seedJson: String): StagedImport {
@@ -402,13 +580,21 @@ fun demoSeedToStagedImport(seedJson: String): StagedImport {
             ?: return@forEachIndexed
         if (!usedDeckIds.add(deckId)) return@forEachIndexed
         val rawQuestions = raw["questions"] as? JsonArray ?: JsonArray(emptyList())
-        val usedQuestionIds = HashSet<String>()
-        val deckQuestions = mutableListOf<StagedQuestion>()
-        rawQuestions.forEachIndexed { questionIndex, questionEl ->
-            val questionObj = questionEl as? JsonObject ?: return@forEachIndexed
-            val dto = questionJsonToDto(questionObj) ?: return@forEachIndexed
-            val staged = questionDtoToStaged(deckId, dto, questionIndex, questionObj)
-            if (usedQuestionIds.add(staged.questionId)) deckQuestions += staged
+        val parsedQuestions = rawQuestions.mapIndexedNotNull { questionIndex, questionEl ->
+            val questionObj = questionEl as? JsonObject
+                ?: return@mapIndexedNotNull null
+            val dto = questionJsonToDto(questionObj) ?: return@mapIndexedNotNull null
+            Triple(questionIndex, dto, questionObj)
+        }
+        val resolvedIds = resolveChildIds(
+            deckId,
+            parsedQuestions.map { it.second.id },
+        )
+        val deckQuestions = parsedQuestions.mapIndexed { position, (index, dto, obj) ->
+            questionDtoToStaged(
+                deckId, dto, index, obj,
+                resolvedQuestionId = resolvedIds[position],
+            )
         }
         decks += StagedDeck(
             deckId = deckId,

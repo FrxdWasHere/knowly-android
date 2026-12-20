@@ -26,6 +26,24 @@ import kotlinx.serialization.json.JsonPrimitive
 data class ExportQuestionInput(
     val questionId: String,
     val payloadJson: String,
+    /** Fallback identity/content if [payloadJson] is unparseable (M2). */
+    val type: String = "flashcard",
+    val promptText: String = "",
+    val answerText: String? = null,
+)
+
+/** One answer-history event for backup export (H3), field-for-field. */
+data class ExportAnswerHistoryInput(
+    val eventId: String,
+    val deckId: String,
+    val questionId: String,
+    val sessionId: String?,
+    val answeredAtMs: Long,
+    val correct: Boolean?,
+    val grade: String?,
+    val responseMs: Long?,
+    val xpAwarded: Int,
+    val payloadJson: String?,
 )
 
 data class ExportSrsInput(
@@ -41,6 +59,8 @@ data class ExportSrsInput(
     val bookmarked: Boolean,
     val mastered: Boolean,
     val note: String?,
+    /** Unknown SRS-card fields preserved from import (M2). */
+    val payloadJson: String? = null,
 )
 
 data class ExportDeckInput(
@@ -70,6 +90,8 @@ data class BackupExportInput(
     val opaqueBlobs: Map<String, String>,
     /** state.history entries as JSON object texts, oldest first. */
     val historyEntryJson: List<String>,
+    /** Per-answer events, emitted as envelope `answerHistory` (H3). */
+    val answerHistory: List<ExportAnswerHistoryInput> = emptyList(),
     val appVersion: String,
     val createdAtIso: String,
 )
@@ -78,7 +100,9 @@ data class BackupExportInput(
 fun deckToBackupJson(deck: ExportDeckInput): JsonObject {
     val fields = LinkedHashMap<String, JsonElement>()
     parseJsonObjectOrNull(deck.payloadJson)?.forEach { (key, value) ->
-        if (key !in deckStudyStateKeys) fields[key] = value
+        if (key !in deckStudyStateKeys && key != "potatoMode") {
+            fields[key] = stripPotatoMode(value)
+        }
     }
     fields["id"] = JsonPrimitive(deck.deckId)
     fields["title"] = JsonPrimitive(deck.title)
@@ -95,28 +119,42 @@ fun deckToBackupJson(deck: ExportDeckInput): JsonObject {
     deck.needsEquations?.let { fields["needsEquations"] = JsonPrimitive(it) }
     deck.needsGraphs?.let { fields["needsGraphs"] = JsonPrimitive(it) }
     fields["questions"] = JsonArray(deck.questions.map { question ->
-        val payload = parseJsonObjectOrNull(question.payloadJson) ?: JsonObject(emptyMap())
-        payload.overlay(mapOf("id" to JsonPrimitive(question.questionId)))
+        // Unparseable payload: emit a minimal valid question from the
+        // row columns instead of {} so restore keeps the card (M2).
+        val payload = parseJsonObjectOrNull(question.payloadJson)
+            ?: JsonObject(
+                mapOf(
+                    "type" to JsonPrimitive(question.type),
+                    "question" to JsonPrimitive(question.promptText),
+                    "answer" to JsonPrimitive(question.answerText ?: ""),
+                ),
+            )
+        stripPotatoModeFromObject(
+            payload.overlay(mapOf("id" to JsonPrimitive(question.questionId))),
+        )
     })
 
-    val questionIds = deck.questions.map { it.questionId }.toSet()
-    val rows = deck.srs.filter { it.questionId in questionIds }
+    // Orphan rows (question removed by a deck update) export too: dropping
+    // them would break the C1 preservation promise across backup/restore (N2).
+    val rows = deck.srs
     // Flag-only rows (bookmark/suspend/note on a never-reviewed card)
     // are not web srs cards; they export through the flag lists below.
     val srsMap = rows
         .filter { !isFlagOnlySrs(it.reps, it.lastReviewedAtMs, it.intervalDays) }
         .associate { row ->
-            row.questionId to JsonObject(
-                mapOf(
-                    "ease" to JsonPrimitive(row.ease),
-                    "interval" to JsonPrimitive(row.intervalDays),
-                    "due" to JsonPrimitive(row.dueAtMs),
-                    "reps" to JsonPrimitive(row.reps),
-                    "lapses" to JsonPrimitive(row.lapses),
-                    "lastReviewed" to JsonPrimitive(row.lastReviewedAtMs),
-                    "streak" to JsonPrimitive(row.streak),
-                ),
-            )
+            // Unknown preserved fields first; modelled columns win.
+            val fields = LinkedHashMap<String, JsonElement>()
+            parseJsonObjectOrNull(row.payloadJson)?.forEach { (key, value) ->
+                if (key != "potatoMode") fields[key] = stripPotatoMode(value)
+            }
+            fields["ease"] = JsonPrimitive(row.ease)
+            fields["interval"] = JsonPrimitive(row.intervalDays)
+            fields["due"] = JsonPrimitive(row.dueAtMs)
+            fields["reps"] = JsonPrimitive(row.reps)
+            fields["lapses"] = JsonPrimitive(row.lapses)
+            fields["lastReviewed"] = JsonPrimitive(row.lastReviewedAtMs)
+            fields["streak"] = JsonPrimitive(row.streak)
+            row.questionId to JsonObject(fields)
         }
     fields["srs"] = JsonObject(srsMap)
     fields["masteredIds"] = stringArrayJson(rows.filter { it.mastered }.map { it.questionId })
@@ -191,8 +229,46 @@ fun buildBackupExportText(input: BackupExportInput): String {
     ) as JsonObject
 
     val history = JsonArray(
-        input.historyEntryJson.mapNotNull { parseJsonObjectOrNull(it) },
+        input.historyEntryJson.mapNotNull { parseJsonObjectOrNull(it) }
+            .map { stripPotatoModeFromObject(it) },
     )
+
+    // Answer history (H3): additive envelope field. Every stored
+    // column is emitted explicitly (nulls included) plus the payload
+    // object, so restore is field-for-field. If rows are empty but an
+    // opaque blob from an older build carries events, emit it verbatim
+    // rather than dropping it.
+    val answerHistoryJson: JsonElement? = when {
+        input.answerHistory.isNotEmpty() -> JsonArray(
+            input.answerHistory.map { event ->
+                val fields = LinkedHashMap<String, JsonElement>()
+                fields["eventId"] = JsonPrimitive(event.eventId)
+                fields["deckId"] = JsonPrimitive(event.deckId)
+                fields["questionId"] = JsonPrimitive(event.questionId)
+                fields["sessionId"] = event.sessionId
+                    ?.let { JsonPrimitive(it) } ?: JsonNull
+                fields["answeredAtMs"] = JsonPrimitive(event.answeredAtMs)
+                fields["correct"] = event.correct
+                    ?.let { JsonPrimitive(it) } ?: JsonNull
+                fields["grade"] = event.grade
+                    ?.let { JsonPrimitive(it) } ?: JsonNull
+                fields["responseMs"] = event.responseMs
+                    ?.let { JsonPrimitive(it) } ?: JsonNull
+                fields["xpAwarded"] = JsonPrimitive(event.xpAwarded)
+                val payloadObject = parseJsonObjectOrNull(event.payloadJson)
+                if (payloadObject != null) {
+                    fields["payload"] = stripPotatoModeFromObject(payloadObject)
+                } else if (event.payloadJson != null) {
+                    fields["payloadJson"] = JsonPrimitive(event.payloadJson)
+                }
+                JsonObject(fields)
+            },
+        )
+        blobs["envelope:answerHistory"] != null ->
+            parseJsonOrNull(blobs["envelope:answerHistory"])
+                ?.let { stripPotatoMode(it) }
+        else -> null
+    }
 
     // AppState: version 9, opaque state fields restored, then the
     // modelled decks/progress/settings/history overlaid.
@@ -266,10 +342,11 @@ fun buildBackupExportText(input: BackupExportInput): String {
         fields["localContent"] = localContent
         fields["avatar"] = avatar?.let { JsonPrimitive(it) } ?: JsonNull
         fields["wallpaper"] = wallpaper?.let { JsonPrimitive(it) } ?: JsonNull
+        answerHistoryJson?.let { fields["answerHistory"] = it }
         for ((key, blobJson) in blobs) {
             if (!key.startsWith("envelope:")) continue
             val field = key.removePrefix("envelope:")
-            if (field in fields) continue
+            if (field in fields || field == "answerHistory") continue
             val value = parseJsonOrNull(blobJson) ?: continue
             fields[field] = stripPotatoMode(value)
         }

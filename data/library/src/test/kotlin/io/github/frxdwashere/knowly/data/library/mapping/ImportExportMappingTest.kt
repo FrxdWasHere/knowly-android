@@ -135,13 +135,19 @@ class ImportExportMappingTest {
 
         assertEquals(emptyList<String>(), validateStagedImport(staged))
         assertEquals(1, staged.decks.size)
-        assertEquals("deck-science-10-essentials", staged.decks[0].deckId)
+        // Identity is slug + content hash (C1), never slug alone.
+        assertTrue(
+            staged.decks[0].deckId,
+            staged.decks[0].deckId.matches(
+                Regex("deck-science-10-essentials-[0-9a-f]{16}"),
+            ),
+        )
         assertEquals("Science", staged.decks[0].subject)
         assertEquals(true, staged.decks[0].isStem)
         assertEquals(3, staged.questions.size)
         // Authored ids kept; missing id synthesized in authored order.
         assertEquals(
-            listOf("q1", "deck-science-10-essentials-q2", "q3"),
+            listOf("q1", staged.decks[0].deckId + "-q2", "q3"),
             staged.questions.map { it.questionId },
         )
         // Payload is full structured JSON incl. tutor, answer canonical.
@@ -392,8 +398,10 @@ class ImportExportMappingTest {
         assertEquals(emptyList<String>(), validateStagedImport(staged))
         assertEquals("demo", staged.profileId)
         assertEquals(1, staged.decks.size)
-        assertEquals(1, staged.questions.size)
-        assertEquals("dq1", staged.questions[0].questionId)
+        // Duplicate question id is suffixed, content kept (H1); the
+        // unknown-type question is still dropped.
+        assertEquals(2, staged.questions.size)
+        assertEquals(listOf("dq1", "dq1-2"), staged.questions.map { it.questionId })
     }
 
     @Test fun questionPayloadReconstructsModel() {

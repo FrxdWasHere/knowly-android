@@ -33,6 +33,13 @@ interface ProfileDao {
 
     @Query("SELECT * FROM profile_pointers WHERE profile_id = :profileId")
     suspend fun pointer(profileId: String): ProfilePointerEntity?
+
+    /** Increment the library version after a mutating write (C2). */
+    @Query(
+        "UPDATE profile_pointers SET library_version = library_version + 1, " +
+            "updated_at_ms = :nowMs WHERE profile_id = :profileId",
+    )
+    suspend fun bumpLibraryVersion(profileId: String, nowMs: Long)
 }
 
 @Dao
@@ -73,6 +80,125 @@ interface GenerationDao {
 
     @Query("UPDATE generations SET state = :state WHERE generation_id = :generationId")
     suspend fun setGenerationState(generationId: String, state: String)
+
+    @Query(
+        "UPDATE generations SET pinned = :pinned " +
+            "WHERE generation_id = :generationId AND profile_id = :profileId",
+    )
+    suspend fun setGenerationPinned(profileId: String, generationId: String, pinned: Boolean)
+
+    @Query(
+        "UPDATE generations SET manifest_json = :manifestJson " +
+            "WHERE generation_id = :generationId",
+    )
+    suspend fun setGenerationManifest(generationId: String, manifestJson: String)
+
+    @Query("SELECT COUNT(*) FROM srs_cards WHERE generation_id = :generationId")
+    suspend fun srsCardCount(generationId: String): Int
+
+    @Query("SELECT COUNT(*) FROM session_summaries WHERE generation_id = :generationId")
+    suspend fun sessionSummaryCount(generationId: String): Int
+
+    @Query("SELECT COUNT(*) FROM answer_history WHERE generation_id = :generationId")
+    suspend fun answerHistoryCount(generationId: String): Int
+
+    // Whole-generation copy for the deck-import recovery snapshot (C1):
+    // the candidate generation starts as an exact copy of the active
+    // one, deck changes are applied to the copy, and the pointer swap
+    // leaves the pre-import generation as PREVIOUS. Search docIds are
+    // recomputed length-prefixed so pre-Wave-4 separator docIds cannot
+    // collide with new ones inside the copied generation (H1).
+    @Query(
+        "INSERT INTO decks (generation_id, deck_id, title, subject, description, " +
+            "color_token, tags_json, favorite, is_stem, needs_equations, needs_graphs, " +
+            "created_at_ms, last_studied_at_ms, sort_index, payload_json) " +
+            "SELECT :toGenerationId, deck_id, title, subject, description, color_token, " +
+            "tags_json, favorite, is_stem, needs_equations, needs_graphs, created_at_ms, " +
+            "last_studied_at_ms, sort_index, payload_json FROM decks " +
+            "WHERE generation_id = :fromGenerationId",
+    )
+    suspend fun copyDecks(fromGenerationId: String, toGenerationId: String)
+
+    @Query(
+        "INSERT INTO questions (generation_id, deck_id, question_id, type, difficulty, " +
+            "concept, sort_index, prompt_text, answer_text, payload_json) " +
+            "SELECT :toGenerationId, deck_id, question_id, type, difficulty, concept, " +
+            "sort_index, prompt_text, answer_text, payload_json FROM questions " +
+            "WHERE generation_id = :fromGenerationId",
+    )
+    suspend fun copyQuestions(fromGenerationId: String, toGenerationId: String)
+
+    @Query(
+        "INSERT INTO srs_cards (generation_id, deck_id, question_id, ease, interval_days, " +
+            "due_at_ms, reps, lapses, last_reviewed_at_ms, streak, suspended, bookmarked, " +
+            "mastered, note, payload_json) " +
+            "SELECT :toGenerationId, deck_id, question_id, ease, interval_days, due_at_ms, " +
+            "reps, lapses, last_reviewed_at_ms, streak, suspended, bookmarked, mastered, " +
+            "note, payload_json FROM srs_cards WHERE generation_id = :fromGenerationId",
+    )
+    suspend fun copySrsCards(fromGenerationId: String, toGenerationId: String)
+
+    @Query(
+        "INSERT INTO progress (generation_id, xp, lifetime_xp, total_answered, " +
+            "total_correct, total_incorrect, total_skipped, study_time_ms, streak, " +
+            "longest_streak, last_study_day, night_owl, early_bird, perfect_quizzes, " +
+            "quizzes_completed, best_accuracy, best_combo, payload_json, updated_at_ms) " +
+            "SELECT :toGenerationId, xp, lifetime_xp, total_answered, total_correct, " +
+            "total_incorrect, total_skipped, study_time_ms, streak, longest_streak, " +
+            "last_study_day, night_owl, early_bird, perfect_quizzes, quizzes_completed, " +
+            "best_accuracy, best_combo, payload_json, updated_at_ms FROM progress " +
+            "WHERE generation_id = :fromGenerationId",
+    )
+    suspend fun copyProgress(fromGenerationId: String, toGenerationId: String)
+
+    @Query(
+        "INSERT INTO answer_history (generation_id, event_id, deck_id, question_id, " +
+            "session_id, answered_at_ms, correct, grade, response_ms, xp_awarded, " +
+            "payload_json) " +
+            "SELECT :toGenerationId, event_id, deck_id, question_id, session_id, " +
+            "answered_at_ms, correct, grade, response_ms, xp_awarded, payload_json " +
+            "FROM answer_history WHERE generation_id = :fromGenerationId",
+    )
+    suspend fun copyAnswerHistory(fromGenerationId: String, toGenerationId: String)
+
+    @Query(
+        "INSERT INTO session_summaries (generation_id, session_id, deck_id, mode, " +
+            "started_at_ms, ended_at_ms, total, correct, xp_awarded, payload_json) " +
+            "SELECT :toGenerationId, session_id, deck_id, mode, started_at_ms, ended_at_ms, " +
+            "total, correct, xp_awarded, payload_json FROM session_summaries " +
+            "WHERE generation_id = :fromGenerationId",
+    )
+    suspend fun copySessionSummaries(fromGenerationId: String, toGenerationId: String)
+
+    @Query(
+        "INSERT INTO settings (generation_id, settings_json, updated_at_ms) " +
+            "SELECT :toGenerationId, settings_json, updated_at_ms FROM settings " +
+            "WHERE generation_id = :fromGenerationId",
+    )
+    suspend fun copySettings(fromGenerationId: String, toGenerationId: String)
+
+    @Query(
+        "INSERT INTO opaque_blobs (generation_id, blob_key, blob_json, byte_size, " +
+            "updated_at_ms) " +
+            "SELECT :toGenerationId, blob_key, blob_json, byte_size, updated_at_ms " +
+            "FROM opaque_blobs WHERE generation_id = :fromGenerationId",
+    )
+    suspend fun copyOpaqueBlobs(fromGenerationId: String, toGenerationId: String)
+
+    @Query(
+        "INSERT INTO search_documents (generation_id, profile_id, doc_id, entity_kind, " +
+            "deck_id, question_id, title, subtitle, title_shadow, tags_shadow, " +
+            "body_shadow, updated_at_ms) " +
+            "SELECT :toGenerationId, profile_id, " +
+            "CASE WHEN entity_kind = 'deck' " +
+            "THEN 'deck:' || length(deck_id) || ':' || deck_id " +
+            "ELSE 'question:' || length(deck_id) || ':' || deck_id || ':' || " +
+            "length(question_id) || ':' || question_id END, " +
+            "entity_kind, deck_id, question_id, title, subtitle, title_shadow, " +
+            "tags_shadow, body_shadow, updated_at_ms FROM search_documents " +
+            "WHERE generation_id = :fromGenerationId",
+    )
+    suspend fun copySearchDocuments(fromGenerationId: String, toGenerationId: String)
 
     // Whole-generation prune. Order is irrelevant (no FKs) but kept stable;
     // callers run all of these inside one transaction. Deleting
@@ -338,6 +464,22 @@ interface ProgressDao {
     )
     suspend fun answerEventCount(generationId: String): Int
 
+    /** Every answer event, oldest first, for backup export (H3). */
+    @Query(
+        "SELECT * FROM answer_history WHERE generation_id = :generationId " +
+            "ORDER BY answered_at_ms ASC, event_id ASC",
+    )
+    suspend fun answerEvents(generationId: String): List<AnswerHistoryEntity>
+
+    @Query(
+        "SELECT * FROM session_summaries WHERE generation_id = :generationId " +
+            "AND session_id = :sessionId",
+    )
+    suspend fun sessionSummary(
+        generationId: String,
+        sessionId: String,
+    ): SessionSummaryEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSessionSummary(summary: SessionSummaryEntity)
 
@@ -406,7 +548,7 @@ interface SearchDao {
             "AND search_fts.rowid = d.row_id " +
             "AND d.generation_id = :generationId " +
             "AND d.profile_id = :profileId " +
-            "LIMIT :limit",
+            "ORDER BY d.row_id DESC LIMIT :limit",
     )
     suspend fun search(
         generationId: String,
@@ -421,7 +563,7 @@ interface SearchDao {
             "AND search_fts.rowid = d.row_id " +
             "AND d.generation_id = :generationId " +
             "AND d.profile_id = :profileId " +
-            "LIMIT :limit",
+            "ORDER BY d.row_id DESC LIMIT :limit",
     )
     fun observeSearch(
         generationId: String,

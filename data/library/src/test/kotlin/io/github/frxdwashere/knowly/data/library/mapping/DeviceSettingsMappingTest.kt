@@ -27,7 +27,7 @@ class DeviceSettingsMappingTest {
     @Test fun invalidValuesFallBackToDefaults() {
         val settings = deviceSettingsFrom("neon", "xx", null, "ACCOUNT")
         assertEquals("system", settings.theme)
-        assertEquals("en", settings.languageTag)
+        assertEquals("system", settings.languageTag)
         assertEquals(false, settings.potatoMode)
         assertEquals(AppProfile.DEMO, settings.activeProfile)
     }

@@ -24,12 +24,18 @@ import io.github.frxdwashere.knowly.data.library.db.ProgressEntity
 import io.github.frxdwashere.knowly.data.library.db.QuestionEntity
 import io.github.frxdwashere.knowly.data.library.db.SessionSummaryEntity
 import io.github.frxdwashere.knowly.data.library.db.SrsCardEntity
+import io.github.frxdwashere.knowly.data.library.generation.GenerationInfo
 import io.github.frxdwashere.knowly.data.library.generation.ProfileIds
 import io.github.frxdwashere.knowly.data.library.generation.ProfileKind
 import io.github.frxdwashere.knowly.data.library.importing.ImportApplier
 import io.github.frxdwashere.knowly.data.library.importing.ImportApplyResult
+import io.github.frxdwashere.knowly.data.library.importing.ExistingDeckState
 import io.github.frxdwashere.knowly.data.library.importing.StagedImport
+import io.github.frxdwashere.knowly.data.library.importing.StagedImportRegistry
+import io.github.frxdwashere.knowly.data.library.importing.StagedSrsCard
+import io.github.frxdwashere.knowly.data.library.importing.computeImportImpact
 import io.github.frxdwashere.knowly.data.library.mapping.BackupExportInput
+import io.github.frxdwashere.knowly.data.library.mapping.ExportAnswerHistoryInput
 import io.github.frxdwashere.knowly.data.library.mapping.ExportDeckInput
 import io.github.frxdwashere.knowly.data.library.mapping.ExportQuestionInput
 import io.github.frxdwashere.knowly.data.library.mapping.ExportSrsInput
@@ -57,8 +63,9 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
@@ -66,6 +73,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -97,7 +105,15 @@ class RoomKnowlyRepository(
 
     private val applier = ImportApplier(database, clock)
     private val writeMutex = Mutex()
-    private val stagedImports = ConcurrentHashMap<String, StagedHolder>()
+
+    /**
+     * Staged previews, single-use and bound to the library state they
+     * were previewed against (C2). All access is serialized by
+     * [writeMutex]: staging, consuming, and cancelling.
+     */
+    private val stagedImports = StagedImportRegistry<StagedHolder>(
+        maxStaged = MAX_STAGED_IMPORTS,
+    )
 
     private data class StagedHolder(
         val profile: AppProfile,
@@ -198,13 +214,18 @@ class RoomKnowlyRepository(
 
     // ------------------------------------------------------------ deck
 
-    override suspend fun deck(profile: AppProfile, deckId: String): Deck? {
-        val generationId = activeGenerationId(profile) ?: return null
-        val deck = database.deckDao().deck(generationId, deckId) ?: return null
-        val questions = database.questionDao().questions(generationId, deckId)
-        val cards = database.srsDao().cardsForDeck(generationId, deckId)
-        return deck.toModel(questions, cards)
-    }
+    override suspend fun deck(profile: AppProfile, deckId: String): Deck? =
+        // One transaction: pointer, deck, questions, and cards are a
+        // single snapshot even if an import swaps generations (M8).
+        database.withTransaction {
+            val generationId = activeGenerationId(profile)
+                ?: return@withTransaction null
+            val deck = database.deckDao().deck(generationId, deckId)
+                ?: return@withTransaction null
+            val questions = database.questionDao().questions(generationId, deckId)
+            val cards = database.srsDao().cardsForDeck(generationId, deckId)
+            deck.toModel(questions, cards)
+        }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeDeck(profile: AppProfile, deckId: String): Flow<Deck?> =
@@ -266,8 +287,9 @@ class RoomKnowlyRepository(
         profile: AppProfile,
         nowMs: Long,
         newCap: Int,
-    ): List<ReviewItem> {
-        val generationId = activeGenerationId(profile) ?: return emptyList()
+    ): List<ReviewItem> = database.withTransaction {
+        val generationId = activeGenerationId(profile)
+            ?: return@withTransaction emptyList()
         val decks = database.deckDao().decks(generationId)
         val deckById = decks.associateBy { it.deckId }
         val questions = database.questionDao().questionsForGeneration(generationId)
@@ -317,15 +339,20 @@ class RoomKnowlyRepository(
             srs = if (isNew) null else card?.toSrsCard(),
             isNew = isNew,
         )
-        return overdue.map { it.toItem(isNew = false) } +
+        overdue.map { it.toItem(isNew = false) } +
             fresh.map { it.toItem(isNew = true) }
     }
 
     // ------------------------------------------------------------ search
 
-    override suspend fun search(profile: AppProfile, query: String): List<SearchResult> {
-        val matchQuery = SearchQuery.buildMatchQuery(query) ?: return emptyList()
-        val generationId = activeGenerationId(profile) ?: return emptyList()
+    override suspend fun search(
+        profile: AppProfile,
+        query: String,
+    ): List<SearchResult> = database.withTransaction {
+        val matchQuery = SearchQuery.buildMatchQuery(query)
+            ?: return@withTransaction emptyList()
+        val generationId = activeGenerationId(profile)
+            ?: return@withTransaction emptyList()
         val candidates = database.searchDao().search(
             generationId = generationId,
             profileId = profile.profileId,
@@ -347,7 +374,7 @@ class RoomKnowlyRepository(
                 bodyShadow = doc.bodyShadow,
             )
         }
-        return SearchReranker.rerank(hits, query)
+        SearchReranker.rerank(hits, query)
             .take(SEARCH_RESULT_LIMIT)
             .map { scored ->
                 SearchResult(
@@ -363,6 +390,15 @@ class RoomKnowlyRepository(
     // ------------------------------------------------------------ import
 
     override suspend fun previewImport(
+        profile: AppProfile,
+        fileName: String,
+        text: String,
+    ): ImportPreview = withContext(Dispatchers.Default) {
+        // Parsing a 10-64 MiB file must never run on the main thread (N1).
+        previewImportOnWorker(profile, fileName, text)
+    }
+
+    private suspend fun previewImportOnWorker(
         profile: AppProfile,
         fileName: String,
         text: String,
@@ -384,9 +420,6 @@ class RoomKnowlyRepository(
                 ),
             )
         }
-        val activeDeckIds = activeGenerationId(profile)
-            ?.let { database.deckDao().deckIds(it).toSet() }
-            ?: emptySet()
 
         val backupResult = BackupParser.parse(text)
         val backup = backupResult.backup
@@ -403,17 +436,11 @@ class RoomKnowlyRepository(
                 )
             }
             val staged = parsedBackupToStagedImport(backup, profile.profileId)
-            val previewId = newPreviewId()
-            stageImport(previewId,
-                StagedHolder(profile, ImportSourceKind.BACKUP_V2, staged))
-            return ImportPreview(
-                id = previewId,
+            return stagePreview(
+                profile = profile,
                 kind = ImportSourceKind.BACKUP_V2,
+                staged = staged,
                 title = backup.preview.owner.ifBlank { fileName },
-                deckCount = staged.decks.size,
-                questionCount = staged.questions.size,
-                duplicateDeckIds = staged.decks.map { it.deckId }
-                    .filter { it in activeDeckIds },
                 report = backupResult.report,
                 repairs = backup.repairs,
                 replacesLibrary = true,
@@ -433,18 +460,14 @@ class RoomKnowlyRepository(
                     )
                 } else {
                     val staged = deckDtoToStagedImport(dto, profile.profileId, clock())
-                    val previewId = newPreviewId()
-                    stageImport(previewId,
-                        StagedHolder(profile, ImportSourceKind.DECK_JSON, staged))
-                    ImportPreview(
-                        id = previewId,
+                    stagePreview(
+                        profile = profile,
                         kind = ImportSourceKind.DECK_JSON,
+                        staged = staged,
                         title = dto.title,
-                        deckCount = staged.decks.size,
-                        questionCount = staged.questions.size,
-                        duplicateDeckIds = staged.decks.map { it.deckId }
-                            .filter { it in activeDeckIds },
                         report = strict.report,
+                        repairs = null,
+                        replacesLibrary = false,
                     )
                 }
             }
@@ -493,49 +516,184 @@ class RoomKnowlyRepository(
         }
     }
 
-    private fun stageImport(previewId: String, holder: StagedHolder) {
-        // Bound memory: only the most recent few previews stay staged.
-        if (stagedImports.size >= MAX_STAGED_IMPORTS) stagedImports.clear()
-        stagedImports[previewId] = holder
+    /**
+     * Stage a validated import bound to the current library state
+     * (C2) and compute its preservation/collision impact (C1) from the
+     * same snapshot, all under the write mutex.
+     */
+    private suspend fun stagePreview(
+        profile: AppProfile,
+        kind: ImportSourceKind,
+        staged: StagedImport,
+        title: String,
+        report: ValidationReport,
+        repairs: io.github.frxdwashere.knowly.core.contracts.RepairSummary?,
+        replacesLibrary: Boolean,
+    ): ImportPreview = writeMutex.withLock {
+        ensureProfileLocked(profile)
+        val pointer = database.profileDao().pointer(profile.profileId)
+        val existing = existingDeckStates(pointer?.activeGenerationId)
+        val impact = computeImportImpact(staged, existing, replacesLibrary)
+        val previewId = newPreviewId()
+        stagedImports.stage(
+            previewId = previewId,
+            holder = StagedHolder(profile, kind, staged),
+            binding = StagedImportRegistry.Binding(
+                profileId = profile.profileId,
+                generationId = pointer?.activeGenerationId,
+                libraryVersion = pointer?.libraryVersion ?: 0L,
+            ),
+        )
+        ImportPreview(
+            id = previewId,
+            kind = kind,
+            title = title,
+            deckCount = staged.decks.size,
+            questionCount = staged.questions.size,
+            duplicateDeckIds = impact.replacedDeckIds,
+            report = report,
+            repairs = repairs,
+            replacesLibrary = replacesLibrary,
+            impact = impact,
+        )
     }
 
-    override suspend fun confirmImport(previewId: String): ImportOutcome {
-        // Staged entry is removed only on success, so a failed confirm
-        // can be retried or cancelled with the same preview id.
-        val holder = stagedImports[previewId]
-            ?: return ImportOutcome(
-                success = false,
-                problems = listOf(
-                    "That import preview is no longer available; pick the file again.",
-                ),
-            )
-        if (holder.profile == AppProfile.DEMO) {
-            return ImportOutcome(
-                success = false,
-                problems = listOf("The demo profile cannot import."),
+    /** Existing deck/question/card snapshot for preview impact. */
+    private suspend fun existingDeckStates(
+        generationId: String?,
+    ): List<ExistingDeckState> {
+        if (generationId == null) return emptyList()
+        val decks = database.deckDao().decks(generationId)
+        val questionIds = database.questionDao().questionsForGeneration(generationId)
+            .groupBy({ it.deckId }, { it.questionId })
+            .mapValues { it.value.toSet() }
+        val cards = database.srsDao().cards(generationId).groupBy { it.deckId }
+        return decks.map { deck ->
+            ExistingDeckState(
+                deckId = deck.deckId,
+                title = deck.title,
+                questionIds = questionIds[deck.deckId].orEmpty(),
+                cards = cards[deck.deckId].orEmpty().map { card ->
+                    StagedSrsCard(
+                        deckId = card.deckId,
+                        questionId = card.questionId,
+                        bookmarked = card.bookmarked,
+                        note = card.note,
+                    )
+                },
             )
         }
-        return writeMutex.withLock {
+    }
+
+    override suspend fun confirmImport(previewId: String): ImportOutcome =
+        confirmImportInternal(previewId, replaceDeckId = null)
+
+    override suspend fun confirmImportReplacing(
+        previewId: String,
+        replaceDeckId: String,
+    ): ImportOutcome = confirmImportInternal(previewId, replaceDeckId)
+
+    private suspend fun confirmImportInternal(
+        previewId: String,
+        replaceDeckId: String?,
+    ): ImportOutcome =
+        writeMutex.withLock {
+            // Consume the preview atomically inside the mutex, before
+            // applying (C2): a concurrent/double confirm finds it gone,
+            // a stale preview is rejected, and a failed or
+            // unknown-outcome confirm cannot be retried with the same
+            // id — the user re-previews against current state.
+            val binding = stagedImports.bindingOf(previewId)
+                ?: return@withLock ImportOutcome(
+                    success = false,
+                    problems = listOf(
+                        "That import preview is no longer available; " +
+                            "pick the file again.",
+                    ),
+                )
+            val pointer = database.profileDao().pointer(binding.profileId)
+            val consumed = stagedImports.consume(
+                previewId = previewId,
+                currentProfileId = binding.profileId,
+                currentGenerationId = pointer?.activeGenerationId,
+                currentLibraryVersion = pointer?.libraryVersion ?: 0L,
+            )
+            val holder = when (consumed) {
+                is StagedImportRegistry.ConsumeResult.Ready -> consumed.holder
+                is StagedImportRegistry.ConsumeResult.Stale ->
+                    return@withLock ImportOutcome(
+                        success = false,
+                        stalePreview = true,
+                        problems = listOf(
+                            "Your library changed since this preview; " +
+                                "preview the file again before importing.",
+                        ),
+                    )
+                is StagedImportRegistry.ConsumeResult.Missing ->
+                    return@withLock ImportOutcome(
+                        success = false,
+                        problems = listOf(
+                            "That import preview is no longer available; " +
+                                "pick the file again.",
+                        ),
+                    )
+            }
+            if (holder.profile == AppProfile.DEMO) {
+                return@withLock ImportOutcome(
+                    success = false,
+                    problems = listOf("The demo profile cannot import."),
+                )
+            }
             ensureProfileLocked(holder.profile)
+            // Explicit replace choice for a same-title collision: the
+            // incoming deck adopts the existing deck's id so the
+            // applier's preservation merge applies (C1).
+            val staged = if (replaceDeckId != null &&
+                holder.kind == ImportSourceKind.DECK_JSON &&
+                holder.staged.decks.size == 1
+            ) {
+                val incomingId = holder.staged.decks[0].deckId
+                holder.staged.copy(
+                    decks = holder.staged.decks.map {
+                        it.copy(deckId = replaceDeckId)
+                    },
+                    questions = holder.staged.questions.map {
+                        if (it.deckId == incomingId) {
+                            it.copy(deckId = replaceDeckId)
+                        } else {
+                            it
+                        }
+                    },
+                    srsCards = holder.staged.srsCards.map {
+                        if (it.deckId == incomingId) {
+                            it.copy(deckId = replaceDeckId)
+                        } else {
+                            it
+                        }
+                    },
+                )
+            } else {
+                holder.staged
+            }
             val result = when (holder.kind) {
-                ImportSourceKind.BACKUP_V2 -> applier.applyAsNewGeneration(holder.staged)
+                ImportSourceKind.BACKUP_V2 -> applier.applyAsNewGeneration(staged)
                 ImportSourceKind.DECK_JSON ->
-                    applier.applyDecksIntoActiveGeneration(holder.staged)
+                    applier.applyDecksIntoActiveGeneration(staged)
                 ImportSourceKind.UNKNOWN -> return@withLock ImportOutcome(
                     success = false,
                     problems = listOf("That file kind cannot be imported in 0.1."),
                 )
             }
             when (result) {
-                is ImportApplyResult.Success -> {
-                    stagedImports.remove(previewId)
-                    ImportOutcome(
-                        success = true,
-                        addedDecks = result.report.addedDecks,
-                        replacedDecks = result.report.replacedDecks,
-                        addedQuestions = result.report.addedQuestions,
-                    )
-                }
+                is ImportApplyResult.Success -> ImportOutcome(
+                    success = true,
+                    addedDecks = result.report.addedDecks,
+                    replacedDecks = result.report.replacedDecks,
+                    addedQuestions = result.report.addedQuestions,
+                    preservedCards = result.report.preservedCards,
+                    retainedOrphanCards = result.report.retainedOrphanCards,
+                    recoveryGenerationId = result.report.recoveryGenerationId,
+                )
                 is ImportApplyResult.Failure -> ImportOutcome(
                     success = false,
                     problems = result.report.problems.ifEmpty {
@@ -544,18 +702,58 @@ class RoomKnowlyRepository(
                 )
             }
         }
-    }
 
     override suspend fun cancelImport(previewId: String) {
-        stagedImports.remove(previewId)
+        writeMutex.withLock { stagedImports.cancel(previewId) }
+    }
+
+    override suspend fun cancelAllImports() {
+        writeMutex.withLock { stagedImports.clear() }
+    }
+
+    // ------------------------------------------------------------ recovery
+
+    override suspend fun recoveryGenerations(
+        profile: AppProfile,
+    ): List<GenerationInfo> {
+        if (profile == AppProfile.DEMO) return emptyList()
+        return applier.generations(profile.profileId)
+    }
+
+    override suspend fun setGenerationPinned(
+        profile: AppProfile,
+        generationId: String,
+        pinned: Boolean,
+    ): Boolean {
+        if (profile == AppProfile.DEMO) return false
+        return writeMutex.withLock {
+            applier.setGenerationPinned(profile.profileId, generationId, pinned)
+        }
+    }
+
+    override suspend fun restoreGeneration(
+        profile: AppProfile,
+        generationId: String,
+    ): Boolean {
+        if (profile == AppProfile.DEMO) return false
+        return writeMutex.withLock {
+            ensureProfileLocked(profile)
+            applier.restoreGeneration(profile.profileId, generationId)
+        }
+    }
+
+    override suspend fun pruneGenerations(profile: AppProfile): List<String> {
+        if (profile == AppProfile.DEMO) return emptyList()
+        return writeMutex.withLock { applier.pruneGenerations(profile.profileId) }
     }
 
     // ------------------------------------------------------------ export
 
     override suspend fun exportBackup(profile: AppProfile): ExportPayload? {
         if (profile == AppProfile.DEMO) return null
-        val input = readBackupExportInput(profile)
-        val text = buildBackupExportText(input)
+        // Null (not an empty backup) when the pointer is dangling (M3).
+        val input = readBackupExportInput(profile) ?: return null
+        val text = withContext(Dispatchers.Default) { buildBackupExportText(input) }
         val stamp = EXPORT_STAMP.format(
             Instant.ofEpochMilli(clock()).atZone(ZoneId.systemDefault()),
         )
@@ -567,26 +765,44 @@ class RoomKnowlyRepository(
         )
     }
 
-    override suspend fun exportDeck(profile: AppProfile, deckId: String): ExportPayload? {
+    override suspend fun exportDeck(
+        profile: AppProfile,
+        deckId: String,
+    ): ExportPayload? {
         if (profile == AppProfile.DEMO) return null
-        val generationId = activeGenerationId(profile) ?: return null
-        val deck = database.deckDao().deck(generationId, deckId) ?: return null
-        val questions = database.questionDao().questions(generationId, deckId)
-        val cards = database.srsDao().cardsForDeck(generationId, deckId)
-        val input = deck.toExportInput(questions, cards)
-        val json = deckToStrictJson(input) ?: return null
-        return ExportPayload(
-            fileName = deckSlug(deck.title) + ".json",
-            jsonText = json.toPrettyJsonText(),
-            deckCount = 1,
-            questionCount = input.questions.size,
-        )
+        return database.withTransaction {
+            val generationId = activeGenerationId(profile)
+                ?: return@withTransaction null
+            val deck = database.deckDao().deck(generationId, deckId)
+                ?: return@withTransaction null
+            val questions = database.questionDao().questions(generationId, deckId)
+            val cards = database.srsDao().cardsForDeck(generationId, deckId)
+            val input = deck.toExportInput(questions, cards)
+            val json = deckToStrictJson(input) ?: return@withTransaction null
+            ExportPayload(
+                fileName = deckSlug(deck.title) + ".json",
+                jsonText = json.toPrettyJsonText(),
+                deckCount = 1,
+                // Count what actually exported, not the pre-filter
+                // total (M2): unparseable questions are omitted.
+                questionCount = (json["questions"] as? JsonArray)?.size ?: 0,
+            )
+        }
     }
 
-    private suspend fun readBackupExportInput(profile: AppProfile): BackupExportInput {
-        val generationId = activeGenerationId(profile)
-        if (generationId == null) {
-            return BackupExportInput(
+    /**
+     * Backup export snapshot. Pointer resolution and every read happen
+     * in one transaction (M8). Returns null when the pointer references
+     * a missing generation row (dangling): exporting an empty backup
+     * then could overwrite the user's real backup (M3). A profile with
+     * no pointer at all is a genuinely empty library and exports empty.
+     */
+    private suspend fun readBackupExportInput(
+        profile: AppProfile,
+    ): BackupExportInput? = database.withTransaction {
+        val pointer = database.profileDao().pointer(profile.profileId)
+        if (pointer == null) {
+            return@withTransaction BackupExportInput(
                 decks = emptyList(),
                 progress = Progress(),
                 progressPayloadJson = null,
@@ -597,32 +813,49 @@ class RoomKnowlyRepository(
                 createdAtIso = Instant.ofEpochMilli(clock()).toString(),
             )
         }
-        return database.withTransaction {
-            val decks = database.deckDao().decks(generationId)
-            val questions = database.questionDao().questionsForGeneration(generationId)
-                .groupBy { it.deckId }
-            val cards = database.srsDao().cards(generationId).groupBy { it.deckId }
-            val progress = database.progressDao().progress(generationId)
-            val settings = database.settingsDao().settings(generationId)
-            val blobs = database.settingsDao().opaqueBlobs(generationId)
-                .associate { it.blobKey to it.blobJson }
-            val sessions = database.progressDao().sessionSummaries(generationId)
-            BackupExportInput(
-                decks = decks.map { deck ->
-                    deck.toExportInput(
-                        questions[deck.deckId].orEmpty(),
-                        cards[deck.deckId].orEmpty(),
-                    )
-                },
-                progress = progress?.toModel() ?: Progress(),
-                progressPayloadJson = progress?.payloadJson,
-                settingsJson = settings?.settingsJson,
-                opaqueBlobs = blobs,
-                historyEntryJson = sessions.map { it.toHistoryJson() },
-                appVersion = appVersion,
-                createdAtIso = Instant.ofEpochMilli(clock()).toString(),
-            )
+        val generationId = pointer.activeGenerationId
+        if (database.generationDao().generation(generationId) == null) {
+            return@withTransaction null
         }
+        val decks = database.deckDao().decks(generationId)
+        val questions = database.questionDao().questionsForGeneration(generationId)
+            .groupBy { it.deckId }
+        val cards = database.srsDao().cards(generationId).groupBy { it.deckId }
+        val progress = database.progressDao().progress(generationId)
+        val settings = database.settingsDao().settings(generationId)
+        val blobs = database.settingsDao().opaqueBlobs(generationId)
+            .associate { it.blobKey to it.blobJson }
+        val sessions = database.progressDao().sessionSummaries(generationId)
+        val answerEvents = database.progressDao().answerEvents(generationId)
+        BackupExportInput(
+            decks = decks.map { deck ->
+                deck.toExportInput(
+                    questions[deck.deckId].orEmpty(),
+                    cards[deck.deckId].orEmpty(),
+                )
+            },
+            progress = progress?.toModel() ?: Progress(),
+            progressPayloadJson = progress?.payloadJson,
+            settingsJson = settings?.settingsJson,
+            opaqueBlobs = blobs,
+            historyEntryJson = sessions.map { it.toHistoryJson() },
+            answerHistory = answerEvents.map { event ->
+                ExportAnswerHistoryInput(
+                    eventId = event.eventId,
+                    deckId = event.deckId,
+                    questionId = event.questionId,
+                    sessionId = event.sessionId,
+                    answeredAtMs = event.answeredAtMs,
+                    correct = event.correct,
+                    grade = event.grade,
+                    responseMs = event.responseMs,
+                    xpAwarded = event.xpAwarded,
+                    payloadJson = event.payloadJson,
+                )
+            },
+            appVersion = appVersion,
+            createdAtIso = Instant.ofEpochMilli(clock()).toString(),
+        )
     }
 
     private fun DeckEntity.toExportInput(
@@ -643,7 +876,15 @@ class RoomKnowlyRepository(
         createdAtMs = createdAtMs,
         lastStudiedAtMs = lastStudiedAtMs,
         payloadJson = payloadJson,
-        questions = questions.map { ExportQuestionInput(it.questionId, it.payloadJson) },
+        questions = questions.map {
+            ExportQuestionInput(
+                questionId = it.questionId,
+                payloadJson = it.payloadJson,
+                type = it.type,
+                promptText = it.promptText,
+                answerText = it.answerText,
+            )
+        },
         srs = cards.map { card ->
             ExportSrsInput(
                 questionId = card.questionId,
@@ -658,6 +899,7 @@ class RoomKnowlyRepository(
                 bookmarked = card.bookmarked,
                 mastered = card.mastered,
                 note = card.note,
+                payloadJson = card.payloadJson,
             )
         },
     )
@@ -700,6 +942,14 @@ class RoomKnowlyRepository(
             if (database.progressDao().answerEvent(generationId, answer.eventId) != null) {
                 return@withTransaction progressBefore
             }
+            // No orphan SRS/XP for bogus deck/question ids (M7): an
+            // answer for content that does not exist changes nothing.
+            if (database.deckDao().deck(generationId, deckId) == null ||
+                database.questionDao()
+                    .question(generationId, deckId, answer.questionId.value) == null
+            ) {
+                return@withTransaction progressBefore
+            }
 
             val questionId = answer.questionId.value
             val existingCard = database.srsDao().card(generationId, deckId, questionId)
@@ -720,6 +970,7 @@ class RoomKnowlyRepository(
                         bookmarked = existingCard?.bookmarked ?: false,
                         mastered = existingCard?.mastered ?: false,
                         note = existingCard?.note,
+                        payloadJson = existingCard?.payloadJson,
                     ),
                 )
             }
@@ -731,7 +982,7 @@ class RoomKnowlyRepository(
                         eventId = answer.eventId,
                         deckId = deckId,
                         questionId = questionId,
-                        sessionId = null,
+                        sessionId = answer.sessionId.ifBlank { null },
                         answeredAtMs = nowMs,
                         correct = if (answer.skipped) null else answer.correct,
                         grade = answer.srsGrade?.wireName,
@@ -742,6 +993,12 @@ class RoomKnowlyRepository(
                 ),
             )
 
+            if (!answer.firstAttempt) {
+                // Repeat presentations are history only: no XP/totals/
+                // concept/streak/study-day folding (H6).
+                database.profileDao().bumpLibraryVersion(profile.profileId, nowMs)
+                return@withTransaction progressBefore
+            }
             val hour = Instant.ofEpochMilli(nowMs)
                 .atZone(ZoneId.systemDefault()).hour
             val streakAfter = nextStreak(
@@ -790,6 +1047,9 @@ class RoomKnowlyRepository(
                     updatedAtMs = nowMs,
                 ),
             )
+            // Mutating write: staged previews bound to the old library
+            // version are now stale (C2).
+            database.profileDao().bumpLibraryVersion(profile.profileId, nowMs)
             progressAfter
         }
     }
@@ -813,6 +1073,8 @@ class RoomKnowlyRepository(
         fields["comboAfter"] = JsonPrimitive(answer.comboAfter)
         fields["timeMs"] = JsonPrimitive(answer.timeMs)
         fields["hintUsed"] = JsonPrimitive(answer.hintUsed)
+        fields["firstAttempt"] = JsonPrimitive(answer.firstAttempt)
+        if (answer.sessionId.isNotBlank()) fields["sessionId"] = JsonPrimitive(answer.sessionId)
         fields["answeredAt"] = JsonPrimitive(nowMs)
         return JsonObject(fields).toString()
     }
@@ -830,9 +1092,12 @@ class RoomKnowlyRepository(
             ensureProfileLocked(profile)
             val generationId = activeGenerationId(profile) ?: return@withLock
             database.withTransaction {
+                // Replay of a recorded session changes nothing: the
+                // stored summary is not overwritten and quiz counters
+                // are not folded twice (M7).
                 val alreadyRecorded = database.progressDao()
-                    .sessionSummaries(generationId)
-                    .any { it.sessionId == sessionId }
+                    .sessionSummary(generationId, sessionId) != null
+                if (alreadyRecorded) return@withTransaction
                 database.progressDao().upsertSessionSummary(
                     SessionSummaryEntity(
                         generationId = generationId,
@@ -851,20 +1116,27 @@ class RoomKnowlyRepository(
                 )
                 // Quiz counters fold once per new quiz session; per-answer
                 // folding in commitAnswer cannot know them.
-                if (!alreadyRecorded && mode == SessionMode.QUIZ) {
+                run {
                     val existing = database.progressDao().progress(generationId)
                     val before = existing?.toModel() ?: Progress()
+                    val quizCredit = mode == SessionMode.QUIZ && summary.answered > 0
                     val after = before.copy(
-                        quizzesCompleted = before.quizzesCompleted + 1,
+                        appliedSessionIds = (before.appliedSessionIds + sessionId)
+                            .filter { it.isNotBlank() }.distinct().takeLast(512),
+                        quizzesCompleted = before.quizzesCompleted + if (quizCredit) 1 else 0,
                         perfectQuizzes = before.perfectQuizzes +
-                            if (summary.answered > 0 &&
+                            if (quizCredit && summary.answered > 0 &&
                                 summary.correct == summary.answered
                             ) {
                                 1
                             } else {
                                 0
                             },
-                        bestAccuracy = maxOf(before.bestAccuracy, summary.accuracyPercent),
+                        bestAccuracy = if (quizCredit) {
+                            maxOf(before.bestAccuracy, summary.accuracyPercent)
+                        } else {
+                            before.bestAccuracy
+                        },
                     )
                     database.progressDao().upsertProgress(
                         after.toEntity(
@@ -877,6 +1149,7 @@ class RoomKnowlyRepository(
                         ),
                     )
                 }
+                database.profileDao().bumpLibraryVersion(profile.profileId, endedAtMs)
             }
         }
     }
@@ -932,6 +1205,12 @@ class RoomKnowlyRepository(
             ensureProfileLocked(profile)
             val generationId = activeGenerationId(profile) ?: return@withLock
             database.withTransaction {
+                // No orphan flag rows for bogus ids (M7).
+                if (database.questionDao()
+                        .question(generationId, deckId, questionId.value) == null
+                ) {
+                    return@withTransaction
+                }
                 val existing = database.srsDao()
                     .card(generationId, deckId, questionId.value)
                     ?: SrsCardEntity(
@@ -951,6 +1230,7 @@ class RoomKnowlyRepository(
                         note = null,
                     )
                 database.srsDao().upsertCard(update(existing))
+                database.profileDao().bumpLibraryVersion(profile.profileId, clock())
             }
         }
     }
@@ -1017,6 +1297,8 @@ private fun ProgressEntity.toModel(): Progress {
         bestAccuracy = bestAccuracy,
         bestCombo = bestCombo,
         conceptStats = conceptStatsFromProgressJson(payload),
+        appliedSessionIds = (payload?.stringList("appliedSessionIds") ?: emptyList())
+            .filter { it.isNotBlank() }.distinct().takeLast(512),
     )
 }
 

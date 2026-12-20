@@ -60,6 +60,28 @@ data class StagedSrsCard(
     val bookmarked: Boolean = false,
     val mastered: Boolean = false,
     val note: String? = null,
+    /** Unknown SRS-card fields from a backup, preserved opaquely (M2). */
+    val payloadJson: String? = null,
+)
+
+/**
+ * One per-answer history event (H3). Carried through backup export /
+ * restore in the additive envelope `answerHistory` array; old backups
+ * without that field restore with an empty history.
+ */
+data class StagedAnswerHistory(
+    val eventId: String,
+    val deckId: String,
+    val questionId: String,
+    val sessionId: String? = null,
+    val answeredAtMs: Long = 0,
+    /** Null = skipped (neither correct nor incorrect). */
+    val correct: Boolean? = null,
+    /** SRS grade wire name (again/hard/good/easy) or null. */
+    val grade: String? = null,
+    val responseMs: Long? = null,
+    val xpAwarded: Int = 0,
+    val payloadJson: String? = null,
 )
 
 data class StagedProgress(
@@ -108,6 +130,7 @@ data class StagedImport(
     val srsCards: List<StagedSrsCard> = emptyList(),
     val progress: StagedProgress? = null,
     val sessionSummaries: List<StagedSessionSummary> = emptyList(),
+    val answerHistory: List<StagedAnswerHistory> = emptyList(),
     /** Settings JSON with device/Potato fields already stripped upstream. */
     val settingsJson: String? = null,
     val opaqueBlobs: List<StagedOpaqueBlob> = emptyList(),
@@ -124,6 +147,12 @@ data class ImportApplyReport(
     val addedDecks: Int = 0,
     val replacedDecks: Int = 0,
     val addedQuestions: Int = 0,
+    /** Study-state rows preserved across a deck replace (C1). */
+    val preservedCards: Int = 0,
+    /** Cards retained for questions removed by the incoming deck. */
+    val retainedOrphanCards: Int = 0,
+    /** Generation holding the pre-import library (recovery point). */
+    val recoveryGenerationId: String? = null,
     val skippedDecks: Int = 0,
     val failedItems: Int = 0,
     val libraryUnchanged: Boolean = false,
@@ -169,6 +198,10 @@ fun validateStagedImport(staged: StagedImport): List<String> {
         if (question.payloadJson.isBlank()) {
             problems += "question ${question.questionId} has blank payload"
         }
+        if (question.difficulty !in setOf("easy", "medium", "hard")) {
+            problems += "question ${question.questionId} has unknown difficulty: " +
+                question.difficulty
+        }
     }
 
     val srsKeys = HashSet<Pair<String, String>>()
@@ -182,6 +215,43 @@ fun validateStagedImport(staged: StagedImport): List<String> {
         if (!card.ease.isFinite() || !card.intervalDays.isFinite()) {
             problems += "SRS card ${card.deckId}/${card.questionId} has non-finite ease/interval"
         }
+        if (card.ease <= 0.0 || card.intervalDays < 0.0 || card.reps < 0 ||
+            card.lapses < 0 || card.streak < 0 || card.dueAtMs < 0L ||
+            card.lastReviewedAtMs < 0L
+        ) {
+            problems += "SRS card ${card.deckId}/${card.questionId} has out-of-range values"
+        }
+    }
+
+    // Answer history may reference decks/questions that no longer exist
+    // (retained orphans), so existence is not required; ids must be
+    // present and unique so restore cannot abort on the primary key.
+    val eventIds = HashSet<String>()
+    for (event in staged.answerHistory) {
+        if (event.eventId.isBlank() || event.deckId.isBlank() ||
+            event.questionId.isBlank()
+        ) {
+            problems += "answer history event with blank id"
+        }
+        if (!eventIds.add(event.eventId)) {
+            problems += "duplicate answer history event id: ${event.eventId}"
+        }
+        if (event.answeredAtMs < 0L || (event.responseMs ?: 0L) < 0L ||
+            event.xpAwarded < 0
+        ) {
+            problems += "answer history event ${event.eventId} has out-of-range values"
+        }
+    }
+
+    staged.progress?.let { progress ->
+        if (progress.xp < 0L || progress.lifetimeXp < 0L ||
+            progress.totalAnswered < 0L || progress.totalCorrect < 0L ||
+            progress.totalIncorrect < 0L || progress.totalSkipped < 0L ||
+            progress.studyTimeMs < 0L || progress.streak < 0 ||
+            progress.longestStreak < 0 || !progress.bestAccuracy.isFinite()
+        ) {
+            problems += "progress has out-of-range values"
+        }
     }
 
     val sessionIds = HashSet<String>()
@@ -189,6 +259,11 @@ fun validateStagedImport(staged: StagedImport): List<String> {
         if (session.sessionId.isBlank()) problems += "session summary with blank id"
         if (!sessionIds.add(session.sessionId)) {
             problems += "duplicate session id: ${session.sessionId}"
+        }
+        if (session.total < 0 || session.correct < 0 ||
+            session.correct > session.total || session.xpAwarded < 0
+        ) {
+            problems += "session summary ${session.sessionId} has out-of-range values"
         }
     }
 

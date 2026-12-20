@@ -85,6 +85,9 @@ data class GenerationEntity(
     /** Manifest JSON as recomputed at build time (counts/sizes truthful). */
     @ColumnInfo(name = "manifest_json")
     val manifestJson: String?,
+    /** Manual restore point: pinned generations are never pruned (H2). */
+    @ColumnInfo(name = "pinned", defaultValue = "0")
+    val pinned: Boolean = false,
 )
 
 /**
@@ -103,6 +106,13 @@ data class ProfilePointerEntity(
     val previousGenerationId: String?,
     @ColumnInfo(name = "updated_at_ms")
     val updatedAtMs: Long,
+    /**
+     * Monotonic library version, incremented by every mutating write.
+     * Staged import previews bind to it; a confirm whose bound version
+     * no longer matches is stale and rejected (C2).
+     */
+    @ColumnInfo(name = "library_version", defaultValue = "0")
+    val libraryVersion: Long = 0,
 )
 
 @Entity(
@@ -233,6 +243,9 @@ data class SrsCardEntity(
     val mastered: Boolean,
     @ColumnInfo(name = "note")
     val note: String?,
+    /** Unknown SRS-card fields from a backup, preserved opaquely (M2). */
+    @ColumnInfo(name = "payload_json")
+    val payloadJson: String? = null,
 )
 
 /** Singleton progress row per generation (web Progress shape). */
@@ -414,7 +427,7 @@ data class SearchDocumentEntity(
     val generationId: String,
     @ColumnInfo(name = "profile_id")
     val profileId: String,
-    /** Stable doc id within the generation, e.g. "deck:<id>" / "question:<deckId>:<id>". */
+    /** Length-prefixed doc id (see importing/ImportIds.kt); colon-safe. */
     @ColumnInfo(name = "doc_id")
     val docId: String,
     /** "deck" or "question" in 0.1. */

@@ -10,6 +10,8 @@ import io.github.frxdwashere.knowly.core.model.Progress
 import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.SrsCard
+import io.github.frxdwashere.knowly.data.library.generation.GenerationInfo
+import io.github.frxdwashere.knowly.data.library.importing.ImportImpact
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -28,8 +30,8 @@ enum class AppProfile { LOCAL, DEMO }
 data class DeviceSettings(
     /** "system" | "light" | "dark" */
     val theme: String = "system",
-    /** "en" | "fil" */
-    val languageTag: String = "en",
+    /** "system" | "en" | "fil" */
+    val languageTag: String = "system",
     /** Device-local only. Never exported, synced, or backed up. */
     val potatoMode: Boolean = false,
     /** Which profile the shell opens in; persisted so exit-demo sticks. */
@@ -90,6 +92,14 @@ data class ImportPreview(
     val repairs: RepairSummary? = null,
     /** Backup restore replaces the whole library generation. */
     val replacesLibrary: Boolean = false,
+    /**
+     * Preservation/collision disclosure (C1): whether confirming
+     * replaces a deck preserving study state, keeps both same-title
+     * decks, or replaces the library; preserved bookmark/note/card
+     * counts; answer-history events carried. Null for previews that
+     * cannot be confirmed. UI must surface this before confirm.
+     */
+    val impact: ImportImpact? = null,
 ) {
     val canConfirm: Boolean get() = report.isValid && kind != ImportSourceKind.UNKNOWN
 }
@@ -100,6 +110,18 @@ data class ImportOutcome(
     val replacedDecks: Int = 0,
     val addedQuestions: Int = 0,
     val problems: List<String> = emptyList(),
+    /** Study-state rows preserved across the replace (C1). */
+    val preservedCards: Int = 0,
+    /** Cards retained for questions removed by the incoming deck. */
+    val retainedOrphanCards: Int = 0,
+    /** Pre-import library generation kept as the recovery point. */
+    val recoveryGenerationId: String? = null,
+    /**
+     * True when the preview was consumed but rejected because the
+     * library changed after preview (C2). The import did not apply;
+     * the user must preview again. Distinct from an apply failure.
+     */
+    val stalePreview: Boolean = false,
 )
 
 data class ExportPayload(
@@ -145,7 +167,54 @@ interface KnowlyRepository {
     suspend fun confirmImport(previewId: String): ImportOutcome
     suspend fun cancelImport(previewId: String)
 
-    /** Lossless backup-v2 export; null for demo (never exported). */
+    /** Drop every staged preview (e.g. on profile switch, H9). */
+    suspend fun cancelAllImports() {}
+
+    /**
+     * Confirm a deck import explicitly replacing [replaceDeckId]
+     * (the keep-both same-title collision choice, C1): the incoming
+     * deck adopts that deck's id, so its study state is preserved by
+     * question id exactly like an exact re-import. Still single-use
+     * and bound to the previewed library state.
+     */
+    suspend fun confirmImportReplacing(
+        previewId: String,
+        replaceDeckId: String,
+    ): ImportOutcome = confirmImport(previewId)
+
+    /**
+     * Recovery generations for [profile] (active, previous, pinned),
+     * newest first. Empty for the demo profile.
+     */
+    suspend fun recoveryGenerations(profile: AppProfile): List<GenerationInfo> =
+        emptyList()
+
+    /** Pin/unpin a generation as a manual restore point (never pruned). */
+    suspend fun setGenerationPinned(
+        profile: AppProfile,
+        generationId: String,
+        pinned: Boolean,
+    ): Boolean = false
+
+    /**
+     * Restore a previous/pinned generation as active. The generation
+     * being replaced becomes the new previous (recovery) generation,
+     * so restore is itself reversible. False when not restorable.
+     */
+    suspend fun restoreGeneration(
+        profile: AppProfile,
+        generationId: String,
+    ): Boolean = false
+
+    /** Prune generations beyond retention; returns pruned ids. */
+    suspend fun pruneGenerations(profile: AppProfile): List<String> = emptyList()
+
+    /**
+     * Lossless backup-v2 export incl. per-answer history (additive
+     * envelope `answerHistory`); null for demo (never exported) and
+     * null when the generation pointer is dangling, rather than
+     * emitting an empty backup that could overwrite a real one (M3).
+     */
     suspend fun exportBackup(profile: AppProfile): ExportPayload?
 
     /** Lossless single-deck JSON export; null for demo/missing deck. */

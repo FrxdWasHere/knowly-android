@@ -1,6 +1,7 @@
 package io.github.frxdwashere.knowly.data.library.importing
 
 import androidx.room.withTransaction
+import io.github.frxdwashere.knowly.data.library.db.AnswerHistoryEntity
 import io.github.frxdwashere.knowly.data.library.db.DeckEntity
 import io.github.frxdwashere.knowly.data.library.db.GenerationEntity
 import io.github.frxdwashere.knowly.data.library.db.KnowlyDatabase
@@ -24,15 +25,29 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 
 /**
- * Transactional import apply (blueprint sections 6-7).
+ * Transactional import apply (blueprint sections 6-7; Wave 4 slice A).
  *
- * Two apply shapes, both all-or-nothing in a single Room transaction:
- * - [applyAsNewGeneration]: backup restore / seed. Builds a candidate
- *   generation beside the active one, validates recomputed counts, then
- *   swaps the profile pointer. Any failure rolls the whole transaction
- *   back; the prior generation is untouched and still active.
- * - [applyDecksIntoActiveGeneration]: deck import. Replaces same-id decks
- *   inside the active generation; progress/settings/opaque blobs untouched.
+ * Both apply shapes build a candidate generation beside the active one
+ * and swap the profile pointer in a single Room transaction:
+ * - [applyAsNewGeneration]: backup restore / demo seed. The candidate
+ *   is built from the staged import; the prior generation becomes
+ *   PREVIOUS (recovery point).
+ * - [applyDecksIntoActiveGeneration]: deck import. The candidate
+ *   starts as an exact copy (recovery snapshot) of the active
+ *   generation, same-id decks are replaced inside the copy with study
+ *   state preserved by question id (C1), and the swap leaves the
+ *   pre-import generation as PREVIOUS. The active generation is never
+ *   mutated in place, so readers never see a half-replaced deck (M8).
+ *
+ * Every swap executes [GenerationLogic.planSwap]: old PREVIOUS is
+ * demoted to RETIRED and retention pruning runs in the same
+ * transaction (H2), bounded at active + previous + pinned. Every swap
+ * also increments the pointer's library version (C2).
+ *
+ * Demo isolation is enforced here, not only at the repository surface
+ * (H9 data half): deck/backup imports into the demo profile and seeds
+ * into a non-demo profile are refused, as is any staged import whose
+ * profile kind disagrees with the stored profile row.
  *
  * Constructor-injected database/clock/id generator; coordinator wires DI.
  * No network construction anywhere in this layer.
@@ -50,7 +65,8 @@ class ImportApplier(
         displayName: String,
     ): GenerationPointer = database.withTransaction {
         val now = clock()
-        if (database.profileDao().profile(profileId) == null) {
+        val existingProfile = database.profileDao().profile(profileId)
+        if (existingProfile == null) {
             database.profileDao().upsertProfile(
                 ProfileEntity(
                     profileId = profileId,
@@ -61,9 +77,34 @@ class ImportApplier(
                     updatedAtMs = now,
                 ),
             )
+        } else {
+            check(existingProfile.kind == kind.name) {
+                "profile $profileId is ${existingProfile.kind}, not ${kind.name}"
+            }
         }
         val existing = database.profileDao().pointer(profileId)
         if (existing != null) {
+            // Dangling-pointer rescue (M3): if the generation row is
+            // gone but content rows remain under its id, recreating the
+            // row resurrects the library instead of reading as empty
+            // (and export refusing / overwriting a real backup).
+            if (database.generationDao().generation(existing.activeGenerationId) == null) {
+                database.generationDao().insertGeneration(
+                    GenerationEntity(
+                        generationId = existing.activeGenerationId,
+                        profileId = profileId,
+                        state = GenerationState.ACTIVE.name,
+                        source = GenerationSource.MIGRATION.name,
+                        createdAtMs = now,
+                        validatedAtMs = now,
+                        deckCount = database.deckDao()
+                            .deckCount(existing.activeGenerationId),
+                        questionCount = database.questionDao()
+                            .questionCount(existing.activeGenerationId),
+                        manifestJson = null,
+                    ),
+                )
+            }
             return@withTransaction GenerationPointer(
                 profileId = existing.profileId,
                 activeGenerationId = existing.activeGenerationId,
@@ -96,7 +137,7 @@ class ImportApplier(
     }
 
     suspend fun applyAsNewGeneration(staged: StagedImport): ImportApplyResult {
-        val problems = validateStagedImport(staged)
+        val problems = validateStagedImport(staged) + kindGuardProblems(staged, seed = true)
         if (problems.isNotEmpty()) return failure(problems)
         return try {
             val report = database.withTransaction {
@@ -138,48 +179,213 @@ class ImportApplier(
                     actualQuestionCount = actualQuestions,
                     actualSearchDocumentCount = actualDocuments,
                 )
-                if (!validation.isValid) {
+                val countProblems = validation.problems + countProblems(
+                    generationId = candidateId,
+                    expectedSrs = staged.srsCards.size,
+                    expectedSessions = staged.sessionSummaries.size,
+                    expectedHistory = staged.answerHistory.size,
+                )
+                if (countProblems.isNotEmpty()) {
                     // Throwing rolls back candidate rows and any pointer
                     // change: the prior generation remains active, whole.
+                    throw IllegalStateException(
+                        "candidate validation failed: " +
+                            countProblems.joinToString("; "),
+                    )
+                }
+
+                val plan = swapPlan(staged.profileId, currentPointer, candidateId)
+                executeSwap(
+                    plan = plan,
+                    candidateId = candidateId,
+                    now = now,
+                    deckCount = actualDecks,
+                    questionCount = actualQuestions,
+                    currentLibraryVersion = currentPointer?.libraryVersion ?: 0L,
+                    manifestJson = manifestJson(
+                        source = staged.source,
+                        createdAtMs = now,
+                        deckCount = actualDecks,
+                        questionCount = actualQuestions,
+                        srsCount = staged.srsCards.size,
+                        sessionCount = staged.sessionSummaries.size,
+                        historyCount = staged.answerHistory.size,
+                    ),
+                )
+                ImportApplyReport(
+                    generationId = candidateId,
+                    previousGenerationId = plan.pointer.previousGenerationId,
+                    addedDecks = actualDecks,
+                    addedQuestions = actualQuestions,
+                    preservedCards = staged.srsCards.size,
+                    recoveryGenerationId = plan.pointer.previousGenerationId,
+                    libraryUnchanged = false,
+                )
+            }
+            ImportApplyResult.Success(report)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            failure(listOf(error.message ?: error.javaClass.simpleName))
+        }
+    }
+
+    /**
+     * Deck import via recovery snapshot (C1): copy the active
+     * generation, replace same-id decks in the copy preserving study
+     * state, swap. Despite the historical name, the active generation
+     * is never mutated in place.
+     */
+    suspend fun applyDecksIntoActiveGeneration(staged: StagedImport): ImportApplyResult {
+        val problems = validateStagedImport(staged) + kindGuardProblems(staged, seed = false)
+        if (problems.isNotEmpty()) return failure(problems)
+        return try {
+            val report = database.withTransaction {
+                val now = clock()
+                ensureProfileRow(staged, now)
+                val pointer = database.profileDao().pointer(staged.profileId)
+                    ?: throw IllegalStateException(
+                        "no active generation for profile ${staged.profileId}",
+                    )
+                val activeId = pointer.activeGenerationId
+                if (staged.decks.isEmpty()) {
+                    return@withTransaction ImportApplyReport(
+                        generationId = activeId,
+                        previousGenerationId = pointer.previousGenerationId,
+                        libraryUnchanged = true,
+                    )
+                }
+
+                // Snapshot existing state for replaced decks before any
+                // write, so preservation merges from the pre-import rows.
+                val existingDecks = database.deckDao().decks(activeId)
+                val existingById = existingDecks.associateBy { it.deckId }
+                val replacedIds = staged.decks.map { it.deckId }
+                    .filter { it in existingById }
+                val existingQuestionCount = database.questionDao().questionCount(activeId)
+                var replacedQuestionCount = 0
+                val mergedDecks = staged.decks.map { incoming ->
+                    val existing = existingById[incoming.deckId]
+                    if (existing == null) {
+                        incoming
+                    } else {
+                        mergeDeckPreservingState(existing.toStagedDeck(), incoming)
+                    }
+                }
+                val preservedCards = mutableListOf<StagedSrsCard>()
+                var preservedCount = 0
+                var orphanCount = 0
+                val incomingQuestionIds = staged.questions
+                    .groupBy({ it.deckId }, { it.questionId })
+                    .mapValues { it.value.toSet() }
+                for (deckId in replacedIds) {
+                    replacedQuestionCount +=
+                        database.questionDao().questionCountForDeck(activeId, deckId)
+                    val existingCards = database.srsDao().cardsForDeck(activeId, deckId)
+                        .map { it.toStagedCard() }
+                    val incomingCards = staged.srsCards.filter { it.deckId == deckId }
+                    val merged = mergeSrsCardsPreserving(existingCards, incomingCards)
+                    preservedCards += merged
+                    val incomingIds = incomingQuestionIds[deckId].orEmpty()
+                    preservedCount += merged.count { it.questionId in incomingIds }
+                    orphanCount += merged.count { it.questionId !in incomingIds }
+                }
+                // Incoming cards for brand-new decks pass through as-is.
+                preservedCards += staged.srsCards.filter { it.deckId !in replacedIds }
+
+                // Candidate = exact copy of the active generation
+                // (recovery snapshot), then deck changes inside the copy.
+                val candidateId = newGenerationId()
+                database.generationDao().insertGeneration(
+                    GenerationEntity(
+                        generationId = candidateId,
+                        profileId = staged.profileId,
+                        state = GenerationState.CANDIDATE.name,
+                        source = GenerationSource.DECK_IMPORT.name,
+                        createdAtMs = now,
+                        validatedAtMs = null,
+                        deckCount = 0,
+                        questionCount = 0,
+                        manifestJson = null,
+                    ),
+                )
+                copyGeneration(activeId, candidateId)
+                for (deckId in replacedIds) {
+                    database.searchDao().deleteDocumentsForDeck(candidateId, deckId)
+                    // Cards are rewritten from the merged set below;
+                    // answer history is never deleted (H3/C1).
+                    database.srsDao().deleteCardsForDeck(candidateId, deckId)
+                    database.questionDao().deleteQuestionsForDeck(candidateId, deckId)
+                    database.deckDao().deleteDeck(candidateId, deckId)
+                }
+                val stagedForInsert = staged.copy(
+                    decks = mergedDecks,
+                    srsCards = preservedCards,
+                )
+                insertDecksQuestionsSearch(candidateId, stagedForInsert, now)
+                preservedCards.chunked(INSERT_CHUNK).forEach { chunk ->
+                    database.srsDao().insertCards(chunk.map { it.toEntity(candidateId) })
+                }
+
+                val actualDecks = database.deckDao().deckCount(candidateId)
+                val actualQuestions = database.questionDao().questionCount(candidateId)
+                val expectedDecks =
+                    existingDecks.size - replacedIds.size + staged.decks.size
+                val expectedQuestions =
+                    existingQuestionCount - replacedQuestionCount + staged.questions.size
+                val validation = GenerationLogic.validateCandidate(
+                    candidate = GenerationInfo(
+                        generationId = candidateId,
+                        profileId = staged.profileId,
+                        state = GenerationState.CANDIDATE,
+                        source = GenerationSource.DECK_IMPORT,
+                        createdAtMs = now,
+                        deckCount = actualDecks,
+                        questionCount = actualQuestions,
+                    ),
+                    expectedDeckCount = expectedDecks,
+                    expectedQuestionCount = expectedQuestions,
+                    actualDeckCount = actualDecks,
+                    actualQuestionCount = actualQuestions,
+                    actualSearchDocumentCount =
+                        database.searchDao().documentCount(candidateId),
+                )
+                if (!validation.isValid) {
                     throw IllegalStateException(
                         "candidate validation failed: " +
                             validation.problems.joinToString("; "),
                     )
                 }
 
-                val newPointer = GenerationLogic.swapPointer(
-                    current = currentPointer?.let {
-                        GenerationPointer(it.profileId, it.activeGenerationId, it.previousGenerationId)
-                    },
-                    profileId = staged.profileId,
-                    candidateGenerationId = candidateId,
-                )
-                if (currentPointer != null) {
-                    database.generationDao().setGenerationState(
-                        currentPointer.activeGenerationId,
-                        GenerationState.PREVIOUS.name,
-                    )
-                }
-                database.generationDao().updateGenerationState(
-                    generationId = candidateId,
-                    state = GenerationState.ACTIVE.name,
-                    validatedAtMs = now,
+                val plan = swapPlan(staged.profileId, pointer, candidateId)
+                executeSwap(
+                    plan = plan,
+                    candidateId = candidateId,
+                    now = now,
                     deckCount = actualDecks,
                     questionCount = actualQuestions,
-                )
-                database.profileDao().upsertPointer(
-                    ProfilePointerEntity(
-                        profileId = newPointer.profileId,
-                        activeGenerationId = newPointer.activeGenerationId,
-                        previousGenerationId = newPointer.previousGenerationId,
-                        updatedAtMs = now,
+                    currentLibraryVersion = pointer.libraryVersion,
+                    manifestJson = manifestJson(
+                        source = GenerationSource.DECK_IMPORT,
+                        createdAtMs = now,
+                        deckCount = actualDecks,
+                        questionCount = actualQuestions,
+                        srsCount = database.generationDao().srsCardCount(candidateId),
+                        sessionCount =
+                            database.generationDao().sessionSummaryCount(candidateId),
+                        historyCount =
+                            database.generationDao().answerHistoryCount(candidateId),
                     ),
                 )
                 ImportApplyReport(
                     generationId = candidateId,
-                    previousGenerationId = newPointer.previousGenerationId,
-                    addedDecks = actualDecks,
-                    addedQuestions = actualQuestions,
+                    previousGenerationId = plan.pointer.previousGenerationId,
+                    addedDecks = staged.decks.size - replacedIds.size,
+                    replacedDecks = replacedIds.size,
+                    addedQuestions = staged.questions.size,
+                    preservedCards = preservedCount,
+                    retainedOrphanCards = orphanCount,
+                    recoveryGenerationId = plan.pointer.previousGenerationId,
                     libraryUnchanged = false,
                 )
             }
@@ -191,52 +397,62 @@ class ImportApplier(
         }
     }
 
-    suspend fun applyDecksIntoActiveGeneration(staged: StagedImport): ImportApplyResult {
-        val problems = validateStagedImport(staged)
-        if (problems.isNotEmpty()) return failure(problems)
-        return try {
-            val report = database.withTransaction {
-                val now = clock()
-                val pointer = database.profileDao().pointer(staged.profileId)
-                    ?: throw IllegalStateException(
-                        "no active generation for profile ${staged.profileId}",
-                    )
-                val generationId = pointer.activeGenerationId
-                val existingIds = database.deckDao().deckIds(generationId).toSet()
-                val replacedIds = staged.decks.map { it.deckId }.filter { it in existingIds }
-                for (deckId in replacedIds) {
-                    database.searchDao().deleteDocumentsForDeck(generationId, deckId)
-                    database.srsDao().deleteCardsForDeck(generationId, deckId)
-                    database.questionDao().deleteQuestionsForDeck(generationId, deckId)
-                    database.deckDao().deleteDeck(generationId, deckId)
-                }
-                insertContent(generationId, staged, now, includeProfileState = false)
-                val deckCount = database.deckDao().deckCount(generationId)
-                val questionCount = database.questionDao().questionCount(generationId)
-                val generation = database.generationDao().generation(generationId)
-                database.generationDao().updateGenerationState(
-                    generationId = generationId,
-                    state = generation?.state ?: GenerationState.ACTIVE.name,
-                    validatedAtMs = generation?.validatedAtMs,
-                    deckCount = deckCount,
-                    questionCount = questionCount,
-                )
-                ImportApplyReport(
-                    generationId = generationId,
-                    previousGenerationId = pointer.previousGenerationId,
-                    addedDecks = staged.decks.size - replacedIds.size,
-                    replacedDecks = replacedIds.size,
-                    addedQuestions = staged.questions.size,
-                    libraryUnchanged = false,
-                )
-            }
-            ImportApplyResult.Success(report)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            failure(listOf(error.message ?: error.javaClass.simpleName))
+    /** All generations of a profile, newest first, pinned included. */
+    suspend fun generations(profileId: String): List<GenerationInfo> =
+        database.generationDao().generationsForProfile(profileId).map { it.toInfo() }
+
+    /** Pin/unpin a manual restore point. False if not this profile's. */
+    suspend fun setGenerationPinned(
+        profileId: String,
+        generationId: String,
+        pinned: Boolean,
+    ): Boolean = database.withTransaction {
+        val row = database.generationDao().generation(generationId)
+        if (row == null || row.profileId != profileId) {
+            false
+        } else {
+            database.generationDao().setGenerationPinned(profileId, generationId, pinned)
+            true
         }
     }
+
+    /**
+     * Restore a PREVIOUS/RETIRED/pinned generation as active. The
+     * generation being replaced becomes PREVIOUS, so restore is
+     * reversible; retention pruning runs in the same transaction.
+     */
+    suspend fun restoreGeneration(profileId: String, generationId: String): Boolean =
+        database.withTransaction {
+            val now = clock()
+            val pointer = database.profileDao().pointer(profileId)
+                ?: return@withTransaction false
+            if (pointer.activeGenerationId == generationId) {
+                return@withTransaction false
+            }
+            val row = database.generationDao().generation(generationId)
+                ?: return@withTransaction false
+            if (row.profileId != profileId) return@withTransaction false
+            val state = GenerationState.valueOf(row.state)
+            val restorable = state == GenerationState.PREVIOUS ||
+                state == GenerationState.RETIRED || row.pinned
+            if (!restorable || state == GenerationState.CANDIDATE ||
+                state == GenerationState.FAILED
+            ) {
+                return@withTransaction false
+            }
+            val plan = swapPlan(profileId, pointer, generationId)
+            executeSwap(
+                plan = plan,
+                candidateId = generationId,
+                now = now,
+                deckCount = row.deckCount,
+                questionCount = row.questionCount,
+                currentLibraryVersion = pointer.libraryVersion,
+                manifestJson = row.manifestJson,
+                validatedAtMs = row.validatedAtMs ?: now,
+            )
+            true
+        }
 
     /** Delete generations retention says are safe; returns pruned ids. */
     suspend fun pruneGenerations(
@@ -248,25 +464,98 @@ class ImportApplier(
         val pointer = pointerRow?.let {
             GenerationPointer(it.profileId, it.activeGenerationId, it.previousGenerationId)
         }
-        val generations = database.generationDao().generationsForProfile(profileId).map { row ->
-            GenerationInfo(
-                generationId = row.generationId,
-                profileId = row.profileId,
-                state = GenerationState.valueOf(row.state),
-                source = GenerationSource.valueOf(row.source),
-                createdAtMs = row.createdAtMs,
-                deckCount = row.deckCount,
-                questionCount = row.questionCount,
-            )
-        }
+        val generations = database.generationDao().generationsForProfile(profileId)
+            .map { it.toInfo() }
         val toPrune = GenerationLogic.selectGenerationsToPrune(
             generations = generations,
             pointer = pointer,
             keepPrevious = keepPrevious,
             maxGenerations = maxGenerations,
         )
+        deleteGenerations(toPrune)
+        toPrune
+    }
+
+    // ------------------------------------------------------------ internals
+
+    /**
+     * Demo/kind guard (H9 data half): seeds only into DEMO, deck and
+     * backup imports never into DEMO.
+     */
+    private fun kindGuardProblems(staged: StagedImport, seed: Boolean): List<String> {
+        val isDemo = GenerationLogic.isDemoProfile(staged.profileId, staged.profileKind)
+        return when {
+            seed && staged.source == GenerationSource.SEED && !isDemo ->
+                listOf("demo seed cannot be applied to a non-demo profile")
+            seed && staged.source != GenerationSource.SEED && isDemo ->
+                listOf("the demo profile cannot import")
+            !seed && isDemo ->
+                listOf("the demo profile cannot import")
+            else -> emptyList()
+        }
+    }
+
+    private suspend fun swapPlan(
+        profileId: String,
+        currentPointer: ProfilePointerEntity?,
+        candidateId: String,
+    ): GenerationLogic.SwapPlan {
+        val generations = database.generationDao().generationsForProfile(profileId)
+            .map { it.toInfo() }
+        return GenerationLogic.planSwap(
+            generations = generations,
+            currentPointer = currentPointer?.let {
+                GenerationPointer(it.profileId, it.activeGenerationId, it.previousGenerationId)
+            },
+            profileId = profileId,
+            candidateGenerationId = candidateId,
+        )
+    }
+
+    /**
+     * Execute a swap plan: state demotions, candidate counts/manifest,
+     * pointer upsert with library-version increment, retention prune —
+     * all inside the caller's transaction.
+     */
+    private suspend fun executeSwap(
+        plan: GenerationLogic.SwapPlan,
+        candidateId: String,
+        now: Long,
+        deckCount: Int,
+        questionCount: Int,
+        currentLibraryVersion: Long,
+        manifestJson: String?,
+        validatedAtMs: Long? = now,
+    ) {
+        for ((generationId, state) in plan.stateChanges) {
+            if (generationId == candidateId) continue
+            database.generationDao().setGenerationState(generationId, state.name)
+        }
+        database.generationDao().updateGenerationState(
+            generationId = candidateId,
+            state = GenerationState.ACTIVE.name,
+            validatedAtMs = validatedAtMs,
+            deckCount = deckCount,
+            questionCount = questionCount,
+        )
+        if (manifestJson != null) {
+            database.generationDao().setGenerationManifest(candidateId, manifestJson)
+        }
+        database.profileDao().upsertPointer(
+            ProfilePointerEntity(
+                profileId = plan.pointer.profileId,
+                activeGenerationId = plan.pointer.activeGenerationId,
+                previousGenerationId = plan.pointer.previousGenerationId,
+                updatedAtMs = now,
+                libraryVersion = currentLibraryVersion + 1,
+            ),
+        )
+        deleteGenerations(plan.pruneGenerationIds)
+    }
+
+    private suspend fun deleteGenerations(generationIds: List<String>) {
         val dao = database.generationDao()
-        for (generationId in toPrune) {
+        for (generationId in generationIds) {
             dao.deleteSearchDocuments(generationId)
             dao.deleteAnswerHistory(generationId)
             dao.deleteSessionSummaries(generationId)
@@ -278,8 +567,58 @@ class ImportApplier(
             dao.deleteOpaqueBlobs(generationId)
             dao.deleteGenerationRow(generationId)
         }
-        toPrune
     }
+
+    private suspend fun copyGeneration(fromGenerationId: String, toGenerationId: String) {
+        val dao = database.generationDao()
+        dao.copyDecks(fromGenerationId, toGenerationId)
+        dao.copyQuestions(fromGenerationId, toGenerationId)
+        dao.copySrsCards(fromGenerationId, toGenerationId)
+        dao.copyProgress(fromGenerationId, toGenerationId)
+        dao.copyAnswerHistory(fromGenerationId, toGenerationId)
+        dao.copySessionSummaries(fromGenerationId, toGenerationId)
+        dao.copySettings(fromGenerationId, toGenerationId)
+        dao.copyOpaqueBlobs(fromGenerationId, toGenerationId)
+        dao.copySearchDocuments(fromGenerationId, toGenerationId)
+    }
+
+    private suspend fun countProblems(
+        generationId: String,
+        expectedSrs: Int,
+        expectedSessions: Int,
+        expectedHistory: Int,
+    ): List<String> {
+        val dao = database.generationDao()
+        val problems = mutableListOf<String>()
+        val srs = dao.srsCardCount(generationId)
+        if (srs != expectedSrs) problems += "srs cards $srs != expected $expectedSrs"
+        val sessions = dao.sessionSummaryCount(generationId)
+        if (sessions != expectedSessions) {
+            problems += "session summaries $sessions != expected $expectedSessions"
+        }
+        val history = dao.answerHistoryCount(generationId)
+        if (history != expectedHistory) {
+            problems += "answer history $history != expected $expectedHistory"
+        }
+        return problems
+    }
+
+    private fun manifestJson(
+        source: GenerationSource,
+        createdAtMs: Long,
+        deckCount: Int,
+        questionCount: Int,
+        srsCount: Int,
+        sessionCount: Int,
+        historyCount: Int,
+    ): String = "{" +
+        "\"source\":\"${source.name}\"," +
+        "\"createdAtMs\":$createdAtMs," +
+        "\"decks\":$deckCount," +
+        "\"questions\":$questionCount," +
+        "\"srsCards\":$srsCount," +
+        "\"sessions\":$sessionCount," +
+        "\"answerHistory\":$historyCount}"
 
     private fun failure(problems: List<String>): ImportApplyResult.Failure =
         ImportApplyResult.Failure(
@@ -293,17 +632,26 @@ class ImportApplier(
         )
 
     private suspend fun ensureProfileRow(staged: StagedImport, now: Long) {
-        if (database.profileDao().profile(staged.profileId) == null) {
+        val existing = database.profileDao().profile(staged.profileId)
+        if (existing == null) {
             database.profileDao().upsertProfile(
                 ProfileEntity(
                     profileId = staged.profileId,
                     kind = staged.profileKind.name,
                     displayName = staged.profileId,
-                    isDemo = GenerationLogic.isDemoProfile(staged.profileId, staged.profileKind),
+                    isDemo = GenerationLogic.isDemoProfile(
+                        staged.profileId,
+                        staged.profileKind,
+                    ),
                     createdAtMs = now,
                     updatedAtMs = now,
                 ),
             )
+        } else {
+            check(existing.kind == staged.profileKind.name) {
+                "profile ${staged.profileId} is ${existing.kind}, " +
+                    "not ${staged.profileKind.name}"
+            }
         }
     }
 
@@ -313,12 +661,7 @@ class ImportApplier(
         now: Long,
         includeProfileState: Boolean,
     ) {
-        staged.decks.chunked(INSERT_CHUNK).forEach { chunk ->
-            database.deckDao().insertDecks(chunk.map { it.toEntity(generationId) })
-        }
-        staged.questions.chunked(INSERT_CHUNK).forEach { chunk ->
-            database.questionDao().insertQuestions(chunk.map { it.toEntity(generationId) })
-        }
+        insertDecksQuestionsSearch(generationId, staged, now)
         staged.srsCards.chunked(INSERT_CHUNK).forEach { chunk ->
             database.srsDao().insertCards(chunk.map { it.toEntity(generationId) })
         }
@@ -328,6 +671,11 @@ class ImportApplier(
             }
             staged.sessionSummaries.forEach {
                 database.progressDao().upsertSessionSummary(it.toEntity(generationId))
+            }
+            staged.answerHistory.chunked(INSERT_CHUNK).forEach { chunk ->
+                database.progressDao().insertAnswerEvents(
+                    chunk.map { it.toEntity(generationId) },
+                )
             }
             staged.settingsJson?.let { settingsJson ->
                 database.settingsDao().upsertSettings(
@@ -348,6 +696,19 @@ class ImportApplier(
                 )
             }
         }
+    }
+
+    private suspend fun insertDecksQuestionsSearch(
+        generationId: String,
+        staged: StagedImport,
+        now: Long,
+    ) {
+        staged.decks.chunked(INSERT_CHUNK).forEach { chunk ->
+            database.deckDao().insertDecks(chunk.map { it.toEntity(generationId) })
+        }
+        staged.questions.chunked(INSERT_CHUNK).forEach { chunk ->
+            database.questionDao().insertQuestions(chunk.map { it.toEntity(generationId) })
+        }
         searchDocuments(generationId, staged, now).chunked(INSERT_CHUNK).forEach { chunk ->
             database.searchDao().insertDocuments(chunk)
         }
@@ -364,7 +725,7 @@ class ImportApplier(
             documents += SearchDocumentEntity(
                 generationId = generationId,
                 profileId = staged.profileId,
-                docId = "deck:${deck.deckId}",
+                docId = deckSearchDocId(deck.deckId),
                 entityKind = "deck",
                 deckId = deck.deckId,
                 questionId = null,
@@ -380,14 +741,18 @@ class ImportApplier(
             documents += SearchDocumentEntity(
                 generationId = generationId,
                 profileId = staged.profileId,
-                docId = "question:${question.deckId}:${question.questionId}",
+                docId = questionSearchDocId(question.deckId, question.questionId),
                 entityKind = "question",
                 deckId = question.deckId,
                 questionId = question.questionId,
                 title = question.promptText.ifBlank { question.concept ?: "" },
                 subtitle = deckTitles[question.deckId],
                 titleShadow = ShadowText.shadowField(question.promptText),
-                tagsShadow = ShadowText.shadowField(question.concept),
+                // Deck title indexed on question docs too (M5).
+                tagsShadow = ShadowText.shadowField(
+                    question.concept,
+                    deckTitles[question.deckId],
+                ),
                 bodyShadow = ShadowText.shadowField(
                     question.answerText,
                     question.searchBodyText,
@@ -403,6 +768,45 @@ class ImportApplier(
         const val INSERT_CHUNK: Int = 500
     }
 }
+
+private fun GenerationEntity.toInfo(): GenerationInfo = GenerationInfo(
+    generationId = generationId,
+    profileId = profileId,
+    state = GenerationState.valueOf(state),
+    source = GenerationSource.valueOf(source),
+    createdAtMs = createdAtMs,
+    deckCount = deckCount,
+    questionCount = questionCount,
+    pinned = pinned,
+)
+
+/** Existing-row snapshot for preservation merge (user-state fields only). */
+private fun DeckEntity.toStagedDeck(): StagedDeck = StagedDeck(
+    deckId = deckId,
+    title = title,
+    subject = subject,
+    favorite = favorite,
+    createdAtMs = createdAtMs,
+    lastStudiedAtMs = lastStudiedAtMs,
+    sortIndex = sortIndex,
+)
+
+private fun SrsCardEntity.toStagedCard(): StagedSrsCard = StagedSrsCard(
+    deckId = deckId,
+    questionId = questionId,
+    ease = ease,
+    intervalDays = intervalDays,
+    dueAtMs = dueAtMs,
+    reps = reps,
+    lapses = lapses,
+    lastReviewedAtMs = lastReviewedAtMs,
+    streak = streak,
+    suspended = suspended,
+    bookmarked = bookmarked,
+    mastered = mastered,
+    note = note,
+    payloadJson = payloadJson,
+)
 
 private fun StagedDeck.toEntity(generationId: String): DeckEntity = DeckEntity(
     generationId = generationId,
@@ -450,7 +854,23 @@ private fun StagedSrsCard.toEntity(generationId: String): SrsCardEntity = SrsCar
     bookmarked = bookmarked,
     mastered = mastered,
     note = note,
+    payloadJson = payloadJson,
 )
+
+private fun StagedAnswerHistory.toEntity(generationId: String): AnswerHistoryEntity =
+    AnswerHistoryEntity(
+        generationId = generationId,
+        eventId = eventId,
+        deckId = deckId,
+        questionId = questionId,
+        sessionId = sessionId,
+        answeredAtMs = answeredAtMs,
+        correct = correct,
+        grade = grade,
+        responseMs = responseMs,
+        xpAwarded = xpAwarded,
+        payloadJson = payloadJson,
+    )
 
 private fun StagedProgress.toEntity(generationId: String, now: Long): ProgressEntity =
     ProgressEntity(

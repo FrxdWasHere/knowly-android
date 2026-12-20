@@ -111,14 +111,35 @@ fun JsonObject.overlay(entries: Map<String, JsonElement>): JsonObject {
  * parser and stripped again here on export, so it can never leak into an
  * export, a backup, or stored settings_json through this layer.
  */
-fun stripPotatoMode(element: JsonElement): JsonElement = when (element) {
-    is JsonObject -> JsonObject(
-        element.entries
-            .filter { it.key != "potatoMode" }
-            .associate { it.key to stripPotatoMode(it.value) },
-    )
-    is JsonArray -> JsonArray(element.map { stripPotatoMode(it) })
-    else -> element
+fun stripPotatoMode(element: JsonElement): JsonElement {
+    // Iterative post-order rebuild: hostile nesting depth cannot
+    // overflow the stack (backup parser caps depth, stored payloads
+    // are not re-capped).
+    val rebuilt = java.util.IdentityHashMap<JsonElement, JsonElement>()
+    val stack = ArrayDeque<Pair<JsonElement, Boolean>>()
+    stack.addLast(element to false)
+    while (stack.isNotEmpty()) {
+        val (node, expanded) = stack.removeLast()
+        if (!expanded) {
+            stack.addLast(node to true)
+            when (node) {
+                is JsonObject -> node.values.forEach { stack.addLast(it to false) }
+                is JsonArray -> node.forEach { stack.addLast(it to false) }
+                else -> Unit
+            }
+        } else {
+            rebuilt[node] = when (node) {
+                is JsonObject -> JsonObject(
+                    node.entries
+                        .filter { it.key != "potatoMode" }
+                        .associate { it.key to (rebuilt[it.value] ?: it.value) },
+                )
+                is JsonArray -> JsonArray(node.map { rebuilt[it] ?: it })
+                else -> node
+            }
+        }
+    }
+    return rebuilt[element] ?: element
 }
 
 fun stripPotatoModeFromObject(obj: JsonObject): JsonObject =
@@ -405,7 +426,9 @@ fun unlockedAchievementsFromProgressJson(obj: JsonObject?): List<String> =
  */
 fun progressToJson(progress: Progress, payload: JsonObject?): JsonObject {
     val fields = LinkedHashMap<String, JsonElement>()
-    payload?.forEach { (key, value) -> fields[key] = value }
+    payload?.forEach { (key, value) ->
+        if (key != "potatoMode") fields[key] = stripPotatoMode(value)
+    }
     fields["xp"] = JsonPrimitive(progress.xp)
     fields["lifetimeXp"] = JsonPrimitive(progress.lifetimeXp)
     fields["totalAnswered"] = JsonPrimitive(progress.totalAnswered)
@@ -427,6 +450,7 @@ fun progressToJson(progress: Progress, payload: JsonObject?): JsonObject {
     fields["quizzesCompleted"] = JsonPrimitive(progress.quizzesCompleted)
     fields["bestAccuracy"] = JsonPrimitive(progress.bestAccuracy)
     fields["bestCombo"] = JsonPrimitive(progress.bestCombo)
+    fields["appliedSessionIds"] = stringArrayJson(progress.appliedSessionIds.takeLast(512))
     fields["conceptStats"] = JsonObject(
         progress.conceptStats.mapValues { (_, stat) ->
             JsonObject(
@@ -443,8 +467,9 @@ fun progressToJson(progress: Progress, payload: JsonObject?): JsonObject {
 /** Tolerant Progress read from a web progress object (backup restore). */
 fun progressFromJson(obj: JsonObject?): Progress {
     if (obj == null) return Progress()
-    fun long(key: String): Long = obj.longOrNull(key) ?: 0L
-    fun int(key: String): Int = (obj.longOrNull(key) ?: 0L).toInt()
+    fun long(key: String): Long = (obj.longOrNull(key) ?: 0L).coerceAtLeast(0L)
+    fun int(key: String): Int =
+        (obj.longOrNull(key) ?: 0L).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
     fun bool(key: String): Boolean = obj.boolOrNull(key) ?: false
     return Progress(
         xp = long("xp"),
@@ -463,8 +488,11 @@ fun progressFromJson(obj: JsonObject?): Progress {
         unlockedAchievements = unlockedAchievementsFromProgressJson(obj),
         perfectQuizzes = int("perfectQuizzes"),
         quizzesCompleted = int("quizzesCompleted"),
-        bestAccuracy = obj.doubleOrNull("bestAccuracy") ?: 0.0,
+        bestAccuracy = obj.doubleOrNull("bestAccuracy")
+            ?.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0,
         bestCombo = int("bestCombo"),
         conceptStats = conceptStatsFromProgressJson(obj),
+        appliedSessionIds = (obj.stringList("appliedSessionIds") ?: emptyList())
+            .filter { it.isNotBlank() }.distinct().takeLast(512),
     )
 }
