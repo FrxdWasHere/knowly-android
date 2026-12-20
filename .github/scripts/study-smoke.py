@@ -79,8 +79,8 @@ def find_containing(nodes, needle):
 
 
 def swipe_up(height):
-    adb("shell", "input", "swipe", "500", str(int(height * 0.75)),
-        "500", str(int(height * 0.3)), "300")
+    adb("shell", "input", "swipe", "500", str(int(height * 0.65)),
+        "500", str(int(height * 0.35)), "600")
     time.sleep(1)
 
 

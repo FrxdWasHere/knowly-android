@@ -212,50 +212,6 @@ fun HomeScreen(
         },
     ) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
-            item {
-                KnowlyCard {
-                    KnowlySectionHeader(
-                        stringResource(
-                            if (state.isDemo) {
-                                R.string.demo_banner_title
-                            } else {
-                                R.string.w3l_profile_local_title
-                            },
-                        ),
-                        eyebrow = stringResource(
-                            if (state.isDemo) {
-                                R.string.w4_profile_demo
-                            } else {
-                                R.string.w4_profile_local
-                            },
-                        ),
-                    )
-                    Spacer(Modifier.height(KnowlySpacing.Xs))
-                    BodyText(
-                        stringResource(
-                            if (state.isDemo) {
-                                R.string.demo_banner_body
-                            } else {
-                                R.string.w3l_profile_local_body
-                            },
-                        ),
-                    )
-                    Spacer(Modifier.height(KnowlySpacing.Md))
-                    if (state.isDemo) {
-                        KnowlySecondaryButton(
-                            text = stringResource(R.string.w3l_profile_demo_exit),
-                            onClick = onExitDemo,
-                            fillWidth = false,
-                        )
-                    } else {
-                        KnowlySecondaryButton(
-                            text = stringResource(R.string.w3l_profile_demo_reenter),
-                            onClick = onReenterDemo,
-                            fillWidth = false,
-                        )
-                    }
-                }
-            }
             if (state.isEmpty) {
                 item {
                     if (state.isDemo) {
@@ -343,6 +299,50 @@ fun HomeScreen(
                 }
                 items(continueDecks(state.decks), key = { it.id.value }) { deck ->
                     DeckSummaryRow(deck = deck, onClick = { onOpenDeck(deck.id.value) })
+                }
+            }
+            item {
+                KnowlyCard {
+                    KnowlySectionHeader(
+                        stringResource(
+                            if (state.isDemo) {
+                                R.string.demo_banner_title
+                            } else {
+                                R.string.w3l_profile_local_title
+                            },
+                        ),
+                        eyebrow = stringResource(
+                            if (state.isDemo) {
+                                R.string.w4_profile_demo
+                            } else {
+                                R.string.w4_profile_local
+                            },
+                        ),
+                    )
+                    Spacer(Modifier.height(KnowlySpacing.Xs))
+                    BodyText(
+                        stringResource(
+                            if (state.isDemo) {
+                                R.string.demo_banner_body
+                            } else {
+                                R.string.w3l_profile_local_body
+                            },
+                        ),
+                    )
+                    Spacer(Modifier.height(KnowlySpacing.Md))
+                    if (state.isDemo) {
+                        KnowlySecondaryButton(
+                            text = stringResource(R.string.w3l_profile_demo_exit),
+                            onClick = onExitDemo,
+                            fillWidth = false,
+                        )
+                    } else {
+                        KnowlySecondaryButton(
+                            text = stringResource(R.string.w3l_profile_demo_reenter),
+                            onClick = onReenterDemo,
+                            fillWidth = false,
+                        )
+                    }
                 }
             }
             item {
