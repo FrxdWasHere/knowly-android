@@ -67,20 +67,46 @@ class SocialQaTest {
     }
 
     private fun click(text: String) {
-        val node = rule.scrollToText(text)
+        val node = if (
+            rule.onAllNodes(hasText(text)).fetchSemanticsNodes().isEmpty() &&
+            rule.onAllNodes(
+                androidx.compose.ui.test.hasContentDescription(text),
+            ).fetchSemanticsNodes().isNotEmpty()
+        ) {
+            rule.onNodeWithContentDescription(text)
+        } else {
+            rule.scrollToText(text)
+        }
         runCatching { node.performScrollTo() }
         try {
             node.performClick()
         } catch (e: AssertionError) {
-            node.performSemanticsAction(
-                androidx.compose.ui.semantics.SemanticsActions.OnClick,
+            // Merged-semantics parents carry the click, not the text
+            // child: find a clickable whose text/description matches.
+            val candidates = rule.onAllNodes(
+                hasClickAction() and (
+                    hasText(text, substring = true) or
+                        androidx.compose.ui.test.hasContentDescription(
+                            text, substring = true,
+                        )
+                    ),
             )
+            if (candidates.fetchSemanticsNodes().isNotEmpty()) {
+                candidates.onFirst().performSemanticsAction(
+                    androidx.compose.ui.semantics.SemanticsActions.OnClick,
+                )
+            } else {
+                node.performSemanticsAction(
+                    androidx.compose.ui.semantics.SemanticsActions.OnClick,
+                )
+            }
         }
         rule.waitForIdle()
     }
 
     private fun assertShown(text: String, substring: Boolean = false) {
-        rule.scrollToText(text, substring).assertExists()
+        rule.scrollToText(text, substring)
+        rule.onAllNodes(hasText(text, substring = substring)).onFirst().assertExists()
     }
 
     @OptIn(ExperimentalTestApi::class)

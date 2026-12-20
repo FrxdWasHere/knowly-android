@@ -19,6 +19,7 @@ import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -175,20 +176,46 @@ class StudySystemsQaTest {
     }
 
     private fun click(text: String) {
-        val node = rule.scrollToText(text)
+        val node = if (
+            rule.onAllNodes(hasText(text)).fetchSemanticsNodes().isEmpty() &&
+            rule.onAllNodes(
+                androidx.compose.ui.test.hasContentDescription(text),
+            ).fetchSemanticsNodes().isNotEmpty()
+        ) {
+            rule.onNodeWithContentDescription(text)
+        } else {
+            rule.scrollToText(text)
+        }
         runCatching { node.performScrollTo() }
         try {
             node.performClick()
         } catch (e: AssertionError) {
-            node.performSemanticsAction(
-                androidx.compose.ui.semantics.SemanticsActions.OnClick,
+            // Merged-semantics parents carry the click, not the text
+            // child: find a clickable whose text/description matches.
+            val candidates = rule.onAllNodes(
+                hasClickAction() and (
+                    hasText(text, substring = true) or
+                        androidx.compose.ui.test.hasContentDescription(
+                            text, substring = true,
+                        )
+                    ),
             )
+            if (candidates.fetchSemanticsNodes().isNotEmpty()) {
+                candidates.onFirst().performSemanticsAction(
+                    androidx.compose.ui.semantics.SemanticsActions.OnClick,
+                )
+            } else {
+                node.performSemanticsAction(
+                    androidx.compose.ui.semantics.SemanticsActions.OnClick,
+                )
+            }
         }
         rule.waitForIdle()
     }
 
     private fun assertShown(text: String) {
-        rule.scrollToText(text).assertExists()
+        rule.scrollToText(text, substring)
+        rule.onAllNodes(hasText(text, substring = substring)).onFirst().assertExists()
     }
 
     private fun assertAbsent(text: String) {
