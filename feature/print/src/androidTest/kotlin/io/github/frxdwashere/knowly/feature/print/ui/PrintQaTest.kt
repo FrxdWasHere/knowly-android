@@ -110,7 +110,26 @@ class PrintQaTest {
             else -> rule.onNodeWithContentDescription(text)
         }
         runCatching { node.performScrollTo() }
+        rule.waitForIdle()
+        // A control scrolled to the viewport edge (e.g. Next page
+        // below the tall preview) can have its centre outside the
+        // window; touch injection then silently misses. Fire the
+        // semantics action directly in that case.
+        val bounds = runCatching {
+            node.fetchSemanticsNode().boundsInRoot
+        }.getOrNull()
+        val rootBounds = runCatching {
+            rule.onRoot().fetchSemanticsNode().boundsInRoot
+        }.getOrNull()
+        val centreOutside = bounds != null && rootBounds != null &&
+            (bounds.center.x < rootBounds.left ||
+                bounds.center.x > rootBounds.right ||
+                bounds.center.y < rootBounds.top ||
+                bounds.center.y > rootBounds.bottom)
         try {
+            if (centreOutside) {
+                throw AssertionError("centre outside viewport: $bounds")
+            }
             node.performClick()
         } catch (e: AssertionError) {
             node.performSemanticsAction(
@@ -235,11 +254,21 @@ class PrintQaTest {
         rule.onAllNodesWithContentDescription(
             "Print preview", substring = true,
         ).onFirst().assertExists()
-        rule.onNodeWithContentDescription("Next page").performClick()
-        rule.waitForIdle()
+        // Paging controls sit below the tall preview, off-viewport
+        // at first composition: go through click() so they are
+        // scrolled into view (or fired via semantics at the edge)
+        // instead of touch-injecting at a clipped centre.
+        click("Next page")
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodes(hasText("Page 2 of", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         rule.onNodeWithText("Page 2 of", substring = true).assertExists()
-        rule.onNodeWithContentDescription("Previous page").performClick()
-        rule.waitForIdle()
+        click("Previous page")
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodes(hasText("Page 1 of", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         rule.onNodeWithText("Page 1 of", substring = true).assertExists()
         click("Back")
         assertTrue(backed)

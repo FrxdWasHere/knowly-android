@@ -25,6 +25,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
 import io.github.frxdwashere.knowly.feature.notebooks.data.InMemoryNotebookStore
@@ -336,12 +337,13 @@ class NotebooksQaTest {
         click("Rename")
         assertShown("Notebook title")
         // Search field behind the dialog is also editable; select
-        // the rename field by its current title text.
-        val field = rule.onNode(
+        // the rename field by its current title text. Replace in
+        // one action: clearing first removes the very text the
+        // selector matches, so a follow-up input on the same
+        // interaction can no longer resolve the node.
+        rule.onNode(
             hasSetTextAction() and hasText("Biology notes"),
-        )
-        field.performTextClearance()
-        field.performTextInput("Bio renamed")
+        ).performTextReplacement("Bio renamed")
         rule.waitForIdle()
         click("Save")
         waitShown("Bio renamed")
