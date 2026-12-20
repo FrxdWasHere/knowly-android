@@ -270,7 +270,7 @@ fun KnowlyButton(
         }
     }
     if (offsetShadow) {
-        Box(modifier = modifier.then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)) {
+        Box(modifier = modifier.semantics(mergeDescendants = true) {}.then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
@@ -280,7 +280,7 @@ fun KnowlyButton(
             buttonBody()
         }
     } else {
-        Box(modifier = modifier) { buttonBody() }
+        Box(modifier = modifier.semantics(mergeDescendants = true) {}) { buttonBody() }
     }
 }
 

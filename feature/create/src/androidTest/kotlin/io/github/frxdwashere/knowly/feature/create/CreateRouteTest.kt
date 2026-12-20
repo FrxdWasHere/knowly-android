@@ -4,7 +4,14 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.onAllNodes
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
 import io.github.frxdwashere.knowly.core.domain.CommittedAnswer
 import io.github.frxdwashere.knowly.core.domain.SessionMode
@@ -33,6 +40,28 @@ import org.junit.Test
  * reachable and composes (editor, Forge, productivity), with a fake
  * repository and in-memory stores.
  */
+/** LazyColumn items below the fold are not composed, so
+ *  onNodeWithText().performScrollTo() cannot find them; scroll the
+ *  container to the node instead. Falls back to the plain node when
+ *  there is no scrollable container (already-visible content). */
+private fun ComposeContentTestRule.scrollToText(
+    text: String,
+    substring: Boolean = false,
+): androidx.compose.ui.test.SemanticsNodeInteraction {
+    val scrollables = onAllNodes(hasScrollAction())
+    if (scrollables.fetchSemanticsNodes().isNotEmpty()) {
+        runCatching {
+            scrollables.onFirst().performScrollToNode(hasText(text, substring = substring))
+        }
+    }
+    val clickable = onAllNodes(hasText(text, substring = substring) and hasClickAction())
+    return if (clickable.fetchSemanticsNodes().isNotEmpty()) {
+        clickable.onFirst()
+    } else {
+        onNodeWithText(text, substring = substring)
+    }
+}
+
 class CreateRouteTest {
 
     @get:Rule
@@ -57,36 +86,35 @@ class CreateRouteTest {
     fun hubShowsAllDestinations() {
         setRoute()
         rule.onNodeWithText("New deck").assertIsDisplayed()
-        rule.onNodeWithText("New module").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Prompt Forge").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Goals & journal").performScrollTo().assertIsDisplayed()
+        rule.scrollToText("New module").assertIsDisplayed()
+        rule.scrollToText("Prompt Forge").assertIsDisplayed()
+        rule.scrollToText("Goals & journal").assertIsDisplayed()
     }
 
     @Test
     fun deckEditorOpensWithValidation() {
         setRoute()
         rule.onNodeWithText("New deck").performClick()
-        rule.onNodeWithText("Questions · 1").performScrollTo().assertIsDisplayed()
+        rule.scrollToText("Questions · 1").assertIsDisplayed()
         // Blank deck: save is gated by validation issues.
-        rule.onNodeWithText("Fix before saving", substring = true)
-            .performScrollTo()
+        rule.scrollToText("Fix before saving", substring = true)
             .assertIsDisplayed()
     }
 
     @Test
     fun forgeBuildsPrompt() {
         setRoute()
-        rule.onNodeWithText("Prompt Forge").performScrollTo().performClick()
-        rule.onNodeWithText("Build prompt").performScrollTo().performClick()
-        rule.onNodeWithText("Copy prompt").performScrollTo().assertIsDisplayed()
+        rule.scrollToText("Prompt Forge").performClick()
+        rule.scrollToText("Build prompt").performClick()
+        rule.scrollToText("Copy prompt").assertIsDisplayed()
     }
 
     @Test
     fun productivityOpens() {
         setRoute()
-        rule.onNodeWithText("Goals & journal").performScrollTo().performClick()
-        rule.onNodeWithText("Daily goal").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Journal").performScrollTo().assertIsDisplayed()
+        rule.scrollToText("Goals & journal").performClick()
+        rule.scrollToText("Daily goal").assertIsDisplayed()
+        rule.scrollToText("Journal").assertIsDisplayed()
     }
 }
 

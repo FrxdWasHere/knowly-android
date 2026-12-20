@@ -14,7 +14,15 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.onAllNodes
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.onNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyDesignSystemGallery
@@ -44,6 +52,28 @@ import org.junit.Test
  * harness (Roborazzi, once its dependency lands) can diff it; today it
  * asserts the capture is a real, non-empty image.
  */
+/** LazyColumn items below the fold are not composed, so
+ *  onNodeWithText().performScrollTo() cannot find them; scroll the
+ *  container to the node instead. Falls back to the plain node when
+ *  there is no scrollable container (already-visible content). */
+private fun ComposeContentTestRule.scrollToText(
+    text: String,
+    substring: Boolean = false,
+): androidx.compose.ui.test.SemanticsNodeInteraction {
+    val scrollables = onAllNodes(hasScrollAction())
+    if (scrollables.fetchSemanticsNodes().isNotEmpty()) {
+        runCatching {
+            scrollables.onFirst().performScrollToNode(hasText(text, substring = substring))
+        }
+    }
+    val clickable = onAllNodes(hasText(text, substring = substring) and hasClickAction())
+    return if (clickable.fetchSemanticsNodes().isNotEmpty()) {
+        clickable.onFirst()
+    } else {
+        onNodeWithText(text, substring = substring)
+    }
+}
+
 class ReskinScreensTest {
 
     @get:Rule
@@ -86,7 +116,7 @@ class ReskinScreensTest {
         }
         rule.onNodeWithText("Ready to study?").assertIsDisplayed()
         rule.onNodeWithText("Your study desk").assertIsDisplayed()
-        rule.onNodeWithText("Cell Biology").performScrollTo().assertIsDisplayed()
+        rule.scrollToText("Cell Biology").assertIsDisplayed()
     }
 
     @Test
@@ -104,9 +134,8 @@ class ReskinScreensTest {
                 )
             }
         }
-        rule.onNodeWithText("No decks yet").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Import a deck or backup")
-            .performScrollTo().performClick()
+        rule.scrollToText("No decks yet").assertIsDisplayed()
+        rule.scrollToText("Import a deck or backup").performClick()
         assertTrue(imported)
     }
 
@@ -121,7 +150,7 @@ class ReskinScreensTest {
                 )
             }
         }
-        rule.onNodeWithText("Nothing to review").assertIsDisplayed()
+        rule.scrollToText("Nothing to review").assertIsDisplayed()
     }
 
     @Test
@@ -140,9 +169,9 @@ class ReskinScreensTest {
                 )
             }
         }
-        rule.onNodeWithText("Search decks and cards").performTextInput("cell")
+        rule.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("cell")
         rule.onNodeWithContentDescription("Clear search").performClick()
-        rule.onNodeWithText("Cell Biology").performScrollTo().assertIsDisplayed()
+        rule.scrollToText("Cell Biology").assertIsDisplayed()
     }
 
     @Test
@@ -179,10 +208,9 @@ class ReskinScreensTest {
                 )
             }
         }
-        rule.onNodeWithText("Favorite deck").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Remember: powerhouse of the cell")
-            .performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Bookmark").performScrollTo().performClick()
+        rule.scrollToText("Favourite").assertIsDisplayed()
+        rule.scrollToText("Remember: powerhouse of the cell").assertIsDisplayed()
+        rule.scrollToText("Bookmark").performClick()
         assertEquals(true, bookmarked)
     }
 
@@ -208,12 +236,12 @@ class ReskinScreensTest {
                 )
             }
         }
-        rule.onNodeWithText("Dark").performScrollTo().performClick()
+        rule.scrollToText("Dark").performClick()
         assertEquals(ThemeChoice.DARK, theme)
         rule.onNodeWithContentDescription("Potato mode")
             .performScrollTo().performClick()
         assertEquals(true, potato)
-        rule.onNodeWithText("About Knowly").performScrollTo().performClick()
+        rule.scrollToText("About Knowly").performClick()
         rule.onNodeWithText("Knowly 0.1").assertIsDisplayed()
         rule.onNodeWithText("Close").performClick()
     }
@@ -238,7 +266,7 @@ class ReskinScreensTest {
             }
         }
         rule.onNodeWithText("Ready to study?").assertIsDisplayed()
-        rule.onNodeWithText("Cell Biology").performScrollTo().assertIsDisplayed()
+        rule.scrollToText("Cell Biology").assertIsDisplayed()
     }
 
     @Test
@@ -263,7 +291,7 @@ class ReskinScreensTest {
             }
         }
         // Large text swaps the segmented theme picker for option rows.
-        rule.onNodeWithText("Dark").performScrollTo().assertIsDisplayed()
+        rule.scrollToText("Dark").assertIsDisplayed()
     }
 
     /** Screenshot gallery hooks (audit row 17), light + dark + Potato. */

@@ -11,7 +11,14 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.onAllNodes
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
 import io.github.frxdwashere.knowly.core.model.BlockChoiceQuestion
@@ -33,6 +40,28 @@ import org.junit.Test
  * checkpoint answering and 200% font scale. Every block must compose
  * and expose its content; a renderer crash fails here, not on device.
  */
+/** LazyColumn items below the fold are not composed, so
+ *  onNodeWithText().performScrollTo() cannot find them; scroll the
+ *  container to the node instead. Falls back to the plain node when
+ *  there is no scrollable container (already-visible content). */
+private fun ComposeContentTestRule.scrollToText(
+    text: String,
+    substring: Boolean = false,
+): androidx.compose.ui.test.SemanticsNodeInteraction {
+    val scrollables = onAllNodes(hasScrollAction())
+    if (scrollables.fetchSemanticsNodes().isNotEmpty()) {
+        runCatching {
+            scrollables.onFirst().performScrollToNode(hasText(text, substring = substring))
+        }
+    }
+    val clickable = onAllNodes(hasText(text, substring = substring) and hasClickAction())
+    return if (clickable.fetchSemanticsNodes().isNotEmpty()) {
+        clickable.onFirst()
+    } else {
+        onNodeWithText(text, substring = substring)
+    }
+}
+
 class BlockRendererTest {
 
     @get:Rule
@@ -246,23 +275,21 @@ class BlockRendererTest {
             }
         }
         rule.onNodeWithText("Heading").assertIsDisplayed()
-        rule.onNodeWithText("Remember this.").performScrollTo()
+        rule.scrollToText("Remember this.")
             .assertIsDisplayed()
-        rule.onNodeWithText("Which organelle makes energy?")
-            .performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Mitochondrion").performScrollTo().performClick()
-        rule.onNodeWithText("Check answer").performScrollTo().performClick()
-        rule.onNodeWithText("Correct").performScrollTo().assertIsDisplayed()
+        rule.scrollToText("Which organelle makes energy?").assertIsDisplayed()
+        rule.scrollToText("Mitochondrion").performClick()
+        rule.scrollToText("Check answer").performClick()
+        rule.scrollToText("Correct").assertIsDisplayed()
         assertEquals(listOf(true), answered)
-        rule.onNodeWithText("1898").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Jan: 10 mm").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("photosynthesis").performScrollTo()
+        rule.scrollToText("1898").assertIsDisplayed()
+        rule.scrollToText("Jan: 10 mm").assertIsDisplayed()
+        rule.scrollToText("photosynthesis")
             .assertIsDisplayed()
-        rule.onNodeWithText("Water cycle").performScrollTo().assertIsDisplayed()
+        rule.scrollToText("Water cycle").assertIsDisplayed()
         // Unknown blocks are labelled, never blank.
-        rule.onNodeWithText("Unsupported block: future-hologram")
-            .performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Show original data").performScrollTo()
+        rule.scrollToText("Unsupported block: future-hologram").assertIsDisplayed()
+        rule.scrollToText("Show original data")
             .performClick()
         rule.onNodeWithText("""{"hologram":"spin"}""")
             .performScrollTo().assertIsDisplayed()
@@ -308,8 +335,7 @@ class BlockRendererTest {
         rule.onNodeWithText(
             "Large text reading passage that must reflow without clipping.",
         ).assertIsDisplayed()
-        rule.onNodeWithText("Which organelle makes energy?")
-            .performScrollTo().assertIsDisplayed()
+        rule.scrollToText("Which organelle makes energy?").assertIsDisplayed()
         rule.onNodeWithContentDescription("Bookmark this block")
             .assertIsDisplayed()
     }
