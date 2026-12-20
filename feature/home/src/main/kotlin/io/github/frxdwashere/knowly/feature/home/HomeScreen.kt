@@ -1,27 +1,29 @@
 package io.github.frxdwashere.knowly.feature.home
 
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyProgressIndicator
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
 import io.github.frxdwashere.knowly.core.domain.levelFromXp
@@ -34,12 +36,22 @@ internal fun ScreenScaffold(
     title: String,
     content: @Composable () -> Unit,
 ) {
+    // Route title takes focus on entry so TalkBack/keyboard users start
+    // at the top of the new screen instead of wherever focus was (H12).
+    val titleFocus = remember {
+        FocusRequester()
+    }
+    LaunchedEffect(title) {
+        runCatching { titleFocus.requestFocus() }
+    }
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.semantics { heading() },
+                modifier = Modifier
+                    .focusRequester(titleFocus)
+                    .semantics { heading() },
             )
             Spacer(Modifier.height(16.dp))
             content()
@@ -115,12 +127,21 @@ fun HomeScreen(
             }
             if (state.isEmpty) {
                 item {
-                    EmptyStateCard(
-                        title = stringResource(R.string.home_empty_title),
-                        body = stringResource(R.string.home_empty_body),
-                        actionText = stringResource(R.string.w3l_import_cta),
-                        onAction = onImportExport,
-                    )
+                    if (state.isDemo) {
+                        // Demo isolation (H9): never invite importing into
+                        // the demo; the banner above offers the exit.
+                        EmptyStateCard(
+                            title = stringResource(R.string.w4_home_empty_demo_title),
+                            body = stringResource(R.string.w4_home_empty_demo_body),
+                        )
+                    } else {
+                        EmptyStateCard(
+                            title = stringResource(R.string.home_empty_title),
+                            body = stringResource(R.string.home_empty_body),
+                            actionText = stringResource(R.string.w3l_import_cta),
+                            onAction = onImportExport,
+                        )
+                    }
                 }
             } else {
                 item {
@@ -179,11 +200,9 @@ fun HomeScreen(
                         style = MaterialTheme.typography.bodyLarge,
                     )
                     Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(
+                    KnowlyProgressIndicator(
                         progress = { (level.pct / 100.0).toFloat().coerceIn(0f, 1f) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .semantics { contentDescription = levelProgressText },
+                        contentDescription = levelProgressText,
                     )
                     Spacer(Modifier.height(8.dp))
                     BodyText(levelProgressText)

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Wave 4 Slice C shell, Filipino (unreviewed). -->
+    <string name="shell_demo_strip">Demo profile — mga sample deck lang</string>
+    <string name="shell_loading_settings">Naglo-load ang Knowly…</string>
+    <string name="shell_load_error_title">Hindi ma-load ang Knowly</string>
+    <string name="shell_load_error_body">May nangyaring mali habang nilo-load ang settings at library mo mula sa device na ito. Walang nabago. Subukan ulit.</string>
+    <string name="shell_retry">Subukan ulit</string>
+    <string name="shell_settings_save_failed">Hindi ma-save ang setting na iyon sa device na ito. Subukan ulit.</string>
+    <string name="shell_profile_switching">Lumilipat ng profile…</string>
+    <string name="shell_profile_switch_failed">Hindi makalipat ng profile. Nasa dating profile ka pa rin.</string>
+    <string name="shell_study_load_error_title">Hindi ma-load ang session na ito</string>
+    <string name="shell_study_load_error_body">May nangyaring mali habang nilo-load ang mga card na ito mula sa device. Walang nabago. Subukan ulit, o bumalik.</string>
+    <string name="shell_back">Bumalik</string>
+    <string name="shell_action_failed">Hindi ma-save ang pagbabagong iyon sa device na ito. Subukan ulit.</string>
+</resources>

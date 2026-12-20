@@ -29,7 +29,7 @@
     <string name="w3l_search_results_count">%1$d results</string>
     <string name="w3l_search_in_deck">In %1$s</string>
     <string name="w3l_library_empty_local_body">Import a deck or a backup to start studying. Everything stays on this device.</string>
-    <string name="w3l_library_empty_demo_body">The demo library is empty right now. You can import a deck to try it here, or exit the demo to use your own library.</string>
+    <string name="w3l_library_empty_demo_body">The demo library is empty right now. Import is off in the demo; exit the demo to use your own library.</string>
     <string name="w3l_detail_loading">Loading deck…</string>
     <string name="w3l_detail_counts">%1$d cards · %2$d bookmarked · %3$d suspended · %4$d mastered</string>
     <string name="w3l_detail_favorite">★ Favorite deck</string>

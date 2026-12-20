@@ -30,7 +30,7 @@
     <string name="w3i_replaces_library_title">Warning: this replaces your whole library</string>
     <string name="w3i_replaces_library_body">Restoring a backup replaces your current library instead of adding to it. Decks and progress that are not in this backup will be removed.</string>
     <string name="w3i_duplicates_title">Decks that will be replaced (%1$d)</string>
-    <string name="w3i_duplicates_body">These deck IDs already exist in your library. Confirming will replace those decks with the ones in this file.</string>
+    <string name="w3i_duplicates_body">These decks already exist in your library. Confirming will replace them with the ones in this file.</string>
     <string name="w3i_duplicates_more">…and %1$d more</string>
     <string name="w3i_no_duplicates">No existing decks will be replaced.</string>
     <string name="w3i_repairs_title">Repairs made while reading the backup</string>

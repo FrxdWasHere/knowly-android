@@ -22,19 +22,26 @@ import java.time.LocalDate
  * the interactive types (multiple-select, ordering, matching, word-bank)
  * and the process-death save/restore codec.
  *
- * Restore approach (see also StudySessionScreen): the whole UI snapshot —
- * session id, reducer state (index/phase/answers/combo/XP/SRS cards),
- * current draft (selections, typed text, ordering, pairs, filled blanks,
- * reveal/hint, and a not-yet-committed review submission), streak and the
- * finish-sent flag — is encoded to one String held in `rememberSaveable`.
- * On recreation it is decoded against the coordinator-supplied question
- * list; if the question ids do not match the snapshot exactly, the snapshot
- * is discarded and a fresh session starts (never a half-restored session
- * over different questions). Answers already committed before death were
- * persisted through the repository under their stable event ids, so even
- * if a commit is replayed after restore it is an idempotent no-op there.
- * The only approximation: the per-question timer restarts at restore, so
- * time spent dead is not counted against the learner.
+ * Restore approach (see also StudySessionScreen): the UI snapshot —
+ * session id, reducer state (index/phase/answers/combo/XP), current draft
+ * (selections, typed text, ordering, pairs, filled blanks, reveal/hint,
+ * and a not-yet-committed review submission), streak, finish-sent flag,
+ * in-session bookmark/suspend state, and the ids of answers not yet
+ * persisted — is encoded compactly (Wave 4 H10) and chunked into the
+ * ViewModel's SavedStateHandle. The question list itself is referenced,
+ * not embedded: count + a hash of the ids must match the supplied list,
+ * answer type/difficulty are re-derived from their questions, and only
+ * SRS cards for answered questions are stored (the rest come back from
+ * the caller-supplied initial cards). A large deck therefore cannot blow
+ * the saved-state transaction the way the Wave 3 whole-snapshot String
+ * could. On mismatch/corruption the snapshot is discarded and a fresh
+ * session starts (never a half-restored session over different
+ * questions). Answers already committed before death were persisted
+ * through the repository under their stable event ids, so even if a
+ * commit is replayed after restore it is an idempotent no-op there;
+ * answers whose persist had not landed are listed as unpersisted and
+ * retried after restore. The only approximation: the per-question timer
+ * restarts at restore, so time spent dead is not counted.
  */
 
 /** In-progress response for the currently presented question. */
@@ -81,6 +88,15 @@ data class StudyUiSnapshot(
     val finishSent: Boolean = false,
     /** When the current question was presented (for answer timeMs). */
     val questionStartedAtMs: Long = 0L,
+    /** Cards bookmarked/suspended in this session (H12 in-session flags). */
+    val bookmarkedIds: Set<QuestionId> = emptySet(),
+    val suspendedIds: Set<QuestionId> = emptySet(),
+    /**
+     * Event ids of committed answers whose repository persist has not yet
+     * succeeded. The session must not advance past a failed persist (H10);
+     * these are retried in-session and after process-death restore.
+     */
+    val unpersistedEventIds: List<String> = emptyList(),
 )
 
 /** Stable, idempotent commit id: same session + position + question. */
@@ -90,6 +106,77 @@ fun studyEventId(sessionId: String, index: Int, questionId: QuestionId): String 
 /** Local day keys (`YYYY-MM-DD`) the repository needs for streak math. */
 fun studyDayKeys(today: LocalDate): Pair<String, String> =
     today.toString() to today.minusDays(1).toString()
+
+/**
+ * Pure persist-retry queue (Wave 4 H10). An answer is enqueued when it is
+ * committed in-session, acked when the repository persist lands, and
+ * marked failed (but kept) when it throws. While anything is pending or
+ * failed the UI must not advance/lose the answer; retry re-attempts the
+ * same stable event ids, which the repository treats idempotently.
+ */
+data class PersistQueue(
+    val pendingEventIds: List<String> = emptyList(),
+    val failedEventIds: Set<String> = emptySet(),
+) {
+    val hasUnpersisted: Boolean get() = pendingEventIds.isNotEmpty()
+    val hasFailure: Boolean get() = failedEventIds.isNotEmpty()
+
+    fun enqueue(eventId: String): PersistQueue =
+        if (eventId in pendingEventIds) this
+        else copy(pendingEventIds = pendingEventIds + eventId)
+
+    fun ack(eventId: String): PersistQueue = copy(
+        pendingEventIds = pendingEventIds - eventId,
+        failedEventIds = failedEventIds - eventId,
+    )
+
+    fun fail(eventId: String): PersistQueue = copy(
+        pendingEventIds = if (eventId in pendingEventIds) {
+            pendingEventIds
+        } else {
+            pendingEventIds + eventId
+        },
+        failedEventIds = failedEventIds + eventId,
+    )
+
+    /** A retry attempt clears failure marks; ids stay pending until ack. */
+    fun beginRetry(): PersistQueue = copy(failedEventIds = emptySet())
+}
+
+/** FNV-1a 64-bit hash of the ordered question ids (reference, not embed). */
+fun questionListHash(questions: List<Question>): Long {
+    var hash = -3750763034362895579L // FNV offset basis
+    for (question in questions) {
+        for (ch in question.id.value) {
+            hash = hash xor ch.code.toLong()
+            hash *= 1099511628211L // FNV prime
+        }
+        hash = hash xor 0x1FL
+        hash *= 1099511628211L
+    }
+    return hash
+}
+
+/** Largest chunk stored under one saved-state key (chars). */
+const val MAX_SAVEABLE_CHUNK_CHARS: Int = 24_000
+
+/**
+ * Split an encoded snapshot into bounded chunks for SavedStateHandle /
+ * rememberSaveable, so no single saved-state value is huge. Joining is
+ * exact; a missing/blank chunk list decodes to null (fresh session).
+ */
+fun splitSaveableChunks(
+    text: String,
+    maxChunkChars: Int = MAX_SAVEABLE_CHUNK_CHARS,
+): List<String> {
+    require(maxChunkChars > 0) { "maxChunkChars must be positive" }
+    if (text.isEmpty()) return emptyList()
+    return text.chunked(maxChunkChars)
+}
+
+fun joinSaveableChunks(chunks: List<String>?): String? =
+    chunks?.takeIf { it.isNotEmpty() && it.none { chunk -> chunk.isEmpty() } }
+        ?.joinToString("")
 
 // ---------------------------------------------------------------------------
 // Pure draft transitions
@@ -324,82 +411,70 @@ private fun decodeCard(record: String): Pair<QuestionId, SrsCard>? {
     )
 }
 
-/** Encode [snapshot] to the single saveable String. */
-fun encodeStudySnapshot(snapshot: StudyUiSnapshot): String {
-    val session = snapshot.session
-    val draft = snapshot.draft
-    val header = listOf(
-        CODEC_VERSION,
-        esc(snapshot.sessionId),
-        session.mode.name,
-        session.index.toString(),
-        session.phase.name,
-        session.combo.toString(),
-        session.bestCombo.toString(),
-        session.xpEarned.toString(),
-        session.seed.toString(),
-        session.startedAtMs.toString(),
-        session.completedAtMs?.toString() ?: NULL_TOKEN,
-        snapshot.streak?.toString() ?: NULL_TOKEN,
-        if (snapshot.finishSent) "1" else "0",
-        snapshot.questionStartedAtMs.toString(),
-    ).joinToString(FIELD)
-    val questionIds = escList(session.questions.map { it.id.value })
-    val answers = session.answers.joinToString(RECORD, transform = ::encodeAnswer)
-    val cards = session.srsCards.entries.joinToString(RECORD) { (id, card) -> encodeCard(id, card) }
-    val draftEncoded = listOf(
-        escNullable(draft.selected),
-        escList(draft.multiSelected),
-        esc(draft.text),
-        if (draft.hintShown) "1" else "0",
-        if (draft.revealed) "1" else "0",
-        escList(draft.ordering),
-        escNullable(draft.matchSelectedLeft),
-        draft.matchPairs.joinToString(RECORD) { esc(it.left) + FIELD + esc(it.right) },
-        draft.wordFilled.joinToString(FIELD) { escNullable(it) },
-        encodeSubmission(draft.pending),
-    ).joinToString(SECTION)
-    return listOf(header, questionIds, answers, cards, draftEncoded).joinToString(SECTION)
+private const val CODEC_VERSION_V2 = "w4s2"
+
+/** Compact answer record: type/difficulty are re-derived from the question. */
+private fun encodeAnswerCompact(answer: CommittedAnswer): String = listOf(
+    esc(answer.eventId),
+    esc(answer.questionId.value),
+    escNullable(answer.concept),
+    if (answer.correct) "1" else "0",
+    if (answer.skipped) "1" else "0",
+    answer.xpEarned.toString(),
+    answer.srsGrade?.wireName ?: NULL_TOKEN,
+    answer.comboAfter.toString(),
+    answer.timeMs.toString(),
+    if (answer.hintUsed) "1" else "0",
+    if (answer.firstAttempt) "1" else "0",
+    answer.type.wireName,
+    answer.difficulty.wireName,
+    esc(answer.sessionId),
+).joinToString(FIELD)
+
+private fun decodeAnswerCompact(
+    record: String,
+    questionsById: Map<QuestionId, Question>,
+): CommittedAnswer? {
+    val parts = record.split(FIELD)
+    if (parts.size != 10 && parts.size != 11 && parts.size != 14) return null
+    val questionId = QuestionId(unesc(parts[1]))
+    val question = questionsById[questionId]
+    return CommittedAnswer(
+        eventId = unesc(parts[0]),
+        questionId = questionId,
+        type = parts.getOrNull(11)?.let { QuestionType.fromWireName(it) }
+            ?: question?.type ?: QuestionType.MULTIPLE_CHOICE,
+        difficulty = parts.getOrNull(12)?.let { Difficulty.fromWireName(it) }
+            ?: question?.difficulty ?: Difficulty.MEDIUM,
+        concept = unescNullable(parts[2]),
+        correct = parts[3] == "1",
+        skipped = parts[4] == "1",
+        xpEarned = parts[5].toIntOrNull() ?: return null,
+        srsGrade = if (parts[6] == NULL_TOKEN) null else SrsGrade.fromWireName(parts[6]),
+        comboAfter = parts[7].toIntOrNull() ?: return null,
+        timeMs = parts[8].toLongOrNull() ?: return null,
+        hintUsed = parts[9] == "1",
+        firstAttempt = parts.getOrNull(10) != "0",
+        sessionId = parts.getOrNull(13)?.let(::unesc) ?: "",
+    )
 }
 
-/**
- * Decode a snapshot over the coordinator-supplied [questions]. Returns null
- * (caller starts fresh) when the text is absent/corrupt, the mode or seed
- * differ, or the question ids do not match exactly. [nowMs] restarts the
- * per-question timer so process-death time is not counted.
- */
-fun decodeStudySnapshot(
-    encoded: String?,
-    mode: SessionMode,
-    questions: List<Question>,
-    seed: Int,
-    nowMs: Long,
-): StudyUiSnapshot? {
-    if (encoded.isNullOrEmpty()) return null
-    // Header/questionIds/answers/cards are the first four sections; the
-    // draft itself contains SECTION separators, so split with a limit.
-    val sections = encoded.split(SECTION, limit = 5)
-    if (sections.size != 5) return null
-    val header = sections[0].split(FIELD)
-    if (header.size != 14 || header[0] != CODEC_VERSION) return null
-    if (header[2] != mode.name) return null
-    val savedSeed = header[8].toIntOrNull() ?: return null
-    if (savedSeed != seed) return null
-    if (unescList(sections[1]) != questions.map { it.id.value }) return null
-    val phase = SessionPhase.entries.firstOrNull { it.name == header[4] } ?: return null
-    val answers = if (sections[2].isEmpty()) {
-        emptyList()
-    } else {
-        sections[2].split(RECORD).map { decodeAnswer(it) ?: return null }
-    }
-    val cards = if (sections[3].isEmpty()) {
-        emptyMap()
-    } else {
-        sections[3].split(RECORD).map { decodeCard(it) ?: return null }.toMap()
-    }
-    val draftParts = sections[4].split(SECTION)
+private fun encodeDraft(draft: StudyDraft): String = listOf(
+    escNullable(draft.selected),
+    escList(draft.multiSelected),
+    esc(draft.text),
+    if (draft.hintShown) "1" else "0",
+    if (draft.revealed) "1" else "0",
+    escList(draft.ordering),
+    escNullable(draft.matchSelectedLeft),
+    draft.matchPairs.joinToString(RECORD) { esc(it.left) + FIELD + esc(it.right) },
+    draft.wordFilled.joinToString(FIELD) { escNullable(it) },
+    encodeSubmission(draft.pending),
+).joinToString(SECTION)
+
+private fun decodeDraft(draftParts: List<String>): StudyDraft? {
     if (draftParts.size != 10) return null
-    val draft = StudyDraft(
+    return StudyDraft(
         selected = unescNullable(draftParts[0]),
         multiSelected = unescList(draftParts[1]),
         text = unesc(draftParts[2]),
@@ -422,6 +497,188 @@ fun decodeStudySnapshot(
         },
         pending = decodeSubmission(draftParts[9]),
     )
+}
+
+/**
+ * Encode [snapshot] compactly (v2, Wave 4 H10). The question list is
+ * referenced by count + [questionListHash]; only SRS cards for answered
+ * questions are stored. Callers chunk the result with
+ * [splitSaveableChunks] before putting it in saved state.
+ */
+fun encodeStudySnapshot(snapshot: StudyUiSnapshot): String {
+    val session = snapshot.session
+    val header = listOf(
+        CODEC_VERSION_V2,
+        esc(snapshot.sessionId),
+        session.mode.name,
+        session.index.toString(),
+        session.phase.name,
+        session.combo.toString(),
+        session.bestCombo.toString(),
+        session.xpEarned.toString(),
+        session.seed.toString(),
+        session.startedAtMs.toString(),
+        session.completedAtMs?.toString() ?: NULL_TOKEN,
+        snapshot.streak?.toString() ?: NULL_TOKEN,
+        if (snapshot.finishSent) "1" else "0",
+        snapshot.questionStartedAtMs.toString(),
+        esc(session.sessionId),
+        if (session.xpEnabled) "1" else "0",
+        session.srsConfig.learningStepMinutes.toString(),
+        session.srsConfig.easyBonus.toString(),
+        session.srsConfig.intervalModifier.toString(),
+        session.srsConfig.maxIntervalDays.toString(),
+        session.srsConfig.dailyNewCardCap.toString(),
+    ).joinToString(FIELD)
+    val questionRef = listOf(
+        session.questions.size.toString(),
+        questionListHash(session.questions).toString(),
+    ).joinToString(FIELD)
+    val answers = session.answers.joinToString(RECORD, transform = ::encodeAnswerCompact)
+    val answeredIds = session.answers.map { it.questionId }.toSet()
+    val cards = session.srsCards.entries
+        .filter { (id, _) -> id in answeredIds }
+        .joinToString(RECORD) { (id, card) -> encodeCard(id, card) }
+    val flags = listOf(
+        escList(snapshot.bookmarkedIds.map { it.value }),
+        escList(snapshot.suspendedIds.map { it.value }),
+        escList(snapshot.unpersistedEventIds),
+    ).joinToString(RECORD)
+    return listOf(header, questionRef, answers, cards, flags, encodeDraft(snapshot.draft))
+        .joinToString(SECTION)
+}
+
+/**
+ * Decode a snapshot over the coordinator-supplied [questions]. Returns null
+ * (caller starts fresh) when the text is absent/corrupt, the mode or seed
+ * differ, or the question reference does not match exactly. [initialSrs]
+ * supplies cards for unanswered questions (v2 stores only answered ones).
+ * [nowMs] restarts the per-question timer so process-death time is not
+ * counted. Wave 3 v1 snapshots still decode.
+ */
+fun decodeStudySnapshot(
+    encoded: String?,
+    mode: SessionMode,
+    questions: List<Question>,
+    seed: Int,
+    nowMs: Long,
+    initialSrs: Map<QuestionId, SrsCard> = emptyMap(),
+): StudyUiSnapshot? {
+    if (encoded.isNullOrEmpty()) return null
+    return if (encoded.startsWith(CODEC_VERSION_V2)) {
+        decodeStudySnapshotV2(encoded, mode, questions, seed, nowMs, initialSrs)
+    } else {
+        decodeStudySnapshotV1(encoded, mode, questions, seed, nowMs)
+    }
+}
+
+private fun decodeStudySnapshotV2(
+    encoded: String,
+    mode: SessionMode,
+    questions: List<Question>,
+    seed: Int,
+    nowMs: Long,
+    initialSrs: Map<QuestionId, SrsCard>,
+): StudyUiSnapshot? {
+    // Header/questionRef/answers/cards/flags are the first five sections;
+    // the draft itself contains SECTION separators, so split with a limit.
+    val sections = encoded.split(SECTION, limit = 6)
+    if (sections.size != 6) return null
+    val header = sections[0].split(FIELD)
+    if ((header.size != 14 && header.size != 21) || header[0] != CODEC_VERSION_V2) return null
+    if (header[2] != mode.name) return null
+    val savedSeed = header[8].toIntOrNull() ?: return null
+    // Caller seed is for fresh sessions only; a restored snapshot keeps
+    // its own seed so each new entry can deal a fresh shuffle (H6).
+    val questionRef = sections[1].split(FIELD)
+    if (questionRef.size != 2) return null
+    if (questionRef[0].toIntOrNull() != questions.size) return null
+    if (questionRef[1].toLongOrNull() != questionListHash(questions)) return null
+    val questionsById = questions.associateBy { it.id }
+    val answers = if (sections[2].isEmpty()) {
+        emptyList()
+    } else {
+        sections[2].split(RECORD).map { decodeAnswerCompact(it, questionsById) ?: return null }
+    }
+    val storedCards = if (sections[3].isEmpty()) {
+        emptyMap()
+    } else {
+        sections[3].split(RECORD).map { decodeCard(it) ?: return null }.toMap()
+    }
+    val flagParts = sections[4].split(RECORD)
+    if (flagParts.size != 3) return null
+    val draft = decodeDraft(sections[5].split(SECTION)) ?: return null
+    val index = header[3].toIntOrNull() ?: return null
+    if (index < 0 || index > questions.size) return null
+    val phase = SessionPhase.entries.firstOrNull { it.name == header[4] } ?: return null
+    val session = SessionState(
+        mode = mode,
+        questions = questions,
+        index = index,
+        phase = phase,
+        answers = answers,
+        combo = header[5].toIntOrNull() ?: return null,
+        bestCombo = header[6].toIntOrNull() ?: return null,
+        xpEarned = header[7].toIntOrNull() ?: return null,
+        seed = savedSeed,
+        srsCards = initialSrs + storedCards,
+        startedAtMs = header[9].toLongOrNull() ?: return null,
+        completedAtMs = if (header[10] == NULL_TOKEN) null else header[10].toLongOrNull(),
+        sessionId = header.getOrNull(14)?.let(::unesc) ?: unesc(header[1]),
+        xpEnabled = header.getOrNull(15) != "0",
+        srsConfig = if (header.size == 21) {
+            io.github.frxdwashere.knowly.core.model.SrsConfig(
+                learningStepMinutes = header[16].toDoubleOrNull() ?: return null,
+                easyBonus = header[17].toDoubleOrNull() ?: return null,
+                intervalModifier = header[18].toDoubleOrNull() ?: return null,
+                maxIntervalDays = header[19].toDoubleOrNull() ?: return null,
+                dailyNewCardCap = header[20].toIntOrNull() ?: return null,
+            )
+        } else {
+            io.github.frxdwashere.knowly.core.model.SrsConfig.DEFAULT
+        },
+    )
+    return StudyUiSnapshot(
+        sessionId = unesc(header[1]),
+        session = session,
+        draft = draft,
+        streak = if (header[11] == NULL_TOKEN) null else header[11].toIntOrNull(),
+        finishSent = header[12] == "1",
+        questionStartedAtMs = nowMs,
+        bookmarkedIds = unescList(flagParts[0]).map(::QuestionId).toSet(),
+        suspendedIds = unescList(flagParts[1]).map(::QuestionId).toSet(),
+        unpersistedEventIds = unescList(flagParts[2]),
+    )
+}
+
+private fun decodeStudySnapshotV1(
+    encoded: String,
+    mode: SessionMode,
+    questions: List<Question>,
+    seed: Int,
+    nowMs: Long,
+): StudyUiSnapshot? {
+    val sections = encoded.split(SECTION, limit = 5)
+    if (sections.size != 5) return null
+    val header = sections[0].split(FIELD)
+    if (header.size != 14 || header[0] != CODEC_VERSION) return null
+    if (header[2] != mode.name) return null
+    val savedSeed = header[8].toIntOrNull() ?: return null
+    // Caller seed is for fresh sessions only; a restored snapshot keeps
+    // its own seed so each new entry can deal a fresh shuffle (H6).
+    if (unescList(sections[1]) != questions.map { it.id.value }) return null
+    val phase = SessionPhase.entries.firstOrNull { it.name == header[4] } ?: return null
+    val answers = if (sections[2].isEmpty()) {
+        emptyList()
+    } else {
+        sections[2].split(RECORD).map { decodeAnswer(it) ?: return null }
+    }
+    val cards = if (sections[3].isEmpty()) {
+        emptyMap()
+    } else {
+        sections[3].split(RECORD).map { decodeCard(it) ?: return null }.toMap()
+    }
+    val draft = decodeDraft(sections[4].split(SECTION)) ?: return null
     val index = header[3].toIntOrNull() ?: return null
     if (index < 0 || index > questions.size) return null
     val session = SessionState(
@@ -433,10 +690,11 @@ fun decodeStudySnapshot(
         combo = header[5].toIntOrNull() ?: return null,
         bestCombo = header[6].toIntOrNull() ?: return null,
         xpEarned = header[7].toIntOrNull() ?: return null,
-        seed = seed,
+        seed = savedSeed,
         srsCards = cards,
         startedAtMs = header[9].toLongOrNull() ?: return null,
         completedAtMs = if (header[10] == NULL_TOKEN) null else header[10].toLongOrNull(),
+        sessionId = unesc(header[1]),
     )
     return StudyUiSnapshot(
         sessionId = unesc(header[1]),

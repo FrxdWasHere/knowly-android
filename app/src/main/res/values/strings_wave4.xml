@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Wave 4 Slice C shell. -->
+    <string name="shell_demo_strip">Demo profile — sample decks only</string>
+    <string name="shell_loading_settings">Loading Knowly…</string>
+    <string name="shell_load_error_title">Knowly could not load</string>
+    <string name="shell_load_error_body">Something went wrong while loading your settings and library from this device. Nothing has been changed. Try again.</string>
+    <string name="shell_retry">Try again</string>
+    <string name="shell_settings_save_failed">That setting could not be saved on this device. Try again.</string>
+    <string name="shell_profile_switching">Switching profile…</string>
+    <string name="shell_profile_switch_failed">The profile could not be switched. You are still in the previous profile.</string>
+    <string name="shell_study_load_error_title">This session could not be loaded</string>
+    <string name="shell_study_load_error_body">Something went wrong while loading these cards from this device. Nothing has been changed. Try again, or go back.</string>
+    <string name="shell_back">Back</string>
+    <string name="shell_action_failed">That change could not be saved on this device. Try again.</string>
+</resources>

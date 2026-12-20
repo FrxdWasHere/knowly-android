@@ -33,15 +33,18 @@ fun ReviewScreen(
     val workDecks = decksWithWork(state.decks)
     ScreenScaffold(title = stringResource(R.string.review_title)) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (state.isDemo) {
+                item { DemoBanner() }
+            }
             if (!summary.hasWork) {
                 item {
                     EmptyStateCard(
                         title = stringResource(R.string.w3l_review_empty_title),
                         body = stringResource(
-                            if (state.isEmpty) {
-                                R.string.w3l_review_empty_body
-                            } else {
-                                R.string.w3l_review_caught_up_body
+                            when {
+                                state.isDemo -> R.string.w4_review_empty_demo_body
+                                state.isEmpty -> R.string.w3l_review_empty_body
+                                else -> R.string.w3l_review_caught_up_body
                             },
                         ),
                     )
@@ -96,6 +99,7 @@ fun ReviewScreen(
                         DeckSummaryRow(
                             deck = deck,
                             onClick = { onStartDeck(deck.id.value) },
+                            actionLabelRes = R.string.w4_start_review_deck,
                         )
                     }
                 }

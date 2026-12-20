@@ -172,4 +172,107 @@ class ImportExportHelpersTest {
         assertNull(decodeOutcomeSummary("v2\u001F1\u001F0\u001F0\u001F0\u001F"))
         assertNull(decodeOutcomeSummary("v1\u001F1\u001Fx\u001F0\u001F0\u001F"))
     }
+
+    // -- Wave 4 H9/H11 confirm gating -------------------------------------
+
+    private fun summary(
+        replacesLibrary: Boolean = false,
+        warningCount: Int = 0,
+        repairs: List<RepairLine> = emptyList(),
+        canConfirm: Boolean = true,
+    ) = PreviewSummary(
+        kind = ImportSourceKind.BACKUP_V2,
+        title = "Backup",
+        deckCount = 2,
+        questionCount = 20,
+        duplicateDeckIds = emptyList(),
+        replacesLibrary = replacesLibrary,
+        errorCount = 0,
+        warningCount = warningCount,
+        repairs = repairs,
+        canConfirm = canConfirm,
+    )
+
+    @Test fun demoCanNeverConfirmEvenWithAcknowledgements() {
+        val ack = ImportAcknowledgements(
+            warnings = true,
+            repairs = true,
+            replacesLibrary = true,
+        )
+        assertFalse(canConfirmImport(summary(replacesLibrary = true), ack, isDemo = true, busy = false))
+        assertTrue(
+            ConfirmBlocker.DEMO_PROFILE in
+                confirmBlockers(summary(), ack, isDemo = true, busy = false),
+        )
+    }
+
+    @Test fun warningsRepairsAndReplaceEachNeedAcknowledgement() {
+        val staged = summary(
+            replacesLibrary = true,
+            warningCount = 3,
+            repairs = listOf(RepairLine(RepairKind.DROPPED_QUESTIONS, 2)),
+        )
+        assertEquals(
+            listOf(
+                ConfirmBlocker.WARNINGS_NOT_ACKNOWLEDGED,
+                ConfirmBlocker.REPAIRS_NOT_ACKNOWLEDGED,
+                ConfirmBlocker.REPLACE_NOT_ACKNOWLEDGED,
+            ),
+            confirmBlockers(staged, ImportAcknowledgements(), isDemo = false, busy = false),
+        )
+        assertFalse(
+            canConfirmImport(
+                staged,
+                ImportAcknowledgements(warnings = true, repairs = true),
+                isDemo = false,
+                busy = false,
+            ),
+        )
+        assertTrue(
+            canConfirmImport(
+                staged,
+                ImportAcknowledgements(
+                    warnings = true,
+                    repairs = true,
+                    replacesLibrary = true,
+                ),
+                isDemo = false,
+                busy = false,
+            ),
+        )
+    }
+
+    @Test fun cleanDeckImportNeedsNoAcknowledgementButBusyBlocks() {
+        assertTrue(
+            canConfirmImport(summary(), ImportAcknowledgements(), isDemo = false, busy = false),
+        )
+        assertFalse(
+            canConfirmImport(summary(), ImportAcknowledgements(), isDemo = false, busy = true),
+        )
+        assertFalse(
+            canConfirmImport(
+                summary(canConfirm = false),
+                ImportAcknowledgements(),
+                isDemo = false,
+                busy = false,
+            ),
+        )
+    }
+
+    @Test fun duplicateLabelPrefersTitleAndKeepsId() {
+        val titles = mapOf("deck-1" to "Science 10")
+        assertEquals("Science 10" to "deck-1", duplicateLabelParts("deck-1", titles))
+        assertEquals(null to "deck-9", duplicateLabelParts("deck-9", titles))
+        assertEquals(
+            null to "deck-2",
+            duplicateLabelParts("deck-2", mapOf("deck-2" to "  ")),
+        )
+    }
+
+    @Test fun exportProceedsOnlyAfterReviewAndNeverInDemo() {
+        assertTrue(canProceedWithExport(true, isDemo = false, busy = false))
+        assertFalse(canProceedWithExport(false, isDemo = false, busy = false))
+        assertFalse(canProceedWithExport(true, isDemo = true, busy = false))
+        assertFalse(canProceedWithExport(true, isDemo = false, busy = true))
+    }
 }

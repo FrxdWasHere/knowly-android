@@ -1,5 +1,7 @@
 package io.github.frxdwashere.knowly.feature.home.importexport
 
+import androidx.activity.compose.BackHandler
+
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.CircularProgressIndicator
@@ -25,14 +28,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -44,34 +48,29 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.frxdwashere.knowly.core.contracts.ValidationError
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyConfirmDialog
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyOptionRow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyMinTarget
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
 import io.github.frxdwashere.knowly.data.library.AppProfile
 import io.github.frxdwashere.knowly.data.library.ExportPayload
-import io.github.frxdwashere.knowly.data.library.ImportPreview
 import io.github.frxdwashere.knowly.data.library.ImportSourceKind
+import io.github.frxdwashere.knowly.data.library.importing.DeckImportDisposition
 import io.github.frxdwashere.knowly.data.library.KnowlyRepository
+import io.github.frxdwashere.knowly.feature.home.DemoBanner
 import io.github.frxdwashere.knowly.feature.home.R
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-private enum class Busy { NONE, READING, CHECKING, IMPORTING, CANCELLING, PREPARING_EXPORT, WRITING_EXPORT }
-
-private enum class ErrorKind {
-    TOO_LARGE, EMPTY_FILE, READ_FAILED, PREVIEW_FAILED, CONFIRM_FAILED,
-    CANCEL_FAILED, EXPORT_FAILED, EXPORT_UNAVAILABLE, WRITE_FAILED,
-    NO_SHARE_APP, SHARE_TOO_LARGE,
-}
-
-private data class UiError(val kind: ErrorKind, val detail: String? = null)
-
-private enum class InfoKind { CANCELLED, EXPORT_CANCELLED, EXPORT_SAVED }
 
 /**
  * Import / export for one profile.
@@ -82,14 +81,17 @@ private enum class InfoKind { CANCELLED, EXPORT_CANCELLED, EXPORT_SAVED }
  * export saves through CreateDocument (primary) or shares the JSON as
  * text (honestly labelled fallback; no FileProvider is configured).
  *
- * The demo profile shows the same screen with every action disabled:
- * demo content is never exported and imports are never merged into it.
+ * The demo profile shows only the demo explanation: no import/export
+ * invitations, and Confirm is gated off even if a preview exists (H9).
  *
- * Process death: the preview id, file name, and outcome summary are
- * rememberSaveable. The preview itself is not (it can be large); after a
- * restore with a staged id but no preview, the user is told nothing was
- * imported and asked to pick the file again to rebuild the preview,
- * rather than confirming something they can no longer review.
+ * State lives in [ImportExportViewModel] (H10): rotation/navigation keep
+ * the staged preview, prepared export, and busy work; process death
+ * restores the outcome summary and honestly reports an interrupted
+ * preview/export. Confirm requires warnings/repairs/replace
+ * acknowledgements, a backup-first prompt, and a second explicit
+ * replace-library confirmation naming the target profile (H11). Export
+ * is prepared and reviewed (file name, counts, profile) before any
+ * picker or share sheet opens, and sharing needs its own confirmation.
  */
 @Composable
 fun ImportExportScreen(
@@ -98,34 +100,37 @@ fun ImportExportScreen(
     isDemo: Boolean,
     onBack: () -> Unit,
     onImported: () -> Unit,
+    existingDeckTitles: Map<String, String> = emptyMap(),
 ) {
     val demo = isDemo || profile == AppProfile.DEMO
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val vm: ImportExportViewModel = viewModel(
+        key = "importExport:${profile.name}",
+        factory = viewModelFactory {
+            initializer { ImportExportViewModel(createSavedStateHandle()) }
+        },
+    )
+    val scope = vm.scope
     val unknownFileName = stringResource(R.string.w3i_unknown_file_name)
     val shareChooserTitle = stringResource(R.string.w3i_share_chooser_title)
-    val demoStateDescription = stringResource(R.string.w3i_demo_body)
+    val profileName = stringResource(
+        if (demo) R.string.w4_profile_demo else R.string.w4_profile_local,
+    )
+    var showLeaveDialog by remember { mutableStateOf(false) }
+    var showBusyDialog by remember { mutableStateOf(false) }
 
-    var busy by remember { mutableStateOf(Busy.NONE) }
-    var preview by remember { mutableStateOf<ImportPreview?>(null) }
-    var outcome by remember { mutableStateOf<OutcomeSummary?>(null) }
-    var error by remember { mutableStateOf<UiError?>(null) }
-    var info by remember { mutableStateOf<InfoKind?>(null) }
-    var exportPayload by remember { mutableStateOf<ExportPayload?>(null) }
-
-    var savedPreviewId by rememberSaveable { mutableStateOf<String?>(null) }
-    var savedFileName by rememberSaveable { mutableStateOf<String?>(null) }
-    var savedOutcome by rememberSaveable { mutableStateOf<String?>(null) }
-
-    val displayOutcome = outcome ?: decodeOutcomeSummary(savedOutcome)
-    val previewInterrupted =
-        preview == null && savedPreviewId != null && displayOutcome == null
-    val actionsEnabled = !demo && busy == Busy.NONE
-
-    fun fail(kind: ErrorKind, detail: String? = null) {
-        error = UiError(kind, detail?.takeIf { it.isNotBlank() })
-        busy = Busy.NONE
+    val displayOutcome = vm.outcome ?: vm.savedOutcome
+    val previewInterrupted = vm.preview == null && vm.previewInterrupted &&
+        displayOutcome == null
+    val actionsEnabled = !demo && vm.busy == Busy.NONE
+    val listState = rememberLazyListState()
+    LaunchedEffect(vm.preview?.id, displayOutcome) {
+        if (vm.preview != null || displayOutcome != null) {
+            listState.scrollToItem(0)
+        }
     }
+
+    fun fail(kind: ErrorKind, detail: String? = null) = vm.fail(kind, detail)
 
     suspend fun cancelStagedQuietly(id: String?) {
         if (id == null) return
@@ -139,12 +144,12 @@ fun ImportExportScreen(
     }
 
     fun handlePicked(uri: Uri) {
+        if (demo) return
         scope.launch {
-            busy = Busy.READING
-            error = null
-            info = null
-            outcome = null
-            savedOutcome = null
+            vm.busy = Busy.READING
+            vm.error = null
+            vm.info = null
+            vm.clearOutcome()
             try {
                 val (displayName, sizeBytes) =
                     withContext(Dispatchers.IO) { queryDisplayNameAndSize(context, uri) }
@@ -161,21 +166,23 @@ fun ImportExportScreen(
                     ImportReadResult.TooLarge -> fail(ErrorKind.TOO_LARGE)
                     ImportReadResult.Empty -> fail(ErrorKind.EMPTY_FILE)
                     is ImportReadResult.Ok -> {
-                        busy = Busy.CHECKING
+                        vm.busy = Busy.CHECKING
                         // The new file supersedes any previously staged one.
-                        cancelStagedQuietly(preview?.id ?: savedPreviewId)
+                        cancelStagedQuietly(vm.preview?.id ?: vm.savedPreviewId)
                         val staged = repository.previewImport(profile, fileName, read.text)
-                        preview = staged
-                        savedPreviewId = staged.id
-                        savedFileName = fileName
-                        busy = Busy.NONE
+                        vm.onPreviewStaged(staged, fileName)
+                        vm.busy = Busy.NONE
                     }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 fail(
-                    if (busy == Busy.CHECKING) ErrorKind.PREVIEW_FAILED else ErrorKind.READ_FAILED,
+                    if (vm.busy == Busy.CHECKING) {
+                        ErrorKind.PREVIEW_FAILED
+                    } else {
+                        ErrorKind.READ_FAILED
+                    },
                     e.message,
                 )
             }
@@ -189,55 +196,23 @@ fun ImportExportScreen(
         if (uri != null) handlePicked(uri)
     }
 
-    val createDocumentLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json"),
-    ) { uri ->
-        if (uri == null) {
-            info = InfoKind.EXPORT_CANCELLED
-            return@rememberLauncherForActivityResult
-        }
-        val payload = exportPayload
-        if (payload == null) {
-            fail(ErrorKind.EXPORT_UNAVAILABLE)
-            return@rememberLauncherForActivityResult
-        }
-        scope.launch {
-            busy = Busy.WRITING_EXPORT
-            error = null
-            info = null
-            try {
-                withContext(Dispatchers.IO) {
-                    val stream = context.contentResolver.openOutputStream(uri, "wt")
-                        ?: throw IOException("No output stream for chosen file")
-                    stream.use {
-                        it.write(payload.jsonText.toByteArray(Charsets.UTF_8))
-                        it.flush()
-                    }
-                }
-                info = InfoKind.EXPORT_SAVED
-                busy = Busy.NONE
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                fail(ErrorKind.WRITE_FAILED, e.message)
-            }
-        }
-    }
-
     suspend fun prepareExport(): ExportPayload? {
-        exportPayload?.let { return it }
-        busy = Busy.PREPARING_EXPORT
-        error = null
-        info = null
+        if (demo) {
+            fail(ErrorKind.EXPORT_UNAVAILABLE)
+            return null
+        }
+        vm.exportPayload?.let { return it }
+        vm.busy = Busy.PREPARING_EXPORT
+        vm.error = null
+        vm.info = null
         return try {
             val payload = repository.exportBackup(profile)
-            busy = Busy.NONE
+            vm.busy = Busy.NONE
             if (payload == null) {
-                // Null means demo (never exported) or nothing to export.
                 fail(ErrorKind.EXPORT_UNAVAILABLE)
                 null
             } else {
-                exportPayload = payload
+                vm.onExportPrepared(payload)
                 payload
             }
         } catch (e: CancellationException) {
@@ -248,58 +223,123 @@ fun ImportExportScreen(
         }
     }
 
-    fun onSaveBackup() {
+    val createDocumentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        vm.clearExportWritePending()
+        if (uri == null) {
+            vm.info = InfoKind.EXPORT_CANCELLED
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            // The payload may be gone after rotation/process death while
+            // the picker already created the destination file: re-prepare
+            // from the repository and write, never leave an empty file
+            // behind with a silent no-op (H10).
+            val payload = vm.exportPayload ?: prepareExport()
+            if (payload == null) {
+                fail(ErrorKind.EXPORT_UNAVAILABLE)
+                return@launch
+            }
+            vm.busy = Busy.WRITING_EXPORT
+            vm.error = null
+            vm.info = null
+            try {
+                withContext(Dispatchers.IO) {
+                    val stream = context.contentResolver.openOutputStream(uri, "wt")
+                        ?: throw IOException("No output stream for chosen file")
+                    stream.use {
+                        it.write(payload.jsonText.toByteArray(Charsets.UTF_8))
+                        it.flush()
+                    }
+                }
+                vm.info = InfoKind.EXPORT_SAVED
+                vm.busy = Busy.NONE
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                fail(ErrorKind.WRITE_FAILED, e.message)
+            }
+        }
+    }
+
+    fun onPrepareExport(forBackupFirst: Boolean = false) {
         if (!actionsEnabled) return
         scope.launch {
-            val payload = prepareExport() ?: return@launch
-            try {
-                createDocumentLauncher.launch(ensureJsonFileName(payload.fileName))
-            } catch (e: ActivityNotFoundException) {
-                fail(ErrorKind.EXPORT_FAILED, e.message)
+            if (prepareExport() != null && forBackupFirst) {
+                vm.backupFirstPrepared = true
             }
+        }
+    }
+
+    fun onSaveBackup() {
+        // Picker opens only after the review card is on screen (H11).
+        if (!canProceedWithExport(vm.exportPayload != null, demo, vm.busy != Busy.NONE)) {
+            return
+        }
+        val payload = vm.exportPayload ?: return
+        vm.markExportWritePending()
+        try {
+            createDocumentLauncher.launch(ensureJsonFileName(payload.fileName))
+        } catch (e: ActivityNotFoundException) {
+            vm.clearExportWritePending()
+            fail(ErrorKind.EXPORT_FAILED, e.message)
         }
     }
 
     fun onShareBackup() {
-        if (!actionsEnabled) return
-        scope.launch {
-            val payload = prepareExport() ?: return@launch
-            if (isTooLargeForTextShare(payload.jsonText.length)) {
-                fail(ErrorKind.SHARE_TOO_LARGE)
-                return@launch
-            }
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = "application/json"
-                putExtra(Intent.EXTRA_SUBJECT, ensureJsonFileName(payload.fileName))
-                putExtra(Intent.EXTRA_TEXT, payload.jsonText)
-            }
-            try {
-                context.startActivity(Intent.createChooser(send, shareChooserTitle))
-            } catch (e: ActivityNotFoundException) {
-                fail(ErrorKind.NO_SHARE_APP, e.message)
-            }
+        if (!canProceedWithExport(vm.exportPayload != null, demo, vm.busy != Busy.NONE)) {
+            return
+        }
+        val payload = vm.exportPayload ?: return
+        if (isTooLargeForTextShare(payload.jsonText.length)) {
+            fail(ErrorKind.SHARE_TOO_LARGE)
+            return
+        }
+        // Whole-library plain-text share needs its own confirmation (H11).
+        vm.showShareDialog = true
+    }
+
+    fun confirmShareBackup() {
+        vm.showShareDialog = false
+        val payload = vm.exportPayload ?: return
+        if (demo) return
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "application/json"
+            putExtra(Intent.EXTRA_SUBJECT, ensureJsonFileName(payload.fileName))
+            putExtra(Intent.EXTRA_TEXT, payload.jsonText)
+        }
+        try {
+            context.startActivity(Intent.createChooser(send, shareChooserTitle))
+        } catch (e: ActivityNotFoundException) {
+            fail(ErrorKind.NO_SHARE_APP, e.message)
         }
     }
 
     fun onConfirmImport() {
-        val staged = preview ?: return
-        if (!staged.canConfirm || busy != Busy.NONE) return
+        val staged = vm.preview ?: return
+        val summary = summarizePreview(staged)
+        if (!canConfirmImport(summary, vm.acknowledgements, demo, vm.busy != Busy.NONE)) {
+            return
+        }
+        vm.showReplaceDialog = false
         scope.launch {
-            busy = Busy.IMPORTING
-            error = null
-            info = null
+            vm.busy = Busy.IMPORTING
+            vm.error = null
+            vm.info = null
             try {
-                val result = repository.confirmImport(staged.id)
-                val summary = result.toSummary()
-                outcome = summary
-                savedOutcome = encodeOutcomeSummary(summary)
-                preview = null
-                savedPreviewId = null
-                // Library changed (or may have): a prepared backup is stale.
-                exportPayload = null
-                busy = Busy.NONE
+                val sameTitleId = staged.impact?.sameTitleDeckIds?.firstOrNull()
+                val result = if (vm.replaceSameTitle && sameTitleId != null) {
+                    repository.confirmImportReplacing(staged.id, sameTitleId)
+                } else {
+                    repository.confirmImport(staged.id)
+                }
+                // Show/announce the outcome summary first (H10); the user
+                // chooses when to go to the library from the outcome card.
+                vm.onOutcome(result.toSummary())
+                vm.clearPreview()
+                vm.busy = Busy.NONE
                 if (!result.success) cancelStagedQuietly(staged.id)
-                if (result.success) onImported()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -310,18 +350,16 @@ fun ImportExportScreen(
     }
 
     fun onCancelImport() {
-        val id = preview?.id ?: savedPreviewId ?: return
-        if (busy != Busy.NONE) return
+        val id = vm.preview?.id ?: vm.savedPreviewId ?: return
+        if (vm.busy != Busy.NONE) return
         scope.launch {
-            busy = Busy.CANCELLING
-            error = null
+            vm.busy = Busy.CANCELLING
+            vm.error = null
             try {
                 repository.cancelImport(id)
-                preview = null
-                savedPreviewId = null
-                savedFileName = null
-                info = InfoKind.CANCELLED
-                busy = Busy.NONE
+                vm.clearPreview()
+                vm.info = InfoKind.CANCELLED
+                vm.busy = Busy.NONE
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -330,9 +368,9 @@ fun ImportExportScreen(
         }
     }
 
-    fun handleBack() {
-        val id = preview?.id ?: savedPreviewId
-        if (id == null || busy != Busy.NONE) {
+    fun leaveNow() {
+        val id = vm.preview?.id ?: vm.savedPreviewId
+        if (id == null) {
             onBack()
             return
         }
@@ -341,12 +379,23 @@ fun ImportExportScreen(
         // never traps the user on this screen.
         scope.launch {
             cancelStagedQuietly(id)
+            vm.clearPreview()
             onBack()
         }
     }
 
+    fun handleBack() {
+        when {
+            vm.busy != Busy.NONE -> showBusyDialog = true
+            vm.preview != null || previewInterrupted -> showLeaveDialog = true
+            else -> onBack()
+        }
+    }
+    BackHandler { handleBack() }
+
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 24.dp, vertical = 20.dp),
@@ -363,10 +412,14 @@ fun ImportExportScreen(
                             style = MaterialTheme.typography.labelLarge,
                         )
                     }
+                    val titleFocus = remember { FocusRequester() }
+                    LaunchedEffect(Unit) { runCatching { titleFocus.requestFocus() } }
                     Text(
                         text = stringResource(R.string.w3i_title),
                         style = MaterialTheme.typography.headlineMedium,
-                        modifier = Modifier.semantics { heading() },
+                        modifier = Modifier
+                            .focusRequester(titleFocus)
+                            .semantics { heading() },
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -378,6 +431,7 @@ fun ImportExportScreen(
             }
 
             if (demo) {
+                item { DemoBanner() }
                 item {
                     StatusCard(
                         glyph = "!",
@@ -387,9 +441,9 @@ fun ImportExportScreen(
                 }
             }
 
-            if (busy != Busy.NONE) {
+            if (vm.busy != Busy.NONE) {
                 item {
-                    val busyText = busyText(busy)
+                    val busyText = busyText(vm.busy)
                     KnowlyCard(
                         modifier = Modifier.semantics(mergeDescendants = true) {
                             liveRegion = LiveRegionMode.Polite
@@ -406,7 +460,7 @@ fun ImportExportScreen(
                 }
             }
 
-            error?.let { uiError ->
+            vm.error?.let { uiError ->
                 item {
                     KnowlyCard(
                         modifier = Modifier.semantics {
@@ -435,13 +489,13 @@ fun ImportExportScreen(
                         Spacer(Modifier.height(16.dp))
                         KnowlySecondaryButton(
                             text = stringResource(R.string.w3i_dismiss),
-                            onClick = { error = null },
+                            onClick = { vm.error = null },
                         )
                     }
                 }
             }
 
-            info?.let { kind ->
+            vm.info?.let { kind ->
                 item {
                     KnowlyCard(
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -470,7 +524,7 @@ fun ImportExportScreen(
                         Spacer(Modifier.height(16.dp))
                         KnowlySecondaryButton(
                             text = stringResource(R.string.w3i_dismiss),
-                            onClick = { info = null },
+                            onClick = { vm.info = null },
                         )
                     }
                 }
@@ -479,20 +533,31 @@ fun ImportExportScreen(
             displayOutcome?.let { summary ->
                 item {
                     KnowlyCard(
-                        modifier = Modifier.semantics(mergeDescendants = true) {
+                        modifier = Modifier.semantics {
                             liveRegion = LiveRegionMode.Polite
                         },
                     ) {
                         StatusHeading(
                             glyph = if (summary.success) "✓" else "✕",
                             title = stringResource(
-                                if (summary.success) {
-                                    R.string.w3i_outcome_success_title
-                                } else {
-                                    R.string.w3i_outcome_failure_title
+                                when {
+                                    summary.stalePreview ->
+                                        R.string.w4i_outcome_stale_title
+                                    summary.success ->
+                                        R.string.w3i_outcome_success_title
+                                    else -> R.string.w3i_outcome_failure_title
                                 },
                             ),
                         )
+                        if (summary.stalePreview) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = stringResource(
+                                    R.string.w4i_outcome_stale_body,
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
                         Spacer(Modifier.height(8.dp))
                         LabelCountRow(
                             stringResource(R.string.w3i_outcome_added_decks),
@@ -506,6 +571,32 @@ fun ImportExportScreen(
                             stringResource(R.string.w3i_outcome_added_questions),
                             summary.addedQuestions,
                         )
+                        if (summary.preservedCards > 0) {
+                            Text(
+                                text = stringResource(
+                                    R.string.w4i_outcome_preserved,
+                                    summary.preservedCards,
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                        if (summary.retainedOrphanCards > 0) {
+                            Text(
+                                text = stringResource(
+                                    R.string.w4i_outcome_retained,
+                                    summary.retainedOrphanCards,
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                        if (summary.hasRecoveryPoint) {
+                            Text(
+                                text = stringResource(
+                                    R.string.w4i_outcome_recovery,
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
                         if (summary.problems.isNotEmpty()) {
                             Spacer(Modifier.height(12.dp))
                             KnowlySectionHeader(
@@ -523,6 +614,50 @@ fun ImportExportScreen(
                                 }
                             }
                         }
+                        if (summary.success) {
+                            Spacer(Modifier.height(16.dp))
+                            KnowlyPrimaryButton(
+                                text = stringResource(R.string.w4i_outcome_next),
+                                onClick = {
+                                    vm.clearOutcome()
+                                    onImported()
+                                },
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            KnowlySecondaryButton(
+                                text = stringResource(R.string.w4i_outcome_stay),
+                                onClick = { vm.clearOutcome() },
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (vm.exportInterrupted && !demo) {
+                item {
+                    KnowlyCard(
+                        modifier = Modifier.semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                    ) {
+                        StatusHeading(
+                            glyph = "!",
+                            title = stringResource(
+                                R.string.w4i_export_interrupted_title,
+                            ),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(
+                                R.string.w4i_export_interrupted_body,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        KnowlySecondaryButton(
+                            text = stringResource(R.string.w3i_dismiss),
+                            onClick = { vm.dismissExportInterrupted() },
+                        )
                     }
                 }
             }
@@ -538,7 +673,7 @@ fun ImportExportScreen(
                         Text(
                             text = stringResource(
                                 R.string.w3i_restored_preview_body,
-                                savedFileName ?: unknownFileName,
+                                vm.savedFileName ?: unknownFileName,
                             ),
                             style = MaterialTheme.typography.bodyMedium,
                         )
@@ -546,12 +681,13 @@ fun ImportExportScreen(
                         KnowlySecondaryButton(
                             text = stringResource(R.string.w3i_cancel_import),
                             onClick = ::onCancelImport,
-                            enabled = busy == Busy.NONE,
+                            enabled = vm.busy == Busy.NONE,
                         )
                     }
                 }
             }
 
+            if (!demo) {
             item {
                 KnowlyCard {
                     KnowlySectionHeader(stringResource(R.string.w3i_import_header))
@@ -573,11 +709,6 @@ fun ImportExportScreen(
                             )
                         },
                         enabled = actionsEnabled,
-                        modifier = if (demo) {
-                            Modifier.semantics { stateDescription = demoStateDescription }
-                        } else {
-                            Modifier
-                        },
                     )
                     Spacer(Modifier.height(12.dp))
                     Text(
@@ -585,7 +716,7 @@ fun ImportExportScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (preview == null && displayOutcome == null && !previewInterrupted) {
+                    if (vm.preview == null && displayOutcome == null && !previewInterrupted) {
                         Spacer(Modifier.height(16.dp))
                         Text(
                             text = stringResource(R.string.w3i_import_none_title),
@@ -600,7 +731,7 @@ fun ImportExportScreen(
                 }
             }
 
-            preview?.let { staged ->
+            vm.preview?.let { staged ->
                 val summary = summarizePreview(staged)
                 item {
                     KnowlyCard {
@@ -611,7 +742,7 @@ fun ImportExportScreen(
                                 Text(
                                     text = stringResource(
                                         R.string.w3i_file_label,
-                                        savedFileName ?: unknownFileName,
+                                        vm.savedFileName ?: unknownFileName,
                                     ),
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
@@ -637,6 +768,14 @@ fun ImportExportScreen(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(
+                                R.string.w4i_target_profile,
+                                profileName,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                         LabelCountRow(
                             stringResource(R.string.w3i_count_decks),
                             summary.deckCount,
@@ -684,8 +823,23 @@ fun ImportExportScreen(
                             SelectionContainer {
                                 Column {
                                     visible.forEach { id ->
+                                        val (title, deckId) = duplicateLabelParts(
+                                            id,
+                                            existingDeckTitles,
+                                        )
                                         Text(
-                                            text = id,
+                                            text = if (title != null) {
+                                                stringResource(
+                                                    R.string.w4i_duplicate_named,
+                                                    title,
+                                                    deckId,
+                                                )
+                                            } else {
+                                                stringResource(
+                                                    R.string.w4i_duplicate_unknown,
+                                                    deckId,
+                                                )
+                                            },
                                             style = MaterialTheme.typography.bodyMedium,
                                             modifier = Modifier.padding(vertical = 2.dp),
                                         )
@@ -723,6 +877,230 @@ fun ImportExportScreen(
                                 }
                             }
                         }
+                        staged.impact?.let { impact ->
+                            Spacer(Modifier.height(16.dp))
+                            Text(
+                                text = when (impact.disposition) {
+                                    DeckImportDisposition.NEW_DECK ->
+                                        stringResource(R.string.w4i_impact_new)
+                                    DeckImportDisposition
+                                        .REPLACE_PRESERVING_STUDY_STATE ->
+                                        stringResource(
+                                            R.string.w4i_impact_replace_preserving,
+                                            impact.preservedCardCount,
+                                            impact.preservedBookmarkCount,
+                                            impact.preservedNoteCount,
+                                        )
+                                    DeckImportDisposition.KEEP_BOTH_SAME_TITLE ->
+                                        stringResource(
+                                            R.string.w4i_impact_keep_both,
+                                        )
+                                    DeckImportDisposition.REPLACE_LIBRARY ->
+                                        stringResource(
+                                            R.string.w4i_impact_replace_library,
+                                        )
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            if (impact.retainedOrphanCardCount > 0) {
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = stringResource(
+                                        R.string.w4i_impact_orphans,
+                                        impact.retainedOrphanCardCount,
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                            if (impact.answerHistoryEventCount > 0) {
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = stringResource(
+                                        R.string.w4i_impact_history,
+                                        impact.answerHistoryEventCount,
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                            if (impact.replacesNonEmptyLibraryWithEmpty) {
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = stringResource(
+                                        R.string.w4i_impact_empty_replace,
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                    }
+                }
+
+
+                item {
+                    KnowlyCard {
+                        val blockers = confirmBlockers(
+                            summary,
+                            vm.acknowledgements,
+                            demo,
+                            vm.busy != Busy.NONE,
+                        )
+                        if (summary.replacesLibrary) {
+                            StatusHeading(
+                                glyph = "!",
+                                title = stringResource(
+                                    R.string.w4i_backup_first_title,
+                                ),
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = stringResource(
+                                    R.string.w4i_backup_first_body,
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            KnowlySecondaryButton(
+                                text = stringResource(
+                                    R.string.w4i_backup_first_action,
+                                ),
+                                onClick = { onPrepareExport(forBackupFirst = true) },
+                                enabled = actionsEnabled,
+                            )
+                            if (vm.backupFirstPrepared) {
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = stringResource(
+                                        R.string.w4i_backup_first_done,
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.semantics {
+                                        liveRegion = LiveRegionMode.Polite
+                                    },
+                                )
+                            }
+                            Spacer(Modifier.height(16.dp))
+                        }
+                        if (summary.warningCount > 0) {
+                            KnowlyOptionRow(
+                                text = stringResource(
+                                    R.string.w4i_ack_warnings,
+                                    summary.warningCount,
+                                ),
+                                selected = vm.acknowledgements.warnings,
+                                checkbox = true,
+                                enabled = vm.busy == Busy.NONE,
+                                onClick = {
+                                    vm.acknowledgements = vm.acknowledgements.copy(
+                                        warnings = !vm.acknowledgements.warnings,
+                                    )
+                                },
+                            )
+                            Spacer(Modifier.height(12.dp))
+                        }
+                        if (summary.totalRepairs > 0) {
+                            KnowlyOptionRow(
+                                text = stringResource(
+                                    R.string.w4i_ack_repairs,
+                                    summary.totalRepairs,
+                                ),
+                                selected = vm.acknowledgements.repairs,
+                                checkbox = true,
+                                enabled = vm.busy == Busy.NONE,
+                                onClick = {
+                                    vm.acknowledgements = vm.acknowledgements.copy(
+                                        repairs = !vm.acknowledgements.repairs,
+                                    )
+                                },
+                            )
+                            Spacer(Modifier.height(12.dp))
+                        }
+                        if (summary.replacesLibrary) {
+                            KnowlyOptionRow(
+                                text = stringResource(R.string.w4i_ack_replace),
+                                selected = vm.acknowledgements.replacesLibrary,
+                                checkbox = true,
+                                enabled = vm.busy == Busy.NONE,
+                                onClick = {
+                                    vm.acknowledgements = vm.acknowledgements.copy(
+                                        replacesLibrary =
+                                            !vm.acknowledgements.replacesLibrary,
+                                    )
+                                },
+                            )
+                            Spacer(Modifier.height(12.dp))
+                        }
+                        if (
+                            staged.impact?.disposition ==
+                            DeckImportDisposition.KEEP_BOTH_SAME_TITLE
+                        ) {
+                            KnowlyOptionRow(
+                                text = stringResource(
+                                    R.string.w4i_replace_same_title,
+                                ),
+                                selected = vm.replaceSameTitle,
+                                checkbox = true,
+                                enabled = vm.busy == Busy.NONE,
+                                onClick = {
+                                    vm.replaceSameTitle = !vm.replaceSameTitle
+                                },
+                            )
+                            Spacer(Modifier.height(12.dp))
+                        }
+                        val blockedText = when {
+                            !summary.canConfirm -> stringResource(
+                                if (summary.kind == ImportSourceKind.UNKNOWN) {
+                                    R.string.w3i_confirm_blocked_unknown
+                                } else {
+                                    R.string.w3i_confirm_blocked_errors
+                                },
+                            )
+                            blockers.any {
+                                it.name.endsWith("NOT_ACKNOWLEDGED")
+                            } -> stringResource(R.string.w4i_confirm_blocked_ack)
+                            else -> null
+                        }
+                        if (blockedText != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Glyph("✕")
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    text = blockedText,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                            Spacer(Modifier.height(16.dp))
+                        }
+                        KnowlyPrimaryButton(
+                            text = stringResource(
+                                if (summary.replacesLibrary) {
+                                    R.string.w4i_confirm_replace_review
+                                } else {
+                                    R.string.w3i_confirm
+                                },
+                            ),
+                            onClick = {
+                                if (summary.replacesLibrary) {
+                                    vm.showReplaceDialog = true
+                                } else {
+                                    onConfirmImport()
+                                }
+                            },
+                            enabled = blockers.isEmpty(),
+                            modifier = if (blockedText != null) {
+                                Modifier.semantics {
+                                    stateDescription = blockedText
+                                }
+                            } else {
+                                Modifier
+                            },
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        KnowlySecondaryButton(
+                            text = stringResource(R.string.w3i_cancel_import),
+                            onClick = ::onCancelImport,
+                            enabled = vm.busy == Busy.NONE,
+                        )
                     }
                 }
 
@@ -775,49 +1153,6 @@ fun ImportExportScreen(
                         IssueCard(issue = issue, isError = false)
                     }
                 }
-
-                item {
-                    KnowlyCard {
-                        val blockedText = if (summary.canConfirm) {
-                            null
-                        } else {
-                            stringResource(
-                                if (summary.kind == ImportSourceKind.UNKNOWN) {
-                                    R.string.w3i_confirm_blocked_unknown
-                                } else {
-                                    R.string.w3i_confirm_blocked_errors
-                                },
-                            )
-                        }
-                        if (blockedText != null) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Glyph("✕")
-                                Spacer(Modifier.width(12.dp))
-                                Text(
-                                    text = blockedText,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                            }
-                            Spacer(Modifier.height(16.dp))
-                        }
-                        KnowlyPrimaryButton(
-                            text = stringResource(R.string.w3i_confirm),
-                            onClick = ::onConfirmImport,
-                            enabled = summary.canConfirm && busy == Busy.NONE,
-                            modifier = if (blockedText != null) {
-                                Modifier.semantics { stateDescription = blockedText }
-                            } else {
-                                Modifier
-                            },
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        KnowlySecondaryButton(
-                            text = stringResource(R.string.w3i_cancel_import),
-                            onClick = ::onCancelImport,
-                            enabled = busy == Busy.NONE,
-                        )
-                    }
-                }
             }
 
             item {
@@ -829,17 +1164,30 @@ fun ImportExportScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    exportPayload?.let { payload ->
+                    val payload = vm.exportPayload
+                    if (payload == null) {
+                        Spacer(Modifier.height(16.dp))
+                        KnowlyPrimaryButton(
+                            text = stringResource(R.string.w4i_export_prepare),
+                            onClick = { onPrepareExport() },
+                            enabled = actionsEnabled,
+                        )
+                    } else {
                         Spacer(Modifier.height(16.dp))
                         StatusHeading(
                             glyph = "✓",
-                            title = stringResource(R.string.w3i_export_ready_title),
+                            title = stringResource(
+                                R.string.w4i_export_review_title,
+                            ),
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
                             text = stringResource(
-                                R.string.w3i_export_ready_body,
+                                R.string.w4i_export_review_body,
                                 ensureJsonFileName(payload.fileName),
+                                payload.deckCount,
+                                payload.questionCount,
+                                profileName,
                             ),
                             style = MaterialTheme.typography.bodyMedium,
                         )
@@ -851,29 +1199,19 @@ fun ImportExportScreen(
                             stringResource(R.string.w3i_count_questions),
                             payload.questionCount,
                         )
+                        Spacer(Modifier.height(16.dp))
+                        KnowlyPrimaryButton(
+                            text = stringResource(R.string.w3i_export_backup),
+                            onClick = ::onSaveBackup,
+                            enabled = actionsEnabled,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        KnowlySecondaryButton(
+                            text = stringResource(R.string.w3i_export_share),
+                            onClick = ::onShareBackup,
+                            enabled = actionsEnabled,
+                        )
                     }
-                    Spacer(Modifier.height(16.dp))
-                    KnowlyPrimaryButton(
-                        text = stringResource(R.string.w3i_export_backup),
-                        onClick = ::onSaveBackup,
-                        enabled = actionsEnabled,
-                        modifier = if (demo) {
-                            Modifier.semantics { stateDescription = demoStateDescription }
-                        } else {
-                            Modifier
-                        },
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    KnowlySecondaryButton(
-                        text = stringResource(R.string.w3i_export_share),
-                        onClick = ::onShareBackup,
-                        enabled = actionsEnabled,
-                        modifier = if (demo) {
-                            Modifier.semantics { stateDescription = demoStateDescription }
-                        } else {
-                            Modifier
-                        },
-                    )
                     Spacer(Modifier.height(12.dp))
                     Text(
                         text = stringResource(R.string.w3i_export_share_note),
@@ -882,7 +1220,69 @@ fun ImportExportScreen(
                     )
                 }
             }
+            }
         }
+    }
+    if (showLeaveDialog) {
+        KnowlyConfirmDialog(
+            title = stringResource(R.string.w4i_leave_title),
+            body = stringResource(R.string.w4i_leave_body),
+            confirmText = stringResource(R.string.w4i_leave_confirm),
+            dismissText = stringResource(R.string.w4i_leave_stay),
+            onConfirm = {
+                showLeaveDialog = false
+                leaveNow()
+            },
+            onDismiss = { showLeaveDialog = false },
+        )
+    }
+    if (showBusyDialog) {
+        KnowlyConfirmDialog(
+            title = stringResource(R.string.w4i_busy_leave_title),
+            body = stringResource(R.string.w4i_busy_leave_body),
+            confirmText = stringResource(R.string.w4_ok),
+            dismissText = stringResource(R.string.w4i_leave_stay),
+            onConfirm = { showBusyDialog = false },
+            onDismiss = { showBusyDialog = false },
+        )
+    }
+    val replaceSummary = vm.preview?.let { summarizePreview(it) }
+    if (vm.showReplaceDialog && replaceSummary != null && !demo) {
+        KnowlyConfirmDialog(
+            title = stringResource(R.string.w4i_replace_dialog_title),
+            body = stringResource(
+                R.string.w4i_replace_dialog_body,
+                replaceSummary.deckCount,
+                replaceSummary.questionCount,
+                profileName,
+            ),
+            confirmText = stringResource(R.string.w4i_replace_confirm),
+            dismissText = stringResource(R.string.w4i_keep_library),
+            confirmEnabled = canConfirmImport(
+                replaceSummary,
+                vm.acknowledgements,
+                demo,
+                vm.busy != Busy.NONE,
+            ),
+            onConfirm = { onConfirmImport() },
+            onDismiss = { vm.showReplaceDialog = false },
+        )
+    }
+    val sharePayload = vm.exportPayload
+    if (vm.showShareDialog && sharePayload != null && !demo) {
+        KnowlyConfirmDialog(
+            title = stringResource(R.string.w4i_share_dialog_title),
+            body = stringResource(
+                R.string.w4i_share_dialog_body,
+                ensureJsonFileName(sharePayload.fileName),
+                sharePayload.deckCount,
+                sharePayload.questionCount,
+            ),
+            confirmText = stringResource(R.string.w4i_share_confirm),
+            dismissText = stringResource(R.string.w4_cancel),
+            onConfirm = { confirmShareBackup() },
+            onDismiss = { vm.showShareDialog = false },
+        )
     }
 }
 

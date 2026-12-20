@@ -1,5 +1,10 @@
 package io.github.frxdwashere.knowly.feature.home
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,8 +21,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyConfirmDialog
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyDeckRow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyMinTarget
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyOptionRow
@@ -46,11 +55,16 @@ fun LibraryScreen(
     searching: Boolean,
     onOpenDeck: (String) -> Unit,
     onImportExport: () -> Unit,
+    searchFailed: Boolean = false,
+    onRetrySearch: () -> Unit = {},
 ) {
     val trimmedQuery = query.trim()
     val groups = groupSearchResults(searchResults)
     ScreenScaffold(title = stringResource(R.string.library_title)) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (state.isDemo) {
+                item { DemoBanner() }
+            }
             item {
                 OutlinedTextField(
                     value = query,
@@ -71,13 +85,23 @@ fun LibraryScreen(
                     }
                 }
             }
-            item {
-                KnowlySecondaryButton(
-                    text = stringResource(R.string.w3l_import_export),
-                    onClick = onImportExport,
-                )
+            if (!state.isDemo) {
+                item {
+                    KnowlySecondaryButton(
+                        text = stringResource(R.string.w3l_import_export),
+                        onClick = onImportExport,
+                    )
+                }
             }
             when {
+                searchFailed && trimmedQuery.isNotEmpty() -> item {
+                    ErrorCard(
+                        title = stringResource(R.string.w4_load_error_title),
+                        body = stringResource(R.string.w4_search_error),
+                        retryText = stringResource(R.string.w4_retry),
+                        onRetry = onRetrySearch,
+                    )
+                }
                 searching -> item {
                     LoadingCard(stringResource(R.string.w3l_searching))
                 }
@@ -89,8 +113,16 @@ fun LibraryScreen(
                 }
                 trimmedQuery.isNotEmpty() -> {
                     item {
-                        BodyText(
-                            stringResource(R.string.w3l_search_results_count, groups.total),
+                        Text(
+                            text = stringResource(
+                                R.string.w3l_search_results_count,
+                                groups.total,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            },
                         )
                     }
                     if (groups.deckHits.isNotEmpty()) {
@@ -108,6 +140,7 @@ fun LibraryScreen(
                                 subtitle = result.subtitle ?: "",
                                 meta = result.deckTitle,
                                 onClick = { onOpenDeck(result.deckId) },
+                                actionLabel = stringResource(R.string.w4_open_deck),
                             )
                         }
                     }
@@ -129,6 +162,7 @@ fun LibraryScreen(
                                     result.deckTitle,
                                 ),
                                 onClick = { onOpenDeck(result.deckId) },
+                                actionLabel = stringResource(R.string.w4_open_deck),
                             )
                         }
                     }
@@ -143,8 +177,12 @@ fun LibraryScreen(
                                 R.string.w3l_library_empty_local_body
                             },
                         ),
-                        actionText = stringResource(R.string.w3l_import_cta),
-                        onAction = onImportExport,
+                        actionText = if (state.isDemo) {
+                            null
+                        } else {
+                            stringResource(R.string.w3l_import_cta)
+                        },
+                        onAction = if (state.isDemo) null else onImportExport,
                     )
                 }
                 else -> {
@@ -177,9 +215,22 @@ fun DeckDetailScreen(
     onToggleBookmark: (QuestionId, Boolean) -> Unit,
     onToggleSuspended: (QuestionId, Boolean) -> Unit,
     onExportDeck: (String) -> Unit,
+    isDemo: Boolean = false,
+    loadFailed: Boolean = false,
+    onRetryLoad: () -> Unit = {},
 ) {
+    var showExportReview by remember { mutableStateOf(false) }
+    var visibleQuestions by remember(deck?.id) { mutableIntStateOf(50) }
     ScreenScaffold(
-        title = deck?.title ?: stringResource(R.string.detail_not_found_title),
+        // "Deck not found" only after loading finished (H13); while
+        // loading or failed the title says so instead of lying.
+        title = deck?.title ?: stringResource(
+            when {
+                loading -> R.string.w3l_detail_loading
+                loadFailed -> R.string.w4_detail_error_title
+                else -> R.string.detail_not_found_title
+            },
+        ),
     ) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item {
@@ -190,9 +241,20 @@ fun DeckDetailScreen(
                     Text("‹ ${stringResource(R.string.detail_back)}")
                 }
             }
+            if (isDemo) {
+                item { DemoBanner() }
+            }
             when {
                 loading -> item {
                     LoadingCard(stringResource(R.string.w3l_detail_loading))
+                }
+                loadFailed && deck == null -> item {
+                    ErrorCard(
+                        title = stringResource(R.string.w4_detail_error_title),
+                        body = stringResource(R.string.w4_detail_error_body),
+                        retryText = stringResource(R.string.w4_retry),
+                        onRetry = onRetryLoad,
+                    )
                 }
                 deck == null -> item {
                     EmptyStateCard(
@@ -250,10 +312,16 @@ fun DeckDetailScreen(
                                 )
                                 Spacer(Modifier.height(12.dp))
                             }
-                            KnowlySecondaryButton(
-                                text = stringResource(R.string.w3l_detail_export),
-                                onClick = { onExportDeck(deck.id.value) },
-                            )
+                            if (isDemo) {
+                                BodyText(
+                                    stringResource(R.string.w4_detail_demo_export_off),
+                                )
+                            } else {
+                                KnowlySecondaryButton(
+                                    text = stringResource(R.string.w3l_detail_export),
+                                    onClick = { showExportReview = true },
+                                )
+                            }
                         }
                     }
                     if (deck.questions.isNotEmpty()) {
@@ -262,7 +330,14 @@ fun DeckDetailScreen(
                                 stringResource(R.string.detail_questions_header),
                             )
                         }
-                        items(deck.questions, key = { it.id.value }) { question ->
+                        if (isDemo) {
+                            item {
+                                BodyText(
+                                    stringResource(R.string.w4_detail_demo_flags_off),
+                                )
+                            }
+                        }
+                        items(deck.questions.take(visibleQuestions), key = { it.id.value }) { question ->
                             val bookmarked = question.id in deck.bookmarks
                             val suspended = question.id in deck.suspended
                             KnowlyCard {
@@ -297,8 +372,11 @@ fun DeckDetailScreen(
                                     ),
                                     selected = bookmarked,
                                     checkbox = true,
+                                    enabled = !isDemo,
                                     onClick = {
-                                        onToggleBookmark(question.id, !bookmarked)
+                                        if (!isDemo) {
+                                            onToggleBookmark(question.id, !bookmarked)
+                                        }
                                     },
                                 )
                                 Spacer(Modifier.height(12.dp))
@@ -312,9 +390,24 @@ fun DeckDetailScreen(
                                     ),
                                     selected = suspended,
                                     checkbox = true,
+                                    enabled = !isDemo,
                                     onClick = {
-                                        onToggleSuspended(question.id, !suspended)
+                                        if (!isDemo) {
+                                            onToggleSuspended(question.id, !suspended)
+                                        }
                                     },
+                                )
+                            }
+                        }
+                        if (deck.questions.size > visibleQuestions) {
+                            item {
+                                KnowlySecondaryButton(
+                                    text = stringResource(
+                                        R.string.w4_detail_show_more,
+                                        visibleQuestions,
+                                        deck.questions.size,
+                                    ),
+                                    onClick = { visibleQuestions += 50 },
                                 )
                             }
                         }
@@ -322,5 +415,23 @@ fun DeckDetailScreen(
                 }
             }
         }
+    }
+    val exportDeck = deck
+    if (showExportReview && exportDeck != null && !isDemo) {
+        KnowlyConfirmDialog(
+            title = stringResource(R.string.w4_detail_export_review_title),
+            body = stringResource(
+                R.string.w4_detail_export_review_body,
+                exportDeck.title,
+                exportDeck.questions.size,
+            ),
+            confirmText = stringResource(R.string.w4_export_choose_place),
+            dismissText = stringResource(R.string.w4_cancel),
+            onConfirm = {
+                showExportReview = false
+                onExportDeck(exportDeck.id.value)
+            },
+            onDismiss = { showExportReview = false },
+        )
     }
 }

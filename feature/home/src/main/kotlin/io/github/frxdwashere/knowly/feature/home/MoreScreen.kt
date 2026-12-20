@@ -1,6 +1,8 @@
 package io.github.frxdwashere.knowly.feature.home
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
@@ -54,21 +56,33 @@ fun MoreScreen(
     val themeChoice = themeChoiceForWire(settings.theme)
     ScreenScaffold(title = stringResource(R.string.more_title)) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (isDemo) {
+                item { DemoBanner() }
+            }
             item {
                 KnowlyCard {
                     KnowlySectionHeader(stringResource(R.string.more_language))
                     Spacer(Modifier.height(12.dp))
-                    KnowlyOptionRow(
-                        text = stringResource(R.string.more_language_en),
-                        selected = settings.languageTag == "en",
-                        onClick = { onLanguageChange("en") },
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    KnowlyOptionRow(
-                        text = stringResource(R.string.more_language_fil),
-                        selected = settings.languageTag == "fil",
-                        onClick = { onLanguageChange("fil") },
-                    )
+                    Column(
+                        modifier = Modifier.selectableGroup(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        KnowlyOptionRow(
+                            text = stringResource(R.string.w4_more_language_system),
+                            selected = settings.languageTag == LANGUAGE_SYSTEM,
+                            onClick = { onLanguageChange(LANGUAGE_SYSTEM) },
+                        )
+                        KnowlyOptionRow(
+                            text = stringResource(R.string.more_language_en),
+                            selected = settings.languageTag == LANGUAGE_ENGLISH,
+                            onClick = { onLanguageChange(LANGUAGE_ENGLISH) },
+                        )
+                        KnowlyOptionRow(
+                            text = stringResource(R.string.more_language_fil),
+                            selected = settings.languageTag == LANGUAGE_FILIPINO,
+                            onClick = { onLanguageChange(LANGUAGE_FILIPINO) },
+                        )
+                    }
                     Spacer(Modifier.height(12.dp))
                     Text(
                         text = stringResource(R.string.more_language_note),
@@ -81,23 +95,26 @@ fun MoreScreen(
                 KnowlyCard {
                     KnowlySectionHeader(stringResource(R.string.more_theme))
                     Spacer(Modifier.height(12.dp))
-                    KnowlyOptionRow(
-                        text = stringResource(R.string.theme_system),
-                        selected = themeChoice == ThemeChoice.SYSTEM,
-                        onClick = { onThemeChange(ThemeChoice.SYSTEM) },
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    KnowlyOptionRow(
-                        text = stringResource(R.string.theme_light),
-                        selected = themeChoice == ThemeChoice.LIGHT,
-                        onClick = { onThemeChange(ThemeChoice.LIGHT) },
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    KnowlyOptionRow(
-                        text = stringResource(R.string.theme_dark),
-                        selected = themeChoice == ThemeChoice.DARK,
-                        onClick = { onThemeChange(ThemeChoice.DARK) },
-                    )
+                    Column(
+                        modifier = Modifier.selectableGroup(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        KnowlyOptionRow(
+                            text = stringResource(R.string.theme_system),
+                            selected = themeChoice == ThemeChoice.SYSTEM,
+                            onClick = { onThemeChange(ThemeChoice.SYSTEM) },
+                        )
+                        KnowlyOptionRow(
+                            text = stringResource(R.string.theme_light),
+                            selected = themeChoice == ThemeChoice.LIGHT,
+                            onClick = { onThemeChange(ThemeChoice.LIGHT) },
+                        )
+                        KnowlyOptionRow(
+                            text = stringResource(R.string.theme_dark),
+                            selected = themeChoice == ThemeChoice.DARK,
+                            onClick = { onThemeChange(ThemeChoice.DARK) },
+                        )
+                    }
                     Spacer(Modifier.height(12.dp))
                     Text(
                         text = stringResource(R.string.more_theme_note),
@@ -165,12 +182,22 @@ fun MoreScreen(
                         stringResource(R.string.w3l_more_import_export_title),
                     )
                     Spacer(Modifier.height(8.dp))
-                    BodyText(stringResource(R.string.w3l_more_import_export_body))
-                    Spacer(Modifier.height(16.dp))
-                    KnowlySecondaryButton(
-                        text = stringResource(R.string.w3l_import_export),
-                        onClick = onImportExport,
+                    BodyText(
+                        stringResource(
+                            if (isDemo) {
+                                R.string.w4_more_demo_import_export_off
+                            } else {
+                                R.string.w3l_more_import_export_body
+                            },
+                        ),
                     )
+                    if (!isDemo) {
+                        Spacer(Modifier.height(16.dp))
+                        KnowlySecondaryButton(
+                            text = stringResource(R.string.w3l_import_export),
+                            onClick = onImportExport,
+                        )
+                    }
                 }
             }
             item {

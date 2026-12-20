@@ -9,21 +9,25 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -32,13 +36,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import dagger.hilt.android.AndroidEntryPoint
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
 import io.github.frxdwashere.knowly.core.domain.SessionMode
 import io.github.frxdwashere.knowly.core.model.Deck
@@ -67,19 +81,29 @@ import io.github.frxdwashere.knowly.feature.home.MoreScreen
 import io.github.frxdwashere.knowly.feature.home.ReviewScreen
 import io.github.frxdwashere.knowly.feature.home.ThemeChoice
 import io.github.frxdwashere.knowly.feature.home.importexport.ImportExportScreen
+import io.github.frxdwashere.knowly.feature.home.resolveLanguageTag
 import io.github.frxdwashere.knowly.feature.home.study.StudySessionScreen
 import java.util.Locale
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 0.1 shell (Wave 3): four bottom-navigation surfaces over the Room
- * repository. Local and demo profiles are isolated generations; device
- * settings (theme/language/Potato/active profile) persist in DataStore.
- * No network anywhere in this graph.
+ * 0.1 shell (Wave 3, Wave 4 H9/H10/H13): four bottom-navigation surfaces
+ * over the Room repository. Local and demo profiles are isolated
+ * generations; device settings (theme/language/Potato/active profile)
+ * persist in DataStore. No network anywhere in this graph.
+ *
+ * First frames are honest: nothing renders from default settings/library
+ * state — a loading surface shows until settings, profile bootstrap, and
+ * the library have actually loaded, and every load/write failure is
+ * surfaced with a retry instead of a crash, infinite spinner, or wrong
+ * profile/theme/language flash. All user-facing strings resolve inside
+ * the locale provider. The bottom bar exists only on tab roots, so it
+ * cannot destroy a study session or staged import (M14).
  */
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -98,334 +122,827 @@ private data class StudyLoad(
     val questions: List<Question>,
     val srs: Map<QuestionId, SrsCard>,
     val questionDeckIds: Map<QuestionId, String>,
+    val bookmarks: Set<QuestionId> = emptySet(),
+    val suspended: Set<QuestionId> = emptySet(),
 )
+
+private enum class ShellMessage {
+    EXPORT_UNAVAILABLE, EXPORT_SAVED, EXPORT_FAILED,
+    SETTINGS_SAVE_FAILED, PROFILE_SWITCH_FAILED, ACTION_FAILED,
+}
 
 @Composable
 private fun KnowlyShell(
     repository: KnowlyRepository,
     settingsStore: DeviceSettingsStore,
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val settings by settingsStore.settings.collectAsState(initial = DeviceSettings())
-    val profile = settings.activeProfile
-    val isDemo = profile == AppProfile.DEMO
-
-    LaunchedEffect(profile) {
-        repository.ensureProfile(
-            profile,
-            demoSeedJson = if (isDemo) DemoData.loadText(context) else null,
-        )
+    var settings by remember { mutableStateOf<DeviceSettings?>(null) }
+    var settingsFailed by remember { mutableStateOf(false) }
+    var settingsRetry by rememberSaveable { mutableStateOf(0) }
+    LaunchedEffect(settingsRetry) {
+        settingsFailed = false
+        try {
+            settingsStore.settings.collect { settings = it }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Before first load: full-screen retry. After: keep the last
+            // good settings rather than blanking the app.
+            if (settings == null) settingsFailed = true
+        }
     }
-    val library by repository.observeLibrary(profile).collectAsState(
-        initial = LibraryState(profile = profile, isDemo = isDemo),
-    )
 
-    val darkTheme = when (settings.theme) {
+    val loadedSettings = settings
+    if (loadedSettings == null) {
+        // No wrong profile/theme/language first frame: branded loading
+        // (system theme only) until the real settings arrive.
+        KnowlyTheme(darkTheme = isSystemInDarkTheme()) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background,
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (settingsFailed) {
+                        KnowlyCard {
+                            Text(
+                                text = stringResource(R.string.shell_load_error_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            Text(
+                                text = stringResource(R.string.shell_load_error_body),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            KnowlyPrimaryButton(
+                                text = stringResource(R.string.shell_retry),
+                                onClick = { settingsRetry++ },
+                            )
+                        }
+                    } else {
+                        val loadingLabel = stringResource(R.string.shell_loading_settings)
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.semantics(mergeDescendants = true) {
+                                contentDescription = loadingLabel
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                        ) {
+                            CircularProgressIndicator()
+                            Text(
+                                text = loadingLabel,
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    val context = LocalContext.current
+    val baseConfiguration = LocalConfiguration.current
+    val systemLanguage = remember(baseConfiguration) {
+        baseConfiguration.locales.get(0)?.language
+    }
+    val resolvedLanguage = resolveLanguageTag(loadedSettings.languageTag, systemLanguage)
+    val localizedConfiguration = remember(resolvedLanguage, baseConfiguration) {
+        Configuration(baseConfiguration).apply {
+            setLocale(Locale.forLanguageTag(resolvedLanguage))
+        }
+    }
+    val localizedContext = remember(resolvedLanguage, context, localizedConfiguration) {
+        context.createConfigurationContext(localizedConfiguration)
+    }
+    val darkTheme = when (loadedSettings.theme) {
         "light" -> false
         "dark" -> true
         else -> isSystemInDarkTheme()
-    }
-    val baseConfiguration = LocalConfiguration.current
-    val localizedConfiguration = remember(settings.languageTag, baseConfiguration) {
-        Configuration(baseConfiguration).apply {
-            setLocale(Locale(settings.languageTag))
-        }
-    }
-    val localizedContext = remember(settings.languageTag, context, localizedConfiguration) {
-        context.createConfigurationContext(localizedConfiguration)
-    }
-
-    val snackbar = remember { SnackbarHostState() }
-    val exportUnavailable = stringResource(R.string.shell_export_unavailable)
-    val exportSaved = stringResource(R.string.shell_export_saved)
-    val exportFailed = stringResource(R.string.shell_export_failed)
-    var pendingExport by remember { mutableStateOf<ExportPayload?>(null) }
-    val createDocument = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json"),
-    ) { uri ->
-        val payload = pendingExport
-        pendingExport = null
-        if (uri != null && payload != null) {
-            scope.launch {
-                val ok = withContext(Dispatchers.IO) {
-                    runCatching {
-                        context.contentResolver.openOutputStream(uri)?.use { out ->
-                            out.write(payload.jsonText.toByteArray(Charsets.UTF_8))
-                        } ?: error("no output stream")
-                    }.isSuccess
-                }
-                snackbar.showSnackbar(if (ok) exportSaved else exportFailed)
-            }
-        }
     }
 
     CompositionLocalProvider(
         LocalContext provides localizedContext,
         LocalConfiguration provides localizedConfiguration,
+        LocalLayoutDirection provides if (
+            resolvedLanguage == "ar" || resolvedLanguage == "he"
+        ) {
+            LayoutDirection.Rtl
+        } else {
+            LayoutDirection.Ltr
+        },
     ) {
         KnowlyTheme(darkTheme = darkTheme) {
-            val backStack = rememberNavBackStack(HomeKey)
-            val current: NavKey? = backStack.lastOrNull()
-            val selectedTab: NavKey = when (current) {
-                is DeckDetailKey -> LibraryKey
-                is StudyKey -> ReviewKey
-                ReviewKey -> ReviewKey
-                LibraryKey -> LibraryKey
-                MoreKey, ImportExportKey -> MoreKey
-                else -> HomeKey
-            }
-            fun goToTab(key: NavKey) {
-                backStack.clear()
-                backStack.add(key)
-            }
-            fun goBack() {
-                if (backStack.size > 1) backStack.removeLastOrNull()
-            }
-            fun switchProfile(next: AppProfile) {
-                scope.launch { settingsStore.setActiveProfile(next) }
-                goToTab(HomeKey)
-            }
+            KnowlyShellContent(
+                repository = repository,
+                settingsStore = settingsStore,
+                settings = loadedSettings,
+            )
+        }
+    }
+}
 
-            Scaffold(
-                modifier = Modifier.fillMaxSize(),
-                snackbarHost = { SnackbarHost(snackbar) },
-                bottomBar = {
-                    NavigationBar {
-                        val tabs = listOf(
-                            HomeKey to R.string.tab_home,
-                            ReviewKey to R.string.tab_review,
-                            LibraryKey to R.string.tab_library,
-                            MoreKey to R.string.tab_more,
+@Composable
+private fun KnowlyShellContent(
+    repository: KnowlyRepository,
+    settingsStore: DeviceSettingsStore,
+    settings: DeviceSettings,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val profile = settings.activeProfile
+    val isDemo = profile == AppProfile.DEMO
+
+    val snackbar = remember { SnackbarHostState() }
+    var pendingMessage by remember { mutableStateOf<ShellMessage?>(null) }
+    val messageText = pendingMessage?.let { message ->
+        stringResource(
+            when (message) {
+                ShellMessage.EXPORT_UNAVAILABLE -> R.string.shell_export_unavailable
+                ShellMessage.EXPORT_SAVED -> R.string.shell_export_saved
+                ShellMessage.EXPORT_FAILED -> R.string.shell_export_failed
+                ShellMessage.SETTINGS_SAVE_FAILED -> R.string.shell_settings_save_failed
+                ShellMessage.PROFILE_SWITCH_FAILED -> R.string.shell_profile_switch_failed
+                ShellMessage.ACTION_FAILED -> R.string.shell_action_failed
+            },
+        )
+    }
+    LaunchedEffect(pendingMessage, messageText) {
+        val text = messageText ?: return@LaunchedEffect
+        snackbar.showSnackbar(text)
+        pendingMessage = null
+    }
+
+    // Profile bootstrap + library load, gated so no screen renders from
+    // a not-yet-loaded (empty/wrong-profile) library.
+    var ensuredProfile by remember { mutableStateOf<AppProfile?>(null) }
+    var library by remember(profile) { mutableStateOf<LibraryState?>(null) }
+    var loadFailed by remember(profile) { mutableStateOf(false) }
+    var loadRetry by rememberSaveable { mutableStateOf(0) }
+    LaunchedEffect(profile, loadRetry) {
+        loadFailed = false
+        try {
+            if (ensuredProfile != profile) {
+                repository.ensureProfile(
+                    profile,
+                    demoSeedJson = if (isDemo) DemoData.loadText(context) else null,
+                )
+                ensuredProfile = profile
+            }
+            repository.observeLibrary(profile).collect { library = it }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            loadFailed = true
+            if (library != null) pendingMessage = ShellMessage.ACTION_FAILED
+        }
+    }
+
+    // Deck export: pending deck/file survive rotation and process death;
+    // the payload is re-prepared if the picker result arrives after
+    // recreation, so a created file is never left empty by a no-op.
+    var pendingExportDeckId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingExportPayload by remember { mutableStateOf<ExportPayload?>(null) }
+    val createDocument = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        val deckId = pendingExportDeckId
+        pendingExportDeckId = null
+        if (uri == null || deckId == null) {
+            pendingExportPayload = null
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            val payload = pendingExportPayload ?: try {
+                repository.exportDeck(profile, deckId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            pendingExportPayload = null
+            if (payload == null) {
+                pendingMessage = ShellMessage.EXPORT_FAILED
+                return@launch
+            }
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                        out.write(payload.jsonText.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    } ?: error("no output stream")
+                }.isSuccess
+            }
+            pendingMessage = if (ok) {
+                ShellMessage.EXPORT_SAVED
+            } else {
+                ShellMessage.EXPORT_FAILED
+            }
+        }
+    }
+
+    val backStack = rememberNavBackStack(HomeKey)
+    val current: NavKey? = backStack.lastOrNull()
+    val selectedTab: NavKey = selectedTabFor(current)
+    fun goToTab(key: NavKey) {
+        if (tabTapIsNoOp(current, key)) return
+        backStack.clear()
+        backStack.add(key)
+    }
+    fun push(key: NavKey) {
+        if (shouldPush(backStack.lastOrNull(), key)) backStack.add(key)
+    }
+    fun goBack() {
+        if (backStack.size > 1) backStack.removeLastOrNull()
+    }
+
+    var switchingTo by remember { mutableStateOf<AppProfile?>(null) }
+    LaunchedEffect(profile, switchingTo) {
+        if (switchingTo != null && profile == switchingTo) {
+            switchingTo = null
+            goToTab(HomeKey)
+        }
+    }
+    fun switchProfile(next: AppProfile) {
+        if (next == profile || switchingTo != null) return
+        switchingTo = next
+        scope.launch {
+            try {
+                // A staged preview never survives a profile flip (H9).
+                repository.cancelAllImports()
+                // Bootstrap the target first, then commit the switch, so
+                // the old profile never flashes as the new one and a
+                // failure leaves the user where they were (H13).
+                repository.ensureProfile(
+                    next,
+                    demoSeedJson = if (next == AppProfile.DEMO) {
+                        DemoData.loadText(context)
+                    } else {
+                        null
+                    },
+                )
+                ensuredProfile = next
+                settingsStore.setActiveProfile(next)
+            } catch (e: CancellationException) {
+                switchingTo = null
+                throw e
+            } catch (e: Exception) {
+                switchingTo = null
+                ensuredProfile = profile
+                pendingMessage = ShellMessage.PROFILE_SWITCH_FAILED
+            }
+        }
+    }
+    fun saveSetting(write: suspend () -> Unit) {
+        scope.launch {
+            try {
+                write()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                pendingMessage = ShellMessage.SETTINGS_SAVE_FAILED
+            }
+        }
+    }
+
+    val loadedLibrary = library
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            Column {
+                if (isDemo) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "◆ " + stringResource(R.string.shell_demo_strip),
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite },
                         )
-                        tabs.forEach { (key, labelRes) ->
+                    }
+                }
+                if (bottomBarVisible(current) && loadedLibrary != null) {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ) {
+                        val tabs = listOf(
+                            Triple(HomeKey, R.string.tab_home, "⌂"),
+                            Triple(ReviewKey, R.string.tab_review, "↻"),
+                            Triple(LibraryKey, R.string.tab_library, "▦"),
+                            Triple(MoreKey, R.string.tab_more, "•••"),
+                        )
+                        tabs.forEach { (key, labelRes, glyph) ->
                             val selected = selectedTab == key
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = { goToTab(key) },
                                 icon = {
                                     Text(
-                                        text = if (selected) "●" else "○",
+                                        text = glyph,
                                         modifier = Modifier.clearAndSetSemantics { },
                                     )
                                 },
                                 label = { Text(stringResource(labelRes)) },
                                 alwaysShowLabel = true,
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor =
+                                        MaterialTheme.colorScheme.onPrimaryContainer,
+                                    selectedTextColor =
+                                        MaterialTheme.colorScheme.primary,
+                                    indicatorColor =
+                                        MaterialTheme.colorScheme.primaryContainer,
+                                    unselectedIconColor =
+                                        MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor =
+                                        MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
                             )
                         }
                     }
-                },
-            ) { innerPadding ->
-                NavDisplay(
-                    backStack = backStack,
-                    onBack = { goBack() },
-                    modifier = Modifier.padding(innerPadding),
-                    entryProvider = entryProvider {
-                        entry<HomeKey> {
-                            HomeScreen(
-                                state = library,
-                                onStartReview = {
-                                    backStack.add(StudyKey(MIXED_DECK_ID, "review"))
-                                },
-                                onOpenDeck = { backStack.add(DeckDetailKey(it)) },
-                                onImportExport = { backStack.add(ImportExportKey) },
-                                onExitDemo = { switchProfile(AppProfile.LOCAL) },
-                                onReenterDemo = { switchProfile(AppProfile.DEMO) },
+                }
+            }
+        },
+    ) { innerPadding ->
+        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            when {
+                loadFailed && loadedLibrary == null -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize().padding(24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        KnowlyCard {
+                            Text(
+                                text = stringResource(R.string.shell_load_error_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            Text(
+                                text = stringResource(R.string.shell_load_error_body),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            KnowlyPrimaryButton(
+                                text = stringResource(R.string.shell_retry),
+                                onClick = { loadRetry++ },
                             )
                         }
-                        entry<ReviewKey> {
-                            ReviewScreen(
-                                state = library,
-                                onStartReview = {
-                                    backStack.add(StudyKey(MIXED_DECK_ID, "review"))
-                                },
-                                onStartDeck = { backStack.add(StudyKey(it, "review")) },
+                    }
+                }
+
+                loadedLibrary == null || ensuredProfile != profile -> {
+                    val loadingLabel = stringResource(R.string.shell_loading)
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.semantics(mergeDescendants = true) {
+                                contentDescription = loadingLabel
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                        ) {
+                            CircularProgressIndicator()
+                            Text(
+                                text = loadingLabel,
+                                style = MaterialTheme.typography.bodyLarge,
                             )
                         }
-                        entry<LibraryKey> {
-                            var query by rememberSaveable { mutableStateOf("") }
-                            var results by remember { mutableStateOf<List<SearchResult>>(emptyList()) }
-                            var searching by remember { mutableStateOf(false) }
-                            LaunchedEffect(query, profile, library.totalQuestions) {
-                                if (query.isBlank()) {
-                                    results = emptyList()
-                                    searching = false
-                                } else {
-                                    searching = true
-                                    delay(250)
-                                    results = repository.search(profile, query)
-                                    searching = false
-                                }
-                            }
-                            LibraryScreen(
-                                state = library,
-                                query = query,
-                                onQueryChange = { query = it },
-                                searchResults = results,
-                                searching = searching,
-                                onOpenDeck = { backStack.add(DeckDetailKey(it)) },
-                                onImportExport = { backStack.add(ImportExportKey) },
-                            )
-                        }
-                        entry<MoreKey> {
-                            MoreScreen(
-                                settings = settings,
-                                isDemo = isDemo,
-                                onThemeChange = { choice ->
-                                    scope.launch {
-                                        settingsStore.setTheme(
-                                            when (choice) {
-                                                ThemeChoice.SYSTEM -> "system"
-                                                ThemeChoice.LIGHT -> "light"
-                                                ThemeChoice.DARK -> "dark"
-                                            },
-                                        )
-                                    }
-                                },
-                                onLanguageChange = { tag ->
-                                    scope.launch { settingsStore.setLanguageTag(tag) }
-                                },
-                                onPotatoChange = { enabled ->
-                                    scope.launch { settingsStore.setPotatoMode(enabled) }
-                                },
-                                onExitDemo = { switchProfile(AppProfile.LOCAL) },
-                                onReenterDemo = { switchProfile(AppProfile.DEMO) },
-                                onImportExport = { backStack.add(ImportExportKey) },
-                            )
-                        }
-                        entry<ImportExportKey> {
-                            ImportExportScreen(
-                                repository = repository,
-                                profile = profile,
-                                isDemo = isDemo,
-                                onBack = { goBack() },
-                                onImported = { goToTab(LibraryKey) },
-                            )
-                        }
-                        entry<DeckDetailKey> { key ->
-                            val deck by repository.observeDeck(profile, key.deckId)
-                                .collectAsState(initial = null)
-                            var loaded by remember(key.deckId, profile) {
-                                mutableStateOf(false)
-                            }
-                            LaunchedEffect(key.deckId, profile) {
-                                repository.deck(profile, key.deckId)
-                                loaded = true
-                            }
-                            DeckDetailScreen(
-                                deck = deck,
-                                loading = !loaded && deck == null,
-                                onBack = { goBack() },
-                                onStudy = { backStack.add(StudyKey(it, "study")) },
-                                onToggleBookmark = { qid, bookmarked ->
-                                    scope.launch {
-                                        repository.setBookmarked(
-                                            profile, key.deckId, qid, bookmarked,
-                                        )
-                                    }
-                                },
-                                onToggleSuspended = { qid, suspended ->
-                                    scope.launch {
-                                        repository.setSuspended(
-                                            profile, key.deckId, qid, suspended,
-                                        )
-                                    }
-                                },
-                                onExportDeck = { deckId ->
-                                    scope.launch {
-                                        val payload = repository.exportDeck(profile, deckId)
-                                        if (payload == null) {
-                                            snackbar.showSnackbar(exportUnavailable)
-                                        } else {
-                                            pendingExport = payload
-                                            createDocument.launch(payload.fileName)
-                                        }
-                                    }
-                                },
-                            )
-                        }
-                        entry<StudyKey> { key ->
-                            val mixedTitle = stringResource(R.string.study_mixed_title)
-                            val load by produceState<StudyLoad?>(
-                                initialValue = null,
-                                key.deckId, key.mode, profile,
-                            ) {
-                                value = if (key.deckId == MIXED_DECK_ID) {
-                                    val queue = repository.reviewQueue(
-                                        profile, System.currentTimeMillis(),
-                                    )
-                                    StudyLoad(
-                                        title = mixedTitle,
-                                        questions = queue.map { it.question },
-                                        srs = queue.mapNotNull { item ->
-                                            item.srs?.let { item.question.id to it }
-                                        }.toMap(),
-                                        questionDeckIds = queue.associate {
-                                            it.question.id to it.deckId
-                                        },
-                                    )
-                                } else {
-                                    val deck: Deck? = repository.deck(profile, key.deckId)
-                                    if (deck == null) {
-                                        StudyLoad(mixedTitle, emptyList(), emptyMap(), emptyMap())
-                                    } else if (key.mode == "review") {
-                                        val queue = repository.reviewQueue(
-                                            profile, System.currentTimeMillis(),
-                                        ).filter { it.deckId == key.deckId }
-                                        StudyLoad(
-                                            title = deck.title,
-                                            questions = queue.map { it.question },
-                                            srs = queue.mapNotNull { item ->
-                                                item.srs?.let { item.question.id to it }
-                                            }.toMap(),
-                                            questionDeckIds = queue.associate {
-                                                it.question.id to it.deckId
-                                            },
-                                        )
-                                    } else {
-                                        StudyLoad(
-                                            title = deck.title,
-                                            questions = deck.activeQuestions,
-                                            srs = deck.srs,
-                                            questionDeckIds = deck.questions.associate {
-                                                it.id to deck.id.value
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                            val loaded = load
-                            if (loaded == null) {
-                                Box(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(stringResource(R.string.shell_loading))
-                                }
-                            } else {
-                                StudySessionScreen(
-                                    repository = repository,
-                                    profile = profile,
-                                    title = loaded.title,
-                                    deckId = key.deckId.takeIf { it != MIXED_DECK_ID },
-                                    mode = if (key.mode == "review") {
-                                        SessionMode.REVIEW
-                                    } else {
-                                        SessionMode.STUDY
+                    }
+                }
+
+                else -> {
+                    NavDisplay(
+                        backStack = backStack,
+                        onBack = { goBack() },
+                        entryProvider = entryProvider {
+                            entry<HomeKey> {
+                                HomeScreen(
+                                    state = loadedLibrary,
+                                    onStartReview = {
+                                        push(StudyKey(MIXED_DECK_ID, "review"))
                                     },
-                                    questions = loaded.questions,
-                                    initialSrs = loaded.srs,
-                                    seed = rememberSaveable(key.deckId, key.mode) {
-                                        (profile.name + key.deckId + key.mode).hashCode()
-                                    },
-                                    onBack = { goBack() },
-                                    onFinished = { goBack() },
-                                    questionDeckIds = loaded.questionDeckIds,
+                                    onOpenDeck = { push(DeckDetailKey(it)) },
+                                    onImportExport = { push(ImportExportKey) },
+                                    onExitDemo = { switchProfile(AppProfile.LOCAL) },
+                                    onReenterDemo = { switchProfile(AppProfile.DEMO) },
                                 )
                             }
+                            entry<ReviewKey> {
+                                ReviewScreen(
+                                    state = loadedLibrary,
+                                    onStartReview = {
+                                        push(StudyKey(MIXED_DECK_ID, "review"))
+                                    },
+                                    onStartDeck = { push(StudyKey(it, "review")) },
+                                )
+                            }
+                            entry<LibraryKey> {
+                                var query by rememberSaveable { mutableStateOf("") }
+                                var results by remember {
+                                    mutableStateOf<List<SearchResult>>(emptyList())
+                                }
+                                var searching by remember { mutableStateOf(false) }
+                                var searchFailed by remember { mutableStateOf(false) }
+                                var searchRetry by rememberSaveable { mutableStateOf(0) }
+                                LaunchedEffect(
+                                    query,
+                                    profile,
+                                    loadedLibrary.totalQuestions,
+                                    searchRetry,
+                                ) {
+                                    if (query.isBlank()) {
+                                        results = emptyList()
+                                        searching = false
+                                        searchFailed = false
+                                    } else {
+                                        searching = true
+                                        searchFailed = false
+                                        delay(250)
+                                        try {
+                                            results = repository.search(profile, query)
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            searchFailed = true
+                                            results = emptyList()
+                                        }
+                                        searching = false
+                                    }
+                                }
+                                LibraryScreen(
+                                    state = loadedLibrary,
+                                    query = query,
+                                    onQueryChange = { query = it },
+                                    searchResults = results,
+                                    searching = searching,
+                                    onOpenDeck = { push(DeckDetailKey(it)) },
+                                    onImportExport = { push(ImportExportKey) },
+                                    searchFailed = searchFailed,
+                                    onRetrySearch = { searchRetry++ },
+                                )
+                            }
+                            entry<MoreKey> {
+                                MoreScreen(
+                                    settings = settings,
+                                    isDemo = isDemo,
+                                    onThemeChange = { choice ->
+                                        saveSetting {
+                                            settingsStore.setTheme(
+                                                when (choice) {
+                                                    ThemeChoice.SYSTEM -> "system"
+                                                    ThemeChoice.LIGHT -> "light"
+                                                    ThemeChoice.DARK -> "dark"
+                                                },
+                                            )
+                                        }
+                                    },
+                                    onLanguageChange = { tag ->
+                                        saveSetting { settingsStore.setLanguageTag(tag) }
+                                    },
+                                    onPotatoChange = { enabled ->
+                                        saveSetting {
+                                            settingsStore.setPotatoMode(enabled)
+                                        }
+                                    },
+                                    onExitDemo = { switchProfile(AppProfile.LOCAL) },
+                                    onReenterDemo = { switchProfile(AppProfile.DEMO) },
+                                    onImportExport = { push(ImportExportKey) },
+                                )
+                            }
+                            entry<ImportExportKey> {
+                                ImportExportScreen(
+                                    repository = repository,
+                                    profile = profile,
+                                    isDemo = isDemo,
+                                    onBack = { goBack() },
+                                    onImported = { goToTab(LibraryKey) },
+                                    existingDeckTitles = loadedLibrary.decks.associate {
+                                        it.id.value to it.title
+                                    },
+                                )
+                            }
+                            entry<DeckDetailKey> { key ->
+                                var deck by remember(key.deckId, profile) {
+                                    mutableStateOf<Deck?>(null)
+                                }
+                                var deckLoaded by remember(key.deckId, profile) {
+                                    mutableStateOf(false)
+                                }
+                                var deckFailed by remember(key.deckId, profile) {
+                                    mutableStateOf(false)
+                                }
+                                var deckRetry by rememberSaveable(key.deckId) {
+                                    mutableStateOf(0)
+                                }
+                                LaunchedEffect(key.deckId, profile, deckRetry) {
+                                    deckFailed = false
+                                    try {
+                                        repository.observeDeck(profile, key.deckId)
+                                            .collect {
+                                                deck = it
+                                                deckLoaded = true
+                                            }
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        deckFailed = true
+                                        deckLoaded = true
+                                    }
+                                }
+                                DeckDetailScreen(
+                                    deck = deck,
+                                    loading = !deckLoaded,
+                                    onBack = { goBack() },
+                                    onStudy = { push(StudyKey(it, "study")) },
+                                    onToggleBookmark = { qid, bookmarked ->
+                                        scope.launch {
+                                            try {
+                                                repository.setBookmarked(
+                                                    profile, key.deckId, qid, bookmarked,
+                                                )
+                                            } catch (e: CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                pendingMessage =
+                                                    ShellMessage.ACTION_FAILED
+                                            }
+                                        }
+                                    },
+                                    onToggleSuspended = { qid, suspended ->
+                                        scope.launch {
+                                            try {
+                                                repository.setSuspended(
+                                                    profile, key.deckId, qid, suspended,
+                                                )
+                                            } catch (e: CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                pendingMessage =
+                                                    ShellMessage.ACTION_FAILED
+                                            }
+                                        }
+                                    },
+                                    onExportDeck = { deckId ->
+                                        if (isDemo) {
+                                            pendingMessage =
+                                                ShellMessage.EXPORT_UNAVAILABLE
+                                        } else {
+                                            scope.launch {
+                                                val payload = try {
+                                                    repository.exportDeck(profile, deckId)
+                                                } catch (e: CancellationException) {
+                                                    throw e
+                                                } catch (e: Exception) {
+                                                    null
+                                                }
+                                                if (payload == null) {
+                                                    pendingMessage =
+                                                        ShellMessage.EXPORT_FAILED
+                                                } else {
+                                                    pendingExportDeckId = deckId
+                                                    pendingExportPayload = payload
+                                                    createDocument.launch(payload.fileName)
+                                                }
+                                            }
+                                        }
+                                    },
+                                    isDemo = isDemo,
+                                    loadFailed = deckFailed,
+                                    onRetryLoad = {
+                                        deckLoaded = false
+                                        deckRetry++
+                                    },
+                                )
+                            }
+                            entry<StudyKey> { key ->
+                                val mixedTitle = stringResource(R.string.study_mixed_title)
+                                var load by remember(key.deckId, key.mode, profile) {
+                                    mutableStateOf<StudyLoad?>(null)
+                                }
+                                var loadError by remember(key.deckId, key.mode, profile) {
+                                    mutableStateOf(false)
+                                }
+                                var studyRetry by rememberSaveable(key.deckId, key.mode) {
+                                    mutableStateOf(0)
+                                }
+                                LaunchedEffect(
+                                    key.deckId,
+                                    key.mode,
+                                    profile,
+                                    studyRetry,
+                                ) {
+                                    loadError = false
+                                    load = null
+                                    try {
+                                        load = if (key.deckId == MIXED_DECK_ID) {
+                                            val queue = repository.reviewQueue(
+                                                profile, System.currentTimeMillis(),
+                                            )
+                                            StudyLoad(
+                                                title = mixedTitle,
+                                                questions = queue.map { it.question },
+                                                srs = queue.mapNotNull { item ->
+                                                    item.srs?.let { item.question.id to it }
+                                                }.toMap(),
+                                                questionDeckIds = queue.associate {
+                                                    it.question.id to it.deckId
+                                                },
+                                            )
+                                        } else {
+                                            val deck: Deck? =
+                                                repository.deck(profile, key.deckId)
+                                            if (deck == null) {
+                                                StudyLoad(
+                                                    mixedTitle,
+                                                    emptyList(),
+                                                    emptyMap(),
+                                                    emptyMap(),
+                                                )
+                                            } else if (key.mode == "review") {
+                                                val queue = repository.reviewQueue(
+                                                    profile, System.currentTimeMillis(),
+                                                ).filter { it.deckId == key.deckId }
+                                                StudyLoad(
+                                                    title = deck.title,
+                                                    questions = queue.map { it.question },
+                                                    srs = queue.mapNotNull { item ->
+                                                        item.srs?.let {
+                                                            item.question.id to it
+                                                        }
+                                                    }.toMap(),
+                                                    questionDeckIds = queue.associate {
+                                                        it.question.id to it.deckId
+                                                    },
+                                                    bookmarks = deck.bookmarks,
+                                                    suspended = deck.suspended,
+                                                )
+                                            } else {
+                                                StudyLoad(
+                                                    title = deck.title,
+                                                    questions = deck.activeQuestions,
+                                                    srs = deck.srs,
+                                                    questionDeckIds =
+                                                        deck.questions.associate {
+                                                            it.id to deck.id.value
+                                                        },
+                                                    bookmarks = deck.bookmarks,
+                                                    suspended = deck.suspended,
+                                                )
+                                            }
+                                        }
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        loadError = true
+                                    }
+                                }
+                                val loaded = load
+                                when {
+                                    loadError -> {
+                                        Box(
+                                            modifier = Modifier.fillMaxSize()
+                                                .padding(24.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            KnowlyCard {
+                                                Text(
+                                                    text = stringResource(
+                                                        R.string
+                                                            .shell_study_load_error_title,
+                                                    ),
+                                                    style = MaterialTheme.typography
+                                                        .titleMedium,
+                                                    modifier = Modifier.semantics {
+                                                        heading()
+                                                    },
+                                                )
+                                                Text(
+                                                    text = stringResource(
+                                                        R.string
+                                                            .shell_study_load_error_body,
+                                                    ),
+                                                    style = MaterialTheme.typography
+                                                        .bodyMedium,
+                                                    color = MaterialTheme.colorScheme
+                                                        .onSurfaceVariant,
+                                                )
+                                                KnowlyPrimaryButton(
+                                                    text = stringResource(
+                                                        R.string.shell_retry,
+                                                    ),
+                                                    onClick = { studyRetry++ },
+                                                )
+                                                KnowlyPrimaryButton(
+                                                    text = stringResource(
+                                                        R.string.shell_back,
+                                                    ),
+                                                    onClick = { goBack() },
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    loaded == null -> {
+                                        val loadingLabel =
+                                            stringResource(R.string.shell_loading)
+                                        Box(
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Column(
+                                                horizontalAlignment =
+                                                    Alignment.CenterHorizontally,
+                                                modifier = Modifier.semantics(
+                                                    mergeDescendants = true,
+                                                ) {
+                                                    contentDescription = loadingLabel
+                                                    liveRegion = LiveRegionMode.Polite
+                                                },
+                                            ) {
+                                                CircularProgressIndicator()
+                                                Text(
+                                                    text = loadingLabel,
+                                                    style = MaterialTheme.typography
+                                                        .bodyLarge,
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    else -> {
+                                        StudySessionScreen(
+                                            repository = repository,
+                                            profile = profile,
+                                            title = loaded.title,
+                                            deckId = key.deckId.takeIf {
+                                                it != MIXED_DECK_ID
+                                            },
+                                            mode = if (key.mode == "review") {
+                                                SessionMode.REVIEW
+                                            } else {
+                                                SessionMode.STUDY
+                                            },
+                                            questions = loaded.questions,
+                                            initialSrs = loaded.srs,
+                                            seed = remember(
+                                                key.deckId, key.mode, profile,
+                                            ) {
+                                                // Fresh shuffle per study entry;
+                                                // restored snapshots keep their
+                                                // saved seed in the codec.
+                                                kotlin.random.Random.nextInt()
+                                            },
+                                            onBack = { goBack() },
+                                            onFinished = { goBack() },
+                                            questionDeckIds = loaded.questionDeckIds,
+                                            isDemo = isDemo,
+                                            initialBookmarks = loaded.bookmarks,
+                                            initialSuspended = loaded.suspended,
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+
+            if (switchingTo != null) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background,
+                ) {
+                    val switchingLabel =
+                        stringResource(R.string.shell_profile_switching)
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.semantics(mergeDescendants = true) {
+                                contentDescription = switchingLabel
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                        ) {
+                            CircularProgressIndicator()
+                            Text(
+                                text = switchingLabel,
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
                         }
-                    },
-                )
+                    }
+                }
             }
         }
     }

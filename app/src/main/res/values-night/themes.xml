@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark window theme: warm night background, so a dark-mode launch
+         never flashes the light paper window (Wave 4 H8). Matches
+         KnowlyColors.NightBackground in the design system. -->
+    <style name="Theme.Knowly" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#151310</item>
+        <item name="android:statusBarColor">#151310</item>
+        <item name="android:navigationBarColor">#151310</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

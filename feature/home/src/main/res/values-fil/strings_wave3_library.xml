@@ -29,7 +29,7 @@
     <string name="w3l_search_results_count">%1$d resulta</string>
     <string name="w3l_search_in_deck">Sa %1$s</string>
     <string name="w3l_library_empty_local_body">Mag-import ng deck o backup para makapagsimulang mag-aral. Mananatili ang lahat sa device na ito.</string>
-    <string name="w3l_library_empty_demo_body">Walang laman ang demo library sa ngayon. Maaari kang mag-import ng deck para subukan dito, o lumabas sa demo para gamitin ang sarili mong library.</string>
+    <string name="w3l_library_empty_demo_body">Walang laman ang demo library sa ngayon. Naka-off ang import sa demo; lumabas sa demo para gamitin ang sarili mong library.</string>
     <string name="w3l_detail_loading">Nilo-load ang deck…</string>
     <string name="w3l_detail_counts">%1$d card · %2$d naka-bookmark · %3$d naka-suspend · %4$d mastered na</string>
     <string name="w3l_detail_favorite">★ Paboritong deck</string>

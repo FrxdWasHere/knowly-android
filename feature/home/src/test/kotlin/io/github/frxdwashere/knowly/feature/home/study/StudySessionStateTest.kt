@@ -15,6 +15,8 @@ import io.github.frxdwashere.knowly.core.model.SrsCard
 import io.github.frxdwashere.knowly.core.model.SrsGrade
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -190,8 +192,12 @@ class StudySessionStateTest {
             seed = 42,
             nowMs = 999L,
         )
-        // Timer restarts at restore; everything else is exact.
-        assertEquals(original.copy(questionStartedAtMs = 999L), decoded)
+        // Timer restarts at restore; everything else is exact, including
+        // both session ids (snapshot id and domain idempotency token).
+        assertEquals(
+            original.copy(questionStartedAtMs = 999L),
+            decoded,
+        )
     }
 
     @Test fun snapshotRoundTripsEveryPendingSubmissionKind() {
@@ -227,9 +233,15 @@ class StudySessionStateTest {
         assertNull(decodeStudySnapshot(null, SessionMode.REVIEW, questions, 42, 0L))
         assertNull(decodeStudySnapshot("", SessionMode.REVIEW, questions, 42, 0L))
         assertNull(decodeStudySnapshot("garbage", SessionMode.REVIEW, questions, 42, 0L))
-        // Different mode, seed, or question set: start fresh, never half-restore.
+        // Different mode or question set: start fresh, never half-restore.
+        // A different caller seed is fine: the snapshot keeps its own seed
+        // so each fresh entry can deal a new shuffle (Wave 4 H6).
         assertNull(decodeStudySnapshot(encoded, SessionMode.STUDY, questions, 42, 0L))
-        assertNull(decodeStudySnapshot(encoded, SessionMode.REVIEW, questions, 7, 0L))
+        assertEquals(
+            42,
+            decodeStudySnapshot(encoded, SessionMode.REVIEW, questions, 7, 0L)
+                ?.session?.seed,
+        )
         assertNull(
             decodeStudySnapshot(
                 encoded,
@@ -263,5 +275,81 @@ class StudySessionStateTest {
             nowMs = 5L,
         )
         assertEquals(original.copy(questionStartedAtMs = 5L), decoded)
+    }
+
+    // -- Wave 4 H10 compact codec / persist queue --------------------------
+
+    @Test fun compactSnapshotDoesNotEmbedQuestionListOrUnansweredCards() {
+        val many = (1..2_000).map { question("q$it") }
+        val session = SessionState(
+            mode = SessionMode.STUDY,
+            questions = many,
+            index = 1,
+            phase = SessionPhase.FEEDBACK,
+            answers = listOf(
+                CommittedAnswer(
+                    eventId = "s:0:q1",
+                    questionId = many[0].id,
+                    type = QuestionType.MULTIPLE_CHOICE,
+                    difficulty = Difficulty.MEDIUM,
+                    correct = true,
+                    skipped = false,
+                    xpEarned = 10,
+                ),
+            ),
+            seed = 7,
+            srsCards = many.associate {
+                it.id to SrsCard(ease = 2.5, intervalDays = 1.0, dueMs = 1L)
+            },
+        )
+        val snap = StudyUiSnapshot(
+            sessionId = "s",
+            session = session,
+            draft = StudyDraft(selected = "A"),
+            unpersistedEventIds = listOf("s:0:q1"),
+            bookmarkedIds = setOf(many[0].id),
+        )
+        val encoded = encodeStudySnapshot(snap)
+        // 2,000 questions/cards referenced, not embedded: stays tiny.
+        assertTrue("encoded ${encoded.length} chars", encoded.length < 2_000)
+        val decoded = decodeStudySnapshot(
+            encoded,
+            SessionMode.STUDY,
+            many,
+            seed = 7,
+            nowMs = 5L,
+            initialSrs = session.srsCards,
+        )
+        assertEquals(listOf("s:0:q1"), decoded?.unpersistedEventIds)
+        assertEquals(setOf(many[0].id), decoded?.bookmarkedIds)
+        assertEquals(2_000, decoded?.session?.srsCards?.size)
+        // A different question list (same size) is rejected by the hash.
+        val other = (1..2_000).map { question("other$it") }
+        assertNull(decodeStudySnapshot(encoded, SessionMode.STUDY, other, 7, 5L))
+    }
+
+    @Test fun saveableChunksRoundTripAndRejectGaps() {
+        val text = "x".repeat(100_000)
+        val chunks = splitSaveableChunks(text)
+        assertTrue(chunks.all { it.length <= MAX_SAVEABLE_CHUNK_CHARS })
+        assertEquals(text, joinSaveableChunks(chunks))
+        assertNull(joinSaveableChunks(null))
+        assertNull(joinSaveableChunks(emptyList()))
+        assertNull(joinSaveableChunks(listOf("abc", "")))
+        assertEquals(emptyList<String>(), splitSaveableChunks(""))
+    }
+
+    @Test fun persistQueueKeepsFailedAnswersUntilAck() {
+        var queue = PersistQueue()
+        queue = queue.enqueue("e1").enqueue("e1").enqueue("e2")
+        assertEquals(listOf("e1", "e2"), queue.pendingEventIds)
+        queue = queue.fail("e1")
+        assertTrue(queue.hasFailure)
+        assertEquals(listOf("e1", "e2"), queue.pendingEventIds)
+        queue = queue.beginRetry()
+        assertFalse(queue.hasFailure)
+        assertTrue(queue.hasUnpersisted)
+        queue = queue.ack("e1").ack("e2")
+        assertFalse(queue.hasUnpersisted)
     }
 }

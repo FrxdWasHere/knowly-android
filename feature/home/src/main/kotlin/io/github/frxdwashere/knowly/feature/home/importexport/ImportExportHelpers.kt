@@ -153,6 +153,10 @@ data class OutcomeSummary(
     val replacedDecks: Int,
     val addedQuestions: Int,
     val problems: List<String>,
+    val preservedCards: Int = 0,
+    val retainedOrphanCards: Int = 0,
+    val hasRecoveryPoint: Boolean = false,
+    val stalePreview: Boolean = false,
 )
 
 fun ImportOutcome.toSummary(): OutcomeSummary = OutcomeSummary(
@@ -161,6 +165,10 @@ fun ImportOutcome.toSummary(): OutcomeSummary = OutcomeSummary(
     replacedDecks = replacedDecks,
     addedQuestions = addedQuestions,
     problems = problems,
+    preservedCards = preservedCards,
+    retainedOrphanCards = retainedOrphanCards,
+    hasRecoveryPoint = recoveryGenerationId != null,
+    stalePreview = stalePreview,
 )
 
 private const val FIELD_SEP = "\u001F"
@@ -171,18 +179,38 @@ private const val PROBLEM_SEP = "\u001E"
  * keep problem text (which may contain pipes/colons) intact.
  */
 fun encodeOutcomeSummary(summary: OutcomeSummary): String = listOf(
-    "v1",
+    "v2",
     if (summary.success) "1" else "0",
     summary.addedDecks.toString(),
     summary.replacedDecks.toString(),
     summary.addedQuestions.toString(),
     summary.problems.joinToString(PROBLEM_SEP),
+    summary.preservedCards.toString(),
+    summary.retainedOrphanCards.toString(),
+    if (summary.hasRecoveryPoint) "1" else "0",
+    if (summary.stalePreview) "1" else "0",
 ).joinToString(FIELD_SEP)
 
 fun decodeOutcomeSummary(encoded: String?): OutcomeSummary? {
     if (encoded.isNullOrEmpty()) return null
     val parts = encoded.split(FIELD_SEP)
-    if (parts.size != 6 || parts[0] != "v1") return null
+    if (parts.size == 6 && parts[0] == "v1") {
+        val added = parts[2].toIntOrNull() ?: return null
+        val replaced = parts[3].toIntOrNull() ?: return null
+        val questions = parts[4].toIntOrNull() ?: return null
+        return OutcomeSummary(
+            success = parts[1] == "1",
+            addedDecks = added,
+            replacedDecks = replaced,
+            addedQuestions = questions,
+            problems = if (parts[5].isEmpty()) {
+                emptyList()
+            } else {
+                parts[5].split(PROBLEM_SEP)
+            },
+        )
+    }
+    if (parts.size != 10 || parts[0] != "v2") return null
     val added = parts[2].toIntOrNull() ?: return null
     val replaced = parts[3].toIntOrNull() ?: return null
     val questions = parts[4].toIntOrNull() ?: return null
@@ -192,5 +220,86 @@ fun decodeOutcomeSummary(encoded: String?): OutcomeSummary? {
         replacedDecks = replaced,
         addedQuestions = questions,
         problems = if (parts[5].isEmpty()) emptyList() else parts[5].split(PROBLEM_SEP),
+        preservedCards = parts[6].toIntOrNull() ?: return null,
+        retainedOrphanCards = parts[7].toIntOrNull() ?: return null,
+        hasRecoveryPoint = parts[8] == "1",
+        stalePreview = parts[9] == "1",
     )
 }
+
+// ---------------------------------------------------------------------------
+// Wave 4 H9/H11: confirm gating, acknowledgements, human-readable duplicates
+// ---------------------------------------------------------------------------
+
+/** Acknowledgements the user must actively select before confirming. */
+data class ImportAcknowledgements(
+    val warnings: Boolean = false,
+    val repairs: Boolean = false,
+    val replacesLibrary: Boolean = false,
+)
+
+/** Why Confirm is not currently allowed; empty means it is. */
+enum class ConfirmBlocker {
+    DEMO_PROFILE,
+    BUSY,
+    NOT_CONFIRMABLE,
+    WARNINGS_NOT_ACKNOWLEDGED,
+    REPAIRS_NOT_ACKNOWLEDGED,
+    REPLACE_NOT_ACKNOWLEDGED,
+}
+
+/**
+ * Pure confirm gate (Wave 4 H9/H11). Demo can never confirm, even if a
+ * preview was staged before a profile flip; warnings/repairs/replace each
+ * need their own acknowledgement when present. The screen renders the
+ * blockers; this function is the single source of truth and is unit-tested.
+ */
+fun confirmBlockers(
+    summary: PreviewSummary,
+    acknowledgements: ImportAcknowledgements,
+    isDemo: Boolean,
+    busy: Boolean,
+): List<ConfirmBlocker> {
+    val blockers = mutableListOf<ConfirmBlocker>()
+    if (isDemo) blockers += ConfirmBlocker.DEMO_PROFILE
+    if (busy) blockers += ConfirmBlocker.BUSY
+    if (!summary.canConfirm) blockers += ConfirmBlocker.NOT_CONFIRMABLE
+    if (summary.warningCount > 0 && !acknowledgements.warnings) {
+        blockers += ConfirmBlocker.WARNINGS_NOT_ACKNOWLEDGED
+    }
+    if (summary.totalRepairs > 0 && !acknowledgements.repairs) {
+        blockers += ConfirmBlocker.REPAIRS_NOT_ACKNOWLEDGED
+    }
+    if (summary.replacesLibrary && !acknowledgements.replacesLibrary) {
+        blockers += ConfirmBlocker.REPLACE_NOT_ACKNOWLEDGED
+    }
+    return blockers
+}
+
+fun canConfirmImport(
+    summary: PreviewSummary,
+    acknowledgements: ImportAcknowledgements,
+    isDemo: Boolean,
+    busy: Boolean,
+): Boolean = confirmBlockers(summary, acknowledgements, isDemo, busy).isEmpty()
+
+/**
+ * Human-readable duplicate: the existing deck's title when the shell can
+ * resolve it, with the raw id kept as a secondary identifier. Returns
+ * (titleOrNull, id) so the screen can pick the right string resource.
+ */
+fun duplicateLabelParts(
+    deckId: String,
+    existingDeckTitles: Map<String, String>,
+): Pair<String?, String> =
+    existingDeckTitles[deckId]?.takeIf { it.isNotBlank() } to deckId
+
+/**
+ * Export may only proceed to a picker/share sheet after a payload has
+ * been prepared and reviewed on screen (Wave 4 H11), and never in demo.
+ */
+fun canProceedWithExport(
+    hasReviewedPayload: Boolean,
+    isDemo: Boolean,
+    busy: Boolean,
+): Boolean = hasReviewedPayload && !isDemo && !busy

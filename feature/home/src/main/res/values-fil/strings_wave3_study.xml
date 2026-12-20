@@ -77,5 +77,5 @@
     <string name="w3s_summary_accuracy">Accuracy: %1$d%%</string>
     <string name="w3s_summary_xp">XP na nakuha: %1$d</string>
     <string name="w3s_summary_best_combo">Pinakamahusay na combo: ×%1$d</string>
-    <string name="w3s_save_failed">Hindi na-save ang sagot mo sa device na ito. Binibilang pa rin ito sa session na ito.</string>
+    <string name="w3s_save_failed">Hindi pa na-save ang sagot mo. Nandito lang ito at hindi uusad ang session hangga’t hindi ito nase-save. Piliin ang Subukang i-save ulit.</string>
 </resources>

@@ -77,5 +77,5 @@
     <string name="w3s_summary_accuracy">Accuracy: %1$d%%</string>
     <string name="w3s_summary_xp">XP earned: %1$d</string>
     <string name="w3s_summary_best_combo">Best combo: ×%1$d</string>
-    <string name="w3s_save_failed">Your answer could not be saved on this device. It is still counted in this session.</string>
+    <string name="w3s_save_failed">Your answer could not be saved yet. It is kept here and the session will not move on until it is saved. Select Try saving again.</string>
 </resources>
