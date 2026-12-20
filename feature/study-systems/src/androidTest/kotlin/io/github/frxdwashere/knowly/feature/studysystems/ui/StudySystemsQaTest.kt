@@ -214,8 +214,8 @@ class StudySystemsQaTest {
     }
 
     private fun assertShown(text: String) {
-        rule.scrollToText(text, substring)
-        rule.onAllNodes(hasText(text, substring = substring)).onFirst().assertExists()
+        rule.scrollToText(text)
+        rule.onAllNodes(hasText(text)).onFirst().assertExists()
     }
 
     private fun assertAbsent(text: String) {
