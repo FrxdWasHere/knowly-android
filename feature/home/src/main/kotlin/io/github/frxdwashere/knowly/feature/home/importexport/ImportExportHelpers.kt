@@ -142,7 +142,7 @@ fun visibleDuplicates(
  */
 fun ensureJsonFileName(name: String?, fallback: String = "knowly-backup.json"): String {
     val cleaned = name.orEmpty().trim().replace('/', '-').replace('\\', '-')
-    if (cleaned.isEmpty() || cleaned == ".json") return fallback
+    if (cleaned.isEmpty() || cleaned.equals(".json", ignoreCase = true)) return fallback
     return if (cleaned.endsWith(".json", ignoreCase = true)) cleaned else "$cleaned.json"
 }
 
