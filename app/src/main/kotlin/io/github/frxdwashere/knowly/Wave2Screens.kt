@@ -57,7 +57,7 @@ import io.github.frxdwashere.knowly.feature.notebooks.media.AndroidNotebookPdfIm
 import io.github.frxdwashere.knowly.feature.notebooks.ui.NotebookController
 import io.github.frxdwashere.knowly.feature.notebooks.ui.NotebookEditorScreen
 import io.github.frxdwashere.knowly.feature.notebooks.ui.NotebookLibraryScreen
-import io.github.frxdwashere.knowly.feature.print.build.PrintDocumentBuilders
+import io.github.frxdwashere.knowly.feature.print.builders.PrintDocumentBuilders
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
 import io.github.frxdwashere.knowly.feature.print.ui.PrintStudioScreen

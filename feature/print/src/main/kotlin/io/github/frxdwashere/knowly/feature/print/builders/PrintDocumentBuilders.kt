@@ -1,0 +1,561 @@
+package io.github.frxdwashere.knowly.feature.print.builders
+
+import io.github.frxdwashere.knowly.core.model.Assessment
+import io.github.frxdwashere.knowly.core.model.BlockType
+import io.github.frxdwashere.knowly.core.model.CheatSheet
+import io.github.frxdwashere.knowly.core.model.ContentBlock
+import io.github.frxdwashere.knowly.core.model.ContentBlockData
+import io.github.frxdwashere.knowly.core.model.Course
+import io.github.frxdwashere.knowly.core.model.Deck
+import io.github.frxdwashere.knowly.core.model.Lesson
+import io.github.frxdwashere.knowly.core.model.Question
+import io.github.frxdwashere.knowly.core.model.QuestionType
+import io.github.frxdwashere.knowly.core.model.StudyModule
+import io.github.frxdwashere.knowly.feature.print.model.ExamHeader
+import io.github.frxdwashere.knowly.feature.print.model.PaperBreaks
+import io.github.frxdwashere.knowly.feature.print.model.PrintBlock
+import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
+import io.github.frxdwashere.knowly.feature.print.model.PrintDocumentKind
+import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
+import kotlin.random.Random
+
+/**
+ * Builders turning library content into [PrintDocument]s for decks,
+ * modules, courses, cheat sheets and exams. Pure functions over core
+ * models; the same document feeds preview pagination, PDF, DOCX and the
+ * system print adapter, so what is previewed is what prints.
+ */
+object PrintDocumentBuilders {
+
+    // ------------------------------------------------------------ deck
+
+    enum class DeckPrintMode { QUESTIONS, FLASHCARDS }
+
+    fun deck(
+        deck: Deck,
+        options: PrintOptions,
+        mode: DeckPrintMode = DeckPrintMode.QUESTIONS,
+        shuffleSeed: Long? = null,
+    ): PrintDocument {
+        val blocks = mutableListOf<PrintBlock>()
+        deck.description?.takeIf { it.isNotBlank() }?.let {
+            blocks += PrintBlock.Paragraph(stripMarkdown(it))
+        }
+        val questions = if (shuffleSeed != null) {
+            deck.activeQuestions.shuffled(Random(shuffleSeed))
+        } else {
+            deck.activeQuestions
+        }
+        when (mode) {
+            DeckPrintMode.FLASHCARDS -> {
+                questions.forEach { question ->
+                    blocks += PrintBlock.Flashcard(
+                        front = stripMarkdown(question.question),
+                        back = stripMarkdown(displayAnswer(question)),
+                    )
+                }
+            }
+            DeckPrintMode.QUESTIONS -> {
+                questions.forEachIndexed { index, question ->
+                    blocks += questionBlock(index + 1, question, options)
+                }
+                if (options.includeAnswerKey && questions.isNotEmpty()) {
+                    blocks += PrintBlock.PageBreak
+                    blocks += PrintBlock.Heading(1, "Answer key")
+                    questions.forEachIndexed { index, question ->
+                        blocks += answerKeyEntry(index + 1, question)
+                    }
+                }
+            }
+        }
+        return PrintDocument(
+            title = deck.title,
+            subtitle = "${deck.subject} · ${questions.size} questions",
+            subject = deck.subject,
+            kind = PrintDocumentKind.DECK,
+            blocks = blocks,
+        )
+    }
+
+    // ------------------------------------------------------------ module / course
+
+    fun module(module: StudyModule, options: PrintOptions): PrintDocument {
+        val blocks = mutableListOf<PrintBlock>()
+        module.description?.takeIf { it.isNotBlank() }?.let {
+            blocks += PrintBlock.Paragraph(stripMarkdown(it))
+        }
+        if (module.objectives.isNotEmpty()) {
+            blocks += PrintBlock.Heading(2, "Objectives")
+            module.objectives.forEach { blocks += PrintBlock.Bullet(stripMarkdown(it)) }
+        }
+        appendBlocks(blocks, module.blocks, module.questions, options)
+        if (options.includeNotesLines) {
+            blocks += PrintBlock.Heading(2, "Notes")
+            blocks += PrintBlock.RuledLines(10)
+        }
+        return PrintDocument(
+            title = module.title,
+            subtitle = module.subject,
+            subject = module.subject,
+            kind = PrintDocumentKind.MODULE,
+            blocks = blocks,
+        )
+    }
+
+    fun course(course: Course, options: PrintOptions): PrintDocument {
+        val blocks = mutableListOf<PrintBlock>()
+        course.description?.takeIf { it.isNotBlank() }?.let {
+            blocks += PrintBlock.Paragraph(stripMarkdown(it))
+        }
+        if (options.includeToc) {
+            blocks += PrintBlock.Heading(1, "Contents")
+            course.modules.forEach { module ->
+                blocks += PrintBlock.Bullet(module.title)
+                module.lessons.forEach { lesson ->
+                    blocks += PrintBlock.Bullet(lesson.title, level = 1)
+                }
+            }
+        }
+        course.modules.forEach { module ->
+            if (options.breaks == PaperBreaks.MODULES) blocks += PrintBlock.PageBreak
+            blocks += PrintBlock.Heading(1, module.title)
+            module.summary?.takeIf { it.isNotBlank() }?.let {
+                blocks += PrintBlock.Paragraph(stripMarkdown(it), italic = true)
+            }
+            module.lessons.forEach { lesson ->
+                appendLesson(blocks, lesson, options)
+            }
+            module.quiz?.let { quiz ->
+                blocks += PrintBlock.Heading(2, quiz.title)
+                quiz.questions.forEachIndexed { index, question ->
+                    blocks += questionBlock(index + 1, question, options)
+                }
+                if (options.includeAnswerKey && quiz.questions.isNotEmpty()) {
+                    blocks += PrintBlock.Heading(3, "Answer key")
+                    quiz.questions.forEachIndexed { index, question ->
+                        blocks += answerKeyEntry(index + 1, question)
+                    }
+                }
+            }
+        }
+        course.finalExam?.let { exam ->
+            blocks += PrintBlock.PageBreak
+            blocks += PrintBlock.Heading(1, exam.title)
+            exam.questions.forEachIndexed { index, question ->
+                blocks += questionBlock(index + 1, question, options)
+            }
+            if (options.includeAnswerKey && exam.questions.isNotEmpty()) {
+                blocks += PrintBlock.PageBreak
+                blocks += PrintBlock.Heading(1, "Answer key")
+                exam.questions.forEachIndexed { index, question ->
+                    blocks += answerKeyEntry(index + 1, question)
+                }
+            }
+        }
+        return PrintDocument(
+            title = course.title,
+            subtitle = course.subject,
+            subject = course.subject,
+            kind = PrintDocumentKind.COURSE,
+            blocks = blocks,
+        )
+    }
+
+    private fun appendLesson(blocks: MutableList<PrintBlock>, lesson: Lesson, options: PrintOptions) {
+        if (options.breaks == PaperBreaks.LESSONS) blocks += PrintBlock.PageBreak
+        blocks += PrintBlock.Heading(2, lesson.title)
+        lesson.summary?.takeIf { it.isNotBlank() }?.let {
+            blocks += PrintBlock.Paragraph(stripMarkdown(it), italic = true)
+        }
+        if (lesson.objectives.isNotEmpty()) {
+            lesson.objectives.forEach { blocks += PrintBlock.Bullet(stripMarkdown(it)) }
+        }
+        appendBlocks(blocks, lesson.blocks, lesson.questions, options)
+    }
+
+    private fun appendBlocks(
+        blocks: MutableList<PrintBlock>,
+        contentBlocks: List<ContentBlock>,
+        questions: List<Question>,
+        options: PrintOptions,
+    ) {
+        var checkpointNumber = 0
+        for (block in contentBlocks) {
+            when (block.type) {
+                BlockType.MARKDOWN, BlockType.ACTIVITY -> {
+                    block.title?.let { blocks += PrintBlock.Heading(3, it) }
+                    block.markdown?.let { blocks += markdownToBlocks(it) }
+                }
+                BlockType.CALLOUT -> blocks += PrintBlock.Callout(
+                    title = block.title ?: block.tone?.wireName?.replaceFirstChar { it.uppercase() },
+                    text = stripMarkdown(block.markdown.orEmpty()),
+                    tone = block.tone?.wireName ?: "info",
+                )
+                BlockType.EXAMPLE -> blocks += PrintBlock.Callout(
+                    title = block.title ?: "Example",
+                    text = stripMarkdown(block.markdown.orEmpty()),
+                    tone = "example",
+                )
+                BlockType.IMAGE -> blocks += PrintBlock.Paragraph(
+                    text = "[Image: ${block.alt ?: block.caption ?: "image"}]",
+                    italic = true,
+                )
+                BlockType.DIVIDER -> blocks += PrintBlock.Divider
+                BlockType.CHECKPOINT -> {
+                    val question = block.questionId?.let { id ->
+                        questions.firstOrNull { it.id == id }
+                    }
+                    if (question != null) {
+                        checkpointNumber++
+                        blocks += questionBlock(checkpointNumber, question, options)
+                        if (options.includeAnswerKey) {
+                            blocks += PrintBlock.Paragraph(
+                                "Answer: ${displayAnswer(question)}",
+                                italic = true,
+                            )
+                        }
+                    }
+                }
+                else -> appendStructured(blocks, block)
+            }
+        }
+    }
+
+    private fun appendStructured(blocks: MutableList<PrintBlock>, block: ContentBlock) {
+        block.title?.let { blocks += PrintBlock.Heading(3, it) }
+        when (val data = block.data) {
+            is ContentBlockData.Timeline -> data.events.forEach { event ->
+                blocks += PrintBlock.Bullet(
+                    "${event.date} — ${event.label}" +
+                        (event.detail?.let { ": $it" } ?: ""),
+                )
+            }
+            is ContentBlockData.WorkedProblem -> {
+                blocks += PrintBlock.Paragraph(stripMarkdown(data.problem))
+                data.steps.forEachIndexed { index, step ->
+                    blocks += PrintBlock.Bullet(
+                        (step.title?.let { "$it: " } ?: "Step ${index + 1}: ") +
+                            stripMarkdown(step.body),
+                    )
+                }
+                data.answer?.let { blocks += PrintBlock.Paragraph("Answer: $it") }
+            }
+            is ContentBlockData.ComparisonTable -> blocks += PrintBlock.Table(
+                columns = data.columns,
+                rows = data.rows.map { it.cells },
+                rowLabels = data.rows.map { it.label },
+            )
+            is ContentBlockData.Flowchart -> data.steps.forEachIndexed { index, step ->
+                blocks += PrintBlock.Bullet(
+                    "${index + 1}. ${step.label}" +
+                        (step.detail?.let { " — $it" } ?: "") +
+                        (step.branch?.let { " ($it)" } ?: ""),
+                )
+            }
+            is ContentBlockData.Chart -> {
+                blocks += PrintBlock.Table(
+                    columns = listOf(data.chartType.replaceFirstChar { it.uppercase() }),
+                    rows = data.values.map { listOf(formatNumber(it) + (data.unit?.let { u -> " $u" } ?: "")) },
+                    rowLabels = data.labels,
+                )
+                data.questions.forEach { q ->
+                    blocks += PrintBlock.Paragraph(stripMarkdown(q.question))
+                    q.options.forEach { blocks += PrintBlock.Bullet(it, level = 1) }
+                }
+            }
+            is ContentBlockData.ReadingPassage -> {
+                data.passage.lines().filter { it.isNotBlank() }.forEach { line ->
+                    blocks += PrintBlock.Paragraph(stripMarkdown(line))
+                }
+                data.questions.forEach { q ->
+                    blocks += PrintBlock.Paragraph(stripMarkdown(q.question))
+                    q.options.forEach { blocks += PrintBlock.Bullet(it, level = 1) }
+                }
+            }
+            is ContentBlockData.Vocabulary -> data.entries.forEach { entry ->
+                blocks += PrintBlock.Bullet(
+                    entry.word +
+                        (entry.pronunciation?.let { " ($it)" } ?: "") +
+                        " — ${entry.definition}" +
+                        (entry.example?.let { " Example: $it" } ?: ""),
+                )
+            }
+            is ContentBlockData.Formula -> {
+                blocks += PrintBlock.Callout(title = "Formula", text = data.latex, tone = "definition")
+                data.variables.forEach { variable ->
+                    blocks += PrintBlock.Bullet("${variable.symbol} — ${variable.meaning}", level = 1)
+                }
+                data.example?.let { blocks += PrintBlock.Paragraph("Example: $it", italic = true) }
+            }
+            is ContentBlockData.MindMap -> {
+                blocks += PrintBlock.Heading(3, data.center)
+                data.branches.forEach { branch ->
+                    blocks += PrintBlock.Bullet(branch.label)
+                    branch.children.forEach { blocks += PrintBlock.Bullet(it, level = 1) }
+                }
+            }
+            is ContentBlockData.Scenario -> {
+                blocks += PrintBlock.Paragraph(stripMarkdown(data.situation))
+                data.choices.forEach { choice ->
+                    blocks += PrintBlock.Bullet("${choice.label}: ${choice.outcome}")
+                }
+            }
+            is ContentBlockData.Unknown -> blocks += PrintBlock.Paragraph(
+                "[${block.typeName} block]",
+                italic = true,
+            )
+            null -> block.markdown?.let { blocks += markdownToBlocks(it) }
+        }
+    }
+
+    // ------------------------------------------------------------ cheat sheet
+
+    fun cheatSheet(sheet: CheatSheet, options: PrintOptions): PrintDocument {
+        val blocks = mutableListOf<PrintBlock>()
+        for (section in sheet.sections) {
+            blocks += PrintBlock.Heading(2, section.title)
+            section.points.forEach { point ->
+                blocks += PrintBlock.Bullet(stripMarkdown(point.text))
+            }
+        }
+        return PrintDocument(
+            title = sheet.title,
+            subtitle = sheet.subject.ifBlank { null },
+            subject = sheet.subject.ifBlank { null },
+            kind = PrintDocumentKind.CHEAT_SHEET,
+            blocks = blocks,
+        )
+    }
+
+    // ------------------------------------------------------------ exam
+
+    fun exam(
+        title: String,
+        subject: String,
+        questions: List<Question>,
+        options: PrintOptions,
+        header: ExamHeader = ExamHeader(),
+        pointsPerQuestion: Double = 1.0,
+        shuffleSeed: Long? = null,
+    ): PrintDocument {
+        val ordered = if (shuffleSeed != null) {
+            questions.shuffled(Random(shuffleSeed))
+        } else {
+            questions
+        }
+        val blocks = mutableListOf<PrintBlock>()
+        ordered.forEachIndexed { index, question ->
+            blocks += questionBlock(index + 1, question, options, points = pointsPerQuestion)
+        }
+        if (options.includeAnswerKey && ordered.isNotEmpty()) {
+            blocks += PrintBlock.PageBreak
+            blocks += PrintBlock.Heading(1, "Answer key")
+            ordered.forEachIndexed { index, question ->
+                blocks += answerKeyEntry(index + 1, question)
+            }
+        }
+        return PrintDocument(
+            title = title,
+            subtitle = subject,
+            subject = subject,
+            kind = PrintDocumentKind.EXAM,
+            blocks = blocks,
+            examHeader = header.copy(
+                totalPoints = header.totalPoints ?: (ordered.size * pointsPerQuestion),
+            ),
+        )
+    }
+
+    fun assessmentExam(
+        assessment: Assessment,
+        subject: String,
+        options: PrintOptions,
+        header: ExamHeader = ExamHeader(),
+    ): PrintDocument = exam(
+        title = assessment.title,
+        subject = subject,
+        questions = assessment.questions,
+        options = options,
+        header = header.copy(timeLimitMinutes = assessment.timeLimitMinutes),
+    )
+
+    // ------------------------------------------------------------ questions
+
+    fun questionBlock(
+        number: Int,
+        question: Question,
+        options: PrintOptions,
+        points: Double? = null,
+        matchShuffleSeed: Long = 42L,
+    ): PrintBlock.QuestionBlock {
+        val prompt = stripMarkdown(question.question)
+        return when (question.type) {
+            QuestionType.MULTIPLE_CHOICE, QuestionType.MULTIPLE_SELECT ->
+                PrintBlock.QuestionBlock(
+                    number = number,
+                    prompt = prompt,
+                    options = question.options.map { stripMarkdown(it) },
+                    points = points,
+                )
+            QuestionType.TRUE_FALSE -> PrintBlock.QuestionBlock(
+                number = number,
+                prompt = prompt,
+                options = listOf("True", "False"),
+                points = points,
+            )
+            QuestionType.FILL_BLANK, QuestionType.SHORT_ANSWER -> PrintBlock.QuestionBlock(
+                number = number,
+                prompt = prompt,
+                points = points,
+                answerLines = options.answerLines.coerceIn(0, 8),
+            )
+            QuestionType.FLASHCARD -> PrintBlock.QuestionBlock(
+                number = number,
+                prompt = prompt,
+                points = points,
+                answerLines = options.answerLines.coerceIn(0, 8),
+            )
+            QuestionType.ORDERING -> PrintBlock.QuestionBlock(
+                number = number,
+                prompt = prompt,
+                // Items print shuffled (deterministic) with a blank to number.
+                options = question.items.shuffled(Random(matchShuffleSeed + number))
+                    .map { "___  ${stripMarkdown(it)}" },
+                points = points,
+            )
+            QuestionType.MATCHING -> PrintBlock.QuestionBlock(
+                number = number,
+                prompt = prompt,
+                points = points,
+                matchLeft = question.pairs.map { stripMarkdown(it.left) },
+                matchRight = question.pairs.map { stripMarkdown(it.right) }
+                    .shuffled(Random(matchShuffleSeed + number)),
+            )
+            QuestionType.WORD_BANK -> PrintBlock.QuestionBlock(
+                number = number,
+                prompt = prompt,
+                points = points,
+                wordBank = question.wordBank.map { stripMarkdown(it) },
+                answerLines = 0,
+            )
+        }
+    }
+
+    fun answerKeyEntry(number: Int, question: Question): PrintBlock.AnswerKeyEntry =
+        PrintBlock.AnswerKeyEntry(
+            number = number,
+            answer = displayAnswer(question),
+            explanation = question.explanation
+                ?: question.tutor?.whyCorrect,
+        )
+
+    /** Human-readable correct answer for keys/flashcard backs. */
+    fun displayAnswer(question: Question): String = when (question.type) {
+        QuestionType.MULTIPLE_SELECT ->
+            question.correctOptions.joinToString(", ").ifBlank { question.canonicalAnswer() }
+        QuestionType.ORDERING ->
+            question.items.mapIndexed { i, item -> "${i + 1}. $item" }.joinToString("  ")
+                .ifBlank { question.canonicalAnswer() }
+        QuestionType.MATCHING ->
+            question.pairs.joinToString("; ") { "${it.left} → ${it.right}" }
+                .ifBlank { question.canonicalAnswer() }
+        QuestionType.WORD_BANK ->
+            question.blanks.joinToString(", ").ifBlank { question.canonicalAnswer() }
+        else -> question.answer
+    }
+
+    // ------------------------------------------------------------ markdown-lite
+
+    /**
+     * Markdown → print blocks: headings, bullets, numbered lists, quotes,
+     * tables and paragraphs. Inline markup is stripped for print (bold /
+     * italic / code / links keep their text; LaTeX keeps its source so no
+     * content is silently lost).
+     */
+    fun markdownToBlocks(markdown: String): List<PrintBlock> {
+        val blocks = mutableListOf<PrintBlock>()
+        val lines = markdown.lines()
+        var i = 0
+        var paragraph = mutableListOf<String>()
+        fun flushParagraph() {
+            if (paragraph.isNotEmpty()) {
+                blocks += PrintBlock.Paragraph(stripMarkdown(paragraph.joinToString(" ")))
+                paragraph = mutableListOf()
+            }
+        }
+        while (i < lines.size) {
+            val line = lines[i].trim()
+            when {
+                line.isEmpty() -> flushParagraph()
+                line.startsWith("#") -> {
+                    flushParagraph()
+                    val level = line.takeWhile { it == '#' }.length.coerceIn(1, 3)
+                    blocks += PrintBlock.Heading(level, stripMarkdown(line.dropWhile { it == '#' }.trim()))
+                }
+                line.startsWith("|") && i + 1 < lines.size &&
+                    lines[i + 1].trim().startsWith("|") &&
+                    lines[i + 1].contains("---") -> {
+                    flushParagraph()
+                    val header = splitTableRow(line)
+                    val rows = mutableListOf<List<String>>()
+                    i += 2
+                    while (i < lines.size && lines[i].trim().startsWith("|")) {
+                        rows += splitTableRow(lines[i].trim())
+                        i++
+                    }
+                    blocks += PrintBlock.Table(columns = header, rows = rows)
+                    continue
+                }
+                line.startsWith("- ") || line.startsWith("* ") || line.startsWith("• ") -> {
+                    flushParagraph()
+                    val indent = lines[i].takeWhile { it == ' ' }.length
+                    blocks += PrintBlock.Bullet(
+                        stripMarkdown(line.drop(2).trim()),
+                        level = if (indent >= 2) 1 else 0,
+                    )
+                }
+                Regex("""^\d+[.)]\s+.*""").matches(line) -> {
+                    flushParagraph()
+                    blocks += PrintBlock.Bullet(stripMarkdown(line))
+                }
+                line.startsWith("> ") -> {
+                    flushParagraph()
+                    blocks += PrintBlock.Callout(
+                        title = null,
+                        text = stripMarkdown(line.drop(2).trim()),
+                        tone = "info",
+                    )
+                }
+                line == "---" || line == "***" -> {
+                    flushParagraph()
+                    blocks += PrintBlock.Divider
+                }
+                else -> paragraph += line
+            }
+            i++
+        }
+        flushParagraph()
+        return blocks
+    }
+
+    private fun splitTableRow(line: String): List<String> =
+        line.trim().trim('|').split('|').map { stripMarkdown(it.trim()) }
+
+    /** Strip inline markdown, keeping the readable text. */
+    fun stripMarkdown(text: String): String {
+        var out = text
+        out = out.replace(Regex("""!\[([^\]]*)\]\([^)]*\)"""), "$1")
+        out = out.replace(Regex("""\[([^\]]+)\]\([^)]*\)"""), "$1")
+        out = out.replace(Regex("""\*\*([^*]+)\*\*"""), "$1")
+        out = out.replace(Regex("""__([^_]+)__"""), "$1")
+        out = out.replace(Regex("""\*([^*]+)\*"""), "$1")
+        out = out.replace(Regex("""_([^_]+)_"""), "$1")
+        out = out.replace(Regex("""~~([^~]+)~~"""), "$1")
+        out = out.replace(Regex("""`([^`]+)`"""), "$1")
+        out = out.replace(Regex("""^#{1,6}\s+""", RegexOption.MULTILINE), "")
+        return out.trim()
+    }
+
+    private fun formatNumber(value: Double): String =
+        if (value == value.toLong().toDouble()) value.toLong().toString() else value.toString()
+}

@@ -17,7 +17,7 @@ import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.core.model.StudyModule
-import io.github.frxdwashere.knowly.feature.print.build.PrintDocumentBuilders
+import io.github.frxdwashere.knowly.feature.print.builders.PrintDocumentBuilders
 import io.github.frxdwashere.knowly.feature.print.export.DocxGenerator
 import io.github.frxdwashere.knowly.feature.print.export.KnowlyPrintAdapter
 import io.github.frxdwashere.knowly.feature.print.export.PdfGenerator
