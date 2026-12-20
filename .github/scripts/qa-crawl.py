@@ -123,7 +123,7 @@ def swipe_down(height):
     time.sleep(1)
 
 
-def scroll_aligned(label, top=170, attempts=10):
+def scroll_aligned(label, top=170, attempts=16):
     """Scroll so `label` rests near the top of the viewport.
 
     Tile-grid proof frames must not be captured mid-row: a row
@@ -397,6 +397,47 @@ def go_home():
     time.sleep(1)
 
 
+def more_search_visit(entry, dest, shot):
+    """Open a More tile via Quick Access search filtering.
+
+    Scroll-hunting tile rows with synthetic swipes overshoots the
+    grid unpredictably (Print/Account/Social failures); filtering
+    leaves exactly one tile under the search field. Assumes the
+    More top is showing (call go_more() first)."""
+    nodes = dump_nodes()
+    label = find(nodes, "Search quick access")
+    if label is None:
+        fail(f"entry '{entry}' not found/tappable (no search field)")
+        return False
+    adb("shell", "input", "tap", "500", str(label[3] + 90))
+    time.sleep(2)
+    if find(dump_nodes(), "DENY") is not None:
+        tap_label("DENY", attempts=2)
+        adb("shell", "input", "tap", "500", str(label[3] + 90))
+        time.sleep(2)
+    adb("shell", "input", "text", entry.replace(" ", "%s"))
+    time.sleep(2)
+    # Lowest exact-match node: the query text itself also matches.
+    matches = [n["bounds"] for n in dump_nodes()
+               if n["text"] == entry or n["desc"] == entry]
+    if not matches:
+        fail(f"entry '{entry}' not found/tappable")
+        return False
+    bounds = max(matches, key=lambda b: b[1])
+    adb("shell", "input", "tap", str((bounds[0] + bounds[2]) // 2),
+        str((bounds[1] + bounds[3]) // 2))
+    time.sleep(2)
+    if wait_for(dest) is None:
+        fail(f"entry '{entry}' destination '{dest}' never showed")
+        return False
+    record_screen(entry.lower().replace(" ", "-"))
+    screenshot(shot)
+    go_more()
+    if tap_containing("Clear search", attempts=3):
+        time.sleep(1)
+    hide_keyboard()
+    return True
+
 def main():
     # --- Light tour: every destination + scripted dialogs/forms ---
     hide_keyboard()
@@ -510,13 +551,16 @@ def main():
         fail("notebooks entry not tappable")
 
     # Print studio (paper must stay light in dark variant below).
-    visit("Print studio", "Print studio", "print-light", containing=True)
+    # Search-driven tile visits: scroll-hunting overshoots.
+    more_search_visit("Print studio", "Print studio", "print-light")
     go_more()
-    visit("Import / export", "Import", "import-export-demo-gate", containing=True)
+    more_search_visit("Import / export", "Import",
+                      "import-export-demo-gate")
     go_more()
-    visit("Account & sync", "Account", "account-gated-light", containing=True)
+    more_search_visit("Account & sync", "Account", "account-gated-light")
     go_more()
-    visit("Social", "Friends & study together", "social-gated-light", containing=True)
+    more_search_visit("Social", "Friends & study together",
+                      "social-gated-light")
     go_more()
 
     # --- Dark variant ---
@@ -536,33 +580,20 @@ def main():
         tap_label("More", attempts=3)
         time.sleep(1)
         # Paper-light proof inside Print studio under dark theme.
-        if tap_containing("Print studio"):
-            wait_for("Print studio")
-            screenshot("print-dark-paper-light")
-            go_more()
-        if tap_containing("Social"):
-            wait_for("Friends & study together")
-            screenshot("social-gated-dark")
-            go_more()
+        more_search_visit("Print studio", "Print studio",
+                          "print-dark-paper-light")
+        go_more()
+        more_search_visit("Social", "Friends & study together",
+                          "social-gated-dark")
+        go_more()
         # Restore system theme.
-        tap_label("System", attempts=6)
+        tap_label("System", attempts=24)
         time.sleep(1)
     else:
         fail("Dark theme chip not tappable in More")
 
     # --- Potato variant (device-local switch in More) ---
-    potato = None
-    for _ in range(14):
-        nodes = dump_nodes()
-        potato = find(nodes, "Potato mode")
-        if potato is not None and potato[3] <= screen_height(nodes) - 40:
-            break
-        potato = None
-        swipe_up(screen_height(nodes) if nodes else 1920)
-    if potato is not None:
-        cx = (potato[0] + potato[2]) // 2
-        cy = (potato[1] + potato[3]) // 2
-        adb("shell", "input", "tap", str(cx), str(cy))
+    if tap_label("Potato mode", attempts=24):
         time.sleep(2)
         screenshot("more-potato")
         go_more()
@@ -573,19 +604,9 @@ def main():
         screenshot("home-potato")
         tap_label("More", attempts=3)
         time.sleep(1)
-        potato = None
-        for _ in range(14):
-            nodes = dump_nodes()
-            potato = find(nodes, "Potato mode")
-            if potato is not None and potato[3] <= screen_height(nodes) - 40:
-                break
-            potato = None
-            swipe_up(screen_height(nodes) if nodes else 1920)
-        if potato is not None:
-            cx = (potato[0] + potato[2]) // 2
-            cy = (potato[1] + potato[3]) // 2
-            adb("shell", "input", "tap", str(cx), str(cy))
-            time.sleep(1)
+        hide_keyboard()
+        tap_label("Potato mode", attempts=24)
+        time.sleep(1)
     else:
         fail("Potato mode switch not found in More")
 
@@ -602,7 +623,7 @@ def main():
         screenshot("more-filipino-top")
         if scroll_aligned("Gumawa at magbasa"):
             screenshot("more-tiles-filipino")
-        if not tap_label("English", attempts=8):
+        if not tap_label("English", attempts=24):
             fail("could not switch language back to English")
         time.sleep(2)
     else:
