@@ -203,15 +203,16 @@ def main():
         fail("exam 'Start' not tappable", dump_nodes())
     if wait_for("Question 1 of") is None:
         fail("exam sitting never showed Question 1", dump_nodes())
-    # Check/Skip sit below the options on small screens; scroll to them.
+    # Exam mode defers grading: Previous/Next/Submit sit below the
+    # options on small screens; scroll to them.
     for _ in range(6):
         nodes = dump_nodes()
-        if find(nodes, "Check") is not None or find(nodes, "Skip") is not None:
+        if find(nodes, "Submit exam") is not None:
             break
         swipe_up(screen_height(nodes))
     else:
-        fail("exam sitting never showed Check/Skip", dump_nodes())
-    print("study smoke: exam sitting composed with Check/Skip")
+        fail("exam sitting never showed Submit exam", dump_nodes())
+    print("study smoke: exam sitting composed with Submit exam")
     back(3)  # sitting -> surface -> hub -> Home
     if not tap_label("More"):
         fail("'More' tab not tappable", dump_nodes())
