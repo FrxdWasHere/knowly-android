@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="w2_explore_title">Explore Knowly</string>
+    <string name="w2_explore_body">Courses and modules, creation, study systems, notebooks, print, and your account.</string>
+    <string name="w2_reader">Courses &amp; modules</string>
+    <string name="w2_reader_body">Read lessons, checkpoints, cheat sheets</string>
+    <string name="w2_create">Create &amp; Forge</string>
+    <string name="w2_create_body">Editors, Prompt Forge, goals and journal</string>
+    <string name="w2_study">Study systems</string>
+    <string name="w2_study_body">Exam, Cram, Arena, Focus, repair, stats</string>
+    <string name="w2_notebooks">Notebooks</string>
+    <string name="w2_notebooks_body">Ink, media, PDF pages, bundles</string>
+    <string name="w2_print">Print studio</string>
+    <string name="w2_print_body">Preview, print, PDF and DOCX</string>
+    <string name="w2_account">Account &amp; sync</string>
+    <string name="w2_account_body">Local-first; cloud stays gated</string>
+    <string name="w2_social">Social</string>
+    <string name="w2_social_body">Friends and rooms when the gate opens</string>
+    <string name="w2_favorite_on">Favourite</string>
+    <string name="w2_favorite_off">Mark favourite</string>
+    <string name="w2_note_add">Add note</string>
+    <string name="w2_note_edit">Edit note</string>
+    <string name="w2_note_label">Your note</string>
+    <string name="w2_note_save">Save note</string>
+    <string name="w2_note_clear">Clear</string>
+    <string name="w2_cancel">Cancel</string>
+    <string name="w2_print_deck">Print this deck</string>
+</resources>

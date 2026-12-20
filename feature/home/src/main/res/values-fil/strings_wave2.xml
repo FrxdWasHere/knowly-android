@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="w2_explore_title">Tuklasin ang Knowly</string>
+    <string name="w2_explore_body">Mga course at module, paglikha, study systems, notebook, print, at account mo.</string>
+    <string name="w2_reader">Mga course at module</string>
+    <string name="w2_reader_body">Magbasa ng lesson, checkpoint, cheat sheet</string>
+    <string name="w2_create">Create at Forge</string>
+    <string name="w2_create_body">Mga editor, Prompt Forge, goal at journal</string>
+    <string name="w2_study">Study systems</string>
+    <string name="w2_study_body">Exam, Cram, Arena, Focus, repair, stats</string>
+    <string name="w2_notebooks">Mga notebook</string>
+    <string name="w2_notebooks_body">Ink, media, PDF pages, bundle</string>
+    <string name="w2_print">Print studio</string>
+    <string name="w2_print_body">Preview, print, PDF at DOCX</string>
+    <string name="w2_account">Account at sync</string>
+    <string name="w2_account_body">Local-first; naka-gate pa ang cloud</string>
+    <string name="w2_social">Social</string>
+    <string name="w2_social_body">Mga kaibigan at room kapag bumukas ang gate</string>
+    <string name="w2_favorite_on">Paborito</string>
+    <string name="w2_favorite_off">Gawing paborito</string>
+    <string name="w2_note_add">Magdagdag ng note</string>
+    <string name="w2_note_edit">I-edit ang note</string>
+    <string name="w2_note_label">Note mo</string>
+    <string name="w2_note_save">I-save ang note</string>
+    <string name="w2_note_clear">Burahin</string>
+    <string name="w2_cancel">Kanselahin</string>
+    <string name="w2_print_deck">I-print ang deck na ito</string>
+</resources>

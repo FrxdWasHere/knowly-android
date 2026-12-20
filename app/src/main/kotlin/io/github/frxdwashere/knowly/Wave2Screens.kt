@@ -1,0 +1,988 @@
+package io.github.frxdwashere.knowly
+
+import android.content.Context
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.core.content.FileProvider
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyBanner
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyEmptyState
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
+import io.github.frxdwashere.knowly.core.identity.FeatureGates
+import io.github.frxdwashere.knowly.core.identity.ProfileKind
+import io.github.frxdwashere.knowly.core.model.CheatSheetId
+import io.github.frxdwashere.knowly.core.model.CourseId
+import io.github.frxdwashere.knowly.core.model.ModuleId
+import io.github.frxdwashere.knowly.data.library.AppProfile
+import io.github.frxdwashere.knowly.data.library.KnowlyRepository
+import io.github.frxdwashere.knowly.data.library.db.AchievementUnlockEntity
+import io.github.frxdwashere.knowly.data.library.db.ExamAttemptEntity
+import io.github.frxdwashere.knowly.data.library.db.FocusBlockEntity
+import io.github.frxdwashere.knowly.data.library.db.KnowlyDatabase
+import io.github.frxdwashere.knowly.data.library.db.LearningPathEntity
+import io.github.frxdwashere.knowly.data.library.db.StudySittingSnapshotEntity
+import io.github.frxdwashere.knowly.feature.notebooks.data.FileBundleMediaStore
+import io.github.frxdwashere.knowly.feature.notebooks.data.FileNotebookStore
+import io.github.frxdwashere.knowly.feature.notebooks.data.NotebookLibrary
+import io.github.frxdwashere.knowly.feature.notebooks.media.AndroidNotebookAudioPlayer
+import io.github.frxdwashere.knowly.feature.notebooks.media.AndroidNotebookAudioRecorder
+import io.github.frxdwashere.knowly.feature.notebooks.media.AndroidNotebookImageImporter
+import io.github.frxdwashere.knowly.feature.notebooks.media.AndroidNotebookPdfImporter
+import io.github.frxdwashere.knowly.feature.notebooks.ui.NotebookController
+import io.github.frxdwashere.knowly.feature.notebooks.ui.NotebookEditorScreen
+import io.github.frxdwashere.knowly.feature.notebooks.ui.NotebookLibraryScreen
+import io.github.frxdwashere.knowly.feature.print.build.PrintDocumentBuilders
+import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
+import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
+import io.github.frxdwashere.knowly.feature.print.ui.PrintStudioScreen
+import io.github.frxdwashere.knowly.feature.social.AccountScreen
+import io.github.frxdwashere.knowly.feature.social.AccountUiState
+import io.github.frxdwashere.knowly.feature.social.SocialScreen
+import io.github.frxdwashere.knowly.feature.social.SocialUiState
+import io.github.frxdwashere.knowly.feature.studysystems.ExamAttemptRecord
+import io.github.frxdwashere.knowly.feature.studysystems.ExamBlueprint
+import io.github.frxdwashere.knowly.feature.studysystems.KnowlyStudySystemsRepository
+import io.github.frxdwashere.knowly.feature.studysystems.LearningPath
+import io.github.frxdwashere.knowly.feature.studysystems.PathNode
+import io.github.frxdwashere.knowly.feature.studysystems.PathNodeState
+import io.github.frxdwashere.knowly.feature.studysystems.StudyStrings
+import io.github.frxdwashere.knowly.feature.studysystems.StudySystemsController
+import io.github.frxdwashere.knowly.feature.studysystems.StudySystemsStore
+import io.github.frxdwashere.knowly.feature.studysystems.deriveLearningPath
+import io.github.frxdwashere.knowly.feature.studysystems.evaluateAchievements
+import io.github.frxdwashere.knowly.feature.studysystems.libraryStats
+import io.github.frxdwashere.knowly.feature.studysystems.repairLearningPath
+import io.github.frxdwashere.knowly.feature.studysystems.ui.AchievementsScreen
+import io.github.frxdwashere.knowly.feature.studysystems.ui.CardBrowserScreen
+import io.github.frxdwashere.knowly.feature.studysystems.ui.LearningPathScreen
+import io.github.frxdwashere.knowly.feature.studysystems.ui.LeechesScreen
+import io.github.frxdwashere.knowly.feature.studysystems.ui.QuestionBankScreen
+import io.github.frxdwashere.knowly.feature.studysystems.ui.RepairQueueScreen
+import io.github.frxdwashere.knowly.feature.studysystems.ui.SittingScreen
+import io.github.frxdwashere.knowly.feature.studysystems.ui.StatsScreen
+import io.github.frxdwashere.knowly.feature.studysystems.ui.StudySurface
+import io.github.frxdwashere.knowly.feature.studysystems.ui.StudySystemsHub
+import io.github.frxdwashere.knowly.feature.studysystems.ui.TagExplorerScreen
+import io.github.frxdwashere.knowly.feature.studysystems.ui.WeakSpotsScreen
+import java.io.File
+import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+
+/**
+ * Wave 2 shell integration: Room-backed study-systems store, the
+ * study-systems / notebooks / print routes, and the fail-closed
+ * account/social surfaces. No network type is constructed here:
+ * gates are closed, config is null, and there is no INTERNET
+ * permission in the manifest.
+ */
+class RoomStudySystemsStore(
+    private val database: KnowlyDatabase,
+) : StudySystemsStore {
+    private fun key(profile: AppProfile): String = profile.name
+
+    override suspend fun saveSnapshot(profile: AppProfile, snapshot: String) {
+        database.studySystemsDao().upsertSnapshot(
+            StudySittingSnapshotEntity(key(profile), snapshot, System.currentTimeMillis()),
+        )
+    }
+
+    override suspend fun loadSnapshot(profile: AppProfile): String? =
+        database.studySystemsDao().snapshot(key(profile))
+
+    override suspend fun clearSnapshot(profile: AppProfile) {
+        database.studySystemsDao().clearSnapshot(key(profile))
+    }
+
+    override suspend fun recordExamAttempt(profile: AppProfile, attempt: ExamAttemptRecord) {
+        database.studySystemsDao().insertExamAttempt(
+            ExamAttemptEntity(
+                sessionId = attempt.sessionId,
+                profile = key(profile),
+                deckIdsJson = buildJsonArray {
+                    attempt.deckIds.forEach { add(JsonPrimitive(it)) }
+                }.toString(),
+                total = attempt.total,
+                correct = attempt.correct,
+                accuracyPercent = attempt.accuracyPercent,
+                passed = attempt.passed,
+                durationMs = attempt.durationMs,
+                finishedAtMs = attempt.finishedAtMs,
+            ),
+        )
+    }
+
+    override suspend fun examAttempts(profile: AppProfile): List<ExamAttemptRecord> =
+        database.studySystemsDao().examAttempts(key(profile)).map { row ->
+            ExamAttemptRecord(
+                sessionId = row.sessionId,
+                deckIds = runCatching {
+                    Json.parseToJsonElement(row.deckIdsJson).jsonArray
+                        .mapNotNull { it.jsonPrimitive.contentOrNull }
+                }.getOrDefault(emptyList()),
+                total = row.total,
+                correct = row.correct,
+                accuracyPercent = row.accuracyPercent,
+                passed = row.passed,
+                durationMs = row.durationMs,
+                finishedAtMs = row.finishedAtMs,
+            )
+        }
+
+    override suspend fun savePath(profile: AppProfile, path: LearningPath) {
+        val nodes = buildJsonArray {
+            path.nodes.forEach { node ->
+                add(
+                    buildJsonObject {
+                        put("id", node.id)
+                        put("title", node.title)
+                        putJsonArray("cardKeys") {
+                            node.cardKeys.forEach { add(JsonPrimitive(it)) }
+                        }
+                    },
+                )
+            }
+        }
+        database.studySystemsDao().upsertPath(
+            LearningPathEntity(
+                profile = key(profile),
+                pathId = path.id,
+                deckId = path.deckId,
+                title = path.title,
+                nodesJson = nodes.toString(),
+                updatedAtMs = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    override suspend fun loadPaths(profile: AppProfile): List<LearningPath> =
+        database.studySystemsDao().paths(key(profile)).map { row ->
+            val nodes = runCatching {
+                Json.parseToJsonElement(row.nodesJson).jsonArray.map { element ->
+                    val obj: JsonObject = element.jsonObject
+                    val keys: JsonArray = obj["cardKeys"]?.jsonArray ?: JsonArray(emptyList())
+                    PathNode(
+                        id = obj["id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        title = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        cardKeys = keys.mapNotNull { it.jsonPrimitive.contentOrNull },
+                        // State/progress are derived on repair, never trusted.
+                        state = PathNodeState.LOCKED,
+                        doneCards = 0,
+                        weakCards = 0,
+                        estimatedMinutes = 1,
+                    )
+                }
+            }.getOrDefault(emptyList())
+            LearningPath(row.pathId, row.deckId, row.title, nodes)
+        }
+
+    override suspend fun recordAchievementUnlocks(
+        profile: AppProfile,
+        ids: List<String>,
+        unlockedAtMs: Long,
+    ): List<String> {
+        val fresh = mutableListOf<String>()
+        for (id in ids) {
+            val rowId = database.studySystemsDao().insertUnlock(
+                AchievementUnlockEntity(key(profile), id, unlockedAtMs),
+            )
+            if (rowId != -1L) fresh += id
+        }
+        return fresh
+    }
+
+    override suspend fun achievementUnlocks(profile: AppProfile): Map<String, Long> =
+        database.studySystemsDao().unlocks(key(profile))
+            .associate { it.achievementId to it.unlockedAtMs }
+
+    override suspend fun recordFocusBlock(
+        profile: AppProfile,
+        workMs: Long,
+        finishedAtMs: Long,
+    ) {
+        if (workMs <= 0) return
+        database.studySystemsDao().insertFocusBlock(
+            FocusBlockEntity(profile = key(profile), workMs = workMs, finishedAtMs = finishedAtMs),
+        )
+    }
+
+    override suspend fun focusWorkMsTotal(profile: AppProfile): Long =
+        database.studySystemsDao().focusWorkMsTotal(key(profile))
+}
+
+@Composable
+internal fun Wave2BackBar(onBack: () -> Unit) {
+    KnowlySecondaryButton(
+        text = stringResource(R.string.w2_back),
+        onClick = onBack,
+        fillWidth = false,
+    )
+}
+
+@Composable
+internal fun StudySystemsRoute(
+    repository: KnowlyRepository,
+    database: KnowlyDatabase,
+    profile: AppProfile,
+    languageTag: String,
+    initialSurface: String,
+    onBack: () -> Unit,
+) {
+    val strings = remember(languageTag) { StudyStrings.forTag(languageTag) }
+    val store = remember(database) { RoomStudySystemsStore(database) }
+    val controller = remember(repository, store, profile) {
+        StudySystemsController(KnowlyStudySystemsRepository(repository, store), profile)
+    }
+    val scope = rememberCoroutineScope()
+    val library by controller.library.collectAsState()
+    val sitting by controller.sitting.collectAsState()
+    var surface by remember(initialSurface) {
+        mutableStateOf(
+            runCatching { StudySurface.valueOf(initialSurface) }.getOrNull(),
+        )
+    }
+    var sittingVisible by remember { mutableStateOf(false) }
+    var restored by remember { mutableStateOf(false) }
+    var loadFailed by remember { mutableStateOf(false) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var unlocks by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+
+    LaunchedEffect(controller) {
+        try {
+            controller.load()
+            val resumed = controller.restoreSitting()
+            restored = resumed != null && !resumed.isComplete
+            unlocks = store.achievementUnlocks(profile)
+            // Persist any live-earned achievements (idempotent).
+            val lib = controller.library.value
+            if (lib != null) {
+                val earned = evaluateAchievements(lib.progress, lib.decks)
+                    .filter { it.unlocked }.map { it.id }
+                if (earned.isNotEmpty()) {
+                    store.recordAchievementUnlocks(
+                        profile, earned, System.currentTimeMillis(),
+                    )
+                    unlocks = store.achievementUnlocks(profile)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            loadFailed = true
+        }
+    }
+
+    // 1s host timer: exam auto-submit, Arena timeout, Focus rollover.
+    LaunchedEffect(sittingVisible, sitting?.sessionId, sitting?.isComplete) {
+        if (!sittingVisible) return@LaunchedEffect
+        controller.tick(System.currentTimeMillis())
+        while (true) {
+            delay(1_000)
+            nowMs = System.currentTimeMillis()
+            controller.tick(nowMs)
+            if (controller.sitting.value?.isComplete == true) break
+        }
+    }
+
+    // Commit a completed sitting exactly once (controller + data layer
+    // are both idempotent), then refresh unlocks.
+    LaunchedEffect(sitting?.isComplete, sitting?.sessionId) {
+        val state = sitting ?: return@LaunchedEffect
+        if (!state.isComplete) return@LaunchedEffect
+        try {
+            val today = LocalDate.now()
+            controller.commitCompleted(
+                todayKey = today.toString(),
+                yesterdayKey = today.minusDays(1).toString(),
+                nowMs = System.currentTimeMillis(),
+            )
+            unlocks = store.achievementUnlocks(profile)
+            restored = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Commit is replay-safe; Done/back keeps the result visible
+            // and a later visit retries through restore/commit.
+        }
+    }
+
+    fun startSitting(block: suspend () -> Unit) {
+        scope.launch {
+            try {
+                block()
+                sittingVisible = true
+                restored = false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                loadFailed = true
+            }
+        }
+    }
+
+    BackHandler {
+        when {
+            sittingVisible -> sittingVisible = false
+            surface != null -> surface = null
+            else -> onBack()
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Wave2BackBar {
+            when {
+                sittingVisible -> sittingVisible = false
+                surface != null -> surface = null
+                else -> onBack()
+            }
+        }
+        val lib = library
+        when {
+            loadFailed && lib == null -> KnowlyEmptyState(
+                title = stringResource(R.string.w2_load_failed),
+                body = stringResource(R.string.w2_load_failed),
+            )
+            lib == null -> Text(
+                text = stringResource(R.string.w2_loading),
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.padding(KnowlySpacing.GutterCompact),
+            )
+            sittingVisible && sitting != null -> SittingScreen(
+                state = sitting!!,
+                strings = strings,
+                nowMs = nowMs,
+                onDraft = { submission -> scope.launch { controller.draft(submission) } },
+                onAnswer = { submission ->
+                    scope.launch {
+                        controller.answer(submission, System.currentTimeMillis())
+                    }
+                },
+                onSkip = { scope.launch { controller.skip(System.currentTimeMillis()) } },
+                onNext = { scope.launch { controller.next(System.currentTimeMillis()) } },
+                onFlag = { scope.launch { controller.flag() } },
+                onGoTo = { index ->
+                    scope.launch { controller.goTo(index, System.currentTimeMillis()) }
+                },
+                onSubmitExam = {
+                    scope.launch { controller.submitExam(System.currentTimeMillis()) }
+                },
+                onFinishEarly = {
+                    scope.launch { controller.finishEarly(System.currentTimeMillis()) }
+                },
+                onDone = {
+                    sittingVisible = false
+                    surface = null
+                    scope.launch { runCatching { controller.load() } }
+                },
+            )
+            surface == null -> Column {
+                if (restored) {
+                    KnowlyBanner(
+                        title = stringResource(R.string.w2_resume_sitting),
+                        actionText = stringResource(R.string.w2_start),
+                        onAction = { sittingVisible = true },
+                        modifier = Modifier.padding(horizontal = KnowlySpacing.GutterCompact),
+                    )
+                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                }
+                StudySystemsHub(
+                    library = lib,
+                    strings = strings,
+                    nowMs = nowMs,
+                    onOpen = { surface = it },
+                )
+            }
+            else -> when (surface) {
+                StudySurface.EXAM -> StartSittingCard(strings.exam, strings.examBody) {
+                    startSitting {
+                        controller.startExam(
+                            ExamBlueprint(
+                                count = 30,
+                                seed = System.currentTimeMillis().toInt(),
+                            ),
+                            nowMs = System.currentTimeMillis(),
+                            timeLimitMs = 30L * 60_000L,
+                        )
+                    }
+                }
+                StudySurface.CRAM -> StartSittingCard(strings.cram, strings.cramBody) {
+                    startSitting {
+                        controller.startCram(
+                            seed = System.currentTimeMillis().toInt(),
+                            nowMs = System.currentTimeMillis(),
+                        )
+                    }
+                }
+                StudySurface.ARENA -> StartSittingCard(strings.arena, strings.arenaBody) {
+                    startSitting {
+                        controller.startArena(
+                            seed = System.currentTimeMillis().toInt(),
+                            nowMs = System.currentTimeMillis(),
+                        )
+                    }
+                }
+                StudySurface.FOCUS -> StartSittingCard(strings.focus, strings.focusBody) {
+                    startSitting {
+                        controller.startFocus(
+                            seed = System.currentTimeMillis().toInt(),
+                            nowMs = System.currentTimeMillis(),
+                        )
+                    }
+                }
+                StudySurface.REPAIR -> RepairQueueScreen(
+                    library = lib, strings = strings, nowMs = nowMs,
+                    onStart = { cards ->
+                        startSitting {
+                            controller.startDrill(
+                                cards,
+                                seed = System.currentTimeMillis().toInt(),
+                                nowMs = System.currentTimeMillis(),
+                            )
+                        }
+                    },
+                )
+                StudySurface.LEECHES -> LeechesScreen(
+                    library = lib, strings = strings, nowMs = nowMs,
+                    onDrill = { cards ->
+                        startSitting {
+                            controller.startDrill(
+                                cards,
+                                seed = System.currentTimeMillis().toInt(),
+                                nowMs = System.currentTimeMillis(),
+                            )
+                        }
+                    },
+                    onToggleSuspended = { card ->
+                        scope.launch { controller.toggleSuspended(card) }
+                    },
+                )
+                StudySurface.WEAK_SPOTS -> WeakSpotsScreen(
+                    library = lib, strings = strings, nowMs = nowMs,
+                    onDrillConcept = { concept ->
+                        val cards = lib.cards.filter {
+                            it.question.concept == concept && !it.suspended
+                        }
+                        startSitting {
+                            controller.startDrill(
+                                cards,
+                                seed = System.currentTimeMillis().toInt(),
+                                nowMs = System.currentTimeMillis(),
+                            )
+                        }
+                    },
+                )
+                StudySurface.TAGS -> TagExplorerScreen(
+                    library = lib, strings = strings, nowMs = nowMs,
+                    onOpenTag = { tag ->
+                        val cards = lib.cards.filter {
+                            tag in it.allTags && !it.suspended
+                        }
+                        startSitting {
+                            controller.startDrill(
+                                cards,
+                                seed = System.currentTimeMillis().toInt(),
+                                nowMs = System.currentTimeMillis(),
+                            )
+                        }
+                    },
+                )
+                StudySurface.QUESTION_BANK -> QuestionBankScreen(
+                    library = lib, strings = strings, nowMs = nowMs,
+                    onToggleBookmark = { card ->
+                        scope.launch { controller.toggleBookmarked(card) }
+                    },
+                    onToggleSuspended = { card ->
+                        scope.launch { controller.toggleSuspended(card) }
+                    },
+                )
+                StudySurface.CARD_BROWSER -> CardBrowserScreen(
+                    library = lib, strings = strings, nowMs = nowMs,
+                    onToggleBookmark = { card ->
+                        scope.launch { controller.toggleBookmarked(card) }
+                    },
+                    onToggleSuspended = { card ->
+                        scope.launch { controller.toggleSuspended(card) }
+                    },
+                )
+                StudySurface.LEARNING_PATH -> {
+                    val path = remember(lib) {
+                        deriveLearningPath(
+                            id = "library",
+                            title = strings.learningPath,
+                            cards = lib.cards,
+                            progress = lib.progress,
+                        )
+                    }
+                    LaunchedEffect(path) {
+                        runCatching { store.savePath(profile, path) }
+                    }
+                    LearningPathScreen(
+                        path = repairLearningPath(path, lib.cards),
+                        strings = strings,
+                        onStartNode = { keys ->
+                            val byKey = lib.cards.associateBy { it.key }
+                            val cards = keys.mapNotNull { byKey[it] }
+                            startSitting {
+                                controller.startDrill(
+                                    cards,
+                                    seed = System.currentTimeMillis().toInt(),
+                                    nowMs = System.currentTimeMillis(),
+                                )
+                            }
+                        },
+                    )
+                }
+                StudySurface.ACHIEVEMENTS -> AchievementsScreen(
+                    achievements = evaluateAchievements(lib.progress, lib.decks)
+                        .map { state ->
+                            if (state.id in unlocks) state.copy(unlocked = true) else state
+                        },
+                    strings = strings,
+                )
+                StudySurface.STATS -> StatsScreen(
+                    stats = libraryStats(lib.decks, lib.progress, nowMs),
+                    strings = strings,
+                )
+                null -> Unit
+            }
+        }
+    }
+}
+
+@Composable
+private fun StartSittingCard(title: String, body: String, onStart: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(KnowlySpacing.GutterCompact),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+    ) {
+        KnowlyPageHeader(title = title, description = body)
+        KnowlyPrimaryButton(
+            text = stringResource(R.string.w2_start),
+            onClick = onStart,
+        )
+    }
+}
+
+// ------------------------------------------------------------ notebooks
+
+private fun notebookRoot(context: Context, profile: AppProfile): File =
+    File(context.filesDir, "notebooks-" + profile.name.lowercase())
+
+private fun shareNotebookExport(
+    context: Context,
+    title: String,
+    extension: String,
+    mime: String,
+    bytes: ByteArray,
+) {
+    val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+    val safe = title.replace(Regex("[^A-Za-z0-9 _-]"), "_").ifBlank { "notebook" }
+    val file = File(dir, "$safe.$extension")
+    file.writeBytes(bytes)
+    val uri = FileProvider.getUriForFile(
+        context,
+        context.packageName + ".fileprovider",
+        file,
+    )
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = mime
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_TITLE, file.name)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(intent, file.name))
+}
+
+@Composable
+internal fun NotebooksRoute(
+    profile: AppProfile,
+    onOpenNotebook: (String) -> Unit,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val library = remember(context, profile) {
+        NotebookLibrary(FileNotebookStore(notebookRoot(context, profile)))
+    }
+    Column(modifier = Modifier.fillMaxSize()) {
+        Wave2BackBar(onBack)
+        if (profile == AppProfile.DEMO) {
+            KnowlyBanner(
+                title = stringResource(R.string.w2_notebooks_demo),
+                modifier = Modifier.padding(horizontal = KnowlySpacing.GutterCompact),
+            )
+            Spacer(Modifier.height(KnowlySpacing.Sm))
+        }
+        NotebookLibraryScreen(
+            library = library,
+            onOpenNotebook = onOpenNotebook,
+            onExportJson = { id, title ->
+                scope.launch {
+                    val text = withContext(Dispatchers.IO) { library.exportJson(id) }
+                    if (text != null) {
+                        withContext(Dispatchers.IO) {
+                            shareNotebookExport(
+                                context, title, "json", "application/json",
+                                text.toByteArray(Charsets.UTF_8),
+                            )
+                        }
+                    }
+                }
+            },
+            onExportZip = { id, title ->
+                scope.launch {
+                    val bytes = withContext(Dispatchers.IO) { library.exportZip(id) }
+                    if (bytes != null) {
+                        withContext(Dispatchers.IO) {
+                            shareNotebookExport(
+                                context, title, "zip", "application/zip", bytes,
+                            )
+                        }
+                    }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+internal fun NotebookEditorRoute(
+    profile: AppProfile,
+    notebookId: String,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val root = remember(context, profile) { notebookRoot(context, profile) }
+    val store = remember(root) { FileNotebookStore(root) }
+    val mediaStore = remember(root) { FileBundleMediaStore(File(root, "media")) }
+    val library = remember(store) { NotebookLibrary(store) }
+    val controller = remember(store) { NotebookController(store) }
+    LaunchedEffect(controller, notebookId) { controller.open(notebookId) }
+    NotebookEditorScreen(
+        controller = controller,
+        onBack = onBack,
+        mediaFileFor = { mediaId -> mediaStore.fileFor(mediaId) },
+        imageImporter = remember(context, mediaStore) {
+            AndroidNotebookImageImporter(context, mediaStore)
+        },
+        pdfImporter = remember(context, mediaStore) {
+            AndroidNotebookPdfImporter(context, mediaStore)
+        },
+        audioRecorder = remember(context, mediaStore) {
+            AndroidNotebookAudioRecorder(context, mediaStore)
+        },
+        audioPlayer = remember { AndroidNotebookAudioPlayer() },
+        onExportJson = {
+            scope.launch {
+                val text = withContext(Dispatchers.IO) { library.exportJson(notebookId) }
+                if (text != null) {
+                    withContext(Dispatchers.IO) {
+                        shareNotebookExport(
+                            context, "notebook", "json", "application/json",
+                            text.toByteArray(Charsets.UTF_8),
+                        )
+                    }
+                }
+            }
+        },
+        onExportZip = {
+            scope.launch {
+                val bytes = withContext(Dispatchers.IO) { library.exportZip(notebookId) }
+                if (bytes != null) {
+                    withContext(Dispatchers.IO) {
+                        shareNotebookExport(
+                            context, "notebook", "zip", "application/zip", bytes,
+                        )
+                    }
+                }
+            }
+        },
+    )
+}
+
+// ------------------------------------------------------------ print
+
+private data class PrintChoice(val kind: String, val id: String, val title: String)
+
+@Composable
+internal fun PrintRoute(
+    repository: KnowlyRepository,
+    profile: AppProfile,
+    kind: String,
+    id: String,
+    onBack: () -> Unit,
+    onOpenPrint: (String, String) -> Unit,
+) {
+    val context = LocalContext.current
+    var choices by remember(profile) { mutableStateOf<List<PrintChoice>?>(null) }
+    var document by remember(kind, id, profile) { mutableStateOf<PrintDocument?>(null) }
+    var rebuild by remember(kind, id, profile) {
+        mutableStateOf<((PrintOptions) -> PrintDocument)?>(null)
+    }
+    var loadFailed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(repository, profile, kind, id) {
+        try {
+            if (kind == "picker" || id.isEmpty()) {
+                val state = repository.observeLibrary(profile).first()
+                val structured = repository.structuredLibrary(profile)
+                choices = state.decks.map {
+                    PrintChoice("deck", it.id.value, it.title)
+                } + structured.courses.map {
+                    PrintChoice("course", it.id.value, it.title)
+                } + structured.modules.map {
+                    PrintChoice("module", it.id.value, it.title)
+                } + structured.cheatSheets.map {
+                    PrintChoice("cheat-sheet", it.id.value, it.title)
+                }
+            } else {
+                when (kind) {
+                    "deck", "exam" -> {
+                        val deck = repository.deck(profile, id)
+                        if (deck == null) {
+                            loadFailed = true
+                        } else {
+                            rebuild = { options ->
+                                if (kind == "exam") {
+                                    PrintDocumentBuilders.exam(
+                                        title = deck.title,
+                                        subject = deck.subject,
+                                        questions = deck.activeQuestions,
+                                        options = options,
+                                    )
+                                } else {
+                                    PrintDocumentBuilders.deck(deck, options)
+                                }
+                            }
+                            document = rebuild!!(PrintOptions())
+                        }
+                    }
+                    "module" -> {
+                        val module = repository.studyModule(profile, ModuleId(id))
+                        if (module == null) {
+                            loadFailed = true
+                        } else {
+                            rebuild = { options ->
+                                PrintDocumentBuilders.module(module, options)
+                            }
+                            document = rebuild!!(PrintOptions())
+                        }
+                    }
+                    "course" -> {
+                        val course = repository.course(profile, CourseId(id))
+                        if (course == null) {
+                            loadFailed = true
+                        } else {
+                            rebuild = { options ->
+                                PrintDocumentBuilders.course(course, options)
+                            }
+                            document = rebuild!!(PrintOptions())
+                        }
+                    }
+                    "cheat-sheet" -> {
+                        val sheet = repository.cheatSheet(profile, CheatSheetId(id))
+                        if (sheet == null) {
+                            loadFailed = true
+                        } else {
+                            rebuild = { options ->
+                                PrintDocumentBuilders.cheatSheet(sheet, options)
+                            }
+                            document = rebuild!!(PrintOptions())
+                        }
+                    }
+                    else -> loadFailed = true
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            loadFailed = true
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Wave2BackBar(onBack)
+        when {
+            loadFailed -> KnowlyEmptyState(
+                title = stringResource(R.string.w2_load_failed),
+                body = stringResource(R.string.w2_load_failed),
+            )
+            kind != "picker" && id.isNotEmpty() -> {
+                val doc = document
+                if (doc == null) {
+                    Text(
+                        text = stringResource(R.string.w2_loading),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(KnowlySpacing.GutterCompact),
+                    )
+                } else {
+                    PrintStudioScreen(
+                        document = doc,
+                        onBack = onBack,
+                        rebuildDocument = { options -> rebuild?.invoke(options) ?: doc },
+                        fileProviderAuthority = context.packageName + ".fileprovider",
+                    )
+                }
+            }
+            else -> {
+                val list = choices
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = KnowlySpacing.GutterCompact),
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                ) {
+                    item {
+                        KnowlyPageHeader(
+                            title = stringResource(R.string.w2_print_title),
+                            description = stringResource(R.string.w2_print_body),
+                        )
+                        Spacer(Modifier.height(KnowlySpacing.Md))
+                    }
+                    if (list == null) {
+                        item {
+                            Text(
+                                text = stringResource(R.string.w2_loading),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        }
+                    } else if (list.isEmpty()) {
+                        item {
+                            KnowlyEmptyState(
+                                title = stringResource(R.string.w2_print_title),
+                                body = stringResource(R.string.w2_print_empty),
+                            )
+                        }
+                    } else {
+                        val groups = list.groupBy { it.kind }
+                        for ((groupKind, group) in groups) {
+                            item(key = "h-$groupKind") {
+                                KnowlySectionHeader(
+                                    text = stringResource(
+                                        when (groupKind) {
+                                            "course" -> R.string.w2_print_courses
+                                            "module" -> R.string.w2_print_modules
+                                            "cheat-sheet" -> R.string.w2_print_cheat
+                                            else -> R.string.w2_print_decks
+                                        },
+                                    ),
+                                )
+                            }
+                            items(group, key = { it.kind + ":" + it.id }) { choice ->
+                                KnowlyCard(
+                                    onClick = { onOpenPrint(choice.kind, choice.id) },
+                                    contentDescription = choice.title,
+                                ) {
+                                    Text(
+                                        text = choice.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                }
+                            }
+                            if (groupKind == "deck") {
+                                items(group, key = { "exam:" + it.id }) { choice ->
+                                    KnowlyCard(
+                                        onClick = { onOpenPrint("exam", choice.id) },
+                                        contentDescription = choice.title + " exam",
+                                    ) {
+                                        Text(
+                                            text = choice.title + " — Exam",
+                                            style = MaterialTheme.typography.titleMedium,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    item { Spacer(Modifier.height(KnowlySpacing.Xl)) }
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------ gated cloud
+
+@Composable
+internal fun AccountRoute(profile: AppProfile, onBack: () -> Unit) {
+    // Fail-closed: gates closed, no config, no transport constructed.
+    val gates = remember { FeatureGates.closed() }
+    @Suppress("UNUSED_EXPRESSION") gates
+    Column(modifier = Modifier.fillMaxSize()) {
+        Wave2BackBar(onBack)
+        AccountScreen(
+            state = AccountUiState(
+                profileKind = if (profile == AppProfile.DEMO) {
+                    ProfileKind.DEMO
+                } else {
+                    ProfileKind.LOCAL
+                },
+                gateOpen = false,
+            ),
+        )
+    }
+}
+
+@Composable
+internal fun SocialRoute(profile: AppProfile, onBack: () -> Unit) {
+    val gates = remember { FeatureGates.closed() }
+    @Suppress("UNUSED_EXPRESSION") gates
+    Column(modifier = Modifier.fillMaxSize()) {
+        Wave2BackBar(onBack)
+        SocialScreen(
+            state = SocialUiState(
+                profileKind = if (profile == AppProfile.DEMO) {
+                    ProfileKind.DEMO
+                } else {
+                    ProfileKind.LOCAL
+                },
+                gateOpen = false,
+            ),
+        )
+    }
+}

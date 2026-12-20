@@ -421,7 +421,7 @@ class StudySessionScreenTest {
 
     private fun assertFeedback(correct: Boolean) {
         rule.waitForIdle()
-        rule.onNodeWithText(if (correct) "✓ Correct" else "✕ Incorrect")
+        rule.onNodeWithText(if (correct) "Correct" else "Incorrect")
             .performScrollTo().assertIsDisplayed()
     }
 

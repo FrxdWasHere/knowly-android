@@ -1,37 +1,55 @@
 package io.github.frxdwashere.knowly.feature.home
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
-import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyBanner
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyDeckRow
-import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyEmptyState
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyLoadingSpinner
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySkeletonCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyStatus
+import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.data.library.DeckSummary
 
 /**
- * Shared UI helpers for the repository-fed home/library/review/more
- * screens. (The demo-fed models that used to live here are gone: screens
- * now render [io.github.frxdwashere.knowly.data.library.LibraryState]
- * and friends from the frozen repository contract.)
+ * Shared Bound Edition UI helpers for the repository-fed
+ * home/library/review/more screens. Screens render
+ * [io.github.frxdwashere.knowly.data.library.LibraryState] and friends
+ * from the frozen repository contract; every surface here is a design
+ * system component (no glyph icons, no raw Material widgets).
  */
 
-/** One deck row: subject, card/due/new counts, favourite as text (★ + word). */
+/**
+ * Stable deck identity colour slot (0–5) from the deck id, so a deck
+ * keeps its colour across Home/Library/Review and across visits.
+ */
+internal fun deckColorIndexFor(deckId: String): Int =
+    Math.floorMod(deckId.hashCode(), 6)
+
+/**
+ * One deck row: deck-colour tile, subject, card/due/new counts, and a
+ * coral star when favourite. The word "Favorite" also rides in the
+ * spoken meta, so the star is never the only signal.
+ */
 @Composable
 internal fun DeckSummaryRow(
     deck: DeckSummary,
@@ -42,7 +60,7 @@ internal fun DeckSummaryRow(
         title = deck.title,
         subtitle = deck.description?.takeIf { it.isNotBlank() } ?: "",
         meta = stringResource(
-            if (deck.favorite) R.string.w3l_deck_meta_favorite else R.string.w3l_deck_meta,
+            if (deck.favorite) R.string.w5_deck_meta_favorite else R.string.w3l_deck_meta,
             deck.subject.ifBlank { "—" },
             deck.cardCount,
             deck.dueCount,
@@ -50,40 +68,47 @@ internal fun DeckSummaryRow(
         ),
         onClick = onClick,
         actionLabel = stringResource(actionLabelRes),
+        deckColorIndex = deckColorIndexFor(deck.id.value),
+        favourite = deck.favorite,
     )
 }
 
-/** Honest empty state; the action, when present, is a real one. */
+/** Honest empty state: dashed sheet, icon tile, real action or none. */
 @Composable
 internal fun EmptyStateCard(
     title: String,
     body: String,
     actionText: String? = null,
     onAction: (() -> Unit)? = null,
+    icon: ImageVector = KnowlyIcons.Inbox,
 ) {
-    KnowlyCard {
-        Text(text = title, style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(8.dp))
-        BodyText(body)
-        if (actionText != null && onAction != null) {
-            Spacer(Modifier.height(16.dp))
-            KnowlyPrimaryButton(text = actionText, onClick = onAction)
-        }
-    }
+    KnowlyEmptyState(
+        title = title,
+        body = body,
+        icon = icon,
+        actionText = actionText,
+        onAction = onAction,
+    )
 }
 
-/** Loading row with a spoken label, never a bare spinner. */
+/**
+ * Loading state that preserves layout: skeleton sheet plus a spoken,
+ * visible label with the ring spinner. Never a bare spinner, never a
+ * layout jump when content lands.
+ */
 @Composable
 internal fun LoadingCard(label: String) {
-    KnowlyCard {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.semantics(mergeDescendants = true) {
-                contentDescription = label
-            },
-        ) {
-            CircularProgressIndicator(modifier = Modifier.size(24.dp))
-            Spacer(Modifier.width(16.dp))
+    Column(
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+        modifier = Modifier.semantics(mergeDescendants = true) {
+            contentDescription = label
+            liveRegion = LiveRegionMode.Polite
+        },
+    ) {
+        KnowlySkeletonCard()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            KnowlyLoadingSpinner()
+            Spacer(Modifier.width(KnowlySpacing.Md))
             Text(text = label, style = MaterialTheme.typography.bodyLarge)
         }
     }
@@ -94,7 +119,7 @@ internal fun BodyText(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = LocalKnowlyPalette.current.mutedForeground,
     )
 }
 
@@ -113,20 +138,18 @@ internal fun questionTypeLabelRes(type: QuestionType): Int = when (type) {
 /**
  * Demo label shown on every demo surface (Wave 4 H9): Review, Library,
  * deck detail, study, and import/export all carry it, so sample content
- * is never mistaken for the user's own library. Word + glyph, never
- * colour alone; announced as a heading with its explanation.
+ * is never mistaken for the user's own library. Status banner with a
+ * Lucide flask icon and words; never colour or glyph alone.
  */
 @Composable
 internal fun DemoBanner(modifier: Modifier = Modifier) {
-    KnowlyCard(modifier = modifier) {
-        Text(
-            text = "◆ " + stringResource(R.string.w4_demo_label),
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.semantics { heading() },
-        )
-        Spacer(Modifier.height(4.dp))
-        BodyText(stringResource(R.string.w4_demo_banner_body))
-    }
+    KnowlyBanner(
+        title = stringResource(R.string.w4_demo_label),
+        body = stringResource(R.string.w4_demo_banner_body),
+        status = KnowlyStatus.Info,
+        icon = KnowlyIcons.FlaskConical,
+        modifier = modifier,
+    )
 }
 
 /** Load failure with a real retry; never a crash or infinite spinner (H13). */
@@ -137,17 +160,15 @@ internal fun ErrorCard(
     retryText: String,
     onRetry: () -> Unit,
 ) {
-    KnowlyCard(
-        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-    ) {
-        Text(
-            text = "✕ $title",
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.semantics { heading() },
+    Column(modifier = Modifier.fillMaxWidth()) {
+        KnowlyBanner(
+            title = title,
+            body = body,
+            status = KnowlyStatus.Destructive,
+            icon = KnowlyIcons.CircleX,
+            actionText = retryText,
+            onAction = onRetry,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
-        Spacer(Modifier.height(8.dp))
-        BodyText(body)
-        Spacer(Modifier.height(16.dp))
-        KnowlyPrimaryButton(text = retryText, onClick = onRetry)
     }
 }

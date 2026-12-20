@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bound Edition shell strings (Wave 2 UI slice), Filipino. -->
+<resources>
+    <string name="w5_close">Isara</string>
+    <string name="w5_due_badge">%1$d card ang due</string>
+    <string name="w5_brand">Knowly</string>
+</resources>

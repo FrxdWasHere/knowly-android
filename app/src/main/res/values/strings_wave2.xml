@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="w2_back">Back</string>
+    <string name="w2_loading">Loading…</string>
+    <string name="w2_load_failed">This could not be loaded from this device. Try again.</string>
+    <string name="w2_resume_sitting">Resume interrupted sitting</string>
+    <string name="w2_start">Start</string>
+    <string name="w2_print_title">Print studio</string>
+    <string name="w2_print_body">Choose a deck, course, module, or cheat sheet to preview, print, save as PDF or DOCX, or share.</string>
+    <string name="w2_print_empty">Nothing to print yet. Import or create a deck, course, module, or cheat sheet first.</string>
+    <string name="w2_print_decks">Decks</string>
+    <string name="w2_print_courses">Courses</string>
+    <string name="w2_print_modules">Modules</string>
+    <string name="w2_print_cheat">Cheat sheets</string>
+    <string name="w2_notebooks_demo">Notebooks are stored on this device. In demo they stay separate from your local notebooks.</string>
+</resources>

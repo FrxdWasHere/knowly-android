@@ -42,7 +42,7 @@
     <string name="w3s_matching_lefts">Mga item sa kaliwa</string>
     <string name="w3s_matching_rights">Mga item sa kanan</string>
     <string name="w3s_matching_pairs">Mga pares mo</string>
-    <string name="w3s_matching_pair">%1$s → %2$s</string>
+    <string name="w3s_matching_pair">%1$s — %2$s</string>
     <string name="w3s_matching_selected">Napili: %1$s. Piliin ngayon ang katugma nito.</string>
     <string name="w3s_matching_none">Wala pang pares.</string>
     <string name="w3s_matching_clear_pair">Alisin ang pares na %1$s</string>

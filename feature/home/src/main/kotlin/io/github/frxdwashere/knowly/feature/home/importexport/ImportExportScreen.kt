@@ -9,7 +9,13 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,15 +24,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -52,19 +58,33 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyBanner
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyBorder
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyConfirmDialog
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyEmptyState
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcon
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyKpi
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyOptionRow
-import io.github.frxdwashere.knowly.core.designsystem.KnowlyMinTarget
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyRadius
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyStatus
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
+import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.data.library.AppProfile
 import io.github.frxdwashere.knowly.data.library.ExportPayload
 import io.github.frxdwashere.knowly.data.library.ImportSourceKind
 import io.github.frxdwashere.knowly.data.library.importing.DeckImportDisposition
 import io.github.frxdwashere.knowly.data.library.KnowlyRepository
 import io.github.frxdwashere.knowly.feature.home.DemoBanner
+import io.github.frxdwashere.knowly.feature.home.LoadingCard
 import io.github.frxdwashere.knowly.feature.home.R
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -93,6 +113,7 @@ import kotlinx.coroutines.withContext
  * is prepared and reviewed (file name, counts, profile) before any
  * picker or share sheet opens, and sharing needs its own confirmation.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ImportExportScreen(
     repository: KnowlyRepository,
@@ -393,40 +414,59 @@ fun ImportExportScreen(
     }
     BackHandler { handleBack() }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    val palette = LocalKnowlyPalette.current
+    Box(
+        modifier = Modifier.fillMaxSize().background(palette.background),
+        contentAlignment = Alignment.TopCenter,
+    ) {
         LazyColumn(
             state = listState,
             modifier = Modifier
+                .widthIn(max = 840.dp)
                 .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(
+                    horizontal = KnowlySpacing.GutterCompact,
+                    vertical = KnowlySpacing.Lg,
+                ),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
         ) {
             item {
                 Column {
-                    TextButton(
+                    KnowlyButton(
+                        text = stringResource(R.string.w3i_back),
                         onClick = ::handleBack,
-                        modifier = Modifier.heightIn(min = KnowlyMinTarget),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.w3i_back),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    }
+                        variant = KnowlyButtonVariant.Ghost,
+                        leadingIcon = KnowlyIcons.ChevronLeft,
+                    )
+                    Spacer(Modifier.height(KnowlySpacing.Xs))
                     val titleFocus = remember { FocusRequester() }
+                    var headerFocused by remember { mutableStateOf(false) }
                     LaunchedEffect(Unit) { runCatching { titleFocus.requestFocus() } }
-                    Text(
-                        text = stringResource(R.string.w3i_title),
-                        style = MaterialTheme.typography.headlineMedium,
+                    Box(
                         modifier = Modifier
                             .focusRequester(titleFocus)
-                            .semantics { heading() },
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = stringResource(R.string.w3i_intro),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                            .onFocusChanged { headerFocused = it.isFocused }
+                            .focusable()
+                            .then(
+                                if (headerFocused) {
+                                    Modifier.border(
+                                        KnowlyBorder.Focus,
+                                        palette.primary,
+                                        RoundedCornerShape(KnowlyRadius.Card),
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .padding(KnowlySpacing.Xxs),
+                    ) {
+                        KnowlyPageHeader(
+                            title = stringResource(R.string.w3i_title),
+                            eyebrow = stringResource(R.string.w5_import_eyebrow),
+                            description = stringResource(R.string.w3i_intro),
+                            compactTitle = true,
+                        )
+                    }
                 }
             }
 
@@ -434,7 +474,7 @@ fun ImportExportScreen(
                 item { DemoBanner() }
                 item {
                     StatusCard(
-                        glyph = "!",
+                        status = KnowlyStatus.Warning,
                         title = stringResource(R.string.w3i_demo_title),
                         body = stringResource(R.string.w3i_demo_body),
                     )
@@ -442,22 +482,7 @@ fun ImportExportScreen(
             }
 
             if (vm.busy != Busy.NONE) {
-                item {
-                    val busyText = busyText(vm.busy)
-                    KnowlyCard(
-                        modifier = Modifier.semantics(mergeDescendants = true) {
-                            liveRegion = LiveRegionMode.Polite
-                        },
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.clearAndSetSemantics { },
-                            )
-                            Spacer(Modifier.width(16.dp))
-                            Text(text = busyText, style = MaterialTheme.typography.bodyLarge)
-                        }
-                    }
-                }
+                item { LoadingCard(busyText(vm.busy)) }
             }
 
             vm.error?.let { uiError ->
@@ -468,25 +493,25 @@ fun ImportExportScreen(
                         },
                     ) {
                         StatusHeading(
-                            glyph = "✕",
+                            status = KnowlyStatus.Destructive,
                             title = stringResource(R.string.w3i_error_title),
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(KnowlySpacing.Xs))
                         Text(
                             text = errorBody(uiError.kind),
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         uiError.detail?.let { detail ->
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(KnowlySpacing.Xs))
                             SelectionContainer {
                                 Text(
                                     text = stringResource(R.string.w3i_error_detail, detail),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = LocalKnowlyPalette.current.mutedForeground,
                                 )
                             }
                         }
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(KnowlySpacing.Md))
                         KnowlySecondaryButton(
                             text = stringResource(R.string.w3i_dismiss),
                             onClick = { vm.error = null },
@@ -501,7 +526,11 @@ fun ImportExportScreen(
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     ) {
                         StatusHeading(
-                            glyph = if (kind == InfoKind.EXPORT_SAVED) "✓" else "i",
+                            status = if (kind == InfoKind.EXPORT_SAVED) {
+                                KnowlyStatus.Success
+                            } else {
+                                KnowlyStatus.Info
+                            },
                             title = stringResource(
                                 if (kind == InfoKind.EXPORT_SAVED) {
                                     R.string.w3i_export_saved_title
@@ -510,7 +539,7 @@ fun ImportExportScreen(
                                 },
                             ),
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(KnowlySpacing.Xs))
                         Text(
                             text = stringResource(
                                 when (kind) {
@@ -521,7 +550,7 @@ fun ImportExportScreen(
                             ),
                             style = MaterialTheme.typography.bodyMedium,
                         )
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(KnowlySpacing.Md))
                         KnowlySecondaryButton(
                             text = stringResource(R.string.w3i_dismiss),
                             onClick = { vm.info = null },
@@ -538,7 +567,11 @@ fun ImportExportScreen(
                         },
                     ) {
                         StatusHeading(
-                            glyph = if (summary.success) "✓" else "✕",
+                            status = if (summary.success) {
+                                KnowlyStatus.Success
+                            } else {
+                                KnowlyStatus.Destructive
+                            },
                             title = stringResource(
                                 when {
                                     summary.stalePreview ->
@@ -550,7 +583,7 @@ fun ImportExportScreen(
                             ),
                         )
                         if (summary.stalePreview) {
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(KnowlySpacing.Xs))
                             Text(
                                 text = stringResource(
                                     R.string.w4i_outcome_stale_body,
@@ -558,7 +591,7 @@ fun ImportExportScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         }
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(KnowlySpacing.Xs))
                         LabelCountRow(
                             stringResource(R.string.w3i_outcome_added_decks),
                             summary.addedDecks,
@@ -598,7 +631,7 @@ fun ImportExportScreen(
                             )
                         }
                         if (summary.problems.isNotEmpty()) {
-                            Spacer(Modifier.height(12.dp))
+                            Spacer(Modifier.height(KnowlySpacing.Sm))
                             KnowlySectionHeader(
                                 stringResource(R.string.w3i_outcome_problems_title),
                             )
@@ -608,14 +641,14 @@ fun ImportExportScreen(
                                         Text(
                                             text = problem,
                                             style = MaterialTheme.typography.bodyMedium,
-                                            modifier = Modifier.padding(vertical = 4.dp),
+                                            modifier = Modifier.padding(vertical = KnowlySpacing.Xxs),
                                         )
                                     }
                                 }
                             }
                         }
                         if (summary.success) {
-                            Spacer(Modifier.height(16.dp))
+                            Spacer(Modifier.height(KnowlySpacing.Md))
                             KnowlyPrimaryButton(
                                 text = stringResource(R.string.w4i_outcome_next),
                                 onClick = {
@@ -623,7 +656,7 @@ fun ImportExportScreen(
                                     onImported()
                                 },
                             )
-                            Spacer(Modifier.height(12.dp))
+                            Spacer(Modifier.height(KnowlySpacing.Sm))
                             KnowlySecondaryButton(
                                 text = stringResource(R.string.w4i_outcome_stay),
                                 onClick = { vm.clearOutcome() },
@@ -641,19 +674,19 @@ fun ImportExportScreen(
                         },
                     ) {
                         StatusHeading(
-                            glyph = "!",
+                            status = KnowlyStatus.Warning,
                             title = stringResource(
                                 R.string.w4i_export_interrupted_title,
                             ),
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(KnowlySpacing.Xs))
                         Text(
                             text = stringResource(
                                 R.string.w4i_export_interrupted_body,
                             ),
                             style = MaterialTheme.typography.bodyMedium,
                         )
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(KnowlySpacing.Md))
                         KnowlySecondaryButton(
                             text = stringResource(R.string.w3i_dismiss),
                             onClick = { vm.dismissExportInterrupted() },
@@ -666,10 +699,10 @@ fun ImportExportScreen(
                 item {
                     KnowlyCard {
                         StatusHeading(
-                            glyph = "!",
+                            status = KnowlyStatus.Warning,
                             title = stringResource(R.string.w3i_restored_preview_title),
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(KnowlySpacing.Xs))
                         Text(
                             text = stringResource(
                                 R.string.w3i_restored_preview_body,
@@ -677,7 +710,7 @@ fun ImportExportScreen(
                             ),
                             style = MaterialTheme.typography.bodyMedium,
                         )
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(KnowlySpacing.Md))
                         KnowlySecondaryButton(
                             text = stringResource(R.string.w3i_cancel_import),
                             onClick = ::onCancelImport,
@@ -691,13 +724,13 @@ fun ImportExportScreen(
             item {
                 KnowlyCard {
                     KnowlySectionHeader(stringResource(R.string.w3i_import_header))
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(KnowlySpacing.Xs))
                     Text(
                         text = stringResource(R.string.w3i_import_body),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = LocalKnowlyPalette.current.mutedForeground,
                     )
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(KnowlySpacing.Md))
                     KnowlyPrimaryButton(
                         text = stringResource(R.string.w3i_import_pick),
                         onClick = {
@@ -709,23 +742,20 @@ fun ImportExportScreen(
                             )
                         },
                         enabled = actionsEnabled,
+                        leadingIcon = KnowlyIcons.FileUp,
                     )
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(KnowlySpacing.Sm))
                     Text(
                         text = stringResource(R.string.w3i_import_hint),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = LocalKnowlyPalette.current.mutedForeground,
                     )
                     if (vm.preview == null && displayOutcome == null && !previewInterrupted) {
-                        Spacer(Modifier.height(16.dp))
-                        Text(
-                            text = stringResource(R.string.w3i_import_none_title),
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        Text(
-                            text = stringResource(R.string.w3i_import_none_body),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Spacer(Modifier.height(KnowlySpacing.Md))
+                        KnowlyEmptyState(
+                            title = stringResource(R.string.w3i_import_none_title),
+                            body = stringResource(R.string.w3i_import_none_body),
+                            icon = KnowlyIcons.Inbox,
                         )
                     }
                 }
@@ -736,7 +766,7 @@ fun ImportExportScreen(
                 item {
                     KnowlyCard {
                         KnowlySectionHeader(stringResource(R.string.w3i_preview_header))
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(KnowlySpacing.Xs))
                         SelectionContainer {
                             Column {
                                 Text(
@@ -767,7 +797,7 @@ fun ImportExportScreen(
                             ),
                             style = MaterialTheme.typography.bodyMedium,
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(KnowlySpacing.Xs))
                         Text(
                             text = stringResource(
                                 R.string.w4i_target_profile,
@@ -776,27 +806,42 @@ fun ImportExportScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        LabelCountRow(
-                            stringResource(R.string.w3i_count_decks),
-                            summary.deckCount,
-                        )
-                        LabelCountRow(
-                            stringResource(R.string.w3i_count_questions),
-                            summary.questionCount,
-                        )
+                        Spacer(Modifier.height(KnowlySpacing.Sm))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(
+                                KnowlySpacing.Xl,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(
+                                KnowlySpacing.Md,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            KnowlyKpi(
+                                value = summary.deckCount.toString(),
+                                label = stringResource(R.string.w3i_count_decks),
+                                icon = KnowlyIcons.Library,
+                            )
+                            KnowlyKpi(
+                                value = summary.questionCount.toString(),
+                                label = stringResource(
+                                    R.string.w3i_count_questions,
+                                ),
+                                icon = KnowlyIcons.Layers,
+                            )
+                        }
                         if (summary.replacesLibrary) {
-                            Spacer(Modifier.height(16.dp))
+                            Spacer(Modifier.height(KnowlySpacing.Md))
                             StatusHeading(
-                                glyph = "!",
+                                status = KnowlyStatus.Warning,
                                 title = stringResource(R.string.w3i_replaces_library_title),
                             )
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(KnowlySpacing.Xs))
                             Text(
                                 text = stringResource(R.string.w3i_replaces_library_body),
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         }
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(KnowlySpacing.Md))
                         if (summary.duplicateDeckIds.isEmpty()) {
                             if (!summary.replacesLibrary) {
                                 Text(
@@ -811,13 +856,13 @@ fun ImportExportScreen(
                                     summary.duplicateDeckIds.size,
                                 ),
                             )
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(KnowlySpacing.Xs))
                             Text(
                                 text = stringResource(R.string.w3i_duplicates_body),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = LocalKnowlyPalette.current.mutedForeground,
                             )
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(KnowlySpacing.Xs))
                             val (visible, overflow) =
                                 visibleDuplicates(summary.duplicateDeckIds)
                             SelectionContainer {
@@ -841,7 +886,7 @@ fun ImportExportScreen(
                                                 )
                                             },
                                             style = MaterialTheme.typography.bodyMedium,
-                                            modifier = Modifier.padding(vertical = 2.dp),
+                                            modifier = Modifier.padding(vertical = KnowlySpacing.Xxs),
                                         )
                                     }
                                     if (overflow > 0) {
@@ -857,9 +902,9 @@ fun ImportExportScreen(
                             }
                         }
                         if (staged.repairs != null) {
-                            Spacer(Modifier.height(16.dp))
+                            Spacer(Modifier.height(KnowlySpacing.Md))
                             KnowlySectionHeader(stringResource(R.string.w3i_repairs_title))
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(KnowlySpacing.Xs))
                             if (summary.repairs.isEmpty()) {
                                 Text(
                                     text = stringResource(R.string.w3i_repairs_none),
@@ -869,16 +914,16 @@ fun ImportExportScreen(
                                 Text(
                                     text = stringResource(R.string.w3i_repairs_body),
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = LocalKnowlyPalette.current.mutedForeground,
                                 )
-                                Spacer(Modifier.height(8.dp))
+                                Spacer(Modifier.height(KnowlySpacing.Xs))
                                 summary.repairs.forEach { line ->
                                     LabelCountRow(repairLabel(line.kind), line.count)
                                 }
                             }
                         }
                         staged.impact?.let { impact ->
-                            Spacer(Modifier.height(16.dp))
+                            Spacer(Modifier.height(KnowlySpacing.Md))
                             Text(
                                 text = when (impact.disposition) {
                                     DeckImportDisposition.NEW_DECK ->
@@ -903,7 +948,7 @@ fun ImportExportScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                             if (impact.retainedOrphanCardCount > 0) {
-                                Spacer(Modifier.height(8.dp))
+                                Spacer(Modifier.height(KnowlySpacing.Xs))
                                 Text(
                                     text = stringResource(
                                         R.string.w4i_impact_orphans,
@@ -913,7 +958,7 @@ fun ImportExportScreen(
                                 )
                             }
                             if (impact.answerHistoryEventCount > 0) {
-                                Spacer(Modifier.height(8.dp))
+                                Spacer(Modifier.height(KnowlySpacing.Xs))
                                 Text(
                                     text = stringResource(
                                         R.string.w4i_impact_history,
@@ -923,13 +968,13 @@ fun ImportExportScreen(
                                 )
                             }
                             if (impact.replacesNonEmptyLibraryWithEmpty) {
-                                Spacer(Modifier.height(8.dp))
+                                Spacer(Modifier.height(KnowlySpacing.Xs))
                                 Text(
                                     text = stringResource(
                                         R.string.w4i_impact_empty_replace,
                                     ),
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.error,
+                                    color = LocalKnowlyPalette.current.destructive,
                                 )
                             }
                         }
@@ -947,19 +992,19 @@ fun ImportExportScreen(
                         )
                         if (summary.replacesLibrary) {
                             StatusHeading(
-                                glyph = "!",
+                                status = KnowlyStatus.Warning,
                                 title = stringResource(
                                     R.string.w4i_backup_first_title,
                                 ),
                             )
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(KnowlySpacing.Xs))
                             Text(
                                 text = stringResource(
                                     R.string.w4i_backup_first_body,
                                 ),
                                 style = MaterialTheme.typography.bodyMedium,
                             )
-                            Spacer(Modifier.height(12.dp))
+                            Spacer(Modifier.height(KnowlySpacing.Sm))
                             KnowlySecondaryButton(
                                 text = stringResource(
                                     R.string.w4i_backup_first_action,
@@ -968,7 +1013,7 @@ fun ImportExportScreen(
                                 enabled = actionsEnabled,
                             )
                             if (vm.backupFirstPrepared) {
-                                Spacer(Modifier.height(8.dp))
+                                Spacer(Modifier.height(KnowlySpacing.Xs))
                                 Text(
                                     text = stringResource(
                                         R.string.w4i_backup_first_done,
@@ -979,7 +1024,7 @@ fun ImportExportScreen(
                                     },
                                 )
                             }
-                            Spacer(Modifier.height(16.dp))
+                            Spacer(Modifier.height(KnowlySpacing.Md))
                         }
                         if (summary.warningCount > 0) {
                             KnowlyOptionRow(
@@ -996,7 +1041,7 @@ fun ImportExportScreen(
                                     )
                                 },
                             )
-                            Spacer(Modifier.height(12.dp))
+                            Spacer(Modifier.height(KnowlySpacing.Sm))
                         }
                         if (summary.totalRepairs > 0) {
                             KnowlyOptionRow(
@@ -1013,7 +1058,7 @@ fun ImportExportScreen(
                                     )
                                 },
                             )
-                            Spacer(Modifier.height(12.dp))
+                            Spacer(Modifier.height(KnowlySpacing.Sm))
                         }
                         if (summary.replacesLibrary) {
                             KnowlyOptionRow(
@@ -1028,7 +1073,7 @@ fun ImportExportScreen(
                                     )
                                 },
                             )
-                            Spacer(Modifier.height(12.dp))
+                            Spacer(Modifier.height(KnowlySpacing.Sm))
                         }
                         if (
                             staged.impact?.disposition ==
@@ -1045,7 +1090,7 @@ fun ImportExportScreen(
                                     vm.replaceSameTitle = !vm.replaceSameTitle
                                 },
                             )
-                            Spacer(Modifier.height(12.dp))
+                            Spacer(Modifier.height(KnowlySpacing.Sm))
                         }
                         val blockedText = when {
                             !summary.canConfirm -> stringResource(
@@ -1062,14 +1107,14 @@ fun ImportExportScreen(
                         }
                         if (blockedText != null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Glyph("✕")
-                                Spacer(Modifier.width(12.dp))
+                                StatusIcon(KnowlyStatus.Destructive)
+                                Spacer(Modifier.width(KnowlySpacing.Sm))
                                 Text(
                                     text = blockedText,
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                             }
-                            Spacer(Modifier.height(16.dp))
+                            Spacer(Modifier.height(KnowlySpacing.Md))
                         }
                         KnowlyPrimaryButton(
                             text = stringResource(
@@ -1095,7 +1140,7 @@ fun ImportExportScreen(
                                 Modifier
                             },
                         )
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(KnowlySpacing.Sm))
                         KnowlySecondaryButton(
                             text = stringResource(R.string.w3i_cancel_import),
                             onClick = ::onCancelImport,
@@ -1113,8 +1158,8 @@ fun ImportExportScreen(
                     item {
                         KnowlyCard {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Glyph("✓")
-                                Spacer(Modifier.width(12.dp))
+                                StatusIcon(KnowlyStatus.Success)
+                                Spacer(Modifier.width(KnowlySpacing.Sm))
                                 Text(
                                     text = stringResource(R.string.w3i_no_errors),
                                     style = MaterialTheme.typography.bodyMedium,
@@ -1158,29 +1203,30 @@ fun ImportExportScreen(
             item {
                 KnowlyCard {
                     KnowlySectionHeader(stringResource(R.string.w3i_export_header))
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(KnowlySpacing.Xs))
                     Text(
                         text = stringResource(R.string.w3i_export_body),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = LocalKnowlyPalette.current.mutedForeground,
                     )
                     val payload = vm.exportPayload
                     if (payload == null) {
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(KnowlySpacing.Md))
                         KnowlyPrimaryButton(
                             text = stringResource(R.string.w4i_export_prepare),
                             onClick = { onPrepareExport() },
                             enabled = actionsEnabled,
+                            leadingIcon = KnowlyIcons.Download,
                         )
                     } else {
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(KnowlySpacing.Md))
                         StatusHeading(
-                            glyph = "✓",
+                            status = KnowlyStatus.Success,
                             title = stringResource(
                                 R.string.w4i_export_review_title,
                             ),
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(KnowlySpacing.Xs))
                         Text(
                             text = stringResource(
                                 R.string.w4i_export_review_body,
@@ -1199,24 +1245,26 @@ fun ImportExportScreen(
                             stringResource(R.string.w3i_count_questions),
                             payload.questionCount,
                         )
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(KnowlySpacing.Md))
                         KnowlyPrimaryButton(
                             text = stringResource(R.string.w3i_export_backup),
                             onClick = ::onSaveBackup,
                             enabled = actionsEnabled,
+                            leadingIcon = KnowlyIcons.Download,
                         )
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(KnowlySpacing.Sm))
                         KnowlySecondaryButton(
                             text = stringResource(R.string.w3i_export_share),
                             onClick = ::onShareBackup,
                             enabled = actionsEnabled,
+                            leadingIcon = KnowlyIcons.Upload,
                         )
                     }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(KnowlySpacing.Sm))
                     Text(
                         text = stringResource(R.string.w3i_export_share_note),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = LocalKnowlyPalette.current.mutedForeground,
                     )
                 }
             }
@@ -1234,6 +1282,7 @@ fun ImportExportScreen(
                 leaveNow()
             },
             onDismiss = { showLeaveDialog = false },
+            closeContentDescription = stringResource(R.string.w5_close),
         )
     }
     if (showBusyDialog) {
@@ -1244,6 +1293,7 @@ fun ImportExportScreen(
             dismissText = stringResource(R.string.w4i_leave_stay),
             onConfirm = { showBusyDialog = false },
             onDismiss = { showBusyDialog = false },
+            closeContentDescription = stringResource(R.string.w5_close),
         )
     }
     val replaceSummary = vm.preview?.let { summarizePreview(it) }
@@ -1266,6 +1316,8 @@ fun ImportExportScreen(
             ),
             onConfirm = { onConfirmImport() },
             onDismiss = { vm.showReplaceDialog = false },
+            destructive = true,
+            closeContentDescription = stringResource(R.string.w5_close),
         )
     }
     val sharePayload = vm.exportPayload
@@ -1282,51 +1334,71 @@ fun ImportExportScreen(
             dismissText = stringResource(R.string.w4_cancel),
             onConfirm = { confirmShareBackup() },
             onDismiss = { vm.showShareDialog = false },
+            closeContentDescription = stringResource(R.string.w5_close),
         )
     }
 }
 
-/** Decorative status glyph; the adjacent text label carries the meaning. */
+/** Decorative status icon; the adjacent text label carries the meaning. */
 @Composable
-private fun Glyph(glyph: String) {
-    Text(
-        text = glyph,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold,
+private fun StatusIcon(status: KnowlyStatus) {
+    val palette = LocalKnowlyPalette.current
+    val (accent, _) = palette.statusColors(status)
+    KnowlyIcon(
+        icon = when (status) {
+            KnowlyStatus.Success -> KnowlyIcons.CircleCheck
+            KnowlyStatus.Warning -> KnowlyIcons.TriangleAlert
+            KnowlyStatus.Destructive -> KnowlyIcons.CircleX
+            KnowlyStatus.Info -> KnowlyIcons.Info
+            KnowlyStatus.Neutral -> KnowlyIcons.Info
+        },
+        tint = accent,
         modifier = Modifier.clearAndSetSemantics { },
     )
 }
 
 @Composable
-private fun StatusHeading(glyph: String, title: String) {
+private fun StatusHeading(status: KnowlyStatus, title: String) {
+    val palette = LocalKnowlyPalette.current
+    val (accent, _) = palette.statusColors(status)
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Glyph(glyph)
-        Spacer(Modifier.width(12.dp))
+        StatusIcon(status)
+        Spacer(Modifier.width(KnowlySpacing.Sm))
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
+            style = KnowlyTextStyles.CardTitle,
+            color = if (status == KnowlyStatus.Neutral) palette.foreground else accent,
             modifier = Modifier.semantics { heading() },
         )
     }
 }
 
 @Composable
-private fun StatusCard(glyph: String, title: String, body: String) {
-    KnowlyCard {
-        StatusHeading(glyph = glyph, title = title)
-        Spacer(Modifier.height(8.dp))
-        Text(text = body, style = MaterialTheme.typography.bodyMedium)
-    }
+private fun StatusCard(status: KnowlyStatus, title: String, body: String) {
+    KnowlyBanner(
+        title = title,
+        body = body,
+        status = status,
+    )
 }
 
 @Composable
 private fun LabelCountRow(label: String, count: Int) {
-    Text(
-        text = stringResource(R.string.w3i_label_count, label, count),
-        style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.padding(vertical = 2.dp),
-    )
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = KnowlySpacing.Xxs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = count.toString(),
+            style = KnowlyTextStyles.MonoCount,
+            color = LocalKnowlyPalette.current.mutedForeground,
+        )
+    }
 }
 
 /**
@@ -1337,8 +1409,8 @@ private fun LabelCountRow(label: String, count: Int) {
 private fun IssueCard(issue: ValidationError, isError: Boolean) {
     KnowlyCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Glyph(if (isError) "✕" else "!")
-            Spacer(Modifier.width(12.dp))
+            StatusIcon(if (isError) KnowlyStatus.Destructive else KnowlyStatus.Warning)
+            Spacer(Modifier.width(KnowlySpacing.Sm))
             Text(
                 text = stringResource(
                     if (isError) R.string.w3i_issue_error else R.string.w3i_issue_warning,
@@ -1347,7 +1419,7 @@ private fun IssueCard(issue: ValidationError, isError: Boolean) {
                 fontWeight = FontWeight.SemiBold,
             )
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(KnowlySpacing.Xs))
         SelectionContainer {
             Text(
                 text = formatIssueLine(issue.code, issue.path, issue.message),

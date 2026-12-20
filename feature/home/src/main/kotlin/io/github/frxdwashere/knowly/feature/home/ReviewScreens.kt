@@ -1,40 +1,59 @@
 package io.github.frxdwashere.knowly.feature.home
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyKpi
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
+import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.data.library.LibraryState
 import io.github.frxdwashere.knowly.feature.home.library.decksWithWork
 import io.github.frxdwashere.knowly.feature.home.library.reviewSummary
 
 /**
  * Review: the Daily Review summary (due cards uncapped, new cards capped
- * per day — explained in plain words), the mixed-review start, and a
- * per-deck review list for decks that actually have work waiting.
+ * per day — explained in plain words), KPI figures, the mixed-review
+ * start, and a per-deck review list for decks that actually have work
+ * waiting. Caught-up is a dashed empty state, not a content card.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReviewScreen(
     state: LibraryState,
     onStartReview: () -> Unit,
     onStartDeck: (String) -> Unit,
+    onOpenFeature: (String) -> Unit = {},
 ) {
     val summary = reviewSummary(state)
     val workDecks = decksWithWork(state.decks)
-    ScreenScaffold(title = stringResource(R.string.review_title)) {
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    val palette = LocalKnowlyPalette.current
+    ScreenScaffold(
+        title = stringResource(R.string.review_title),
+        eyebrow = stringResource(R.string.w5_review_eyebrow),
+        description = stringResource(R.string.review_body),
+    ) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
             if (state.isDemo) {
                 item { DemoBanner() }
+            }
+            item {
+                FeatureEntriesCard(
+                    routes = listOf(FeatureRoute.STUDY, FeatureRoute.READER),
+                    onOpenFeature = onOpenFeature,
+                )
             }
             if (!summary.hasWork) {
                 item {
@@ -47,6 +66,7 @@ fun ReviewScreen(
                                 else -> R.string.w3l_review_caught_up_body
                             },
                         ),
+                        icon = KnowlyIcons.Trophy,
                     )
                 }
             } else {
@@ -54,16 +74,39 @@ fun ReviewScreen(
                     KnowlyCard {
                         KnowlySectionHeader(
                             stringResource(R.string.w3l_review_summary_title),
+                            eyebrow = stringResource(R.string.w5_review_eyebrow),
                         )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = stringResource(
+                        Spacer(Modifier.height(KnowlySpacing.Md))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xl),
+                            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            KnowlyKpi(
+                                value = summary.due.toString(),
+                                label = stringResource(R.string.w5_due_label),
+                                valueColor = palette.primary,
+                                icon = KnowlyIcons.RotateCcw,
+                            )
+                            KnowlyKpi(
+                                value = summary.newIncluded.toString(),
+                                label = stringResource(R.string.w5_new_label),
+                                icon = KnowlyIcons.Sparkles,
+                            )
+                            KnowlyKpi(
+                                value = summary.total.toString(),
+                                label = stringResource(R.string.w5_total_label),
+                                icon = KnowlyIcons.ListChecks,
+                            )
+                        }
+                        Spacer(Modifier.height(KnowlySpacing.Md))
+                        BodyText(
+                            stringResource(
                                 R.string.w3l_review_due_uncapped,
                                 summary.due,
                             ),
-                            style = MaterialTheme.typography.bodyLarge,
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(KnowlySpacing.Xs))
                         BodyText(
                             if (summary.newCapped) {
                                 stringResource(
@@ -80,20 +123,24 @@ fun ReviewScreen(
                                 )
                             },
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(KnowlySpacing.Xs))
                         BodyText(
                             stringResource(R.string.w3l_review_total, summary.total),
                         )
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(KnowlySpacing.Md))
                         KnowlyPrimaryButton(
                             text = stringResource(R.string.home_start_review),
                             onClick = onStartReview,
+                            leadingIcon = KnowlyIcons.Play,
                         )
                     }
                 }
                 if (workDecks.isNotEmpty()) {
                     item {
-                        KnowlySectionHeader(stringResource(R.string.review_by_deck))
+                        KnowlySectionHeader(
+                            stringResource(R.string.review_by_deck),
+                            modifier = Modifier.padding(top = KnowlySpacing.Md),
+                        )
                     }
                     items(workDecks, key = { it.id.value }) { deck ->
                         DeckSummaryRow(
@@ -104,6 +151,7 @@ fun ReviewScreen(
                     }
                 }
             }
+            item { Spacer(Modifier.height(KnowlySpacing.Xl)) }
         }
     }
 }

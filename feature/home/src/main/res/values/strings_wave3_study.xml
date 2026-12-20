@@ -42,7 +42,7 @@
     <string name="w3s_matching_lefts">Left items</string>
     <string name="w3s_matching_rights">Right items</string>
     <string name="w3s_matching_pairs">Your pairs</string>
-    <string name="w3s_matching_pair">%1$s → %2$s</string>
+    <string name="w3s_matching_pair">%1$s — %2$s</string>
     <string name="w3s_matching_selected">Selected: %1$s. Now choose its match.</string>
     <string name="w3s_matching_none">No pairs yet.</string>
     <string name="w3s_matching_clear_pair">Clear pair %1$s</string>

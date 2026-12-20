@@ -169,10 +169,51 @@ def main():
                  nodes)
     print("study smoke: feedback card and Next/Finish present")
 
+    # Wave 2 destinations: back to Home, then every new route must
+    # compose in the real app (reader/create/study from Home entries;
+    # notebooks/print/account/social from More). Study also starts an
+    # Exam sitting so its Check/feedback path composes.
+    def back(times=1):
+        for _ in range(times):
+            adb("shell", "input", "keyevent", "4")
+            time.sleep(2)
+
+    def visit(entry, needle, backs=1):
+        if not tap_label(entry):
+            fail(f"entry '{entry}' not found/tappable", dump_nodes())
+        if wait_for(needle) is None:
+            fail(f"destination '{entry}' never showed '{needle}'",
+                 dump_nodes())
+        print(f"study smoke: destination '{entry}' composed")
+        back(backs)
+
+    back(1)  # study session -> Home
+    visit("Courses & modules", "Read")
+    visit("Create & Forge", "Create")
+    if not tap_label("Study systems"):
+        fail("entry 'Study systems' not found/tappable", dump_nodes())
+    if wait_for("Exam sitting") is None:
+        fail("study-systems hub never composed", dump_nodes())
+    if not tap_label("Exam sitting"):
+        fail("'Exam sitting' not tappable", dump_nodes())
+    if not tap_label("Start"):
+        fail("exam 'Start' not tappable", dump_nodes())
+    if wait_for("Check") is None and wait_for("Skip") is None:
+        fail("exam sitting never showed Check/Skip", dump_nodes())
+    print("study smoke: exam sitting composed with Check/Skip")
+    back(3)  # sitting -> surface -> hub -> Home
+    if not tap_label("More"):
+        fail("'More' tab not tappable", dump_nodes())
+    visit("Notebooks", "Notebooks")
+    visit("Print studio", "Print studio")
+    visit("Account & sync", "Account")
+    visit("Social", "Friends & study together")
+
     pid = adb("shell", "pidof", PACKAGE).stdout.strip()
     if not pid:
         fail("app process died during study smoke")
-    print("study smoke OK: demo review -> feedback, process alive")
+    print("study smoke OK: demo review -> feedback, Wave 2 destinations "
+          "composed, process alive")
 
 
 if __name__ == "__main__":

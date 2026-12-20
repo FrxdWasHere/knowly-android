@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bound Edition reskin strings (Wave 2 UI slice). -->
+<resources>
+    <string name="w5_close">Close</string>
+    <string name="w5_home_eyebrow">Your study desk</string>
+    <string name="w5_review_eyebrow">Daily review</string>
+    <string name="w5_library_eyebrow">Your decks</string>
+    <string name="w5_library_description">Search, open, and keep every deck in one bound library.</string>
+    <string name="w5_more_eyebrow">Settings</string>
+    <string name="w5_more_description">Language, appearance, and this device, kept simple.</string>
+    <string name="w5_due_label">Due</string>
+    <string name="w5_new_label">New</string>
+    <string name="w5_total_label">Total</string>
+    <string name="w5_xp_label">XP</string>
+    <string name="w5_level_label">Level</string>
+    <string name="w5_streak_label">Day streak</string>
+    <string name="w5_cards_label">Cards</string>
+    <string name="w5_bookmarked_label">Bookmarked</string>
+    <string name="w5_suspended_label">Suspended</string>
+    <string name="w5_mastered_label">Mastered</string>
+    <string name="w5_deck_meta_favorite">%1$s · %2$d cards · %3$d due · %4$d new · Favorite</string>
+    <string name="w5_favorite_deck">Favorite deck</string>
+    <string name="w5_your_note">Your note</string>
+    <string name="w5_about_open">About Knowly</string>
+    <string name="w5_study_eyebrow">Study session</string>
+    <string name="w5_review_session_eyebrow">Daily review</string>
+    <string name="w5_correct_state">Correct</string>
+    <string name="w5_incorrect_state">Incorrect</string>
+    <string name="w5_import_eyebrow">Your library, portable</string>
+    <string name="w5_accuracy_label">Accuracy</string>
+    <string name="w5_best_combo_label">Best combo</string>
+</resources>

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bound Edition reskin strings (Wave 2 UI slice), Filipino. -->
+<resources>
+    <string name="w5_close">Isara</string>
+    <string name="w5_home_eyebrow">Ang iyong mesa sa pag-aaral</string>
+    <string name="w5_review_eyebrow">Arawang review</string>
+    <string name="w5_library_eyebrow">Ang iyong mga deck</string>
+    <string name="w5_library_description">Maghanap, magbukas, at itago ang bawat deck sa iisang library.</string>
+    <string name="w5_more_eyebrow">Mga setting</string>
+    <string name="w5_more_description">Wika, hitsura, at ang device na ito, pinakasimple.</string>
+    <string name="w5_due_label">Due na</string>
+    <string name="w5_new_label">Bago</string>
+    <string name="w5_total_label">Kabuuan</string>
+    <string name="w5_xp_label">XP</string>
+    <string name="w5_level_label">Antas</string>
+    <string name="w5_streak_label">Araw na sunod-sunod</string>
+    <string name="w5_cards_label">Mga card</string>
+    <string name="w5_bookmarked_label">Naka-bookmark</string>
+    <string name="w5_suspended_label">Naka-suspend</string>
+    <string name="w5_mastered_label">Kabisado na</string>
+    <string name="w5_deck_meta_favorite">%1$s · %2$d card · %3$d due · %4$d bago · Paborito</string>
+    <string name="w5_favorite_deck">Paboritong deck</string>
+    <string name="w5_your_note">Ang iyong tala</string>
+    <string name="w5_about_open">Tungkol sa Knowly</string>
+    <string name="w5_study_eyebrow">Sesyon ng pag-aaral</string>
+    <string name="w5_review_session_eyebrow">Arawang review</string>
+    <string name="w5_correct_state">Tama</string>
+    <string name="w5_incorrect_state">Mali</string>
+    <string name="w5_import_eyebrow">Ang iyong library, madadala kahit saan</string>
+    <string name="w5_accuracy_label">Katumpakan</string>
+    <string name="w5_best_combo_label">Pinakamahusay na combo</string>
+</resources>

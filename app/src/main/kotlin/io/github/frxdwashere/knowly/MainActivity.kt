@@ -4,31 +4,34 @@ import android.content.res.Configuration
 import android.provider.Settings
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,20 +60,39 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import androidx.savedstate.compose.LocalSavedStateRegistryOwner
 import dagger.hilt.android.AndroidEntryPoint
-import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyBanner
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyLoadingSpinner
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyLogo
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyNavBar
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyNavItem
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyNavRail
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySkeletonCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyStatus
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyToastData
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyToastHost
+import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.domain.SessionMode
 import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.SrsCard
+import io.github.frxdwashere.knowly.core.navigation.AccountKey
+import io.github.frxdwashere.knowly.core.navigation.CreateKey
 import io.github.frxdwashere.knowly.core.navigation.DeckDetailKey
 import io.github.frxdwashere.knowly.core.navigation.HomeKey
 import io.github.frxdwashere.knowly.core.navigation.ImportExportKey
 import io.github.frxdwashere.knowly.core.navigation.LibraryKey
 import io.github.frxdwashere.knowly.core.navigation.MIXED_DECK_ID
 import io.github.frxdwashere.knowly.core.navigation.MoreKey
+import io.github.frxdwashere.knowly.core.navigation.NotebookEditorKey
+import io.github.frxdwashere.knowly.core.navigation.NotebooksKey
+import io.github.frxdwashere.knowly.core.navigation.PrintKey
+import io.github.frxdwashere.knowly.core.navigation.SocialKey
+import io.github.frxdwashere.knowly.core.navigation.StudySystemsKey
 import io.github.frxdwashere.knowly.core.navigation.ReviewKey
 import io.github.frxdwashere.knowly.core.navigation.StudyKey
 import io.github.frxdwashere.knowly.data.library.AppProfile
@@ -80,6 +102,14 @@ import io.github.frxdwashere.knowly.data.library.ExportPayload
 import io.github.frxdwashere.knowly.data.library.KnowlyRepository
 import io.github.frxdwashere.knowly.data.library.LibraryState
 import io.github.frxdwashere.knowly.data.library.SearchResult
+import io.github.frxdwashere.knowly.data.library.db.KnowlyDatabase
+import io.github.frxdwashere.knowly.feature.create.FileDraftStore
+import io.github.frxdwashere.knowly.feature.create.FileProductivityStore
+import io.github.frxdwashere.knowly.feature.create.ui.CreateRoute
+import io.github.frxdwashere.knowly.feature.home.FeatureRoute
+import io.github.frxdwashere.knowly.feature.reader.ReaderLibraryKey
+import io.github.frxdwashere.knowly.feature.reader.ReaderRoot
+import java.io.File
 import io.github.frxdwashere.knowly.feature.home.DeckDetailScreen
 import io.github.frxdwashere.knowly.feature.home.HomeScreen
 import io.github.frxdwashere.knowly.feature.home.LibraryScreen
@@ -98,7 +128,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 0.1 shell (Wave 3, Wave 4 H9/H10/H13): four bottom-navigation surfaces
+ * 0.1 shell (Wave 3, Wave 4 H9/H10/H13; Bound Edition reskin): four
+ * floating-navigation surfaces (solid coral active pill, due badge,
+ * rail on expanded windows, floating sheet toast instead of the stock
+ * Snackbar)
  * over the Room repository. Local and demo profiles are isolated
  * generations; device settings (theme/language/Potato/active profile)
  * persist in DataStore. No network anywhere in this graph.
@@ -115,11 +148,12 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     @Inject lateinit var repository: KnowlyRepository
     @Inject lateinit var settingsStore: DeviceSettingsStore
+    @Inject lateinit var database: KnowlyDatabase
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { KnowlyShell(repository, settingsStore) }
+        setContent { KnowlyShell(repository, settingsStore, database) }
     }
 }
 
@@ -137,10 +171,74 @@ private enum class ShellMessage {
     SETTINGS_SAVE_FAILED, PROFILE_SWITCH_FAILED, ACTION_FAILED,
 }
 
+/** Branded loading surface: logo, skeleton sheet, ring spinner, label. */
+@Composable
+private fun ShellLoading(label: String) {
+    val palette = LocalKnowlyPalette.current
+    Box(
+        modifier = Modifier.fillMaxSize().background(palette.background)
+            .padding(KnowlySpacing.Xl),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.semantics(mergeDescendants = true) {
+                contentDescription = label
+                liveRegion = LiveRegionMode.Polite
+            },
+        ) {
+            KnowlyLogo(size = 56.dp)
+            Spacer(Modifier.height(KnowlySpacing.Md))
+            KnowlySkeletonCard()
+            Spacer(Modifier.height(KnowlySpacing.Md))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                KnowlyLoadingSpinner()
+                Spacer(Modifier.width(KnowlySpacing.Sm))
+                Text(text = label, style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+    }
+}
+
+/** Full-screen load failure: destructive banner plus a real retry. */
+@Composable
+private fun ShellError(
+    title: String,
+    body: String,
+    retryText: String,
+    onRetry: () -> Unit,
+    backText: String? = null,
+    onBack: (() -> Unit)? = null,
+) {
+    val palette = LocalKnowlyPalette.current
+    Box(
+        modifier = Modifier.fillMaxSize().background(palette.background)
+            .padding(KnowlySpacing.Xl),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column {
+            KnowlyBanner(
+                title = title,
+                body = body,
+                status = KnowlyStatus.Destructive,
+                icon = KnowlyIcons.CircleX,
+                modifier = Modifier.semantics { heading() },
+            )
+            Spacer(Modifier.height(KnowlySpacing.Md))
+            KnowlyPrimaryButton(text = retryText, onClick = onRetry)
+            if (backText != null && onBack != null) {
+                Spacer(Modifier.height(KnowlySpacing.Sm))
+                KnowlyPrimaryButton(text = backText, onClick = onBack)
+            }
+        }
+    }
+}
+
 @Composable
 private fun KnowlyShell(
     repository: KnowlyRepository,
     settingsStore: DeviceSettingsStore,
+    database: KnowlyDatabase,
 ) {
     var settings by remember { mutableStateOf<DeviceSettings?>(null) }
     var settingsFailed by remember { mutableStateOf(false) }
@@ -163,48 +261,15 @@ private fun KnowlyShell(
         // No wrong profile/theme/language first frame: branded loading
         // (system theme only) until the real settings arrive.
         KnowlyTheme(darkTheme = isSystemInDarkTheme()) {
-            Surface(
-                modifier = Modifier.fillMaxSize(),
-                color = MaterialTheme.colorScheme.background,
-            ) {
-                Box(
-                    modifier = Modifier.fillMaxSize().padding(24.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (settingsFailed) {
-                        KnowlyCard {
-                            Text(
-                                text = stringResource(R.string.shell_load_error_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.semantics { heading() },
-                            )
-                            Text(
-                                text = stringResource(R.string.shell_load_error_body),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            KnowlyPrimaryButton(
-                                text = stringResource(R.string.shell_retry),
-                                onClick = { settingsRetry++ },
-                            )
-                        }
-                    } else {
-                        val loadingLabel = stringResource(R.string.shell_loading_settings)
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.semantics(mergeDescendants = true) {
-                                contentDescription = loadingLabel
-                                liveRegion = LiveRegionMode.Polite
-                            },
-                        ) {
-                            CircularProgressIndicator()
-                            Text(
-                                text = loadingLabel,
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                        }
-                    }
-                }
+            if (settingsFailed) {
+                ShellError(
+                    title = stringResource(R.string.shell_load_error_title),
+                    body = stringResource(R.string.shell_load_error_body),
+                    retryText = stringResource(R.string.shell_retry),
+                    onRetry = { settingsRetry++ },
+                )
+            } else {
+                ShellLoading(stringResource(R.string.shell_loading_settings))
             }
         }
         return
@@ -228,6 +293,20 @@ private fun KnowlyShell(
         "light" -> false
         "dark" -> true
         else -> isSystemInDarkTheme()
+    }
+    // Retint system bars when the in-app theme override flips, so a
+    // light app on a dark system (or vice versa) keeps readable bars.
+    SideEffect {
+        (context as? ComponentActivity)?.enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+            ) { darkTheme },
+            navigationBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+            ) { darkTheme },
+        )
     }
 
     // The activity-bound owners are looked up through LocalContext, so
@@ -286,6 +365,8 @@ private fun KnowlyShell(
             KnowlyShellContent(
                 repository = repository,
                 settingsStore = settingsStore,
+                database = database,
+                resolvedLanguage = resolvedLanguage,
                 settings = loadedSettings,
             )
         }
@@ -296,6 +377,8 @@ private fun KnowlyShell(
 private fun KnowlyShellContent(
     repository: KnowlyRepository,
     settingsStore: DeviceSettingsStore,
+    database: KnowlyDatabase,
+    resolvedLanguage: String,
     settings: DeviceSettings,
 ) {
     val context = LocalContext.current
@@ -303,7 +386,6 @@ private fun KnowlyShellContent(
     val profile = settings.activeProfile
     val isDemo = profile == AppProfile.DEMO
 
-    val snackbar = remember { SnackbarHostState() }
     var pendingMessage by remember { mutableStateOf<ShellMessage?>(null) }
     val messageText = pendingMessage?.let { message ->
         stringResource(
@@ -317,10 +399,23 @@ private fun KnowlyShellContent(
             },
         )
     }
-    LaunchedEffect(pendingMessage, messageText) {
-        val text = messageText ?: return@LaunchedEffect
-        snackbar.showSnackbar(text)
-        pendingMessage = null
+    // Floating sheet toast (web Sonner), auto-dismissed; the caller
+    // owns timing, the design system owns the surface.
+    val toast = messageText?.let { text ->
+        KnowlyToastData(
+            title = text,
+            status = when (pendingMessage) {
+                ShellMessage.EXPORT_SAVED -> KnowlyStatus.Success
+                ShellMessage.EXPORT_UNAVAILABLE -> KnowlyStatus.Info
+                else -> KnowlyStatus.Destructive
+            },
+        )
+    }
+    LaunchedEffect(pendingMessage) {
+        if (pendingMessage != null) {
+            delay(4_500)
+            pendingMessage = null
+        }
     }
 
     // Profile bootstrap + library load, gated so no screen renders from
@@ -405,6 +500,19 @@ private fun KnowlyShellContent(
     fun goBack() {
         if (backStack.size > 1) backStack.removeLastOrNull()
     }
+    fun openFeature(route: String) {
+        push(
+            when (route) {
+                FeatureRoute.CREATE -> CreateKey
+                FeatureRoute.STUDY -> StudySystemsKey()
+                FeatureRoute.NOTEBOOKS -> NotebooksKey
+                FeatureRoute.PRINT -> PrintKey()
+                FeatureRoute.ACCOUNT -> AccountKey
+                FeatureRoute.SOCIAL -> SocialKey
+                else -> ReaderLibraryKey
+            },
+        )
+    }
 
     var switchingTo by remember { mutableStateOf<AppProfile?>(null) }
     LaunchedEffect(profile, switchingTo) {
@@ -456,115 +564,70 @@ private fun KnowlyShellContent(
     }
 
     val loadedLibrary = library
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            Column {
-                if (isDemo) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = "◆ " + stringResource(R.string.shell_demo_strip),
-                            style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier
-                                .padding(horizontal = 16.dp, vertical = 6.dp)
-                                .semantics { liveRegion = LiveRegionMode.Polite },
+    val palette = LocalKnowlyPalette.current
+    val navVisible = bottomBarVisible(current) && loadedLibrary != null
+    val dueCount = loadedLibrary?.dueCount?.coerceAtLeast(0) ?: 0
+    val tabKeys = listOf(HomeKey, ReviewKey, LibraryKey, MoreKey)
+    val navItems = listOf(
+        KnowlyNavItem(
+            label = stringResource(R.string.tab_home),
+            icon = KnowlyIcons.Home,
+        ),
+        KnowlyNavItem(
+            label = stringResource(R.string.tab_review),
+            icon = KnowlyIcons.RotateCcw,
+            badgeCount = dueCount,
+            badgeContentDescription = if (dueCount > 0) {
+                stringResource(R.string.w5_due_badge, dueCount)
+            } else {
+                null
+            },
+        ),
+        KnowlyNavItem(
+            label = stringResource(R.string.tab_library),
+            icon = KnowlyIcons.Library,
+        ),
+        KnowlyNavItem(
+            label = stringResource(R.string.tab_more),
+            icon = KnowlyIcons.Ellipsis,
+        ),
+    )
+    val selectedIndex = tabKeys.indexOf(selectedTab).coerceAtLeast(0)
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues()
+        .calculateBottomPadding()
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxSize().background(palette.background),
+    ) {
+        // Expanded windows get the rail variant of the same anatomy;
+        // compact/medium get the floating sheet bar (web mobile shell).
+        val expanded = maxWidth >= 840.dp
+        Row(modifier = Modifier.fillMaxSize()) {
+            if (expanded && navVisible) {
+                KnowlyNavRail(
+                    items = navItems,
+                    selectedIndex = selectedIndex,
+                    onSelect = { goToTab(tabKeys[it]) },
+                    header = {
+                        KnowlyLogo(
+                            contentDescription = stringResource(R.string.w5_brand),
                         )
-                    }
-                }
-                if (bottomBarVisible(current) && loadedLibrary != null) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.background,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ) {
-                        val tabs = listOf(
-                            Triple(HomeKey, R.string.tab_home, "⌂"),
-                            Triple(ReviewKey, R.string.tab_review, "↻"),
-                            Triple(LibraryKey, R.string.tab_library, "▦"),
-                            Triple(MoreKey, R.string.tab_more, "•••"),
-                        )
-                        tabs.forEach { (key, labelRes, glyph) ->
-                            val selected = selectedTab == key
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { goToTab(key) },
-                                icon = {
-                                    Text(
-                                        text = glyph,
-                                        modifier = Modifier.clearAndSetSemantics { },
-                                    )
-                                },
-                                label = { Text(stringResource(labelRes)) },
-                                alwaysShowLabel = true,
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor =
-                                        MaterialTheme.colorScheme.onPrimaryContainer,
-                                    selectedTextColor =
-                                        MaterialTheme.colorScheme.primary,
-                                    indicatorColor =
-                                        MaterialTheme.colorScheme.primaryContainer,
-                                    unselectedIconColor =
-                                        MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor =
-                                        MaterialTheme.colorScheme.onSurfaceVariant,
-                                ),
-                            )
-                        }
-                    }
-                }
+                    },
+                )
             }
-        },
-    ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            Column(modifier = Modifier.weight(1f).fillMaxSize()) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when {
                 loadFailed && loadedLibrary == null -> {
-                    Box(
-                        modifier = Modifier.fillMaxSize().padding(24.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        KnowlyCard {
-                            Text(
-                                text = stringResource(R.string.shell_load_error_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.semantics { heading() },
-                            )
-                            Text(
-                                text = stringResource(R.string.shell_load_error_body),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            KnowlyPrimaryButton(
-                                text = stringResource(R.string.shell_retry),
-                                onClick = { loadRetry++ },
-                            )
-                        }
-                    }
+                    ShellError(
+                        title = stringResource(R.string.shell_load_error_title),
+                        body = stringResource(R.string.shell_load_error_body),
+                        retryText = stringResource(R.string.shell_retry),
+                        onRetry = { loadRetry++ },
+                    )
                 }
 
                 loadedLibrary == null || ensuredProfile != profile -> {
-                    val loadingLabel = stringResource(R.string.shell_loading)
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.semantics(mergeDescendants = true) {
-                                contentDescription = loadingLabel
-                                liveRegion = LiveRegionMode.Polite
-                            },
-                        ) {
-                            CircularProgressIndicator()
-                            Text(
-                                text = loadingLabel,
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                        }
-                    }
+                    ShellLoading(stringResource(R.string.shell_loading))
                 }
 
                 else -> {
@@ -582,6 +645,7 @@ private fun KnowlyShellContent(
                                     onImportExport = { push(ImportExportKey) },
                                     onExitDemo = { switchProfile(AppProfile.LOCAL) },
                                     onReenterDemo = { switchProfile(AppProfile.DEMO) },
+                                    onOpenFeature = ::openFeature,
                                 )
                             }
                             entry<ReviewKey> {
@@ -591,6 +655,7 @@ private fun KnowlyShellContent(
                                         push(StudyKey(MIXED_DECK_ID, "review"))
                                     },
                                     onStartDeck = { push(StudyKey(it, "review")) },
+                                    onOpenFeature = ::openFeature,
                                 )
                             }
                             entry<LibraryKey> {
@@ -636,6 +701,7 @@ private fun KnowlyShellContent(
                                     onImportExport = { push(ImportExportKey) },
                                     searchFailed = searchFailed,
                                     onRetrySearch = { searchRetry++ },
+                                    onOpenFeature = ::openFeature,
                                 )
                             }
                             entry<MoreKey> {
@@ -664,6 +730,7 @@ private fun KnowlyShellContent(
                                     onExitDemo = { switchProfile(AppProfile.LOCAL) },
                                     onReenterDemo = { switchProfile(AppProfile.DEMO) },
                                     onImportExport = { push(ImportExportKey) },
+                                    onOpenFeature = ::openFeature,
                                 )
                             }
                             entry<ImportExportKey> {
@@ -769,6 +836,35 @@ private fun KnowlyShellContent(
                                         deckLoaded = false
                                         deckRetry++
                                     },
+                                    onToggleFavorite = { favorite ->
+                                        scope.launch {
+                                            val ok = runCatching {
+                                                repository.setDeckFavorite(
+                                                    profile, key.deckId, favorite,
+                                                )
+                                            }.getOrDefault(false)
+                                            if (!ok) {
+                                                pendingMessage =
+                                                    ShellMessage.ACTION_FAILED
+                                            }
+                                        }
+                                    },
+                                    onSaveNote = { qid, note ->
+                                        scope.launch {
+                                            val ok = runCatching {
+                                                repository.setQuestionNote(
+                                                    profile, key.deckId, qid, note,
+                                                )
+                                            }.getOrDefault(false)
+                                            if (!ok) {
+                                                pendingMessage =
+                                                    ShellMessage.ACTION_FAILED
+                                            }
+                                        }
+                                    },
+                                    onPrintDeck = { deckId ->
+                                        push(PrintKey("deck", deckId))
+                                    },
                                 )
                             }
                             entry<StudyKey> { key ->
@@ -856,74 +952,28 @@ private fun KnowlyShellContent(
                                 val loaded = load
                                 when {
                                     loadError -> {
-                                        Box(
-                                            modifier = Modifier.fillMaxSize()
-                                                .padding(24.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            KnowlyCard {
-                                                Text(
-                                                    text = stringResource(
-                                                        R.string
-                                                            .shell_study_load_error_title,
-                                                    ),
-                                                    style = MaterialTheme.typography
-                                                        .titleMedium,
-                                                    modifier = Modifier.semantics {
-                                                        heading()
-                                                    },
-                                                )
-                                                Text(
-                                                    text = stringResource(
-                                                        R.string
-                                                            .shell_study_load_error_body,
-                                                    ),
-                                                    style = MaterialTheme.typography
-                                                        .bodyMedium,
-                                                    color = MaterialTheme.colorScheme
-                                                        .onSurfaceVariant,
-                                                )
-                                                KnowlyPrimaryButton(
-                                                    text = stringResource(
-                                                        R.string.shell_retry,
-                                                    ),
-                                                    onClick = { studyRetry++ },
-                                                )
-                                                KnowlyPrimaryButton(
-                                                    text = stringResource(
-                                                        R.string.shell_back,
-                                                    ),
-                                                    onClick = { goBack() },
-                                                )
-                                            }
-                                        }
+                                        ShellError(
+                                            title = stringResource(
+                                                R.string.shell_study_load_error_title,
+                                            ),
+                                            body = stringResource(
+                                                R.string.shell_study_load_error_body,
+                                            ),
+                                            retryText = stringResource(
+                                                R.string.shell_retry,
+                                            ),
+                                            onRetry = { studyRetry++ },
+                                            backText = stringResource(
+                                                R.string.shell_back,
+                                            ),
+                                            onBack = { goBack() },
+                                        )
                                     }
 
                                     loaded == null -> {
-                                        val loadingLabel =
-                                            stringResource(R.string.shell_loading)
-                                        Box(
-                                            modifier = Modifier.fillMaxSize(),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Column(
-                                                horizontalAlignment =
-                                                    Alignment.CenterHorizontally,
-                                                modifier = Modifier.semantics(
-                                                    mergeDescendants = true,
-                                                ) {
-                                                    contentDescription = loadingLabel
-                                                    liveRegion = LiveRegionMode.Polite
-                                                },
-                                            ) {
-                                                CircularProgressIndicator()
-                                                Text(
-                                                    text = loadingLabel,
-                                                    style = MaterialTheme.typography
-                                                        .bodyLarge,
-                                                )
-                                            }
-                                        }
+                                        ShellLoading(
+                                            stringResource(R.string.shell_loading),
+                                        )
                                     }
 
                                     else -> {
@@ -959,38 +1009,128 @@ private fun KnowlyShellContent(
                                     }
                                 }
                             }
+                            entry<ReaderLibraryKey> {
+                                ReaderRoot(
+                                    repository = repository,
+                                    profile = profile,
+                                    onExit = { goBack() },
+                                    onOpenDeck = { push(DeckDetailKey(it)) },
+                                )
+                            }
+                            entry<CreateKey> {
+                                val filesDir = LocalContext.current.filesDir
+                                val profileDir = remember(filesDir, profile) {
+                                    File(filesDir, "create-" + profile.name.lowercase())
+                                        .apply { mkdirs() }
+                                }
+                                CreateRoute(
+                                    repository = repository,
+                                    profile = profile,
+                                    isDemo = isDemo,
+                                    draftStore = remember(profileDir) {
+                                        FileDraftStore(File(profileDir, "drafts"))
+                                    },
+                                    productivityStore = remember(profileDir) {
+                                        FileProductivityStore(
+                                            File(profileDir, "productivity.json"),
+                                        )
+                                    },
+                                    onBack = { goBack() },
+                                )
+                            }
+                            entry<StudySystemsKey> { key ->
+                                StudySystemsRoute(
+                                    repository = repository,
+                                    database = database,
+                                    profile = profile,
+                                    languageTag = resolvedLanguage,
+                                    initialSurface = key.surface,
+                                    onBack = { goBack() },
+                                )
+                            }
+                            entry<NotebooksKey> {
+                                NotebooksRoute(
+                                    profile = profile,
+                                    onOpenNotebook = { push(NotebookEditorKey(it)) },
+                                    onBack = { goBack() },
+                                )
+                            }
+                            entry<NotebookEditorKey> { key ->
+                                NotebookEditorRoute(
+                                    profile = profile,
+                                    notebookId = key.notebookId,
+                                    onBack = { goBack() },
+                                )
+                            }
+                            entry<PrintKey> { key ->
+                                PrintRoute(
+                                    repository = repository,
+                                    profile = profile,
+                                    kind = key.kind,
+                                    id = key.id,
+                                    onBack = { goBack() },
+                                    onOpenPrint = { kind, id ->
+                                        push(PrintKey(kind, id))
+                                    },
+                                )
+                            }
+                            entry<AccountKey> {
+                                AccountRoute(profile = profile, onBack = { goBack() })
+                            }
+                            entry<SocialKey> {
+                                SocialRoute(profile = profile, onBack = { goBack() })
+                            }
                         },
                     )
                 }
             }
 
             if (switchingTo != null) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background,
-                ) {
-                    val switchingLabel =
-                        stringResource(R.string.shell_profile_switching)
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.semantics(mergeDescendants = true) {
-                                contentDescription = switchingLabel
-                                liveRegion = LiveRegionMode.Polite
-                            },
-                        ) {
-                            CircularProgressIndicator()
-                            Text(
-                                text = switchingLabel,
-                                style = MaterialTheme.typography.bodyLarge,
+                ShellLoading(stringResource(R.string.shell_profile_switching))
+            }
+                }
+                // Demo banner in the shell only on Home: every other
+                // demo surface carries its own in-content banner (H9),
+                // so the shell strip never duplicates it.
+                if (isDemo && current == HomeKey) {
+                    KnowlyBanner(
+                        title = stringResource(R.string.shell_demo_strip),
+                        status = KnowlyStatus.Info,
+                        icon = KnowlyIcons.FlaskConical,
+                        modifier = Modifier
+                            .padding(
+                                horizontal = KnowlySpacing.Sm,
+                                vertical = KnowlySpacing.Xs,
                             )
-                        }
-                    }
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+                if (!expanded && navVisible) {
+                    KnowlyNavBar(
+                        items = navItems,
+                        selectedIndex = selectedIndex,
+                        onSelect = { goToTab(tabKeys[it]) },
+                        modifier = Modifier.padding(
+                            start = KnowlySpacing.Sm,
+                            end = KnowlySpacing.Sm,
+                            top = KnowlySpacing.Xs,
+                            bottom = bottomInset + KnowlySpacing.Sm,
+                        ),
+                    )
+                } else {
+                    Spacer(Modifier.height(bottomInset))
                 }
             }
         }
+        KnowlyToastHost(
+            toast = toast,
+            bottomPadding = if (navVisible && !expanded) {
+                bottomInset + 112.dp
+            } else {
+                bottomInset + KnowlySpacing.Xl
+            },
+            closeContentDescription = stringResource(R.string.w5_close),
+            onDismiss = { pendingMessage = null },
+        )
     }
 }

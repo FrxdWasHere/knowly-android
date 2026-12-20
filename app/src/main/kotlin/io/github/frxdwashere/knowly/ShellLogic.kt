@@ -1,11 +1,18 @@
 package io.github.frxdwashere.knowly
 
 import androidx.navigation3.runtime.NavKey
+import io.github.frxdwashere.knowly.core.navigation.AccountKey
+import io.github.frxdwashere.knowly.core.navigation.CreateKey
 import io.github.frxdwashere.knowly.core.navigation.DeckDetailKey
 import io.github.frxdwashere.knowly.core.navigation.HomeKey
 import io.github.frxdwashere.knowly.core.navigation.ImportExportKey
 import io.github.frxdwashere.knowly.core.navigation.LibraryKey
 import io.github.frxdwashere.knowly.core.navigation.MoreKey
+import io.github.frxdwashere.knowly.core.navigation.NotebookEditorKey
+import io.github.frxdwashere.knowly.core.navigation.NotebooksKey
+import io.github.frxdwashere.knowly.core.navigation.PrintKey
+import io.github.frxdwashere.knowly.core.navigation.SocialKey
+import io.github.frxdwashere.knowly.core.navigation.StudySystemsKey
 import io.github.frxdwashere.knowly.core.navigation.ReviewKey
 import io.github.frxdwashere.knowly.core.navigation.StudyKey
 
@@ -25,10 +32,10 @@ internal fun bottomBarVisible(key: NavKey?): Boolean = isTabRoot(key)
 /** Which tab is highlighted for a pushed destination. */
 internal fun selectedTabFor(key: NavKey?): NavKey = when (key) {
     is DeckDetailKey -> LibraryKey
-    is StudyKey -> ReviewKey
+    is StudyKey, is StudySystemsKey -> ReviewKey
     ReviewKey -> ReviewKey
-    LibraryKey -> LibraryKey
-    MoreKey, ImportExportKey -> MoreKey
+    LibraryKey, CreateKey, NotebooksKey, is NotebookEditorKey, is PrintKey -> LibraryKey
+    MoreKey, ImportExportKey, AccountKey, SocialKey -> MoreKey
     else -> HomeKey
 }
 

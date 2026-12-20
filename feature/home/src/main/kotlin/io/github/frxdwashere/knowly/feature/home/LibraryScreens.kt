@@ -1,38 +1,45 @@
 package io.github.frxdwashere.knowly.feature.home
 
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyConfirmDialog
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyDeckRow
-import io.github.frxdwashere.knowly.core.designsystem.KnowlyMinTarget
-import io.github.frxdwashere.knowly.core.designsystem.KnowlyOptionRow
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyEyebrow
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyKpi
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySearchField
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextField
+import androidx.compose.material3.AlertDialog
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
+import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.data.library.LibraryState
@@ -42,9 +49,10 @@ import io.github.frxdwashere.knowly.feature.home.library.groupSearchResults
 import io.github.frxdwashere.knowly.feature.home.library.libraryDecks
 
 /**
- * Library: FTS search (results are computed by the caller/repository and
- * passed in — deck hits and card hits, tapping either opens its deck),
- * then the deck list with subject / card / due / new / favourite.
+ * Library: Bound Edition search field (label above, coral halo focus,
+ * clear affordance), FTS results computed by the caller/repository —
+ * deck hits and card hits, tapping either opens its deck — then the
+ * deck list with deck-colour tiles and favourite stars.
  */
 @Composable
 fun LibraryScreen(
@@ -57,39 +65,43 @@ fun LibraryScreen(
     onImportExport: () -> Unit,
     searchFailed: Boolean = false,
     onRetrySearch: () -> Unit = {},
+    onOpenFeature: (String) -> Unit = {},
 ) {
     val trimmedQuery = query.trim()
     val groups = groupSearchResults(searchResults)
-    ScreenScaffold(title = stringResource(R.string.library_title)) {
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    ScreenScaffold(
+        title = stringResource(R.string.library_title),
+        eyebrow = stringResource(R.string.w5_library_eyebrow),
+        description = stringResource(R.string.w5_library_description),
+    ) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
             if (state.isDemo) {
                 item { DemoBanner() }
             }
             item {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    label = { Text(stringResource(R.string.library_search_label)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = KnowlyMinTarget),
+                FeatureEntriesCard(
+                    routes = listOf(
+                        FeatureRoute.READER, FeatureRoute.CREATE,
+                        FeatureRoute.NOTEBOOKS, FeatureRoute.PRINT,
+                    ),
+                    onOpenFeature = onOpenFeature,
                 )
             }
-            if (query.isNotEmpty()) {
-                item {
-                    TextButton(
-                        onClick = { onQueryChange("") },
-                        modifier = Modifier.heightIn(min = KnowlyMinTarget),
-                    ) {
-                        Text(stringResource(R.string.w3l_clear_search))
-                    }
-                }
+            item {
+                KnowlySearchField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    label = stringResource(R.string.library_search_label),
+                    clearContentDescription = stringResource(R.string.w3l_clear_search),
+                )
             }
             if (!state.isDemo) {
                 item {
                     KnowlySecondaryButton(
                         text = stringResource(R.string.w3l_import_export),
                         onClick = onImportExport,
+                        leadingIcon = KnowlyIcons.FileUp,
+                        fillWidth = false,
                     )
                 }
             }
@@ -109,6 +121,7 @@ fun LibraryScreen(
                     EmptyStateCard(
                         title = stringResource(R.string.library_no_results_title),
                         body = stringResource(R.string.library_no_results_body),
+                        icon = KnowlyIcons.Search,
                     )
                 }
                 trimmedQuery.isNotEmpty() -> {
@@ -118,8 +131,8 @@ fun LibraryScreen(
                                 R.string.w3l_search_results_count,
                                 groups.total,
                             ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = KnowlyTextStyles.Meta,
+                            color = LocalKnowlyPalette.current.mutedForeground,
                             modifier = Modifier.semantics {
                                 liveRegion = LiveRegionMode.Polite
                             },
@@ -141,6 +154,7 @@ fun LibraryScreen(
                                 meta = result.deckTitle,
                                 onClick = { onOpenDeck(result.deckId) },
                                 actionLabel = stringResource(R.string.w4_open_deck),
+                                deckColorIndex = deckColorIndexFor(result.deckId),
                             )
                         }
                     }
@@ -163,6 +177,8 @@ fun LibraryScreen(
                                 ),
                                 onClick = { onOpenDeck(result.deckId) },
                                 actionLabel = stringResource(R.string.w4_open_deck),
+                                deckColorIndex = deckColorIndexFor(result.deckId),
+                                icon = KnowlyIcons.BookOpen,
                             )
                         }
                     }
@@ -183,6 +199,7 @@ fun LibraryScreen(
                             stringResource(R.string.w3l_import_cta)
                         },
                         onAction = if (state.isDemo) null else onImportExport,
+                        icon = KnowlyIcons.Library,
                     )
                 }
                 else -> {
@@ -196,16 +213,19 @@ fun LibraryScreen(
                     }
                 }
             }
+            item { Spacer(Modifier.height(KnowlySpacing.Xl)) }
         }
     }
 }
 
 /**
- * Deck detail: metadata, study/export actions, and every card with its
- * type, concept, and bookmark/suspend toggles. Toggle state is carried
- * by checkbox glyph + label text + `selected` semantics (48dp rows),
- * never colour alone. Suspended cards stay listed so they can return.
+ * Deck detail: page header from the deck itself, KPI counts, favourite
+ * toggle (repository setDeckFavorite), study/export/print actions,
+ * and every card with its type, concept, editable learner note
+ * (repository setQuestionNote), and bookmark/suspend toggle chips.
+ * Suspended cards stay listed so they can return.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DeckDetailScreen(
     deck: Deck?,
@@ -218,9 +238,14 @@ fun DeckDetailScreen(
     isDemo: Boolean = false,
     loadFailed: Boolean = false,
     onRetryLoad: () -> Unit = {},
+    onToggleFavorite: (Boolean) -> Unit = {},
+    onSaveNote: (QuestionId, String?) -> Unit = { _, _ -> },
+    onPrintDeck: (String) -> Unit = {},
 ) {
     var showExportReview by remember { mutableStateOf(false) }
+    var noteTarget by remember { mutableStateOf<Pair<QuestionId, String>?>(null) }
     var visibleQuestions by remember(deck?.id) { mutableIntStateOf(50) }
+    val palette = LocalKnowlyPalette.current
     ScreenScaffold(
         // "Deck not found" only after loading finished (H13); while
         // loading or failed the title says so instead of lying.
@@ -231,16 +256,13 @@ fun DeckDetailScreen(
                 else -> R.string.detail_not_found_title
             },
         ),
+        eyebrow = deck?.subject?.takeIf { it.isNotBlank() },
+        description = deck?.description?.takeIf { it.isNotBlank() },
+        compactTitle = (deck?.title?.length ?: 0) > 28,
+        backLabel = stringResource(R.string.detail_back),
+        onBack = onBack,
     ) {
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            item {
-                TextButton(
-                    onClick = onBack,
-                    modifier = Modifier.heightIn(min = KnowlyMinTarget),
-                ) {
-                    Text("‹ ${stringResource(R.string.detail_back)}")
-                }
-            }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
             if (isDemo) {
                 item { DemoBanner() }
             }
@@ -262,28 +284,67 @@ fun DeckDetailScreen(
                         body = stringResource(R.string.detail_not_found_body),
                         actionText = stringResource(R.string.detail_back),
                         onAction = onBack,
+                        icon = KnowlyIcons.Search,
                     )
                 }
                 else -> {
                     val counts = deckDetailCounts(deck)
                     item {
                         KnowlyCard {
-                            Text(
-                                text = deck.subject,
-                                style = MaterialTheme.typography.titleMedium,
+                            KnowlyChip(
+                                text = stringResource(
+                                    if (deck.favorite) {
+                                        R.string.w2_favorite_on
+                                    } else {
+                                        R.string.w2_favorite_off
+                                    },
+                                ),
+                                icon = KnowlyIcons.Star,
+                                selected = deck.favorite,
+                                enabled = !isDemo,
+                                onClick = {
+                                    if (!isDemo) onToggleFavorite(!deck.favorite)
+                                },
                             )
-                            if (!deck.description.isNullOrBlank()) {
-                                Spacer(Modifier.height(8.dp))
-                                BodyText(deck.description.orEmpty())
-                            }
-                            if (deck.favorite) {
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    text = stringResource(R.string.w3l_detail_favorite),
-                                    style = MaterialTheme.typography.bodyMedium,
+                            Spacer(Modifier.height(KnowlySpacing.Md))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(
+                                    KnowlySpacing.Xl,
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(
+                                    KnowlySpacing.Md,
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                KnowlyKpi(
+                                    value = counts.total.toString(),
+                                    label = stringResource(R.string.w5_cards_label),
+                                    icon = KnowlyIcons.Layers,
+                                )
+                                KnowlyKpi(
+                                    value = counts.bookmarked.toString(),
+                                    label = stringResource(
+                                        R.string.w5_bookmarked_label,
+                                    ),
+                                    icon = KnowlyIcons.Bookmark,
+                                )
+                                KnowlyKpi(
+                                    value = counts.suspended.toString(),
+                                    label = stringResource(
+                                        R.string.w5_suspended_label,
+                                    ),
+                                    icon = KnowlyIcons.EyeOff,
+                                )
+                                KnowlyKpi(
+                                    value = counts.mastered.toString(),
+                                    label = stringResource(
+                                        R.string.w5_mastered_label,
+                                    ),
+                                    valueColor = palette.success,
+                                    icon = KnowlyIcons.Trophy,
                                 )
                             }
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(KnowlySpacing.Sm))
                             BodyText(
                                 stringResource(
                                     R.string.w3l_detail_counts,
@@ -293,13 +354,14 @@ fun DeckDetailScreen(
                                     counts.mastered,
                                 ),
                             )
-                            Spacer(Modifier.height(16.dp))
+                            Spacer(Modifier.height(KnowlySpacing.Md))
                             if (counts.active > 0) {
                                 KnowlyPrimaryButton(
                                     text = stringResource(R.string.detail_study),
                                     onClick = { onStudy(deck.id.value) },
+                                    leadingIcon = KnowlyIcons.Play,
                                 )
-                                Spacer(Modifier.height(12.dp))
+                                Spacer(Modifier.height(KnowlySpacing.Sm))
                             } else {
                                 BodyText(
                                     stringResource(
@@ -310,7 +372,7 @@ fun DeckDetailScreen(
                                         },
                                     ),
                                 )
-                                Spacer(Modifier.height(12.dp))
+                                Spacer(Modifier.height(KnowlySpacing.Sm))
                             }
                             if (isDemo) {
                                 BodyText(
@@ -320,14 +382,23 @@ fun DeckDetailScreen(
                                 KnowlySecondaryButton(
                                     text = stringResource(R.string.w3l_detail_export),
                                     onClick = { showExportReview = true },
+                                    leadingIcon = KnowlyIcons.Download,
+                                    fillWidth = false,
                                 )
                             }
+                            Spacer(Modifier.height(KnowlySpacing.Sm))
+                            KnowlySecondaryButton(
+                                text = stringResource(R.string.w2_print_deck),
+                                onClick = { onPrintDeck(deck.id.value) },
+                                fillWidth = false,
+                            )
                         }
                     }
                     if (deck.questions.isNotEmpty()) {
                         item {
                             KnowlySectionHeader(
                                 stringResource(R.string.detail_questions_header),
+                                modifier = Modifier.padding(top = KnowlySpacing.Md),
                             )
                         }
                         if (isDemo) {
@@ -337,17 +408,17 @@ fun DeckDetailScreen(
                                 )
                             }
                         }
-                        items(deck.questions.take(visibleQuestions), key = { it.id.value }) { question ->
+                        items(
+                            deck.questions.take(visibleQuestions),
+                            key = { it.id.value },
+                        ) { question ->
                             val bookmarked = question.id in deck.bookmarks
                             val suspended = question.id in deck.suspended
+                            val note = deck.notes[question.id]
+                                ?.takeIf { it.isNotBlank() }
                             KnowlyCard {
-                                Text(
-                                    text = question.question,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                BodyText(
-                                    if (question.concept.isNullOrBlank()) {
+                                KnowlyEyebrow(
+                                    text = if (question.concept.isNullOrBlank()) {
                                         stringResource(
                                             questionTypeLabelRes(question.type),
                                         )
@@ -361,42 +432,95 @@ fun DeckDetailScreen(
                                         )
                                     },
                                 )
-                                Spacer(Modifier.height(12.dp))
-                                KnowlyOptionRow(
-                                    text = stringResource(
-                                        if (bookmarked) {
-                                            R.string.w3l_bookmark_on
-                                        } else {
-                                            R.string.w3l_bookmark_off
-                                        },
-                                    ),
-                                    selected = bookmarked,
-                                    checkbox = true,
-                                    enabled = !isDemo,
-                                    onClick = {
-                                        if (!isDemo) {
-                                            onToggleBookmark(question.id, !bookmarked)
-                                        }
-                                    },
+                                Spacer(Modifier.height(KnowlySpacing.Xs))
+                                Text(
+                                    text = question.question,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = palette.foreground,
                                 )
-                                Spacer(Modifier.height(12.dp))
-                                KnowlyOptionRow(
-                                    text = stringResource(
-                                        if (suspended) {
-                                            R.string.w3l_suspend_on
-                                        } else {
-                                            R.string.w3l_suspend_off
-                                        },
+                                if (note != null) {
+                                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                                    KnowlyCard(variant = KnowlyCardVariant.Quiet) {
+                                        KnowlyEyebrow(
+                                            text = stringResource(
+                                                R.string.w5_your_note,
+                                            ),
+                                        )
+                                        Spacer(Modifier.height(KnowlySpacing.Xxs))
+                                        Text(
+                                            text = note,
+                                            style = MaterialTheme.typography
+                                                .bodyMedium,
+                                            color = palette.foreground,
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(KnowlySpacing.Sm))
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(
+                                        KnowlySpacing.Xs,
                                     ),
-                                    selected = suspended,
-                                    checkbox = true,
-                                    enabled = !isDemo,
-                                    onClick = {
-                                        if (!isDemo) {
-                                            onToggleSuspended(question.id, !suspended)
-                                        }
-                                    },
-                                )
+                                    verticalArrangement = Arrangement.spacedBy(
+                                        KnowlySpacing.Xs,
+                                    ),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    KnowlyChip(
+                                        text = stringResource(
+                                            if (bookmarked) {
+                                                R.string.w3l_bookmark_on
+                                            } else {
+                                                R.string.w3l_bookmark_off
+                                            },
+                                        ),
+                                        icon = KnowlyIcons.Bookmark,
+                                        selected = bookmarked,
+                                        enabled = !isDemo,
+                                        onClick = {
+                                            if (!isDemo) {
+                                                onToggleBookmark(
+                                                    question.id,
+                                                    !bookmarked,
+                                                )
+                                            }
+                                        },
+                                    )
+                                    KnowlyChip(
+                                        text = stringResource(
+                                            if (suspended) {
+                                                R.string.w3l_suspend_on
+                                            } else {
+                                                R.string.w3l_suspend_off
+                                            },
+                                        ),
+                                        icon = KnowlyIcons.EyeOff,
+                                        selected = suspended,
+                                        enabled = !isDemo,
+                                        onClick = {
+                                            if (!isDemo) {
+                                                onToggleSuspended(
+                                                    question.id,
+                                                    !suspended,
+                                                )
+                                            }
+                                        },
+                                    )
+                                    KnowlyChip(
+                                        text = stringResource(
+                                            if (note != null) {
+                                                R.string.w2_note_edit
+                                            } else {
+                                                R.string.w2_note_add
+                                            },
+                                        ),
+                                        enabled = !isDemo,
+                                        onClick = {
+                                            if (!isDemo) {
+                                                noteTarget = question.id to (note ?: "")
+                                            }
+                                        },
+                                    )
+                                }
                             }
                         }
                         if (deck.questions.size > visibleQuestions) {
@@ -414,7 +538,49 @@ fun DeckDetailScreen(
                     }
                 }
             }
+            item { Spacer(Modifier.height(KnowlySpacing.Xl)) }
         }
+    }
+    noteTarget?.let { (questionId, initial) ->
+        var draft by remember(questionId) { mutableStateOf(initial) }
+        AlertDialog(
+            onDismissRequest = { noteTarget = null },
+            title = { Text(stringResource(R.string.w2_note_label)) },
+            text = {
+                KnowlyTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    label = stringResource(R.string.w2_note_label),
+                )
+            },
+            confirmButton = {
+                KnowlyPrimaryButton(
+                    text = stringResource(R.string.w2_note_save),
+                    onClick = {
+                        onSaveNote(questionId, draft)
+                        noteTarget = null
+                    },
+                    fillWidth = false,
+                )
+            },
+            dismissButton = {
+                Column {
+                    KnowlySecondaryButton(
+                        text = stringResource(R.string.w2_note_clear),
+                        onClick = {
+                            onSaveNote(questionId, null)
+                            noteTarget = null
+                        },
+                        fillWidth = false,
+                    )
+                    KnowlySecondaryButton(
+                        text = stringResource(R.string.w2_cancel),
+                        onClick = { noteTarget = null },
+                        fillWidth = false,
+                    )
+                }
+            },
+        )
     }
     val exportDeck = deck
     if (showExportReview && exportDeck != null && !isDemo) {
@@ -432,6 +598,7 @@ fun DeckDetailScreen(
                 onExportDeck(exportDeck.id.value)
             },
             onDismiss = { showExportReview = false },
+            closeContentDescription = stringResource(R.string.w5_close),
         )
     }
 }

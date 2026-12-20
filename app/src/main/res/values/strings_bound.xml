@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bound Edition shell strings (Wave 2 UI slice). -->
+<resources>
+    <string name="w5_close">Close</string>
+    <string name="w5_due_badge">%1$d cards due</string>
+    <string name="w5_brand">Knowly</string>
+</resources>

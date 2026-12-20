@@ -20,7 +20,7 @@
     <string name="w3l_import_cta">Mag-import ng deck o backup</string>
     <string name="w3l_import_export">Import / export</string>
     <string name="w3l_deck_meta">%1$s · %2$d card · %3$d kailangang balikan · %4$d bago</string>
-    <string name="w3l_deck_meta_favorite">%1$s · %2$d card · %3$d kailangang balikan · %4$d bago · ★ Paborito</string>
+    <string name="w3l_deck_meta_favorite">%1$s · %2$d card · %3$d kailangang balikan · %4$d bago · Paborito</string>
     <string name="w3l_library_loading">Nilo-load ang library mo…</string>
     <string name="w3l_searching">Naghahanap…</string>
     <string name="w3l_clear_search">I-clear ang paghahanap</string>
@@ -32,7 +32,7 @@
     <string name="w3l_library_empty_demo_body">Walang laman ang demo library sa ngayon. Naka-off ang import sa demo; lumabas sa demo para gamitin ang sarili mong library.</string>
     <string name="w3l_detail_loading">Nilo-load ang deck…</string>
     <string name="w3l_detail_counts">%1$d card · %2$d naka-bookmark · %3$d naka-suspend · %4$d mastered na</string>
-    <string name="w3l_detail_favorite">★ Paboritong deck</string>
+    <string name="w3l_detail_favorite">Paboritong deck</string>
     <string name="w3l_detail_export">I-export ang deck na ito</string>
     <string name="w3l_detail_no_active">Naka-suspend ang lahat ng card sa deck na ito, kaya walang aaralin. I-unsuspend ang isang card sa ibaba para makapag-aral ulit.</string>
     <string name="w3l_detail_no_questions">Wala pang card ang deck na ito.</string>

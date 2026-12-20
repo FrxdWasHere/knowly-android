@@ -2,22 +2,38 @@ package io.github.frxdwashere.knowly.feature.home
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyInfoRow
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyLogo
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyOptionRow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySegmented
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySheet
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySwitch
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
+import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.data.library.DeviceSettings
 
 /** Appearance choice; persisted by the caller via DeviceSettingsStore. */
@@ -37,9 +53,10 @@ internal fun themeChoiceForWire(value: String): ThemeChoice = when (value) {
 }
 
 /**
- * More: theme / language / Potato settings (saved on this device through
- * the callbacks — Potato is device-local and never exported), profile
- * demo exit/re-enter, the import/export entry, and about/version.
+ * More: theme (segmented, web anatomy) / language / Potato (real
+ * switch; device-local and never exported) settings saved on this
+ * device through the callbacks, profile demo exit/re-enter, the
+ * import/export entry, and about/version in a floating sheet.
  * Every control here does something real; facts are info rows.
  */
 @Composable
@@ -52,20 +69,86 @@ fun MoreScreen(
     onExitDemo: () -> Unit,
     onReenterDemo: () -> Unit,
     onImportExport: () -> Unit,
+    onOpenFeature: (String) -> Unit = {},
 ) {
     val themeChoice = themeChoiceForWire(settings.theme)
-    ScreenScaffold(title = stringResource(R.string.more_title)) {
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    val palette = LocalKnowlyPalette.current
+    var showAbout by remember { mutableStateOf(false) }
+    ScreenScaffold(
+        title = stringResource(R.string.more_title),
+        eyebrow = stringResource(R.string.w5_more_eyebrow),
+        description = stringResource(R.string.w5_more_description),
+    ) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
             if (isDemo) {
                 item { DemoBanner() }
             }
             item {
+                FeatureEntriesCard(
+                    routes = FeatureRoute.ALL,
+                    onOpenFeature = onOpenFeature,
+                )
+            }
+            item {
+                KnowlyCard {
+                    KnowlySectionHeader(
+                        stringResource(R.string.more_theme),
+                        eyebrow = stringResource(R.string.w5_more_eyebrow),
+                    )
+                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                    // Segmented at normal text sizes; at large text
+                    // (200% gate) the same choices become full-width
+                    // option rows so labels never squeeze or clip.
+                    if (LocalDensity.current.fontScale > 1.3f) {
+                        Column(
+                            modifier = Modifier.selectableGroup(),
+                            verticalArrangement = Arrangement.spacedBy(
+                                KnowlySpacing.Sm,
+                            ),
+                        ) {
+                            KnowlyOptionRow(
+                                text = stringResource(R.string.theme_system),
+                                selected = themeChoice == ThemeChoice.SYSTEM,
+                                onClick = { onThemeChange(ThemeChoice.SYSTEM) },
+                            )
+                            KnowlyOptionRow(
+                                text = stringResource(R.string.theme_light),
+                                selected = themeChoice == ThemeChoice.LIGHT,
+                                onClick = { onThemeChange(ThemeChoice.LIGHT) },
+                            )
+                            KnowlyOptionRow(
+                                text = stringResource(R.string.theme_dark),
+                                selected = themeChoice == ThemeChoice.DARK,
+                                onClick = { onThemeChange(ThemeChoice.DARK) },
+                            )
+                        }
+                    } else {
+                        KnowlySegmented(
+                            options = listOf(
+                                stringResource(R.string.theme_system),
+                                stringResource(R.string.theme_light),
+                                stringResource(R.string.theme_dark),
+                            ),
+                            selectedIndex = themeChoice.ordinal,
+                            onSelect = { onThemeChange(ThemeChoice.entries[it]) },
+                            icons = listOf(
+                                KnowlyIcons.Monitor,
+                                KnowlyIcons.Sun,
+                                KnowlyIcons.Moon,
+                            ),
+                        )
+                    }
+                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                    NoteText(stringResource(R.string.more_theme_note))
+                }
+            }
+            item {
                 KnowlyCard {
                     KnowlySectionHeader(stringResource(R.string.more_language))
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(KnowlySpacing.Sm))
                     Column(
                         modifier = Modifier.selectableGroup(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
                     ) {
                         KnowlyOptionRow(
                             text = stringResource(R.string.w4_more_language_system),
@@ -83,76 +166,52 @@ fun MoreScreen(
                             onClick = { onLanguageChange(LANGUAGE_FILIPINO) },
                         )
                     }
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = stringResource(R.string.more_language_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                    NoteText(stringResource(R.string.more_language_note))
                 }
             }
             item {
                 KnowlyCard {
-                    KnowlySectionHeader(stringResource(R.string.more_theme))
-                    Spacer(Modifier.height(12.dp))
-                    Column(
-                        modifier = Modifier.selectableGroup(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        KnowlyOptionRow(
-                            text = stringResource(R.string.theme_system),
-                            selected = themeChoice == ThemeChoice.SYSTEM,
-                            onClick = { onThemeChange(ThemeChoice.SYSTEM) },
-                        )
-                        KnowlyOptionRow(
-                            text = stringResource(R.string.theme_light),
-                            selected = themeChoice == ThemeChoice.LIGHT,
-                            onClick = { onThemeChange(ThemeChoice.LIGHT) },
-                        )
-                        KnowlyOptionRow(
-                            text = stringResource(R.string.theme_dark),
-                            selected = themeChoice == ThemeChoice.DARK,
-                            onClick = { onThemeChange(ThemeChoice.DARK) },
+                        Column(modifier = Modifier.weight(1f)) {
+                            KnowlySectionHeader(
+                                stringResource(R.string.w3l_potato_title),
+                            )
+                            Spacer(Modifier.height(KnowlySpacing.Xxs))
+                            Text(
+                                text = stringResource(
+                                    if (settings.potatoMode) {
+                                        R.string.w3l_potato_on
+                                    } else {
+                                        R.string.w3l_potato_off
+                                    },
+                                ),
+                                style = KnowlyTextStyles.Meta,
+                                color = palette.mutedForeground,
+                            )
+                        }
+                        Spacer(Modifier.width(KnowlySpacing.Md))
+                        KnowlySwitch(
+                            checked = settings.potatoMode,
+                            onCheckedChange = onPotatoChange,
+                            contentDescription = stringResource(
+                                R.string.w3l_potato_title,
+                            ),
                         )
                     }
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = stringResource(R.string.more_theme_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            item {
-                KnowlyCard {
-                    KnowlySectionHeader(stringResource(R.string.w3l_potato_title))
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(KnowlySpacing.Xs))
                     BodyText(stringResource(R.string.w3l_potato_body))
-                    Spacer(Modifier.height(12.dp))
-                    KnowlyOptionRow(
-                        text = stringResource(
-                            if (settings.potatoMode) {
-                                R.string.w3l_potato_on
-                            } else {
-                                R.string.w3l_potato_off
-                            },
-                        ),
-                        selected = settings.potatoMode,
-                        checkbox = true,
-                        onClick = { onPotatoChange(!settings.potatoMode) },
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = stringResource(R.string.w3l_settings_saved_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                    NoteText(stringResource(R.string.w3l_settings_saved_note))
                 }
             }
             item {
                 KnowlyCard {
                     KnowlySectionHeader(stringResource(R.string.w3l_more_profile_title))
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(KnowlySpacing.Xs))
                     BodyText(
                         stringResource(
                             if (isDemo) {
@@ -162,16 +221,19 @@ fun MoreScreen(
                             },
                         ),
                     )
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(KnowlySpacing.Md))
                     if (isDemo) {
                         KnowlySecondaryButton(
                             text = stringResource(R.string.more_exit_demo),
                             onClick = onExitDemo,
+                            fillWidth = false,
                         )
                     } else {
                         KnowlyPrimaryButton(
                             text = stringResource(R.string.more_reenter_demo),
                             onClick = onReenterDemo,
+                            leadingIcon = KnowlyIcons.FlaskConical,
+                            fillWidth = false,
                         )
                     }
                 }
@@ -181,7 +243,7 @@ fun MoreScreen(
                     KnowlySectionHeader(
                         stringResource(R.string.w3l_more_import_export_title),
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(KnowlySpacing.Xs))
                     BodyText(
                         stringResource(
                             if (isDemo) {
@@ -192,27 +254,73 @@ fun MoreScreen(
                         ),
                     )
                     if (!isDemo) {
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(KnowlySpacing.Md))
                         KnowlySecondaryButton(
                             text = stringResource(R.string.w3l_import_export),
                             onClick = onImportExport,
+                            leadingIcon = KnowlyIcons.FileUp,
+                            fillWidth = false,
                         )
                     }
                 }
             }
             item {
                 KnowlyCard {
-                    KnowlySectionHeader(stringResource(R.string.more_about_title))
-                    KnowlyInfoRow(
-                        title = stringResource(R.string.w3l_about_version_title),
-                        body = stringResource(R.string.w3l_about_version_body),
-                    )
-                    KnowlyInfoRow(
-                        title = stringResource(R.string.about_offline_title),
-                        body = stringResource(R.string.about_offline_body),
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        KnowlyLogo()
+                        Spacer(Modifier.width(KnowlySpacing.Sm))
+                        KnowlySectionHeader(
+                            stringResource(R.string.more_about_title),
+                        )
+                    }
+                    Spacer(Modifier.height(KnowlySpacing.Xs))
+                    BodyText(stringResource(R.string.w3l_about_version_body))
+                    Spacer(Modifier.height(KnowlySpacing.Md))
+                    KnowlySecondaryButton(
+                        text = stringResource(R.string.w5_about_open),
+                        onClick = { showAbout = true },
+                        leadingIcon = KnowlyIcons.Info,
+                        fillWidth = false,
                     )
                 }
+                Spacer(Modifier.height(KnowlySpacing.Xl))
             }
         }
     }
+    if (showAbout) {
+        KnowlySheet(onDismiss = { showAbout = false }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                KnowlyLogo(contentDescription = stringResource(R.string.home_title))
+                Spacer(Modifier.width(KnowlySpacing.Sm))
+                Text(
+                    text = stringResource(R.string.w3l_about_version_title),
+                    style = KnowlyTextStyles.CardTitle,
+                    color = palette.foreground,
+                )
+            }
+            Spacer(Modifier.height(KnowlySpacing.Sm))
+            KnowlyInfoRow(
+                title = stringResource(R.string.w3l_about_version_title),
+                body = stringResource(R.string.w3l_about_version_body),
+            )
+            KnowlyInfoRow(
+                title = stringResource(R.string.about_offline_title),
+                body = stringResource(R.string.about_offline_body),
+            )
+            Spacer(Modifier.height(KnowlySpacing.Md))
+            KnowlySecondaryButton(
+                text = stringResource(R.string.w5_close),
+                onClick = { showAbout = false },
+            )
+        }
+    }
+}
+
+@Composable
+private fun NoteText(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = LocalKnowlyPalette.current.mutedForeground,
+    )
 }

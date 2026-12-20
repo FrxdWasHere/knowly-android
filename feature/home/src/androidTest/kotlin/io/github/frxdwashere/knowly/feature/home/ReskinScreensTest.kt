@@ -1,0 +1,293 @@
+package io.github.frxdwashere.knowly.feature.home
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Density
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyDesignSystemGallery
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
+import io.github.frxdwashere.knowly.core.model.Deck
+import io.github.frxdwashere.knowly.core.model.DeckId
+import io.github.frxdwashere.knowly.core.model.Progress
+import io.github.frxdwashere.knowly.core.model.Question
+import io.github.frxdwashere.knowly.core.model.QuestionId
+import io.github.frxdwashere.knowly.core.model.QuestionType
+import io.github.frxdwashere.knowly.data.library.AppProfile
+import io.github.frxdwashere.knowly.data.library.DeckSummary
+import io.github.frxdwashere.knowly.data.library.DeviceSettings
+import io.github.frxdwashere.knowly.data.library.LibraryState
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * Bound Edition reskin coverage: every existing screen renders in the
+ * new anatomy (page header, KPI, chips, dashed empty, search field,
+ * segmented theme, Potato switch, about sheet), favourite/note display
+ * on deck detail, and light/dark/Potato/200%-text variants compose
+ * without clipping crashes. The gallery test is the screenshot hook:
+ * it captures the design-system sheet (audit row 17) so a screenshot
+ * harness (Roborazzi, once its dependency lands) can diff it; today it
+ * asserts the capture is a real, non-empty image.
+ */
+class ReskinScreensTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    private fun populatedState() = LibraryState(
+        profile = AppProfile.LOCAL,
+        isDemo = false,
+        decks = listOf(
+            DeckSummary(
+                id = DeckId("bio"),
+                title = "Cell Biology",
+                cardCount = 48,
+                dueCount = 12,
+                subject = "Science",
+                description = "Cells and organelles",
+                favorite = true,
+                newCount = 5,
+            ),
+        ),
+        progress = Progress(xp = 1_240, streak = 7),
+        dueCount = 12,
+        newCount = 5,
+        totalQuestions = 48,
+    )
+
+    @Test
+    fun home_populated_showsHeaderKpiAndDeck() {
+        rule.setContent {
+            KnowlyTheme {
+                HomeScreen(
+                    state = populatedState(),
+                    onStartReview = {},
+                    onOpenDeck = {},
+                    onImportExport = {},
+                    onExitDemo = {},
+                    onReenterDemo = {},
+                )
+            }
+        }
+        rule.onNodeWithText("Ready to study?").assertIsDisplayed()
+        rule.onNodeWithText("Your study desk").assertIsDisplayed()
+        rule.onNodeWithText("Cell Biology").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun home_empty_showsDashedEmptyStateWithImportAction() {
+        var imported = false
+        rule.setContent {
+            KnowlyTheme {
+                HomeScreen(
+                    state = LibraryState(profile = AppProfile.LOCAL, isDemo = false),
+                    onStartReview = {},
+                    onOpenDeck = {},
+                    onImportExport = { imported = true },
+                    onExitDemo = {},
+                    onReenterDemo = {},
+                )
+            }
+        }
+        rule.onNodeWithText("No decks yet").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Import a deck or backup")
+            .performScrollTo().performClick()
+        assertTrue(imported)
+    }
+
+    @Test
+    fun review_caughtUp_showsEmptyState() {
+        rule.setContent {
+            KnowlyTheme {
+                ReviewScreen(
+                    state = populatedState().copy(dueCount = 0, newCount = 0),
+                    onStartReview = {},
+                    onStartDeck = {},
+                )
+            }
+        }
+        rule.onNodeWithText("Nothing to review").assertIsDisplayed()
+    }
+
+    @Test
+    fun library_searchField_clearsQuery() {
+        rule.setContent {
+            KnowlyTheme {
+                var query by remember { mutableStateOf("") }
+                LibraryScreen(
+                    state = populatedState(),
+                    query = query,
+                    onQueryChange = { query = it },
+                    searchResults = emptyList(),
+                    searching = false,
+                    onOpenDeck = {},
+                    onImportExport = {},
+                )
+            }
+        }
+        rule.onNodeWithText("Search decks and cards").performTextInput("cell")
+        rule.onNodeWithContentDescription("Clear search").performClick()
+        rule.onNodeWithText("Cell Biology").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun deckDetail_favouriteNoteAndBookmarkChip() {
+        val questionId = QuestionId("q1")
+        var bookmarked: Boolean? = null
+        val deck = Deck(
+            id = DeckId("bio"),
+            title = "Cell Biology",
+            subject = "Science",
+            description = "Cells and organelles",
+            favorite = true,
+            questions = listOf(
+                Question(
+                    id = questionId,
+                    type = QuestionType.FLASHCARD,
+                    question = "What does the mitochondrion do?",
+                    answer = "Produces ATP",
+                    concept = "Organelles",
+                ),
+            ),
+            notes = mapOf(questionId to "Remember: powerhouse of the cell"),
+        )
+        rule.setContent {
+            KnowlyTheme {
+                DeckDetailScreen(
+                    deck = deck,
+                    loading = false,
+                    onBack = {},
+                    onStudy = {},
+                    onToggleBookmark = { _, value -> bookmarked = value },
+                    onToggleSuspended = { _, _ -> },
+                    onExportDeck = {},
+                )
+            }
+        }
+        rule.onNodeWithText("Favorite deck").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Remember: powerhouse of the cell")
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Bookmark").performScrollTo().performClick()
+        assertEquals(true, bookmarked)
+    }
+
+    @Test
+    fun more_segmentedThemePotatoSwitchAndAboutSheet() {
+        var theme: ThemeChoice? = null
+        var potato: Boolean? = null
+        rule.setContent {
+            KnowlyTheme {
+                MoreScreen(
+                    settings = DeviceSettings(
+                        theme = "system",
+                        languageTag = "en",
+                        potatoMode = false,
+                    ),
+                    isDemo = false,
+                    onThemeChange = { theme = it },
+                    onLanguageChange = {},
+                    onPotatoChange = { potato = it },
+                    onExitDemo = {},
+                    onReenterDemo = {},
+                    onImportExport = {},
+                )
+            }
+        }
+        rule.onNodeWithText("Dark").performScrollTo().performClick()
+        assertEquals(ThemeChoice.DARK, theme)
+        rule.onNodeWithContentDescription("Potato mode")
+            .performScrollTo().performClick()
+        assertEquals(true, potato)
+        rule.onNodeWithText("About Knowly").performScrollTo().performClick()
+        rule.onNodeWithText("Knowly 0.1").assertIsDisplayed()
+        rule.onNodeWithText("Close").performClick()
+    }
+
+    @Test
+    fun home_darkPotato200PercentText_composes() {
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density.density, fontScale = 2f),
+            ) {
+                KnowlyTheme(darkTheme = true, potato = true, reducedMotion = true) {
+                    HomeScreen(
+                        state = populatedState(),
+                        onStartReview = {},
+                        onOpenDeck = {},
+                        onImportExport = {},
+                        onExitDemo = {},
+                        onReenterDemo = {},
+                    )
+                }
+            }
+        }
+        rule.onNodeWithText("Ready to study?").assertIsDisplayed()
+        rule.onNodeWithText("Cell Biology").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun more_darkPotato200PercentText_composes() {
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density.density, fontScale = 2f),
+            ) {
+                KnowlyTheme(darkTheme = true, potato = true, reducedMotion = true) {
+                    MoreScreen(
+                        settings = DeviceSettings(potatoMode = true),
+                        isDemo = false,
+                        onThemeChange = {},
+                        onLanguageChange = {},
+                        onPotatoChange = {},
+                        onExitDemo = {},
+                        onReenterDemo = {},
+                        onImportExport = {},
+                    )
+                }
+            }
+        }
+        // Large text swaps the segmented theme picker for option rows.
+        rule.onNodeWithText("Dark").performScrollTo().assertIsDisplayed()
+    }
+
+    /** Screenshot gallery hooks (audit row 17), light + dark + Potato. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun designSystemGallery_capturesLight() = captureGallery(dark = false, potato = false)
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun designSystemGallery_capturesDark() = captureGallery(dark = true, potato = false)
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun designSystemGallery_capturesPotato() = captureGallery(dark = false, potato = true)
+
+    @OptIn(ExperimentalTestApi::class)
+    private fun captureGallery(dark: Boolean, potato: Boolean) {
+        rule.setContent {
+            KnowlyTheme(darkTheme = dark, potato = potato) {
+                KnowlyDesignSystemGallery()
+            }
+        }
+        rule.onNodeWithText("Bound Edition").assertIsDisplayed()
+        val image = rule.onRoot().captureToImage()
+        assertTrue(image.width > 0 && image.height > 0)
+    }
+}
