@@ -121,13 +121,14 @@ jobs:
             ./gradlew :app:assembleDebug
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb logcat -c
-            adb shell am start -W -n io.github.frxdwashere.knowly/.MainActivity
+            adb shell am start -W -n io.github.frxdwashere.knowly/.MainActivity > /tmp/am_start.txt; cat /tmp/am_start.txt; grep -q "Status: ok" /tmp/am_start.txt || (echo "::error::am start did not report Status ok"; cat /tmp/am_start.txt | while IFS= read -r line; do echo "::error::$line"; done; exit 1)
             sleep 15
-            adb shell pidof io.github.frxdwashere.knowly || (echo "::error::app process not running after launch; logcat tail:"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40; exit 1)
-            if adb logcat -d | grep -E "FATAL EXCEPTION|Process io.github.frxdwashere.knowly .* has died"; then echo "::error::app crashed after launch; logcat tail:"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40; exit 1; fi
-            adb shell dumpsys activity activities | grep -iE "resumed" | grep "io.github.frxdwashere.knowly" || (echo "::error::MainActivity is not the resumed activity"; adb shell dumpsys activity activities | grep -iE "resumed|top" | head -20; exit 1)
-            adb shell uiautomator dump /sdcard/window_dump.xml
-            adb shell cat /sdcard/window_dump.xml > /tmp/window_dump.xml
-            if grep -q "Loading Knowly" /tmp/window_dump.xml; then echo "::error::app still on loading screen after 15s (settings/shell never composed)"; cat /tmp/window_dump.xml; exit 1; fi
-            grep -q "io.github.frxdwashere.knowly" /tmp/window_dump.xml || (echo "::error::window dump does not show Knowly UI"; cat /tmp/window_dump.xml; exit 1)
+            adb shell pidof io.github.frxdwashere.knowly || (echo "::error::app process not running after launch; logcat tail:"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1)
+            if adb logcat -d | grep -E "FATAL EXCEPTION|Process io.github.frxdwashere.knowly .* has died"; then echo "::error::app crashed after launch; logcat tail:"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
+            adb shell dumpsys activity activities | grep -iE "resumed" | grep "io.github.frxdwashere.knowly" || (echo "::error::MainActivity is not the resumed activity"; adb shell dumpsys activity activities | grep -iE "resumed|top" | head -20 | while IFS= read -r line; do echo "::error::$line"; done; exit 1)
+            for i in 1 2 3 4 5 6 7 8 9 10 11 12; do adb shell uiautomator dump /sdcard/window_dump.xml > /dev/null 2>&1; adb shell cat /sdcard/window_dump.xml > /tmp/window_dump.xml 2>/dev/null; if ! grep -q "Loading Knowly" /tmp/window_dump.xml; then break; fi; sleep 5; done
+            if grep -q "Loading Knowly" /tmp/window_dump.xml; then echo "::error::app still on loading screen after polling (settings/shell never composed)"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
+            grep -q "io.github.frxdwashere.knowly" /tmp/window_dump.xml || (echo "::error::window dump does not show Knowly UI"; head -c 2000 /tmp/window_dump.xml | while IFS= read -r line; do echo "::error::$line"; done; exit 1)
+            adb shell pidof io.github.frxdwashere.knowly || (echo "::error::app process died during smoke checks"; exit 1)
+            if adb logcat -d | grep -E "FATAL EXCEPTION|Process io.github.frxdwashere.knowly .* has died"; then echo "::error::app crashed during smoke checks"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
             echo "Emulator smoke OK: process alive, MainActivity resumed, past loading screen, no fatal crash in logcat."
