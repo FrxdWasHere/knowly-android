@@ -234,8 +234,12 @@ private fun KnowlyShell(
     // "No ActivityResultRegistryOwner was provided" (Fred's emulator,
     // 2026-12-20). Capture them above the locale provider and carry
     // them across explicitly.
-    val activityResultRegistryOwner = LocalActivityResultRegistryOwner.current
-    val onBackPressedDispatcherOwner = LocalOnBackPressedDispatcherOwner.current
+    val activityResultRegistryOwner = checkNotNull(
+        LocalActivityResultRegistryOwner.current,
+    ) { "KnowlyShell must be hosted by an ActivityResultRegistryOwner activity" }
+    val onBackPressedDispatcherOwner = checkNotNull(
+        LocalOnBackPressedDispatcherOwner.current,
+    ) { "KnowlyShell must be hosted by an OnBackPressedDispatcherOwner activity" }
     val savedStateRegistryOwner = LocalSavedStateRegistryOwner.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
