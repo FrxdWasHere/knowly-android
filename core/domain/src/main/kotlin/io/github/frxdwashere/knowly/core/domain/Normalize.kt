@@ -11,8 +11,14 @@ package io.github.frxdwashere.knowly.core.domain
  */
 
 private val ANSWER_PUNCTUATION = Regex("[.,;:!?\"'`]")
-// (?U) makes \s Unicode-aware like the JS regex it ports.
-private val WHITESPACE_RUN = Regex("(?U)\\s+")
+// JS \s is Unicode-aware; Android's ICU regex rejects the JVM (?U)
+// inline flag (PatternSyntaxException in <clinit> on API 26 — this
+// crashed Check for multiple-select/matching/ordering/word-bank),
+// so spell out the JS \s set explicitly: ASCII whitespace plus
+// NBSP, Ogham space, en/em spaces, line/paragraph separators,
+// narrow NBSP, medium math space, ideographic space, and BOM.
+private val WHITESPACE_RUN =
+    Regex("[\\s\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+")
 
 /**
  * Text-answer normalizer (web `answers.ts`): lowercase, trim, strip
