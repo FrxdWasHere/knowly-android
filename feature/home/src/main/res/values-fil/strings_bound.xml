@@ -44,5 +44,5 @@
     <string name="w6_quick_actions">Balikan agad</string>
     <string name="w6_library_counts">%1$d deck · %2$d card · %3$d nasagutan · %4$d quiz na tapos</string>
     <string name="w6_accuracy_of">%1$d sa %2$d ang tama</string>
-    <string name="w6_no_answers_yet">Wala pang sagot</string>
+    <string name="w6_no_answers_yet">—</string>
 </resources>

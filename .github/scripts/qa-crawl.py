@@ -524,7 +524,10 @@ def main():
         fail("Potato mode switch not found in More")
 
     # --- Filipino variant (switch back via stable 'English' label) ---
-    if tap_label("Filipino"):
+    # Language card sits above the Potato switch we just used, and
+    # tap_label only scrolls down the list: reset to the More top.
+    go_more()
+    if tap_label("Filipino", attempts=20):
         time.sleep(2)
         record_screen("more-filipino")
         screenshot("more-filipino")

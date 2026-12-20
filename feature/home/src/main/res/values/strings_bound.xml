@@ -44,5 +44,5 @@
     <string name="w6_quick_actions">Jump back in</string>
     <string name="w6_library_counts">%1$d decks · %2$d cards · %3$d answered · %4$d quizzes done</string>
     <string name="w6_accuracy_of">%1$d of %2$d correct</string>
-    <string name="w6_no_answers_yet">No answers yet</string>
+    <string name="w6_no_answers_yet">—</string>
 </resources>
