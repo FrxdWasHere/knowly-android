@@ -80,16 +80,23 @@ def find_containing(nodes, needle):
     return None
 
 
+_swipe_count = [0]
+
+
 def swipe_up(height):
-    # Start low: at 0.65 the gesture began inside the More search
-    # field (header now scrolls with the list), which ate the drag
-    # and the list never moved.
-    adb("shell", "input", "swipe", "500", str(int(height * 0.80)),
-        "500", str(int(height * 0.30)), "600")
+    # Alternate start points: a fixed 0.65 start lands inside the
+    # More search field (header now scrolls with the list) and the
+    # drag is eaten; a fixed 0.80 start lands on the shell demo
+    # banner on Home, also not scrollable. Alternating 0.70/0.52
+    # guarantees a start on scrollable content within two tries.
+    _swipe_count[0] += 1
+    start = 0.70 if _swipe_count[0] % 2 else 0.52
+    adb("shell", "input", "swipe", "500", str(int(height * start)),
+        "500", str(int(height * 0.28)), "600")
     time.sleep(1)
 
 
-def tap_label(label, attempts=8):
+def tap_label(label, attempts=12):
     """Tap the node with this exact text/description, scrolling to it."""
     for _ in range(attempts):
         nodes = dump_nodes()
