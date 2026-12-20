@@ -20,60 +20,73 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Paper & Ink, Bound Edition tokens (Phase 0 design extraction, Wave 4 H8).
+ * Paper & Ink, Bound Edition theme (UI parity audit §12.1).
  *
- * Every Material 3 colour role is specified explicitly in both schemes:
- * an unmapped role falls back to the M3 baseline (lavender-grey containers,
- * purple-grey selected pills), which is exactly the "dark grey boxes"
- * failure Fred's rule forbids. In dark theme every surface/container role
- * equals the background exactly; separation comes from spacing, type, and
- * accent colour, never from a grey fill. Dynamic colour is OFF.
- * Papers always render light (see [PaperSurface]).
+ * Values live in [KnowlyPalettes] (Tokens.kt), mirrored from the web
+ * source of truth. Every Material 3 role is mapped explicitly from the
+ * palette: an unmapped role falls back to the M3 baseline (lavender-grey
+ * containers, purple-grey pills) — the generic-Material tell. Web has
+ * no tonal containers, so container roles are accent washes (light) or
+ * the surface-hover state colour (dark), tertiary is the foreground
+ * (grape is the only second voice; the old teal is retired), and the
+ * surface-container ladder collapses to background / surface /
+ * surface-2 / surface-hover. Fixed roles mirror the washes and are
+ * documented inert — components read [LocalKnowlyPalette], not Fixed.
+ *
+ * Dark rule (Fred): every static surface/container fill equals the
+ * background exactly; separation is the retained hairline, spacing,
+ * and accent. Dynamic colour is OFF. Papers always render light
+ * (see [PaperSurface]).
  */
 object KnowlyColors {
-    // Light: warm paper, espresso ink, coral + grape accents.
-    val PaperBackground = Color(0xFFFCF9F3)
-    val PaperSurface = Color(0xFFFFFFFF)
-    val PaperSurface2 = Color(0xFFF2EDE2)
-    val Ink = Color(0xFF1B1610)
-    val InkVariant = Color(0xFF5A5248)
-    val Coral = Color(0xFFC1282E)
-    val CoralContainer = Color(0xFFF7DAD6)
-    val OnCoralContainer = Color(0xFF5C1417)
-    val Grape = Color(0xFF8A4ADA)
-    val GrapeContainer = Color(0xFFE9DEFA)
-    val OnGrapeContainer = Color(0xFF34115E)
-    val Teal = Color(0xFF0F766E)
-    val TealContainer = Color(0xFFD3ECE8)
-    val OnTealContainer = Color(0xFF07332E)
-    val LightError = Color(0xFF9E1B1B)
-    val LightErrorContainer = Color(0xFFF9DEDC)
-    val OnLightErrorContainer = Color(0xFF410E0B)
-    val LightOutline = Color(0xFF7A7264)
-    val LightOutlineVariant = Color(0xFFD8D0C2)
+    // Light: warm paper, espresso ink, Coral Ink + grape.
+    val PaperBackground = KnowlyPalettes.Light.background
+    val PaperSurface = KnowlyPalettes.Light.surface
+    val PaperSurface2 = KnowlyPalettes.Light.surface2
+    val PaperSurfaceHover = KnowlyPalettes.Light.surfaceHover
+    val Ink = KnowlyPalettes.Light.foreground
+    val InkVariant = KnowlyPalettes.Light.mutedForeground
+    val Coral = KnowlyPalettes.Light.primary
+    val CoralHover = KnowlyPalettes.Light.primaryHover
+    val CoralGlow = KnowlyPalettes.Light.primaryGlow
+    val CoralContainer = KnowlyPalettes.Light.primaryContainer
+    val OnCoralContainer = KnowlyPalettes.Light.onPrimaryContainer
+    val Grape = KnowlyPalettes.Light.accent
+    val GrapeContainer = KnowlyPalettes.Light.accentContainer
+    val OnGrapeContainer = KnowlyPalettes.Light.onAccentContainer
+    val Success = KnowlyPalettes.Light.success
+    val Warning = KnowlyPalettes.Light.warning
+    val LightError = KnowlyPalettes.Light.destructive
+    val LightErrorContainer = KnowlyPalettes.Light.destructiveContainer
+    val OnLightErrorContainer = KnowlyPalettes.Light.onDestructiveContainer
+    val LightOutline = KnowlyPalettes.Light.input
+    val LightOutlineVariant = KnowlyPalettes.Light.border
 
-    // Dark: warm near-black; containers match the background exactly.
-    val NightBackground = Color(0xFF151310)
-    val NightOnBackground = Color(0xFFEDE8DF)
-    val NightOnSurfaceVariant = Color(0xFFB8B0A4)
-    val NightCoral = Color(0xFFD8796F)
-    val NightCoralContainer = Color(0xFF5C2A26)
-    val OnNightCoralContainer = Color(0xFFF7DAD6)
-    val NightGrape = Color(0xFF9E80D1)
-    val NightGrapeContainer = Color(0xFF3A2560)
-    val OnNightGrapeContainer = Color(0xFFE9DEFA)
-    val NightTeal = Color(0xFF7FC8BC)
-    val NightTealContainer = Color(0xFF134E46)
-    val OnNightTealContainer = Color(0xFFD3ECE8)
-    val NightError = Color(0xFFF2B8B5)
-    val NightErrorContainer = Color(0xFF8C1D18)
-    val OnNightErrorContainer = Color(0xFFF9DEDC)
-    val NightOutline = Color(0xFF9A9286)
-    val NightOutlineVariant = Color(0xFF4A443C)
+    // Dark: warm near-black; static fills match the background exactly.
+    val NightBackground = KnowlyPalettes.Dark.background
+    val NightOnBackground = KnowlyPalettes.Dark.foreground
+    val NightOnSurfaceVariant = KnowlyPalettes.Dark.mutedForeground
+    val NightSurfaceHover = KnowlyPalettes.Dark.surfaceHover
+    val NightCoral = KnowlyPalettes.Dark.primary
+    val NightCoralHover = KnowlyPalettes.Dark.primaryHover
+    val NightCoralContainer = KnowlyPalettes.Dark.primaryContainer
+    val OnNightCoralContainer = KnowlyPalettes.Dark.onPrimaryContainer
+    val NightGrape = KnowlyPalettes.Dark.accent
+    val NightGrapeContainer = KnowlyPalettes.Dark.accentContainer
+    val OnNightGrapeContainer = KnowlyPalettes.Dark.onAccentContainer
+    val NightSuccess = KnowlyPalettes.Dark.success
+    val NightWarning = KnowlyPalettes.Dark.warning
+    val NightError = KnowlyPalettes.Dark.destructive
+    val NightErrorContainer = KnowlyPalettes.Dark.destructiveContainer
+    val OnNightErrorContainer = KnowlyPalettes.Dark.onDestructiveContainer
+    val NightOutline = KnowlyPalettes.Dark.input
+    val NightOutlineVariant = KnowlyPalettes.Dark.border
 
     // Paper (always light, even inside dark chrome).
-    val PaperSheet = Color(0xFFFFFFFF)
-    val PaperSheetForeground = Color(0xFF1F2937)
+    val PaperSheet = KnowlyPalettes.Paper.surface
+    val PaperSheetForeground = KnowlyPalettes.Paper.foreground
+    val PaperMutedForeground = KnowlyPalettes.Paper.mutedForeground
+    val PaperBorder = KnowlyPalettes.Paper.border
 }
 
 /**
@@ -106,101 +119,95 @@ object KnowlyFontFamilies {
     )
 }
 
-/** Full Material type scale mapped to Knowly sizes; system scaling respected. */
-val KnowlyTypography = Typography(
-    displayLarge = TextStyle(
-        fontFamily = KnowlyFontFamilies.Display,
-        fontWeight = FontWeight.Bold,
-        fontSize = 40.sp,
-        lineHeight = 44.sp,
-        letterSpacing = (-0.5).sp,
-    ),
-    displayMedium = TextStyle(
-        fontFamily = KnowlyFontFamilies.Display,
-        fontWeight = FontWeight.Bold,
-        fontSize = 34.sp,
-        lineHeight = 38.sp,
-        letterSpacing = (-0.5).sp,
-    ),
-    displaySmall = TextStyle(
-        fontFamily = KnowlyFontFamilies.Display,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 30.sp,
-        lineHeight = 36.sp,
-    ),
-    headlineLarge = TextStyle(
-        fontFamily = KnowlyFontFamilies.Display,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 28.sp,
-        lineHeight = 34.sp,
-    ),
-    headlineMedium = TextStyle(
-        fontFamily = KnowlyFontFamilies.Display,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 26.sp,
-        lineHeight = 32.sp,
-    ),
-    headlineSmall = TextStyle(
-        fontFamily = KnowlyFontFamilies.Display,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-    ),
-    titleLarge = TextStyle(
-        fontFamily = KnowlyFontFamilies.Display,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp,
-        lineHeight = 26.sp,
-    ),
-    titleMedium = TextStyle(
-        fontFamily = KnowlyFontFamilies.Body,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
-    ),
-    titleSmall = TextStyle(
-        fontFamily = KnowlyFontFamilies.Body,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-    ),
-    bodyLarge = TextStyle(
-        fontFamily = KnowlyFontFamilies.Body,
-        fontWeight = FontWeight.Normal,
-        fontSize = 16.sp,
-        lineHeight = 24.sp,
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = KnowlyFontFamilies.Body,
-        fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-    ),
-    bodySmall = TextStyle(
-        fontFamily = KnowlyFontFamilies.Body,
-        fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-    ),
-    labelLarge = TextStyle(
-        fontFamily = KnowlyFontFamilies.Body,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-    ),
-    labelMedium = TextStyle(
-        fontFamily = KnowlyFontFamilies.Body,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-    ),
-    labelSmall = TextStyle(
-        fontFamily = KnowlyFontFamilies.Body,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
-    ),
+private fun displayStyle(
+    size: Int,
+    lineHeight: Int,
+    weight: FontWeight,
+    trackingEm: Float = -0.02f,
+) = TextStyle(
+    fontFamily = KnowlyFontFamilies.Display,
+    fontWeight = weight,
+    fontSize = size.sp,
+    lineHeight = lineHeight.sp,
+    letterSpacing = (size * trackingEm).sp,
 )
+
+private fun bodyStyle(size: Int, lineHeight: Int, weight: FontWeight = FontWeight.Normal) =
+    TextStyle(
+        fontFamily = KnowlyFontFamilies.Body,
+        fontWeight = weight,
+        fontSize = size.sp,
+        lineHeight = lineHeight.sp,
+    )
+
+/**
+ * Knowly type hierarchy on the M3 slots (audit §12.1): page title is
+ * displayLarge (36 bold, −0.03em), section 22, card title 18 display
+ * semibold, body 15/25 (web 15/1.7), dense 14, meta 13. Stems that need
+ * the deliberate +1 step use [KnowlyTextStyles.Stem] (16/27).
+ */
+val KnowlyTypography = Typography(
+    displayLarge = displayStyle(36, 38, FontWeight.Bold, trackingEm = -0.03f),
+    displayMedium = displayStyle(30, 33, FontWeight.Bold, trackingEm = -0.03f),
+    displaySmall = displayStyle(28, 31, FontWeight.Bold),
+    headlineLarge = displayStyle(24, 28, FontWeight.SemiBold),
+    headlineMedium = displayStyle(22, 26, FontWeight.SemiBold),
+    headlineSmall = displayStyle(20, 24, FontWeight.SemiBold),
+    titleLarge = displayStyle(18, 23, FontWeight.SemiBold),
+    titleMedium = displayStyle(16, 21, FontWeight.SemiBold),
+    titleSmall = bodyStyle(14, 19, FontWeight.SemiBold),
+    bodyLarge = bodyStyle(15, 25),
+    bodyMedium = bodyStyle(14, 21),
+    bodySmall = bodyStyle(13, 18),
+    labelLarge = bodyStyle(15, 20, FontWeight.SemiBold),
+    labelMedium = bodyStyle(13, 17, FontWeight.SemiBold),
+    labelSmall = bodyStyle(11, 14, FontWeight.SemiBold),
+)
+
+/**
+ * Named Knowly styles beyond the M3 slots: eyebrow, KPI, mono counts,
+ * page/section/card titles, description, stem. Tabular figures via
+ * `tnum` so counts never jitter.
+ */
+object KnowlyTextStyles {
+    /** Mono 12 sentence-case muted label above a title (web `eyebrow`). */
+    val Eyebrow = TextStyle(
+        fontFamily = KnowlyFontFamilies.Mono,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.12.sp,
+    )
+
+    /** Page title 36 bold −0.03em; [PageTitleCompact] is the phone step. */
+    val PageTitle = KnowlyTypography.displayLarge
+    val PageTitleCompact = KnowlyTypography.displayMedium
+    val SectionTitle = KnowlyTypography.headlineMedium
+    val CardTitle = KnowlyTypography.titleLarge
+
+    /** 28 display bold tabular figure (web `kpi-value`). */
+    val KpiValue = displayStyle(28, 31, FontWeight.Bold)
+        .copy(fontFeatureSettings = "tnum")
+    val KpiLabel = bodyStyle(12, 16, FontWeight.SemiBold)
+        .copy(letterSpacing = 0.12.sp)
+
+    /** Calm 15/28 muted description under a title. */
+    val Description = bodyStyle(15, 28)
+
+    /** Study stem: deliberate +1 over body for reading surfaces. */
+    val Stem = bodyStyle(16, 27)
+
+    val Meta = bodyStyle(13, 18)
+
+    /** Mono tabular count (XP, streak, due, deck counts). */
+    val MonoCount = TextStyle(
+        fontFamily = KnowlyFontFamilies.Mono,
+        fontWeight = FontWeight.Medium,
+        fontSize = 13.sp,
+        lineHeight = 16.sp,
+        fontFeatureSettings = "tnum",
+    )
+}
 
 /** Tabular counts/code style (XP, combo, deck counts). */
 val KnowlyMonoTextStyle = TextStyle(
@@ -208,134 +215,162 @@ val KnowlyMonoTextStyle = TextStyle(
     fontWeight = FontWeight.SemiBold,
     fontSize = 14.sp,
     lineHeight = 20.sp,
+    fontFeatureSettings = "tnum",
 )
 
-val KnowlyLightColorScheme: ColorScheme = lightColorScheme(
-    primary = KnowlyColors.Coral,
-    onPrimary = Color.White,
-    primaryContainer = KnowlyColors.CoralContainer,
-    onPrimaryContainer = KnowlyColors.OnCoralContainer,
-    inversePrimary = Color(0xFFF2A49C),
-    secondary = KnowlyColors.Grape,
-    onSecondary = Color.White,
-    secondaryContainer = KnowlyColors.GrapeContainer,
-    onSecondaryContainer = KnowlyColors.OnGrapeContainer,
-    tertiary = KnowlyColors.Teal,
-    onTertiary = Color.White,
-    tertiaryContainer = KnowlyColors.TealContainer,
-    onTertiaryContainer = KnowlyColors.OnTealContainer,
-    background = KnowlyColors.PaperBackground,
-    onBackground = KnowlyColors.Ink,
-    surface = KnowlyColors.PaperSurface,
-    onSurface = KnowlyColors.Ink,
-    surfaceVariant = KnowlyColors.PaperSurface2,
-    onSurfaceVariant = KnowlyColors.InkVariant,
+private fun KnowlyPalette.toLightScheme(): ColorScheme = lightColorScheme(
+    primary = primary,
+    onPrimary = onPrimary,
+    primaryContainer = primaryContainer,
+    onPrimaryContainer = onPrimaryContainer,
+    inversePrimary = primaryHover,
+    secondary = accent,
+    onSecondary = onAccent,
+    secondaryContainer = accentContainer,
+    onSecondaryContainer = onAccentContainer,
+    // Grape is the only second voice; tertiary is plain foreground.
+    tertiary = foreground,
+    onTertiary = background,
+    tertiaryContainer = surface2,
+    onTertiaryContainer = foreground,
+    background = background,
+    onBackground = foreground,
+    surface = surface,
+    onSurface = foreground,
+    surfaceVariant = surface2,
+    onSurfaceVariant = mutedForeground,
     surfaceTint = Color.Transparent,
-    inverseSurface = KnowlyColors.Ink,
-    inverseOnSurface = KnowlyColors.PaperBackground,
-    error = KnowlyColors.LightError,
-    onError = Color.White,
-    errorContainer = KnowlyColors.LightErrorContainer,
-    onErrorContainer = KnowlyColors.OnLightErrorContainer,
-    outline = KnowlyColors.LightOutline,
-    outlineVariant = KnowlyColors.LightOutlineVariant,
-    scrim = KnowlyColors.Ink,
-    surfaceBright = KnowlyColors.PaperSurface,
-    surfaceDim = Color(0xFFEDE6D8),
-    surfaceContainerLowest = KnowlyColors.PaperSurface,
-    surfaceContainerLow = Color(0xFFFAF6EE),
-    surfaceContainer = Color(0xFFF6F1E7),
-    surfaceContainerHigh = KnowlyColors.PaperSurface2,
-    surfaceContainerHighest = Color(0xFFEAE2D2),
-    primaryFixed = KnowlyColors.CoralContainer,
-    primaryFixedDim = Color(0xFFEFB3AC),
-    onPrimaryFixed = KnowlyColors.OnLightErrorContainer,
-    onPrimaryFixedVariant = Color(0xFF7A1F24),
-    secondaryFixed = KnowlyColors.GrapeContainer,
-    secondaryFixedDim = Color(0xFFD6C2F5),
-    onSecondaryFixed = Color(0xFF24104A),
-    onSecondaryFixedVariant = Color(0xFF4B2A7A),
-    tertiaryFixed = KnowlyColors.TealContainer,
-    tertiaryFixedDim = Color(0xFFA9D8D0),
-    onTertiaryFixed = KnowlyColors.OnTealContainer,
-    onTertiaryFixedVariant = Color(0xFF0B4F47),
+    inverseSurface = foreground,
+    inverseOnSurface = background,
+    error = destructive,
+    onError = onDestructive,
+    errorContainer = destructiveContainer,
+    onErrorContainer = onDestructiveContainer,
+    outline = input,
+    outlineVariant = border,
+    scrim = scrim,
+    surfaceBright = surface,
+    surfaceDim = surface2,
+    surfaceContainerLowest = surface,
+    surfaceContainerLow = surface,
+    surfaceContainer = background,
+    surfaceContainerHigh = surface2,
+    surfaceContainerHighest = surfaceHover,
+    // Fixed roles: inert mirrors of the washes (documented in Tokens).
+    primaryFixed = primaryContainer,
+    primaryFixedDim = surfaceHover,
+    onPrimaryFixed = onPrimaryContainer,
+    onPrimaryFixedVariant = primaryHover,
+    secondaryFixed = accentContainer,
+    secondaryFixedDim = surfaceHover,
+    onSecondaryFixed = onAccentContainer,
+    onSecondaryFixedVariant = accent,
+    tertiaryFixed = surface2,
+    tertiaryFixedDim = surfaceHover,
+    onTertiaryFixed = foreground,
+    onTertiaryFixedVariant = mutedForeground,
 )
 
-val KnowlyDarkColorScheme: ColorScheme = darkColorScheme(
-    primary = KnowlyColors.NightCoral,
-    onPrimary = Color(0xFF2A100D),
-    primaryContainer = KnowlyColors.NightCoralContainer,
-    onPrimaryContainer = KnowlyColors.OnNightCoralContainer,
-    inversePrimary = KnowlyColors.Coral,
-    secondary = KnowlyColors.NightGrape,
-    onSecondary = Color(0xFF24104A),
-    secondaryContainer = KnowlyColors.NightGrapeContainer,
-    onSecondaryContainer = KnowlyColors.OnNightGrapeContainer,
-    tertiary = KnowlyColors.NightTeal,
-    onTertiary = KnowlyColors.OnTealContainer,
-    tertiaryContainer = KnowlyColors.NightTealContainer,
-    onTertiaryContainer = KnowlyColors.OnNightTealContainer,
-    background = KnowlyColors.NightBackground,
-    onBackground = KnowlyColors.NightOnBackground,
-    // Fred's rule: a dark content box matches the background exactly or
-    // does not exist. Every surface/container role is the background.
-    surface = KnowlyColors.NightBackground,
-    onSurface = KnowlyColors.NightOnBackground,
-    surfaceVariant = KnowlyColors.NightBackground,
-    onSurfaceVariant = KnowlyColors.NightOnSurfaceVariant,
+private fun KnowlyPalette.toDarkScheme(): ColorScheme = darkColorScheme(
+    primary = primary,
+    onPrimary = onPrimary,
+    primaryContainer = primaryContainer,
+    onPrimaryContainer = onPrimaryContainer,
+    inversePrimary = KnowlyPalettes.Light.primary,
+    secondary = accent,
+    onSecondary = onAccent,
+    secondaryContainer = accentContainer,
+    onSecondaryContainer = onAccentContainer,
+    tertiary = foreground,
+    onTertiary = background,
+    tertiaryContainer = surfaceHover,
+    onTertiaryContainer = foreground,
+    background = background,
+    onBackground = foreground,
+    // No grey boxes: every static surface role is the background.
+    // surfaceContainerHighest is the one documented state exception
+    // (surface-hover), for pressed/selected fills only.
+    surface = surface,
+    onSurface = foreground,
+    surfaceVariant = surface2,
+    onSurfaceVariant = mutedForeground,
     surfaceTint = Color.Transparent,
-    inverseSurface = KnowlyColors.NightOnBackground,
-    inverseOnSurface = KnowlyColors.Ink,
-    error = KnowlyColors.NightError,
-    onError = Color(0xFF601410),
-    errorContainer = KnowlyColors.NightErrorContainer,
-    onErrorContainer = KnowlyColors.OnNightErrorContainer,
-    outline = KnowlyColors.NightOutline,
-    outlineVariant = KnowlyColors.NightOutlineVariant,
-    scrim = Color.Black,
-    surfaceBright = KnowlyColors.NightBackground,
-    surfaceDim = KnowlyColors.NightBackground,
-    surfaceContainerLowest = KnowlyColors.NightBackground,
-    surfaceContainerLow = KnowlyColors.NightBackground,
-    surfaceContainer = KnowlyColors.NightBackground,
-    surfaceContainerHigh = KnowlyColors.NightBackground,
-    surfaceContainerHighest = KnowlyColors.NightBackground,
-    primaryFixed = KnowlyColors.CoralContainer,
-    primaryFixedDim = Color(0xFFEFB3AC),
-    onPrimaryFixed = KnowlyColors.OnLightErrorContainer,
-    onPrimaryFixedVariant = Color(0xFF7A1F24),
-    secondaryFixed = KnowlyColors.GrapeContainer,
-    secondaryFixedDim = Color(0xFFD6C2F5),
-    onSecondaryFixed = Color(0xFF24104A),
-    onSecondaryFixedVariant = Color(0xFF4B2A7A),
-    tertiaryFixed = KnowlyColors.TealContainer,
-    tertiaryFixedDim = Color(0xFFA9D8D0),
-    onTertiaryFixed = KnowlyColors.OnTealContainer,
-    onTertiaryFixedVariant = Color(0xFF0B4F47),
+    inverseSurface = foreground,
+    inverseOnSurface = background,
+    error = destructive,
+    onError = onDestructive,
+    errorContainer = destructiveContainer,
+    onErrorContainer = onDestructiveContainer,
+    outline = input,
+    outlineVariant = border,
+    scrim = scrim,
+    surfaceBright = background,
+    surfaceDim = background,
+    surfaceContainerLowest = background,
+    surfaceContainerLow = background,
+    surfaceContainer = background,
+    surfaceContainerHigh = background,
+    surfaceContainerHighest = surfaceHover,
+    primaryFixed = KnowlyPalettes.Light.primaryContainer,
+    primaryFixedDim = KnowlyPalettes.Light.surfaceHover,
+    onPrimaryFixed = KnowlyPalettes.Light.onPrimaryContainer,
+    onPrimaryFixedVariant = KnowlyPalettes.Light.primaryHover,
+    secondaryFixed = KnowlyPalettes.Light.accentContainer,
+    secondaryFixedDim = KnowlyPalettes.Light.surfaceHover,
+    onSecondaryFixed = KnowlyPalettes.Light.onAccentContainer,
+    onSecondaryFixedVariant = KnowlyPalettes.Light.accent,
+    tertiaryFixed = KnowlyPalettes.Light.surface2,
+    tertiaryFixedDim = KnowlyPalettes.Light.surfaceHover,
+    onTertiaryFixed = KnowlyPalettes.Light.foreground,
+    onTertiaryFixedVariant = KnowlyPalettes.Light.mutedForeground,
 )
 
-/** Cards 18dp, fields 16dp (call sites), sheets/dialogs 28dp (Bound Edition). */
+val KnowlyLightColorScheme: ColorScheme = KnowlyPalettes.Light.toLightScheme()
+val KnowlyDarkColorScheme: ColorScheme = KnowlyPalettes.Dark.toDarkScheme()
+
+/** Web radius scale: sm 10 / md 12 / lg 16 / card 18 / sheet+dialog split. */
 val KnowlyShapes = Shapes(
-    extraSmall = RoundedCornerShape(10.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(28.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    extraSmall = RoundedCornerShape(KnowlyRadius.Sm),
+    small = RoundedCornerShape(KnowlyRadius.Md),
+    medium = RoundedCornerShape(KnowlyRadius.Card),
+    large = RoundedCornerShape(KnowlyRadius.Xl),
+    extraLarge = RoundedCornerShape(KnowlyRadius.Sheet),
 )
 
 /**
- * True when the surrounding chrome is dark. Components use this for the
- * dark border rule (no hairline boxes in dark) instead of guessing from
- * colour values. [PaperSurface] resets it to false for its subtree.
+ * True when the surrounding chrome is dark. [PaperSurface] resets it to
+ * false for its subtree. Note the dark hairline is retained now (web
+ * keeps `--border`); this local is for elevation/state choices, not for
+ * dropping borders.
  */
 val LocalKnowlyDarkTheme = staticCompositionLocalOf { false }
 
+/**
+ * Knowly theme. [potato] and [reducedMotion] feed [LocalKnowlyMotion]
+ * and [LocalKnowlyPotato] so every design-system component stills and
+ * flattens through one path (web Potato central override). Integrators:
+ * pass `settings.potatoMode` and the system reduced-motion state;
+ * defaults preserve the old call shape.
+ */
 @Composable
 fun KnowlyTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    potato: Boolean = false,
+    reducedMotion: Boolean = false,
+    animationSpeed: Float = 1f,
     content: @Composable () -> Unit,
 ) {
-    CompositionLocalProvider(LocalKnowlyDarkTheme provides darkTheme) {
+    val palette = if (darkTheme) KnowlyPalettes.Dark else KnowlyPalettes.Light
+    CompositionLocalProvider(
+        LocalKnowlyDarkTheme provides darkTheme,
+        LocalKnowlyPalette provides palette,
+        LocalKnowlyPotato provides potato,
+        LocalKnowlyMotion provides KnowlyMotionPolicy(
+            potato = potato,
+            reducedMotion = reducedMotion,
+            speed = animationSpeed,
+        ),
+    ) {
         MaterialTheme(
             colorScheme = if (darkTheme) KnowlyDarkColorScheme else KnowlyLightColorScheme,
             typography = KnowlyTypography,

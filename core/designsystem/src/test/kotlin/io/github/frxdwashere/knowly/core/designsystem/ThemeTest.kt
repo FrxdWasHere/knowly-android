@@ -50,8 +50,10 @@ class ThemeTest {
             scheme.surfaceContainerLow,
             scheme.surfaceContainer,
             scheme.surfaceContainerHigh,
-            scheme.surfaceContainerHighest,
         ).forEach { role -> assertEquals(background, role) }
+        // The one documented state exception: surface-hover, for
+        // pressed/selected fills only, never a static box.
+        assertEquals(KnowlyPalettes.Dark.surfaceHover, scheme.surfaceContainerHighest)
         assertEquals(Color.Transparent, scheme.surfaceTint)
     }
 
@@ -95,8 +97,12 @@ class ThemeTest {
 
     @Test fun lightContainersAreWarmPaperNotLavenderGrey() {
         val scheme = KnowlyLightColorScheme
+        // Ladder collapsed to web steps: Low = surface (white sheet),
+        // Container = background, High = surface-2, Highest = hover.
+        assertEquals(scheme.surface, scheme.surfaceContainerLow)
+        assertEquals(scheme.background, scheme.surfaceContainer)
         listOf(
-            scheme.surfaceVariant, scheme.surfaceDim, scheme.surfaceContainerLow,
+            scheme.surfaceVariant, scheme.surfaceDim,
             scheme.surfaceContainer, scheme.surfaceContainerHigh,
             scheme.surfaceContainerHighest,
         ).forEach { role ->
@@ -142,8 +148,9 @@ class ThemeTest {
     }
 
     @Test fun selectedPillAndProgressTrackAreVisibleInDark() {
-        // Navigation pill uses primaryContainer; progress track uses
-        // outlineVariant. Both must differ from the dark background.
+        // State fills (primaryContainer = surface-hover) and the
+        // progress track (outlineVariant) must differ from the dark
+        // background; the nav active pill itself is solid primary.
         assertNotEquals(KnowlyDarkColorScheme.background, KnowlyDarkColorScheme.primaryContainer)
         assertNotEquals(KnowlyDarkColorScheme.background, KnowlyDarkColorScheme.outlineVariant)
         assertTrue(

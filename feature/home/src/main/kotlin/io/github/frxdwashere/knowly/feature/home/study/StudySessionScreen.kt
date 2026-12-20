@@ -51,6 +51,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyMonoTextStyle
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyProgressIndicator
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyColors
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyMinTarget
+import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyOptionRow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
@@ -1127,10 +1128,13 @@ private fun FeedbackCard(
                     else -> "✕ " + stringResource(R.string.w3s_incorrect)
                 },
                 style = MaterialTheme.typography.titleMedium,
-                color = if (correct && !skipped) {
-                    MaterialTheme.colorScheme.secondary
-                } else {
-                    MaterialTheme.colorScheme.primary
+                // Correct is success green, never grape (secondary/accent
+                // is a brand voice, not a verdict); incorrect is
+                // destructive, skipped stays muted.
+                color = when {
+                    correct && !skipped -> LocalKnowlyPalette.current.success
+                    skipped -> MaterialTheme.colorScheme.onSurfaceVariant
+                    else -> MaterialTheme.colorScheme.error
                 },
                 modifier = Modifier
                     .focusRequester(resultFocus)

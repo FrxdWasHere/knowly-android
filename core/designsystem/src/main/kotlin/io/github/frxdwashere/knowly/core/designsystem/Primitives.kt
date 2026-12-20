@@ -1,0 +1,723 @@
+package io.github.frxdwashere.knowly.core.designsystem
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.ripple
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/** Mono sentence-case section label (web `eyebrow`, as shipped). */
+@Composable
+fun KnowlyEyebrow(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = LocalKnowlyPalette.current.mutedForeground,
+) {
+    Text(text = text, modifier = modifier, style = KnowlyTextStyles.Eyebrow, color = color)
+}
+
+/** KPI figure over quiet label (web `kpi-value` / `kpi-label`). */
+@Composable
+fun KnowlyKpi(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier,
+    valueColor: Color = LocalKnowlyPalette.current.foreground,
+    icon: ImageVector? = null,
+) {
+    val palette = LocalKnowlyPalette.current
+    Column(
+        modifier = modifier.semantics(mergeDescendants = true) {
+            contentDescription = "$label: $value"
+        },
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                KnowlyIcon(icon = icon, size = KnowlyIconSize.Small, tint = valueColor)
+                Spacer(Modifier.width(KnowlySpacing.Xxs))
+            }
+            Text(text = value, style = KnowlyTextStyles.KpiValue, color = valueColor)
+        }
+        Text(text = label, style = KnowlyTextStyles.KpiLabel, color = palette.mutedForeground)
+    }
+}
+
+/**
+ * Quiet meta pill (web `chip`): surface-2 fill, hairline, 12 semibold
+ * muted. [selected] switches to the primary wash; [onClick] makes it a
+ * 48dp-target toggle chip. Solid accent fills belong to [KnowlyBadge].
+ */
+@Composable
+fun KnowlyChip(
+    text: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    selected: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
+) {
+    val palette = LocalKnowlyPalette.current
+    val fill = if (selected) palette.primaryContainer else palette.surface2
+    val content = if (selected) palette.onPrimaryContainer else palette.mutedForeground
+    var chipModifier = modifier
+        .clip(RoundedCornerShape(percent = 50))
+        .background(fill)
+        .border(
+            KnowlyBorder.Hairline,
+            if (selected) palette.primary.copy(alpha = 0.6f) else palette.border,
+            RoundedCornerShape(percent = 50),
+        )
+    if (onClick != null) {
+        chipModifier = chipModifier
+            .heightIn(min = KnowlyMinTarget)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(color = palette.primary),
+                enabled = enabled,
+                role = Role.Checkbox,
+                onClick = onClick,
+            )
+            .semantics {
+                toggleableState = if (selected) ToggleableState.On else ToggleableState.Off
+            }
+    }
+    Row(
+        modifier = chipModifier
+            .alpha(if (enabled) 1f else 0.5f)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        if (icon != null) {
+            KnowlyIcon(icon = icon, size = KnowlyIconSize.Inline, tint = content)
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = content,
+        )
+    }
+}
+
+/** Solid count badge (nav due count): primary pill, 10 bold tabular, 99+ cap. */
+@Composable
+fun KnowlyBadge(
+    count: Int,
+    modifier: Modifier = Modifier,
+    contentDescription: String? = null,
+) {
+    val palette = LocalKnowlyPalette.current
+    if (count <= 0) return
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(percent = 50))
+            .background(palette.primary)
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .then(
+                if (contentDescription != null) {
+                    Modifier.semantics { this.contentDescription = contentDescription }
+                } else {
+                    Modifier.clearAndSetSemantics { }
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = if (count > 99) "99+" else count.toString(),
+            style = KnowlyTextStyles.MonoCount.copy(
+                fontSize = MaterialTheme.typography.labelSmall.fontSize,
+                fontWeight = FontWeight.Bold,
+            ),
+            color = palette.onPrimary,
+        )
+    }
+}
+
+/** Tinted square an icon sits in (web `icon-tile`, 14dp radius). */
+@Composable
+fun KnowlyIconTile(
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    tint: Color = LocalKnowlyPalette.current.primary,
+    containerColor: Color = LocalKnowlyPalette.current.primaryContainer,
+    size: Dp = 32.dp,
+    iconSize: Dp = KnowlyIconSize.Default,
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(KnowlyRadius.IconTile))
+            .background(containerColor)
+            .clearAndSetSemantics { },
+        contentAlignment = Alignment.Center,
+    ) {
+        KnowlyIcon(icon = icon, size = iconSize, tint = tint)
+    }
+}
+
+/** Brand block tile: fixed block colour, black ink only, both modes. */
+@Composable
+fun KnowlyBlockTile(
+    blockIndex: Int,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val palette = LocalKnowlyPalette.current
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(KnowlyRadius.Card),
+        color = palette.blockColors[Math.floorMod(blockIndex, palette.blockColors.size)],
+        contentColor = palette.ink,
+    ) {
+        Box(modifier = Modifier.padding(KnowlySpacing.Md)) { content() }
+    }
+}
+
+/**
+ * Empty state (web `empty-state`): 1.5dp dashed hairline, 40/24
+ * padding, centred 48dp primary-wash icon tile, display title, muted
+ * body, optional action. The dashed edge says "nothing here yet".
+ */
+@Composable
+fun KnowlyEmptyState(
+    title: String,
+    body: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector = KnowlyIcons.Inbox,
+    actionText: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    val palette = LocalKnowlyPalette.current
+    val borderColor = palette.border
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .drawBehind {
+                drawRoundRect(
+                    color = borderColor,
+                    cornerRadius = CornerRadius(KnowlyRadius.Card.toPx()),
+                    style = Stroke(
+                        width = KnowlyBorder.Dashed.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)),
+                    ),
+                )
+            }
+            .padding(horizontal = KnowlySpacing.Xl, vertical = KnowlySpacing.Xxxl),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+    ) {
+        KnowlyIconTile(icon = icon, size = 48.dp, iconSize = KnowlyIconSize.Large)
+        Text(
+            text = title,
+            style = KnowlyTextStyles.CardTitle,
+            color = palette.foreground,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = palette.mutedForeground,
+            textAlign = TextAlign.Center,
+        )
+        if (actionText != null && onAction != null) {
+            Spacer(Modifier.height(KnowlySpacing.Xs))
+            KnowlyButton(text = actionText, onClick = onAction)
+        }
+    }
+}
+
+/**
+ * Loading placeholder bar (web `skeleton`): surface-hover fill, opacity
+ * pulse 1.6s, stilled by Potato/reduced-motion. Decorative semantics.
+ */
+@Composable
+fun KnowlySkeleton(
+    modifier: Modifier = Modifier,
+    height: Dp = 16.dp,
+) {
+    val palette = LocalKnowlyPalette.current
+    val motion = LocalKnowlyMotion.current
+    val alpha = if (motion.skeletonAnimates) {
+        val transition = rememberInfiniteTransition(label = "skeletonPulse")
+        val animated by transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.45f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(
+                    (KnowlyMotion.SKELETON_MS / 2 / motion.speed.coerceAtLeast(0.01f)).toInt(),
+                    easing = LinearEasing,
+                ),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "skeletonAlpha",
+        )
+        animated
+    } else {
+        0.7f
+    }
+    Box(
+        modifier = modifier
+            .height(height)
+            .alpha(alpha)
+            .clip(RoundedCornerShape(KnowlyRadius.Md))
+            .background(palette.surfaceHover)
+            .clearAndSetSemantics { },
+    )
+}
+
+/** Skeleton lines preserving a text block's layout while loading. */
+@Composable
+fun KnowlySkeletonLines(
+    modifier: Modifier = Modifier,
+    lines: Int = 3,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+    ) {
+        repeat(lines) { index ->
+            KnowlySkeleton(
+                modifier = Modifier.fillMaxWidth(if (index == lines - 1) 0.6f else 1f),
+            )
+        }
+    }
+}
+
+/** Skeleton card: sheet outline with title + lines, no layout jump. */
+@Composable
+fun KnowlySkeletonCard(modifier: Modifier = Modifier) {
+    KnowlyCard(modifier = modifier) {
+        KnowlySkeleton(modifier = Modifier.fillMaxWidth(0.5f), height = 20.dp)
+        Spacer(Modifier.height(KnowlySpacing.Sm))
+        KnowlySkeletonLines(lines = 2)
+    }
+}
+
+/**
+ * Ring spinner (web loading panel): surface-hover ring, primary arc.
+ * Keeps spinning in Potato; stills under reduced-motion.
+ */
+@Composable
+fun KnowlyLoadingSpinner(
+    modifier: Modifier = Modifier,
+    size: Dp = 36.dp,
+    contentDescription: String? = null,
+) {
+    val palette = LocalKnowlyPalette.current
+    val motion = LocalKnowlyMotion.current
+    val rotation = if (motion.spinnerAnimates) {
+        val transition = rememberInfiniteTransition(label = "spinner")
+        val animated by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "spinnerRotation",
+        )
+        animated
+    } else {
+        0f
+    }
+    Canvas(
+        modifier = modifier
+            .size(size)
+            .graphicsLayer { rotationZ = rotation }
+            .then(
+                if (contentDescription != null) {
+                    Modifier.semantics {
+                        this.contentDescription = contentDescription
+                        stateDescription = contentDescription
+                    }
+                } else {
+                    Modifier.clearAndSetSemantics { }
+                },
+            ),
+    ) {
+        val stroke = 3.dp.toPx()
+        drawArc(
+            color = palette.surfaceHover,
+            startAngle = 0f,
+            sweepAngle = 360f,
+            useCenter = false,
+            style = Stroke(width = stroke),
+        )
+        drawArc(
+            color = palette.primary,
+            startAngle = -90f,
+            sweepAngle = 100f,
+            useCenter = false,
+            style = Stroke(width = stroke),
+        )
+    }
+}
+
+/**
+ * Switch (web: 48×28 pill, coral when on, white thumb with sheet
+ * shadow) inside a 48dp target. [contentDescription] names the setting.
+ */
+@Composable
+fun KnowlySwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val palette = LocalKnowlyPalette.current
+    val motion = LocalKnowlyMotion.current
+    val thumbOffset by animateFloatAsState(
+        targetValue = if (checked) 20f else 0f,
+        animationSpec = tween(
+            motion.duration(KnowlyMotion.STANDARD_MS),
+            easing = KnowlyMotion.EaseStandard,
+        ),
+        label = "switchThumb",
+    )
+    Box(
+        modifier = modifier
+            .size(width = KnowlyMinTarget, height = KnowlyMinTarget)
+            .alpha(if (enabled) 1f else 0.5f)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(color = palette.primary, bounded = false),
+                enabled = enabled,
+                role = Role.Switch,
+                onClick = { onCheckedChange(!checked) },
+            )
+            .semantics {
+                this.contentDescription = contentDescription
+                toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 48.dp, height = 28.dp)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(if (checked) palette.primary else palette.surfaceHover)
+                .border(
+                    KnowlyBorder.Hairline,
+                    if (checked) palette.primary else palette.border,
+                    RoundedCornerShape(percent = 50),
+                )
+                .padding(2.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .offset { androidx.compose.ui.unit.IntOffset(thumbOffset.dp.roundToPx(), 0) }
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(Color.White),
+            )
+        }
+    }
+}
+
+/**
+ * Segmented control: surface-2 track (surface-hover state step in
+ * dark), selected segment is a raised sheet with hairline; [coral]
+ * paints the selected segment solid primary (nav-style). Each segment
+ * is a 48dp target with radio semantics.
+ */
+@Composable
+fun KnowlySegmented(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    coral: Boolean = false,
+    icons: List<ImageVector>? = null,
+) {
+    val palette = LocalKnowlyPalette.current
+    val motion = LocalKnowlyMotion.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(percent = 50))
+            .background(if (palette.isDark) palette.surfaceHover else palette.surface2)
+            .border(KnowlyBorder.Hairline, palette.border, RoundedCornerShape(percent = 50))
+            .padding(4.dp)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        options.forEachIndexed { index, label ->
+            val selected = index == selectedIndex
+            val fill = when {
+                !selected -> Color.Transparent
+                coral -> palette.primary
+                else -> palette.surface
+            }
+            val content = when {
+                !selected -> palette.mutedForeground
+                coral -> palette.onPrimary
+                else -> palette.foreground
+            }
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = KnowlyMinTarget)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(fill)
+                    .then(
+                        if (selected && !coral) {
+                            Modifier.border(
+                                KnowlyBorder.Hairline,
+                                palette.border,
+                                RoundedCornerShape(percent = 50),
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .selectable(
+                        selected = selected,
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = ripple(color = palette.primary),
+                        role = Role.RadioButton,
+                        onClick = { onSelect(index) },
+                    )
+                    .semantics { this.selected = selected }
+                    .padding(horizontal = KnowlySpacing.Sm, vertical = KnowlySpacing.Xs),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                icons?.getOrNull(index)?.let { icon ->
+                    KnowlyIcon(icon = icon, size = KnowlyIconSize.Small, tint = content)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = content,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                )
+            }
+        }
+    }
+    // Motion policy is read so Potato stills future segment animation;
+    // selection itself is an instant fill swap, as on web.
+    @Suppress("UNUSED_EXPRESSION") motion
+}
+
+/**
+ * Status banner: status wash + border + Lucide icon (demo/error/info).
+ * Never a full-width tonal strip.
+ */
+@Composable
+fun KnowlyBanner(
+    title: String,
+    modifier: Modifier = Modifier,
+    body: String? = null,
+    status: KnowlyStatus = KnowlyStatus.Info,
+    icon: ImageVector? = null,
+    actionText: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    val palette = LocalKnowlyPalette.current
+    val (container, onContainer) = palette.statusContainer(status)
+    val (accent, _) = palette.statusColors(status)
+    val resolvedIcon = icon ?: when (status) {
+        KnowlyStatus.Success -> KnowlyIcons.CircleCheck
+        KnowlyStatus.Warning -> KnowlyIcons.TriangleAlert
+        KnowlyStatus.Destructive -> KnowlyIcons.CircleX
+        KnowlyStatus.Info -> KnowlyIcons.Info
+        KnowlyStatus.Neutral -> KnowlyIcons.Info
+    }
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(KnowlyRadius.Card),
+        color = container,
+        contentColor = palette.foreground,
+        border = BorderStroke(KnowlyBorder.Hairline, accent.copy(alpha = 0.4f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(KnowlySpacing.Md),
+            verticalAlignment = Alignment.Top,
+        ) {
+            KnowlyIcon(icon = resolvedIcon, size = KnowlyIconSize.Default, tint = accent)
+            Spacer(Modifier.width(KnowlySpacing.Sm))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (status == KnowlyStatus.Neutral) palette.foreground else onContainer,
+                )
+                if (body != null) {
+                    Text(
+                        text = body,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.mutedForeground,
+                    )
+                }
+                if (actionText != null && onAction != null) {
+                    Spacer(Modifier.height(KnowlySpacing.Xs))
+                    KnowlyButton(
+                        text = actionText,
+                        onClick = onAction,
+                        variant = KnowlyButtonVariant.Link,
+                        size = KnowlyControlSize.Small,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Page header (web PageHeader): coral rule, optional eyebrow, display
+ * title, calm description, actions below the title when space is
+ * limited — actions never collapse the title column.
+ */
+@Composable
+fun KnowlyPageHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    eyebrow: String? = null,
+    description: String? = null,
+    compactTitle: Boolean = false,
+    actions: (@Composable () -> Unit)? = null,
+) {
+    val palette = LocalKnowlyPalette.current
+    Column(modifier = modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .size(width = 24.dp, height = 3.dp)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(palette.primary)
+                .clearAndSetSemantics { },
+        )
+        Spacer(Modifier.height(KnowlySpacing.Sm))
+        if (eyebrow != null) {
+            KnowlyEyebrow(text = eyebrow)
+            Spacer(Modifier.height(KnowlySpacing.Xxs))
+        }
+        Text(
+            text = title,
+            style = if (compactTitle) {
+                KnowlyTextStyles.PageTitleCompact
+            } else {
+                KnowlyTextStyles.PageTitle
+            },
+            color = palette.foreground,
+            modifier = Modifier.semantics { heading() },
+        )
+        if (description != null) {
+            Spacer(Modifier.height(KnowlySpacing.Xs))
+            Text(
+                text = description,
+                style = KnowlyTextStyles.Description,
+                color = palette.mutedForeground,
+            )
+        }
+        if (actions != null) {
+            Spacer(Modifier.height(KnowlySpacing.Md))
+            actions()
+        }
+    }
+}
+
+/**
+ * Dot-grid paper texture (foreground 5%, 32dp pitch). Threshold
+ * surfaces only (Home/empty/celebration), never behind study text;
+ * off in Potato.
+ */
+@Composable
+fun Modifier.knowlyDotGrid(): Modifier {
+    val palette = LocalKnowlyPalette.current
+    val motion = LocalKnowlyMotion.current
+    if (!motion.dotGridVisible) return this
+    val dot = palette.foreground.copy(alpha = 0.05f)
+    return this.drawBehind {
+        val pitch = 32.dp.toPx()
+        var x = pitch / 2
+        while (x < size.width) {
+            var y = pitch / 2
+            while (y < size.height) {
+                drawCircle(color = dot, radius = 1.dp.toPx(), center = androidx.compose.ui.geometry.Offset(x, y))
+                y += pitch
+            }
+            x += pitch
+        }
+    }
+}
+
+/**
+ * Knowly logo (web artwork, 512²) in a rounded tile. Decorative by
+ * default; pass [contentDescription] where the brand itself is named.
+ */
+@Composable
+fun KnowlyLogo(
+    modifier: Modifier = Modifier,
+    size: Dp = 36.dp,
+    contentDescription: String? = null,
+) {
+    Image(
+        painter = painterResource(R.drawable.knowly_logo),
+        contentDescription = contentDescription,
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(12.dp)),
+    )
+}

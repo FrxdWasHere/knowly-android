@@ -1,24 +1,39 @@
 package io.github.frxdwashere.knowly.core.designsystem
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.ripple
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,71 +42,245 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 
 /** Minimum interactive target everywhere (ruling: 48dp, superseding web 44px). */
 val KnowlyMinTarget = 48.dp
 
+/** Card anatomy: floating sheet, recessed quiet well, or outline only. */
+enum class KnowlyCardVariant { Sheet, Quiet, Outline }
+
 /**
- * Bound Edition card: 18dp corners, calm sheet. Light theme keeps the 1dp
- * hairline; dark theme drops the border entirely (Wave 4 H8 dark border
- * rule) because the surface already equals the background — a hairline
- * would draw exactly the "box" the rule forbids. Keyboard/switch focus on
- * a clickable card is shown with a 2dp primary outline in both themes.
+ * Bound Edition card: 18dp sheet, 1dp hairline in BOTH modes (web keeps
+ * `--border` in dark; only the fill matches the background), layered
+ * sheet elevation in light, flat in dark, flattened by Potato. Clickable
+ * cards press-settle (0.98) with a primary-tinted ripple; keyboard focus
+ * gets a 2dp primary outline.
  */
 @Composable
 fun KnowlyCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     contentDescription: String? = null,
+    variant: KnowlyCardVariant = KnowlyCardVariant.Sheet,
+    elevation: KnowlyElevation = KnowlyElevation.Sheet,
+    contentPadding: PaddingValues = PaddingValues(KnowlySpacing.CardPadding),
+    fillWidth: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val dark = LocalKnowlyDarkTheme.current
+    val palette = LocalKnowlyPalette.current
+    val motion = LocalKnowlyMotion.current
     var focused by remember { mutableStateOf(false) }
-    var cardModifier = modifier.fillMaxWidth()
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && onClick != null) motion.pressScale else 1f,
+        animationSpec = tween(motion.duration(KnowlyMotion.FAST_MS), easing = KnowlyMotion.EaseOutPaper),
+        label = "cardPressScale",
+    )
+    var cardModifier = modifier
+    if (fillWidth) cardModifier = cardModifier.fillMaxWidth()
+    cardModifier = cardModifier.scale(scale)
     if (onClick != null) {
         cardModifier = cardModifier
             .heightIn(min = KnowlyMinTarget)
             .onFocusChanged { focused = it.isFocused }
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = ripple(color = palette.primary),
+                role = Role.Button,
+                onClick = onClick,
+            )
     }
     if (contentDescription != null) {
         cardModifier = cardModifier.semantics(mergeDescendants = true) {
             this.contentDescription = contentDescription
         }
     }
-    val border = when {
-        focused -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-        dark -> null
-        else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    val fill = when (variant) {
+        KnowlyCardVariant.Sheet -> palette.surface
+        KnowlyCardVariant.Quiet -> palette.surface2
+        KnowlyCardVariant.Outline -> Color.Transparent
     }
     Surface(
         modifier = cardModifier,
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = border,
+        shape = RoundedCornerShape(KnowlyRadius.Card),
+        color = fill,
+        contentColor = palette.foreground,
+        border = BorderStroke(
+            width = if (focused) KnowlyBorder.Focus else KnowlyBorder.Hairline,
+            color = if (focused) palette.primary else palette.border,
+        ),
+        shadowElevation = if (variant == KnowlyCardVariant.Sheet) {
+            motion.elevation(elevation, palette.isDark)
+        } else {
+            0.dp
+        },
     ) {
-        Column(modifier = Modifier.padding(20.dp)) { content() }
+        Column(modifier = Modifier.padding(contentPadding)) { content() }
+    }
+}
+
+enum class KnowlyButtonVariant { Primary, Outline, Secondary, Ghost, Link, Destructive }
+
+/**
+ * Knowly button. Primary is a pill (ruling 10) carrying the one
+ * surviving hard offset shadow — 3dp ink, 1dp pressed, light mode only,
+ * removed by Potato. Outline is a white sheet with hairline + sheet
+ * shadow; Secondary is the inset surface-2 fill; Ghost/Link are quiet;
+ * Destructive is solid destructive. Disabled is 50% opacity of the
+ * solid (web), loading keeps the label beside a spinner and blocks
+ * clicks. Content-width by default; [fillWidth] opts into full width.
+ */
+@Composable
+fun KnowlyButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    variant: KnowlyButtonVariant = KnowlyButtonVariant.Primary,
+    size: KnowlyControlSize = KnowlyControlSize.Default,
+    enabled: Boolean = true,
+    loading: Boolean = false,
+    leadingIcon: ImageVector? = null,
+    fillWidth: Boolean = false,
+    loadingContentDescription: String? = null,
+) {
+    val palette = LocalKnowlyPalette.current
+    val motion = LocalKnowlyMotion.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val shape = when (variant) {
+        KnowlyButtonVariant.Primary, KnowlyButtonVariant.Destructive ->
+            RoundedCornerShape(percent = 50)
+        else -> RoundedCornerShape(KnowlyRadius.Md)
+    }
+    val container = when (variant) {
+        KnowlyButtonVariant.Primary -> palette.primary
+        KnowlyButtonVariant.Destructive -> palette.destructive
+        KnowlyButtonVariant.Outline -> palette.surface
+        KnowlyButtonVariant.Secondary -> palette.surface2
+        KnowlyButtonVariant.Ghost, KnowlyButtonVariant.Link -> Color.Transparent
+    }
+    val content = when (variant) {
+        KnowlyButtonVariant.Primary -> palette.onPrimary
+        KnowlyButtonVariant.Destructive -> palette.onDestructive
+        KnowlyButtonVariant.Link -> palette.primary
+        else -> palette.foreground
+    }
+    val offsetShadow = variant == KnowlyButtonVariant.Primary &&
+        !palette.isDark && !motion.potato && enabled && !loading
+    val offset by animateDpAsState(
+        targetValue = if (pressed) 1.dp else 3.dp,
+        animationSpec = tween(motion.duration(KnowlyMotion.FAST_MS), easing = KnowlyMotion.EaseOutPaper),
+        label = "buttonOffsetShadow",
+    )
+    val buttonModifier = Modifier
+        .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+        .heightIn(min = size.height)
+        .alpha(if (enabled) 1f else 0.5f)
+        .then(
+            if (loading && loadingContentDescription != null) {
+                Modifier.semantics { stateDescription = loadingContentDescription }
+            } else {
+                Modifier
+            },
+        )
+    @Composable
+    fun buttonBody() {
+        Button(
+            onClick = onClick,
+            modifier = buttonModifier,
+            enabled = enabled && !loading,
+            shape = shape,
+            interactionSource = interaction,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = container,
+                contentColor = content,
+                disabledContainerColor = container,
+                disabledContentColor = content,
+            ),
+            border = if (variant == KnowlyButtonVariant.Outline) {
+                BorderStroke(KnowlyBorder.Hairline, palette.border)
+            } else {
+                null
+            },
+            elevation = if (variant == KnowlyButtonVariant.Outline) {
+                ButtonDefaults.buttonElevation(
+                    defaultElevation = motion.elevation(KnowlyElevation.Sheet, palette.isDark),
+                    pressedElevation = motion.elevation(KnowlyElevation.Sheet, palette.isDark),
+                    disabledElevation = 0.dp,
+                )
+            } else {
+                null
+            },
+            contentPadding = PaddingValues(horizontal = size.horizontalPadding),
+        ) {
+            if (loading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    color = content,
+                    strokeWidth = 2.dp,
+                )
+                Spacer(Modifier.width(KnowlySpacing.Xs))
+            } else if (leadingIcon != null) {
+                KnowlyIcon(
+                    icon = leadingIcon,
+                    size = KnowlyIconSize.Small,
+                    tint = content,
+                )
+                Spacer(Modifier.width(KnowlySpacing.Xs))
+            }
+            Text(
+                text = text,
+                style = when (size) {
+                    KnowlyControlSize.Small -> MaterialTheme.typography.labelMedium
+                    KnowlyControlSize.Default -> MaterialTheme.typography.labelLarge
+                    KnowlyControlSize.Large -> MaterialTheme.typography.labelLarge
+                        .copy(fontSize = MaterialTheme.typography.labelLarge.fontSize * 1.07f)
+                },
+            )
+        }
+    }
+    if (offsetShadow) {
+        Box(modifier = modifier.then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .offset { androidx.compose.ui.unit.IntOffset(offset.roundToPx(), offset.roundToPx()) }
+                    .background(palette.shadowInk, shape),
+            )
+            buttonBody()
+        }
+    } else {
+        Box(modifier = modifier) { buttonBody() }
     }
 }
 
@@ -102,100 +291,160 @@ fun KnowlyPrimaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-) {
-    Button(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth().heightIn(min = 52.dp),
-        enabled = enabled,
-        shape = RoundedCornerShape(percent = 50),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        ),
-    ) {
-        Text(text = text, style = MaterialTheme.typography.labelLarge)
-    }
-}
+    loading: Boolean = false,
+    leadingIcon: ImageVector? = null,
+    fillWidth: Boolean = true,
+    size: KnowlyControlSize = KnowlyControlSize.Default,
+) = KnowlyButton(
+    text = text,
+    onClick = onClick,
+    modifier = modifier,
+    variant = KnowlyButtonVariant.Primary,
+    size = size,
+    enabled = enabled,
+    loading = loading,
+    leadingIcon = leadingIcon,
+    fillWidth = fillWidth,
+)
 
-/** Secondary action: 12dp corners, outlined, at least 48dp tall. */
+/** Secondary action: 12dp outlined sheet, at least 48dp tall. */
 @Composable
 fun KnowlySecondaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    loading: Boolean = false,
+    leadingIcon: ImageVector? = null,
+    fillWidth: Boolean = true,
+    size: KnowlyControlSize = KnowlyControlSize.Small,
+) = KnowlyButton(
+    text = text,
+    onClick = onClick,
+    modifier = modifier,
+    variant = KnowlyButtonVariant.Outline,
+    size = size,
+    enabled = enabled,
+    loading = loading,
+    leadingIcon = leadingIcon,
+    fillWidth = fillWidth,
+)
+
+/** Quiet 48dp icon button; [contentDescription] is required (icon-only). */
+@Composable
+fun KnowlyIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    tint: Color = LocalKnowlyPalette.current.foreground,
+    containerColor: Color = Color.Transparent,
 ) {
-    OutlinedButton(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth().heightIn(min = KnowlyMinTarget),
-        enabled = enabled,
-        shape = RoundedCornerShape(12.dp),
-        colors = ButtonDefaults.outlinedButtonColors(
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        ),
-        border = BorderStroke(
-            1.dp,
-            if (enabled) {
-                MaterialTheme.colorScheme.outline
-            } else {
-                MaterialTheme.colorScheme.outlineVariant
-            },
-        ),
+    val palette = LocalKnowlyPalette.current
+    val motion = LocalKnowlyMotion.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) motion.pressScale else 1f,
+        animationSpec = tween(motion.duration(KnowlyMotion.FAST_MS), easing = KnowlyMotion.EaseOutPaper),
+        label = "iconButtonPressScale",
+    )
+    Box(
+        modifier = modifier
+            .size(KnowlyMinTarget)
+            .scale(scale)
+            .alpha(if (enabled) 1f else 0.5f)
+            .clip(CircleShape)
+            .background(if (pressed) palette.surfaceHover else containerColor)
+            .clickable(
+                interactionSource = interaction,
+                indication = ripple(color = palette.primary),
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
     ) {
-        Text(text = text, style = MaterialTheme.typography.labelLarge)
+        KnowlyIcon(icon = icon, size = KnowlyIconSize.Default, tint = tint)
     }
 }
 
 @Composable
-fun KnowlySectionHeader(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        modifier = modifier.semantics { heading() },
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
-    )
+fun KnowlySectionHeader(
+    text: String,
+    modifier: Modifier = Modifier,
+    eyebrow: String? = null,
+) {
+    Column(modifier = modifier) {
+        if (eyebrow != null) {
+            KnowlyEyebrow(text = eyebrow)
+            Spacer(Modifier.height(KnowlySpacing.Xxs))
+        }
+        Text(
+            text = text,
+            modifier = Modifier.semantics { heading() },
+            style = KnowlyTextStyles.SectionTitle,
+            color = LocalKnowlyPalette.current.foreground,
+        )
+    }
 }
 
 /**
- * Progress with an explicit track colour. The dark scheme's container
- * roles all equal the background (no grey boxes), so the default M3 track
- * would be invisible in dark; the warm outline-variant track stays
- * visible without becoming a content box.
+ * Slim progress: 6dp inset track (surface-2 light, hairline-step dark),
+ * coral fill, rounded caps, fill animated on the standard token and
+ * stilled by Potato/reduced-motion.
  */
 @Composable
 fun KnowlyProgressIndicator(
     progress: () -> Float,
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
+    color: Color = LocalKnowlyPalette.current.primary,
 ) {
-    val dark = LocalKnowlyDarkTheme.current
-    LinearProgressIndicator(
-        progress = progress,
+    val palette = LocalKnowlyPalette.current
+    val motion = LocalKnowlyMotion.current
+    val target = progress().coerceIn(0f, 1f)
+    val animated by animateFloatAsState(
+        targetValue = target,
+        animationSpec = tween(
+            motion.duration(KnowlyMotion.STANDARD_MS),
+            easing = KnowlyMotion.EaseStandard,
+        ),
+        label = "progressFill",
+    )
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .then(
+            .height(6.dp)
+            .clip(RoundedCornerShape(percent = 50))
+            .background(if (palette.isDark) palette.border else palette.surface2)
+            .semantics {
+                progressBarRangeInfo = ProgressBarRangeInfo(target, 0f..1f)
                 if (contentDescription != null) {
-                    Modifier.semantics { this.contentDescription = contentDescription }
-                } else {
-                    Modifier
-                },
-            ),
-        color = MaterialTheme.colorScheme.primary,
-        trackColor = if (dark) {
-            MaterialTheme.colorScheme.outlineVariant
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant
-        },
-    )
+                    this.contentDescription = contentDescription
+                }
+            },
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(animated)
+                .height(6.dp)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(color),
+        )
+    }
 }
 
 /**
- * Confirmation dialog with Paper & Ink colours (never M3 grey/purple
- * defaults) and focus moved to the title when it opens, so TalkBack and
- * keyboard users start at the question being asked (Wave 4 H12).
+ * Confirmation dialog, web anatomy: 18dp sheet (28 is the sheet radius),
+ * 24dp interior, display title, round quiet close, pill actions —
+ * stacked on narrow widths, end-aligned row otherwise — over a flat
+ * black-40/55 scrim. Focus moves to the title on open (TalkBack and
+ * keyboard start at the question). [destructive] paints the confirm
+ * action destructive; [loading] keeps the dialog open with a spinner
+ * confirm. [closeContentDescription] localises the close button.
  */
 @Composable
 fun KnowlyConfirmDialog(
@@ -206,64 +455,140 @@ fun KnowlyConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     confirmEnabled: Boolean = true,
+    destructive: Boolean = false,
+    loading: Boolean = false,
+    closeContentDescription: String? = null,
 ) {
+    val palette = LocalKnowlyPalette.current
+    val motion = LocalKnowlyMotion.current
     val titleFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         runCatching { titleFocus.requestFocus() }
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
-        titleContentColor = MaterialTheme.colorScheme.onSurface,
-        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        title = {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
+    Dialog(
+        onDismissRequest = { if (!loading) onDismiss() },
+        properties = DialogProperties(
+            dismissOnBackPress = !loading,
+            dismissOnClickOutside = !loading,
+            usePlatformDefaultWidth = false,
+        ),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(palette.scrim)
+                .padding(horizontal = KnowlySpacing.Lg),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
                 modifier = Modifier
-                    .focusRequester(titleFocus)
-                    .semantics {
-                        heading()
-                        liveRegion = LiveRegionMode.Polite
-                    },
-            )
-        },
-        text = {
-            Text(text = body, style = MaterialTheme.typography.bodyMedium)
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onConfirm,
-                enabled = confirmEnabled,
-                modifier = Modifier.heightIn(min = KnowlyMinTarget),
-                colors = ButtonDefaults.textButtonColors(
-                    contentColor = MaterialTheme.colorScheme.primary,
-                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
+                    .fillMaxWidth()
+                    .widthIn(max = 480.dp),
+                shape = RoundedCornerShape(KnowlyRadius.Dialog),
+                color = palette.surface,
+                contentColor = palette.foreground,
+                border = BorderStroke(KnowlyBorder.Hairline, palette.border),
+                shadowElevation = motion.elevation(KnowlyElevation.Overlay, palette.isDark),
             ) {
-                Text(text = confirmText, style = MaterialTheme.typography.labelLarge)
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(KnowlySpacing.DialogPadding),
+                ) {
+                    Row(verticalAlignment = Alignment.Top) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.headlineSmall,
+                            modifier = Modifier
+                                .weight(1f)
+                                .focusRequester(titleFocus)
+                                .semantics {
+                                    heading()
+                                    liveRegion = LiveRegionMode.Polite
+                                },
+                        )
+                        if (closeContentDescription != null) {
+                            KnowlyIconButton(
+                                icon = KnowlyIcons.X,
+                                contentDescription = closeContentDescription,
+                                onClick = onDismiss,
+                                enabled = !loading,
+                                tint = palette.mutedForeground,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                    Text(
+                        text = body,
+                        style = KnowlyTextStyles.Description,
+                        color = palette.mutedForeground,
+                    )
+                    Spacer(Modifier.height(KnowlySpacing.Xl))
+                    BoxWithConstraints {
+                        if (maxWidth < 360.dp) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                            ) {
+                                KnowlyButton(
+                                    text = confirmText,
+                                    onClick = onConfirm,
+                                    variant = if (destructive) {
+                                        KnowlyButtonVariant.Destructive
+                                    } else {
+                                        KnowlyButtonVariant.Primary
+                                    },
+                                    enabled = confirmEnabled,
+                                    loading = loading,
+                                    fillWidth = true,
+                                )
+                                KnowlyButton(
+                                    text = dismissText,
+                                    onClick = onDismiss,
+                                    variant = KnowlyButtonVariant.Ghost,
+                                    enabled = !loading,
+                                    fillWidth = true,
+                                )
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                KnowlyButton(
+                                    text = dismissText,
+                                    onClick = onDismiss,
+                                    variant = KnowlyButtonVariant.Ghost,
+                                    enabled = !loading,
+                                )
+                                Spacer(Modifier.width(KnowlySpacing.Xs))
+                                KnowlyButton(
+                                    text = confirmText,
+                                    onClick = onConfirm,
+                                    variant = if (destructive) {
+                                        KnowlyButtonVariant.Destructive
+                                    } else {
+                                        KnowlyButtonVariant.Primary
+                                    },
+                                    enabled = confirmEnabled,
+                                    loading = loading,
+                                )
+                            }
+                        }
+                    }
+                }
             }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.heightIn(min = KnowlyMinTarget),
-                colors = ButtonDefaults.textButtonColors(
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                ),
-            ) {
-                Text(text = dismissText, style = MaterialTheme.typography.labelLarge)
-            }
-        },
-    )
+        }
+    }
 }
 
 /**
- * One merged, tappable deck row. [meta] is a phrase (e.g. "20 questions"),
- * never a bare number, so TalkBack announces it as a sentence fragment.
- * [actionLabel] names what tapping does ("Open deck", "Start review") so
- * the same row never silently changes meaning between screens (M15).
+ * One merged, tappable deck row with deck-colour identity tile and
+ * Lucide chevron. [meta] is a phrase (e.g. "20 questions"), never a
+ * bare number, so TalkBack announces it as a sentence fragment.
+ * [actionLabel] names what tapping does ("Open deck", "Start review").
+ * [deckColorIndex] picks the deck identity colour; [favourite] shows a
+ * coral star (also folded into the spoken description by the caller).
  */
 @Composable
 fun KnowlyDeckRow(
@@ -273,44 +598,72 @@ fun KnowlyDeckRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
+    deckColorIndex: Int? = null,
+    favourite: Boolean = false,
+    icon: ImageVector = KnowlyIcons.BookOpen,
 ) {
+    val palette = LocalKnowlyPalette.current
     val description = listOfNotNull(
         actionLabel?.takeIf { it.isNotBlank() },
         title,
         subtitle.takeIf { it.isNotBlank() },
         meta,
     ).joinToString(". ")
+    val deckColor = deckColorIndex?.let { palette.deckColor(it) } ?: palette.primary
     KnowlyCard(
         modifier = modifier,
         onClick = onClick,
         contentDescription = description,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            KnowlyIconTile(
+                icon = icon,
+                tint = deckColor,
+                containerColor = deckColor.wash(
+                    if (palette.isDark) palette.background else palette.surface,
+                    0.12f,
+                ),
+                size = 40.dp,
+            )
+            Spacer(Modifier.width(KnowlySpacing.Sm))
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = title, style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = title,
+                        style = KnowlyTextStyles.CardTitle,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (favourite) {
+                        Spacer(Modifier.width(KnowlySpacing.Xs))
+                        KnowlyIcon(
+                            icon = KnowlyIcons.Star,
+                            size = KnowlyIconSize.Inline,
+                            tint = palette.primary,
+                        )
+                    }
+                }
                 if (subtitle.isNotBlank()) {
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = palette.mutedForeground,
                     )
                 }
                 Text(
                     text = meta,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = KnowlyTextStyles.Meta,
+                    color = palette.mutedForeground,
                 )
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(KnowlySpacing.Sm))
             // Decorative affordance only; the row itself carries the action.
-            Text(
-                text = "›",
-                style = MaterialTheme.typography.titleLarge,
+            KnowlyIcon(
+                icon = KnowlyIcons.ChevronRight,
+                size = KnowlyIconSize.Default,
+                tint = palette.mutedForeground,
                 modifier = Modifier
                     .scale(
-                        scaleX = if (
-                            LocalLayoutDirection.current == LayoutDirection.Rtl
-                        ) {
+                        scaleX = if (LocalLayoutDirection.current == LayoutDirection.Rtl) {
                             -1f
                         } else {
                             1f
@@ -323,13 +676,17 @@ fun KnowlyDeckRow(
     }
 }
 
+/** Revealed answer state for [KnowlyOptionRow] (study feedback). */
+enum class KnowlyOptionState { Default, Correct, Incorrect }
+
 /**
- * Selectable option row. Selection is never colour-only: a filled/empty
- * marker glyph, a heavier outline, semibold text, and the semantics state
- * all carry it. Checkbox rows expose `toggleableState` (announced as
- * checked/not checked, M15); radio rows expose `selected` inside a
- * `selectableGroup()` supplied by the caller. Focus gets a primary
- * outline so keyboard/switch users can see where they are.
+ * Selectable option row, web anatomy: 18dp, surface-2/40 fill, hairline
+ * border; selected = primary/10 wash + primary/60 border + sheet
+ * shadow; revealed correct/incorrect use the success/destructive
+ * washes and borders (never grape/coral). Selection is never
+ * colour-only: Lucide marker, semibold text, and semantics state all
+ * carry it. Checkbox rows expose `toggleableState`; radio rows expose
+ * `selected` inside a caller-supplied `selectableGroup()`.
  */
 @Composable
 fun KnowlyOptionRow(
@@ -340,12 +697,54 @@ fun KnowlyOptionRow(
     enabled: Boolean = true,
     checkbox: Boolean = false,
     stateDescription: String? = null,
+    revealedState: KnowlyOptionState = KnowlyOptionState.Default,
 ) {
+    val palette = LocalKnowlyPalette.current
+    val motion = LocalKnowlyMotion.current
     var focused by remember { mutableStateOf(false) }
+    val washBase = if (palette.isDark) palette.background else palette.surface
+    val fill = when (revealedState) {
+        KnowlyOptionState.Correct -> palette.success.wash(washBase, 0.10f)
+        KnowlyOptionState.Incorrect -> palette.destructive.wash(washBase, 0.10f)
+        KnowlyOptionState.Default -> if (selected) {
+            palette.primary.wash(washBase, 0.10f)
+        } else if (palette.isDark) {
+            palette.surface
+        } else {
+            palette.surface2.wash(palette.surface, 0.4f)
+        }
+    }
+    val borderColor = when {
+        focused -> palette.primary
+        revealedState == KnowlyOptionState.Correct -> palette.success.copy(alpha = 0.6f)
+        revealedState == KnowlyOptionState.Incorrect -> palette.destructive.copy(alpha = 0.6f)
+        selected -> palette.primary.copy(alpha = 0.6f)
+        enabled -> palette.border
+        else -> palette.border.copy(alpha = 0.6f)
+    }
+    val textColor = when (revealedState) {
+        KnowlyOptionState.Correct -> palette.success
+        KnowlyOptionState.Incorrect -> palette.destructive
+        KnowlyOptionState.Default ->
+            if (enabled) palette.foreground else palette.mutedForeground
+    }
+    val markerIcon = when {
+        revealedState == KnowlyOptionState.Correct -> KnowlyIcons.Check
+        revealedState == KnowlyOptionState.Incorrect -> KnowlyIcons.X
+        checkbox && selected -> KnowlyIcons.SquareCheck
+        checkbox -> KnowlyIcons.Square
+        else -> KnowlyIcons.Circle
+    }
+    val markerTint = when {
+        revealedState == KnowlyOptionState.Correct -> palette.success
+        revealedState == KnowlyOptionState.Incorrect -> palette.destructive
+        selected -> palette.primary
+        else -> palette.mutedForeground
+    }
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = KnowlyMinTarget)
+            .heightIn(min = 52.dp)
             .onFocusChanged { focused = it.isFocused }
             .semantics(mergeDescendants = true) {
                 if (checkbox) {
@@ -362,43 +761,58 @@ fun KnowlyOptionRow(
                     this.stateDescription = stateDescription
                 }
             }
-            .clickable(enabled = enabled, onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
-        contentColor = if (enabled) {
-            MaterialTheme.colorScheme.onSurface
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(color = palette.primary),
+                enabled = enabled,
+                onClick = onClick,
+            ),
+        shape = RoundedCornerShape(KnowlyRadius.Card),
+        color = fill,
+        contentColor = textColor,
         border = BorderStroke(
-            width = if (selected || focused) 2.dp else 1.dp,
-            color = when {
-                focused -> MaterialTheme.colorScheme.primary
-                selected -> MaterialTheme.colorScheme.primary
-                enabled -> MaterialTheme.colorScheme.outline
-                else -> MaterialTheme.colorScheme.outlineVariant
-            },
+            width = if (focused) KnowlyBorder.Focus else KnowlyBorder.Hairline,
+            color = borderColor,
         ),
+        shadowElevation = if (selected && revealedState == KnowlyOptionState.Default) {
+            motion.elevation(KnowlyElevation.Sheet, palette.isDark)
+        } else {
+            0.dp
+        },
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = KnowlySpacing.Md, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = when {
-                    checkbox && selected -> "☑"
-                    checkbox -> "☐"
-                    selected -> "●"
-                    else -> "○"
-                },
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.clearAndSetSemantics { },
-            )
-            Spacer(Modifier.width(12.dp))
+            Box(contentAlignment = Alignment.Center) {
+                KnowlyIcon(
+                    icon = markerIcon,
+                    size = KnowlyIconSize.Default,
+                    tint = markerTint,
+                    modifier = Modifier.clearAndSetSemantics { },
+                )
+                if (!checkbox && selected && revealedState == KnowlyOptionState.Default) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(palette.primary)
+                            .clearAndSetSemantics { },
+                    )
+                }
+            }
+            Spacer(Modifier.width(KnowlySpacing.Sm))
             Text(
                 text = text,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                style = KnowlyTextStyles.Stem,
+                color = textColor,
+                fontWeight = if (selected ||
+                    revealedState != KnowlyOptionState.Default
+                ) {
+                    FontWeight.SemiBold
+                } else {
+                    FontWeight.Normal
+                },
             )
         }
     }
@@ -407,12 +821,13 @@ fun KnowlyOptionRow(
 /** Non-interactive information row. Deliberately not a button. */
 @Composable
 fun KnowlyInfoRow(title: String, body: String, modifier: Modifier = Modifier) {
-    Column(modifier = modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+    val palette = LocalKnowlyPalette.current
+    Column(modifier = modifier.fillMaxWidth().padding(vertical = KnowlySpacing.Xs)) {
         Text(text = title, style = MaterialTheme.typography.titleSmall)
         Text(
             text = body,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = palette.mutedForeground,
         )
     }
 }
