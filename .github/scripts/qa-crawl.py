@@ -242,6 +242,14 @@ def leave_until(needle=None, tab_root=False, attempts=6, exact=False, also=None)
             else find_containing(nodes, needle)) is not None
 
 
+def hide_keyboard():
+    """Hide the soft keyboard if smoke's search left it open, so
+    crawl screenshots/navigation are not covered by it."""
+    out = adb("shell", "dumpsys", "input_method").stdout
+    if "mInputShown=true" in out or "mShowRequested=true" in out:
+        adb("shell", "input", "keyevent", "4")
+        time.sleep(1)
+
 def go_library():
     # Feature entries (Reader/Create/Study systems) live on Library.
     leave_until(tab_root=True)
@@ -385,6 +393,7 @@ def go_home():
 
 def main():
     # --- Light tour: every destination + scripted dialogs/forms ---
+    hide_keyboard()
     go_home()
     record_screen("home")
     screenshot("home-light")
