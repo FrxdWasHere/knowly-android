@@ -328,8 +328,24 @@ def main():
         cy = bounds[3] + 80  # into the field below its label
         adb("shell", "input", "tap", str(cx), str(cy))
         time.sleep(1)
+        # First keyboard open on API 26 pops a contacts-permission
+        # dialog for the AOSP keyboard; deny it and re-tap the field.
+        deny = find(dump_nodes(), "DENY")
+        if deny is not None:
+            adb("shell", "input", "tap",
+                str((deny[0] + deny[2]) // 2),
+                str((deny[1] + deny[3]) // 2))
+            time.sleep(1)
+            adb("shell", "input", "tap", str(cx), str(cy))
+            time.sleep(1)
         adb("shell", "input", "text", entry.split()[0])
         time.sleep(1)
+        deny = find(dump_nodes(), "DENY")
+        if deny is not None:
+            adb("shell", "input", "tap",
+                str((deny[0] + deny[2]) // 2),
+                str((deny[1] + deny[3]) // 2))
+            time.sleep(1)
         back(1)  # hide keyboard; the filtered tile stays
         if not tap_label(entry, attempts=6):
             fail(f"entry '{entry}' not found/tappable", dump_nodes())
