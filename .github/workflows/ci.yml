@@ -121,8 +121,4 @@ jobs:
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell am start -W -n io.github.frxdwashere.knowly/.MainActivity || true
             sleep 10
-            adb shell pidof io.github.frxdwashere.knowly || {
-              echo "::error::app process not running after launch; logcat tail:"
-              adb logcat -d -t 200 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done
-              exit 1
-            }
+            adb shell pidof io.github.frxdwashere.knowly || (echo "::error::app process not running after launch; logcat tail:"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40; exit 1)
