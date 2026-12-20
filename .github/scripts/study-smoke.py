@@ -93,7 +93,9 @@ def tap_label(label, attempts=8):
             height = screen_height(nodes)
             cx = (bounds[0] + bounds[2]) // 2
             cy = (bounds[1] + bounds[3]) // 2
-            if 0 <= cy < height:
+            # Fully on screen, not clipped by the bottom edge:
+            # a centre tap on a half-visible button can miss.
+            if 0 <= bounds[1] and bounds[3] <= height - 40:
                 adb("shell", "input", "tap", str(cx), str(cy))
                 time.sleep(2)
                 return True
@@ -130,14 +132,28 @@ def main():
     print("study smoke: demo review session composed")
 
     # One type-agnostic path to feedback: flashcards reveal + grade,
-    # everything else can Skip straight to the feedback card.
+    # everything else can Skip straight to the feedback card. A tap
+    # can land while the list is still settling (first CI run: Skip
+    # tap registered nowhere and the question stayed up), so retry
+    # the tap until feedback actually appears instead of trusting
+    # one tap + a passive wait.
+    def tap_until_feedback(label):
+        for _ in range(6):
+            if find_containing(dump_nodes(), "Correct answer:") is not None:
+                return True
+            if tap_label(label, attempts=4):
+                if wait_for("Correct answer:", attempts=4) is not None:
+                    return True
+        return find_containing(dump_nodes(), "Correct answer:") is not None
+
     if find(nodes, "Show answer") is not None:
         if not tap_label("Show answer"):
             fail("'Show answer' not tappable", dump_nodes())
-        if not tap_label("Good"):
-            fail("flashcard grade 'Good' not tappable", dump_nodes())
-    elif not tap_label("Skip"):
-        fail("neither 'Show answer' nor 'Skip' tappable", dump_nodes())
+        if not tap_until_feedback("Good"):
+            fail("flashcard grade 'Good' never reached feedback",
+                 dump_nodes())
+    elif not tap_until_feedback("Skip"):
+        fail("'Skip' never reached feedback", dump_nodes())
 
     nodes = wait_for("Correct answer:")
     if nodes is None:
