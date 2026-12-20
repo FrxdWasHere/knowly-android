@@ -15,9 +15,14 @@ keep the two in sync when status changes.
   (More → Potato mode now feeds KnowlyTheme's motion/flattening path,
   with system reduced-motion, wired in the shell 2026-12-20).
 - Logic-tested by JVM unit tests: **36**. UI-tested (tapped/typed in a
-  Compose or instrumentation test): study Check-answer for all nine
-  question types (StudySessionScreenTest, runs on the CI API-26
-  emulator). Unverified at UI level: the rest.
+  Compose or instrumentation test): Wave 3 click-every-button suites
+  (2026-12-20, `docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`) — 137
+  androidTest tests across home/reader/create/study-systems/
+  notebooks/print/social, incl. Check-answer for all nine question
+  types on three surfaces, plus the CI real-app QA crawl with
+  dark/Potato/Filipino/200% screenshots. Implemented, awaiting first
+  CI emulator run for proof; live social/sync and system surfaces
+  remain gated (see Wave 3 doc).
 - JVM unit tests: 230 + 30 new `*QaTest` files (navigation keys, shell
   decisions, language resolution, library presentation boundaries,
   import confirm-gate truth table).
@@ -26,8 +31,11 @@ keep the two in sync when status changes.
 
 - Pure-logic JVM tests under the UI (`testDebugUnitTest`).
 - CI API-26 emulator smoke: install, launch past loading, drive the
-  demo Daily Review to feedback (.github/scripts/study-smoke.py), then
-  run the study instrumentation tests; no FATAL in logcat.
+  demo Daily Review to feedback (.github/scripts/study-smoke.py),
+  run the Wave 3 QA crawl (.github/scripts/qa-crawl.py: every
+  destination, clickable inventory, variant screenshots), then run
+  all seven feature connectedDebugAndroidTest tasks; no FATAL in
+  logcat; screenshots + qa-inventory.json + qa-index.md uploaded.
 
 ## What proof does not exist yet (blockers)
 
@@ -36,9 +44,11 @@ keep the two in sync when status changes.
    still absent.
 2. `KnowlyShell` is `private`; shell tests need it `internal` or
    activity-level Hilt test bindings.
-3. Zero `testTag`s; repeated labels (Back, Dismiss, Check, dynamic
-   rows) are not uniquely selectable. Catalog proposal is ready.
-4. Screenshot comparison has a manifest but no harness/baselines.
+3. testTags exist in Social; most suites select by semantics.
+   Repeated labels (Back, Dismiss, Check, dynamic rows) are handled
+   by nth-clickable/scroll helpers. Catalog proposal is ready.
+4. Screenshot capture harness landed (qa-crawl.py, non-blank gate,
+   contact sheet); pixel-diff baselines still absent.
 
 ## Rules
 

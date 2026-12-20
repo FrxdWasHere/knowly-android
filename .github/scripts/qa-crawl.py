@@ -1,0 +1,503 @@
+#!/usr/bin/env python3
+"""Wave 3 QA crawl: click-every-button inventory + screenshot parity.
+
+Runs on the API 26 emulator AFTER study-smoke.py (app in the demo
+profile, English, light theme, on Home). For every reachable
+destination it:
+
+  * enumerates every clickable/enabled UIAutomator node (text,
+    content-desc, class, bounds) into screenshots/qa-inventory.json,
+    marking denylisted controls as gated with a reason instead of
+    tapping them (destructive, system-picker/share/print/mic, or
+    profile-changing controls are never launched from CI);
+  * taps the scripted safe path through each destination, dialog and
+    form (open + cancel), asserting the destination composes and the
+    back path returns;
+  * captures labelled PNG screenshots of the major screens in light,
+    dark, Potato, Filipino and 200% font-scale variants, and fails
+    if a required frame is missing, not a PNG, or blank (near-zero
+    byte size / single-colour scanline check);
+  * writes screenshots/qa-index.md, a human-readable contact sheet
+    listing every frame and every gated control.
+
+Deterministic per-control proof lives in the Compose instrumentation
+suites (feature/*/src/androidTest); this crawl proves the real app
+composes every destination and produces the parity screenshots.
+Exit 0 on success, 1 with diagnostics on failure.
+"""
+
+import json
+import os
+import re
+import struct
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+import zlib
+
+PACKAGE = "io.github.frxdwashere.knowly"
+SHOTS_DIR = os.environ.get("KNOWLY_SCREENSHOTS_DIR", "screenshots")
+DUMP_PATH = "/sdcard/window_dump.xml"
+
+# Controls never tapped from CI: destructive, leaves the app into a
+# system surface (picker/share/print/mic), or changes profile state.
+# They are recorded in the inventory as gated with the reason.
+GATED_PATTERNS = [
+    (r"delete|remove account|sign out", "destructive/account"),
+    (r"choose a file|pick|import pdf|add image|record|voice",
+     "system picker/microphone"),
+    (r"share|save pdf|save docx|print$|save backup|export",
+     "share sheet/print framework/file picker"),
+    (r"exit demo|re-enter demo", "profile-changing (smoke owns it)"),
+    (r"replace my library|confirm import", "destructive import"),
+]
+
+inventory = {"screens": [], "screenshots": [], "gated": [], "failures": []}
+shot_counter = [100]
+
+
+def adb(*args):
+    return subprocess.run(
+        ["adb", *args], capture_output=True, text=True, timeout=60,
+    )
+
+
+def dump_nodes():
+    adb("shell", "uiautomator", "dump", DUMP_PATH)
+    xml = adb("shell", "cat", DUMP_PATH).stdout
+    start = xml.find("<?xml")
+    if start < 0:
+        return []
+    try:
+        root = ET.fromstring(xml[start:])
+    except ET.ParseError:
+        return []
+    nodes = []
+    for node in root.iter("node"):
+        bounds = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",
+                          node.get("bounds", ""))
+        if not bounds:
+            continue
+        nodes.append({
+            "text": node.get("text", ""),
+            "desc": node.get("content-desc", ""),
+            "class": node.get("class", ""),
+            "clickable": node.get("clickable") == "true",
+            "enabled": node.get("enabled") == "true",
+            "bounds": tuple(int(v) for v in bounds.groups()),
+        })
+    return nodes
+
+
+def screen_height(nodes):
+    return max((n["bounds"][3] for n in nodes), default=1920)
+
+
+def find(nodes, label):
+    for n in nodes:
+        if n["text"] == label or n["desc"] == label:
+            return n["bounds"]
+    return None
+
+
+def find_containing(nodes, needle):
+    for n in nodes:
+        if needle in n["text"] or needle in n["desc"]:
+            return n["bounds"]
+    return None
+
+
+def swipe_up(height):
+    adb("shell", "input", "swipe", "500", str(int(height * 0.65)),
+        "500", str(int(height * 0.35)), "600")
+    time.sleep(1)
+
+
+def swipe_down(height):
+    adb("shell", "input", "swipe", "500", str(int(height * 0.35)),
+        "500", str(int(height * 0.75)), "600")
+    time.sleep(1)
+
+
+def tap_label(label, attempts=8):
+    for _ in range(attempts):
+        nodes = dump_nodes()
+        bounds = find(nodes, label)
+        if bounds is not None:
+            height = screen_height(nodes)
+            if 0 <= bounds[1] and bounds[3] <= height - 40:
+                cx = (bounds[0] + bounds[2]) // 2
+                cy = (bounds[1] + bounds[3]) // 2
+                adb("shell", "input", "tap", str(cx), str(cy))
+                time.sleep(2)
+                return True
+        swipe_up(screen_height(nodes) if nodes else 1920)
+    return False
+
+
+def tap_containing(needle, attempts=8):
+    for _ in range(attempts):
+        nodes = dump_nodes()
+        bounds = find_containing(nodes, needle)
+        if bounds is not None:
+            height = screen_height(nodes)
+            if 0 <= bounds[1] and bounds[3] <= height - 40:
+                cx = (bounds[0] + bounds[2]) // 2
+                cy = (bounds[1] + bounds[3]) // 2
+                adb("shell", "input", "tap", str(cx), str(cy))
+                time.sleep(2)
+                return True
+        swipe_up(screen_height(nodes) if nodes else 1920)
+    return False
+
+
+def wait_for(needle, attempts=10):
+    for _ in range(attempts):
+        nodes = dump_nodes()
+        if find_containing(nodes, needle) is not None:
+            return nodes
+        time.sleep(2)
+    return None
+
+
+def back(times=1):
+    for _ in range(times):
+        adb("shell", "input", "keyevent", "4")
+        time.sleep(2)
+
+
+def gated_reason(label):
+    low = label.lower()
+    for pattern, reason in GATED_PATTERNS:
+        if re.search(pattern, low):
+            return reason
+    return None
+
+
+def record_screen(name):
+    """Enumerate clickable controls on the current screen."""
+    nodes = dump_nodes()
+    controls = []
+    for n in nodes:
+        label = n["text"] or n["desc"]
+        if not n["clickable"] or not label:
+            continue
+        reason = gated_reason(label)
+        entry = {
+            "label": label, "class": n["class"],
+            "enabled": n["enabled"], "bounds": list(n["bounds"]),
+            "gated": reason,
+        }
+        controls.append(entry)
+        if reason:
+            inventory["gated"].append(
+                {"screen": name, "label": label, "reason": reason})
+    inventory["screens"].append({"name": name, "controls": controls})
+    print(f"qa crawl: {name}: {len(controls)} clickable controls "
+          f"({sum(1 for c in controls if c['gated'])} gated)")
+    return nodes
+
+
+def png_is_nonblank(data):
+    """Stdlib PNG check: signature, IHDR size, IDAT colour variance."""
+    if not data.startswith(b"\x89PNG") or len(data) < 4000:
+        return False
+    try:
+        width, height = struct.unpack(">II", data[16:24])
+        if width == 0 or height == 0:
+            return False
+        idat = b""
+        pos = 8
+        while pos < len(data):
+            length = struct.unpack(">I", data[pos:pos + 4])[0]
+            ctype = data[pos + 4:pos + 8]
+            if ctype == b"IDAT":
+                idat += data[pos + 8:pos + 8 + length]
+            pos += 12 + length
+        raw = zlib.decompress(idat)
+        # Sample bytes across scanlines; a blank frame is ~1 value.
+        sample = raw[::max(1, len(raw) // 4096)]
+        return len(set(sample)) > 8
+    except Exception:
+        return False
+
+
+def screenshot(name, required=True):
+    shot_counter[0] += 1
+    filename = f"{shot_counter[0]}-{name}.png"
+    os.makedirs(SHOTS_DIR, exist_ok=True)
+    path = os.path.join(SHOTS_DIR, filename)
+    result = subprocess.run(
+        ["adb", "exec-out", "screencap", "-p"],
+        capture_output=True, timeout=60,
+    )
+    ok = result.returncode == 0 and png_is_nonblank(result.stdout)
+    if result.returncode == 0 and result.stdout.startswith(b"\x89PNG"):
+        with open(path, "wb") as fh:
+            fh.write(result.stdout)
+    inventory["screenshots"].append(
+        {"name": name, "file": filename, "bytes": len(result.stdout),
+         "nonblank": ok, "required": required})
+    print(f"qa crawl: screenshot {filename} "
+          f"({len(result.stdout)} bytes, nonblank={ok})")
+    if required and not ok:
+        inventory["failures"].append(f"screenshot {name} missing/blank")
+    return ok
+
+
+def fail(message):
+    print(f"::error::qa crawl: {message}")
+    inventory["failures"].append(message)
+
+
+def visit(entry, needle, shot, backs=1, containing=False):
+    tapped = tap_containing(entry) if containing else tap_label(entry)
+    if not tapped:
+        fail(f"entry '{entry}' not found/tappable")
+        return False
+    if wait_for(needle) is None:
+        fail(f"destination '{entry}' never showed '{needle}'")
+        back(backs)
+        return False
+    record_screen(shot)
+    screenshot(shot)
+    if find(dump_nodes(), "Back") is not None:
+        tap_label("Back", attempts=2)
+        time.sleep(1)
+        backs -= 1
+    if backs > 0:
+        back(backs)
+    return True
+
+
+def go_home():
+    if find_containing(dump_nodes(), "Ready to") is not None:
+        return
+    tap_label("Home", attempts=3)
+    time.sleep(1)
+
+
+def main():
+    # --- Light tour: every destination + scripted dialogs/forms ---
+    go_home()
+    record_screen("home")
+    screenshot("home-light")
+
+    visit("Review", "Daily Review", "review-light", backs=0)
+    visit("Library", "Library", "library-light", backs=0)
+    # Deck detail via the first demo deck row.
+    if tap_containing("Demo:"):
+        if wait_for("Study this deck") is not None:
+            record_screen("deck-detail")
+            screenshot("deck-detail-light")
+        else:
+            fail("deck detail never composed")
+        back(1)
+    else:
+        fail("no demo deck row tappable in Library")
+    go_home()
+
+    # Reader: hub + its three tabs.
+    if tap_label("Courses & modules"):
+        wait_for("Read")
+        record_screen("reader")
+        screenshot("reader-light")
+        for tab in ("Courses", "Modules", "Cheat sheets"):
+            if tap_label(tab, attempts=3):
+                time.sleep(1)
+                record_screen(f"reader-{tab.lower().replace(' ', '-')}")
+        screenshot("reader-cheat-sheets-light")
+        back(1)
+    else:
+        fail("reader entry not tappable")
+
+    # Create: hub + every editor entry + Forge.
+    if tap_label("Create & Forge"):
+        wait_for("Create")
+        record_screen("create")
+        screenshot("create-light")
+        for entry in ("New deck", "New module", "New course",
+                      "New cheat sheet", "Prompt Forge",
+                      "Goals & journal"):
+            if tap_label(entry, attempts=6):
+                time.sleep(1)
+                record_screen(f"create-{entry.lower().replace(' ', '-')}")
+                if entry == "Prompt Forge":
+                    screenshot("create-forge-light")
+                back(1)
+            else:
+                fail(f"create entry '{entry}' not tappable")
+        back(1)
+    else:
+        fail("create entry not tappable")
+
+    # Study Systems: hub + every surface card.
+    if tap_label("Study systems"):
+        wait_for("Exam sitting")
+        record_screen("study-systems")
+        screenshot("study-systems-light")
+        for surface in ("Cram", "Arena", "Focus",
+                        "Repair queue", "Leeches", "Weak spots",
+                        "Learning path", "Tag explorer", "Question bank",
+                        "Card browser", "Achievements", "Stats"):
+            if tap_label(surface, attempts=6):
+                time.sleep(1)
+                record_screen(
+                    f"study-{surface.lower().replace(' ', '-')}")
+                if surface in ("Stats", "Question bank"):
+                    screenshot(
+                        f"study-{surface.lower().replace(' ', '-')}-light")
+                back(1)
+            else:
+                fail(f"study surface '{surface}' not tappable")
+        back(1)
+    else:
+        fail("study systems entry not tappable")
+
+    # More-tab destinations.
+    tap_label("More")
+    wait_for("More")
+    record_screen("more")
+    screenshot("more-light")
+
+    # Notebooks: library + create dialog (cancel).
+    if tap_label("Notebooks"):
+        wait_for("Notebooks")
+        record_screen("notebooks")
+        screenshot("notebooks-light")
+        if tap_label("New notebook", attempts=6):
+            if wait_for("Blank") is not None:
+                record_screen("notebooks-create-dialog")
+                screenshot("notebooks-create-dialog-light")
+            if not tap_label("Cancel", attempts=4):
+                back(1)
+        back(1)
+    else:
+        fail("notebooks entry not tappable")
+
+    # Print studio (paper must stay light in dark variant below).
+    visit("Print studio", "Print studio", "print-light")
+    # Import/export demo gate.
+    visit("Import / export", "Import", "import-export-demo-gate")
+    # Account + Social gated.
+    visit("Account & sync", "Account", "account-gated-light")
+    visit("Social", "Friends & study together", "social-gated-light")
+
+    # --- Dark variant ---
+    if tap_label("Dark"):
+        time.sleep(2)
+        screenshot("more-dark")
+        tap_label("Home", attempts=3)
+        time.sleep(1)
+        screenshot("home-dark")
+        tap_label("Library", attempts=3)
+        time.sleep(1)
+        screenshot("library-dark")
+        tap_label("More", attempts=3)
+        time.sleep(1)
+        # Paper-light proof inside Print studio under dark theme.
+        if tap_label("Print studio"):
+            wait_for("Print studio")
+            screenshot("print-dark-paper-light")
+            back(1)
+        if tap_label("Social"):
+            wait_for("Friends & study together")
+            screenshot("social-gated-dark")
+            back(1)
+        # Restore system theme.
+        tap_label("System", attempts=6)
+        time.sleep(1)
+    else:
+        fail("Dark theme chip not tappable in More")
+
+    # --- Potato variant (device-local switch in More) ---
+    nodes = dump_nodes()
+    potato = find(nodes, "Potato mode")
+    if potato is not None:
+        cx = (potato[0] + potato[2]) // 2
+        cy = (potato[1] + potato[3]) // 2
+        adb("shell", "input", "tap", str(cx), str(cy))
+        time.sleep(2)
+        screenshot("more-potato")
+        tap_label("Home", attempts=3)
+        time.sleep(1)
+        screenshot("home-potato")
+        tap_label("More", attempts=3)
+        time.sleep(1)
+        nodes = dump_nodes()
+        potato = find(nodes, "Potato mode")
+        if potato is not None:
+            cx = (potato[0] + potato[2]) // 2
+            cy = (potato[1] + potato[3]) // 2
+            adb("shell", "input", "tap", str(cx), str(cy))
+            time.sleep(1)
+    else:
+        fail("Potato mode switch not found in More")
+
+    # --- Filipino variant (switch back via stable 'English' label) ---
+    if tap_label("Filipino"):
+        time.sleep(2)
+        record_screen("more-filipino")
+        screenshot("more-filipino")
+        swipe_down(screen_height(dump_nodes()))
+        screenshot("more-filipino-top")
+        if not tap_label("English", attempts=8):
+            fail("could not switch language back to English")
+        time.sleep(2)
+    else:
+        fail("Filipino language chip not tappable in More")
+
+    # --- 200% font scale variant ---
+    adb("shell", "settings", "put", "system", "font_scale", "2.0")
+    time.sleep(3)
+    try:
+        go_home()
+        screenshot("home-200pct")
+        tap_label("More", attempts=4)
+        time.sleep(1)
+        screenshot("more-200pct")
+        tap_label("Library", attempts=4)
+        time.sleep(1)
+        screenshot("library-200pct")
+    finally:
+        adb("shell", "settings", "put", "system", "font_scale", "1.0")
+        time.sleep(2)
+
+    go_home()
+    pid = adb("shell", "pidof", PACKAGE).stdout.strip()
+    if not pid:
+        fail("app process died during qa crawl")
+
+    # --- Inventory + contact sheet ---
+    os.makedirs(SHOTS_DIR, exist_ok=True)
+    with open(os.path.join(SHOTS_DIR, "qa-inventory.json"), "w") as fh:
+        json.dump(inventory, fh, indent=2)
+    lines = ["# Knowly QA crawl contact sheet", "",
+             "## Screenshots", ""]
+    for shot in inventory["screenshots"]:
+        lines.append(
+            f"- `{shot['file']}` — {shot['name']} "
+            f"({shot['bytes']} bytes, nonblank={shot['nonblank']})")
+    lines += ["", "## Screens and clickable controls", ""]
+    for screen in inventory["screens"]:
+        lines.append(f"### {screen['name']}")
+        for c in screen["controls"]:
+            suffix = f" — GATED: {c['gated']}" if c["gated"] else ""
+            lines.append(f"- {c['label']}{suffix}")
+        lines.append("")
+    lines += ["## Failures", ""]
+    lines += [f"- {f}" for f in inventory["failures"]] or ["- none"]
+    with open(os.path.join(SHOTS_DIR, "qa-index.md"), "w") as fh:
+        fh.write("\n".join(lines) + "\n")
+
+    if inventory["failures"]:
+        for failure in inventory["failures"]:
+            print(f"::error::qa crawl failure: {failure}")
+        sys.exit(1)
+    print("qa crawl OK: every destination composed, inventory and "
+          "variant screenshots captured, process alive")
+
+
+if __name__ == "__main__":
+    main()

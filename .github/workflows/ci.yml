@@ -105,7 +105,7 @@ jobs:
     # tests, which answer + tap Check for all nine question types.)
     name: API 26 emulator smoke
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -150,10 +150,12 @@ jobs:
             adb shell pidof io.github.frxdwashere.knowly || (echo "::error::app process died during smoke checks"; exit 1)
             if adb logcat -d | grep -E "FATAL EXCEPTION|Process io.github.frxdwashere.knowly .* has died"; then echo "::error::app crashed during smoke checks"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
             python3 .github/scripts/study-smoke.py || (echo "::error::demo review study smoke failed; logcat tail:"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1)
+            python3 .github/scripts/qa-crawl.py || (echo "::error::Wave 3 QA crawl failed (destination/dialog/variant screenshot parity); logcat tail:"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1)
+            if adb logcat -d | grep -E "FATAL EXCEPTION|Process io.github.frxdwashere.knowly .* has died"; then echo "::error::app crashed during QA crawl"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
             if adb logcat -d | grep -E "FATAL EXCEPTION|Process io.github.frxdwashere.knowly .* has died"; then echo "::error::app crashed during demo review study smoke"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
-            ./gradlew :feature:home:connectedDebugAndroidTest :feature:reader:connectedDebugAndroidTest :feature:create:connectedDebugAndroidTest :feature:social:connectedDebugAndroidTest --stacktrace > /tmp/study_tests.log 2>&1; status=$?; tail -40 /tmp/study_tests.log; if [ $status -ne 0 ]; then echo "::error::study instrumentation tests failed (Check-answer UI coverage)"; grep -B2 -A8 -E "FAILED|What went wrong" /tmp/study_tests.log | head -80; grep -rh -A6 "<failure" feature/*/build/outputs/androidTest-results/connected/debug/*.xml 2>/dev/null | head -120 | while IFS= read -r line; do echo "::error::$line"; done; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
+            ./gradlew :feature:home:connectedDebugAndroidTest :feature:reader:connectedDebugAndroidTest :feature:create:connectedDebugAndroidTest :feature:social:connectedDebugAndroidTest :feature:study-systems:connectedDebugAndroidTest :feature:notebooks:connectedDebugAndroidTest :feature:print:connectedDebugAndroidTest --stacktrace > /tmp/study_tests.log 2>&1; status=$?; tail -40 /tmp/study_tests.log; if [ $status -ne 0 ]; then echo "::error::instrumentation tests failed (Wave 3 click-every-button + Check-answer UI coverage)"; grep -B2 -A8 -E "FAILED|What went wrong" /tmp/study_tests.log | head -80; grep -rh -A6 "<failure" feature/*/build/outputs/androidTest-results/connected/debug/*.xml 2>/dev/null | head -120 | while IFS= read -r line; do echo "::error::$line"; done; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
             if adb logcat -d | grep -E "FATAL EXCEPTION"; then echo "::error::fatal crash in logcat after study tests"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
-            echo "Emulator smoke OK: process alive, MainActivity resumed, past loading screen, demo review reached feedback, study Check-answer instrumentation tests passed, no fatal crash in logcat."
+            echo "Emulator smoke OK: process alive, MainActivity resumed, past loading screen, demo review reached feedback, QA crawl destinations/variant screenshots captured, all feature instrumentation tests passed, no fatal crash in logcat."
       - name: Upload emulator screenshots
         if: always()
         uses: actions/upload-artifact@v4

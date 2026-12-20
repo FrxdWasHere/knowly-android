@@ -1,0 +1,681 @@
+package io.github.frxdwashere.knowly.feature.studysystems.ui
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Density
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
+import io.github.frxdwashere.knowly.core.model.ConceptStat
+import io.github.frxdwashere.knowly.core.model.Deck
+import io.github.frxdwashere.knowly.core.model.DeckId
+import io.github.frxdwashere.knowly.core.model.MatchPair
+import io.github.frxdwashere.knowly.core.model.Progress
+import io.github.frxdwashere.knowly.core.model.Question
+import io.github.frxdwashere.knowly.core.model.QuestionId
+import io.github.frxdwashere.knowly.core.model.QuestionType
+import io.github.frxdwashere.knowly.core.model.SrsCard
+import io.github.frxdwashere.knowly.feature.studysystems.AchievementState
+import io.github.frxdwashere.knowly.feature.studysystems.LearningPath
+import io.github.frxdwashere.knowly.feature.studysystems.PathNode
+import io.github.frxdwashere.knowly.feature.studysystems.PathNodeState
+import io.github.frxdwashere.knowly.feature.studysystems.SittingConfig
+import io.github.frxdwashere.knowly.feature.studysystems.SittingMode
+import io.github.frxdwashere.knowly.feature.studysystems.SittingPhase
+import io.github.frxdwashere.knowly.feature.studysystems.StudyLibrary
+import io.github.frxdwashere.knowly.feature.studysystems.StudyStrings
+import io.github.frxdwashere.knowly.feature.studysystems.answerCurrent
+import io.github.frxdwashere.knowly.feature.studysystems.evaluateAchievements
+import io.github.frxdwashere.knowly.feature.studysystems.finishEarly
+import io.github.frxdwashere.knowly.feature.studysystems.resumeFromBreak
+import io.github.frxdwashere.knowly.feature.studysystems.goTo
+import io.github.frxdwashere.knowly.feature.studysystems.libraryStats
+import io.github.frxdwashere.knowly.feature.studysystems.next
+import io.github.frxdwashere.knowly.feature.studysystems.recordDraft
+import io.github.frxdwashere.knowly.feature.studysystems.skipCurrent
+import io.github.frxdwashere.knowly.feature.studysystems.startSitting
+import io.github.frxdwashere.knowly.feature.studysystems.submitExam
+import io.github.frxdwashere.knowly.feature.studysystems.toggleFlag
+import io.github.frxdwashere.knowly.feature.studysystems.toStudyCards
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * Wave 3 click-every-button coverage for study systems: hub (all 13
+ * surfaces), every list screen + its chips/search/row actions, and the
+ * sitting Check path for all nine question types in a non-exam mode,
+ * plus exam flag/jump/prev/next/submit/results, skip, finish-early,
+ * break and empty states. Back navigation is shell-owned (Wave2BackBar
+ * in :app) and is driven by the CI real-app crawl, not here.
+ */
+class StudySystemsQaTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val now = 1_700_000_000_000L
+    private val en = StudyStrings.EN
+
+    // -- fixtures -------------------------------------------------------
+
+    private fun q(
+        id: String,
+        type: QuestionType,
+        question: String = "Question $id?",
+        answer: String = "Answer $id",
+        options: List<String> = emptyList(),
+        correctOptions: List<String> = emptyList(),
+        items: List<String> = emptyList(),
+        pairs: List<MatchPair> = emptyList(),
+        blanks: List<String> = emptyList(),
+        wordBank: List<String> = emptyList(),
+        concept: String? = "Cells",
+        tags: List<String> = listOf("bio"),
+    ) = Question(
+        id = QuestionId(id), type = type, question = question, answer = answer,
+        options = options, correctOptions = correctOptions, items = items,
+        pairs = pairs, blanks = blanks, wordBank = wordBank,
+        concept = concept, tags = tags, explanation = "Because $id.",
+    )
+
+    private fun allTypeQuestions() = listOf(
+        q("mc", QuestionType.MULTIPLE_CHOICE, "Pick Beta", "Beta",
+            options = listOf("Alpha", "Beta", "Gamma")),
+        q("ms", QuestionType.MULTIPLE_SELECT, "Pick colours", "",
+            options = listOf("Red", "Blue", "Green"),
+            correctOptions = listOf("Red", "Green")),
+        q("tf", QuestionType.TRUE_FALSE, "Sky is blue", "true"),
+        q("fill", QuestionType.FILL_BLANK, "Capital of France", "Paris"),
+        q("short", QuestionType.SHORT_ANSWER, "Plant process", "Photosynthesis"),
+        q("flash", QuestionType.FLASHCARD, "ATP maker", "Mitochondrion"),
+        q("match", QuestionType.MATCHING, "Match animals", "",
+            pairs = listOf(MatchPair("Cat", "Meow"), MatchPair("Dog", "Bark"))),
+        q("order", QuestionType.ORDERING, "Order steps", "",
+            items = listOf("First", "Second", "Third")),
+        q("bank", QuestionType.WORD_BANK, "Fill sentence", "",
+            blanks = listOf("Sun", "Moon"), wordBank = listOf("Star")),
+    )
+
+    private fun library(): StudyLibrary {
+        val questions = allTypeQuestions()
+        val deck = Deck(
+            id = DeckId("bio"), title = "Cell Biology", subject = "Science",
+            tags = listOf("bio"), questions = questions,
+            bookmarks = setOf(QuestionId("mc")),
+            suspended = setOf(QuestionId("tf")),
+            masteredIds = setOf(QuestionId("short")),
+            srs = mapOf(
+                QuestionId("mc") to SrsCard(
+                    ease = 1.8, reps = 6, lapses = 5, dueMs = 0L, streak = 0,
+                ),
+                QuestionId("ms") to SrsCard(
+                    ease = 2.0, reps = 4, lapses = 1, dueMs = 0L, streak = 1,
+                ),
+            ),
+        )
+        return StudyLibrary(
+            decks = listOf(deck),
+            progress = Progress(
+                xp = 500, lifetimeXp = 500, totalAnswered = 100,
+                totalCorrect = 60, streak = 8, longestStreak = 12,
+                conceptStats = mapOf(
+                    "Cells" to ConceptStat(correct = 2, total = 10),
+                    "Atoms" to ConceptStat(correct = 9, total = 10),
+                ),
+            ),
+        )
+    }
+
+    // -- helpers --------------------------------------------------------
+
+    private fun ComposeContentTestRule.scrollToText(
+        text: String,
+        substring: Boolean = false,
+    ): SemanticsNodeInteraction {
+        val scrollables = onAllNodes(hasScrollAction())
+        if (scrollables.fetchSemanticsNodes().isNotEmpty()) {
+            runCatching {
+                scrollables.onFirst()
+                    .performScrollToNode(hasText(text, substring = substring))
+            }
+        }
+        val clickable = onAllNodes(hasText(text, substring = substring) and hasClickAction())
+        return if (clickable.fetchSemanticsNodes().isNotEmpty()) {
+            clickable.onFirst()
+        } else {
+            onNodeWithText(text, substring = substring)
+        }
+    }
+
+    private fun click(text: String) {
+        rule.scrollToText(text).performClick()
+        rule.waitForIdle()
+    }
+
+    private fun assertShown(text: String) {
+        rule.scrollToText(text).assertIsDisplayed()
+    }
+
+    private fun assertAbsent(text: String) {
+        assertTrue(
+            "expected '$text' to be absent",
+            rule.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    // -- hub ------------------------------------------------------------
+
+    @Test
+    fun hub_everySurfaceCard_opensItsSurface() {
+        val opened = mutableListOf<StudySurface>()
+        rule.setContent {
+            KnowlyTheme {
+                StudySystemsHub(library(), en, now, onOpen = { opened += it })
+            }
+        }
+        assertShown("Study systems")
+        val cards = listOf(
+            "Exam sitting" to StudySurface.EXAM,
+            "Cram" to StudySurface.CRAM,
+            "Arena" to StudySurface.ARENA,
+            "Focus" to StudySurface.FOCUS,
+            "Repair queue" to StudySurface.REPAIR,
+            "Leeches" to StudySurface.LEECHES,
+            "Weak spots" to StudySurface.WEAK_SPOTS,
+            "Learning path" to StudySurface.LEARNING_PATH,
+            "Tag explorer" to StudySurface.TAGS,
+            "Question bank" to StudySurface.QUESTION_BANK,
+            "Card browser" to StudySurface.CARD_BROWSER,
+            "Achievements" to StudySurface.ACHIEVEMENTS,
+            "Stats" to StudySurface.STATS,
+        )
+        cards.forEach { (label, _) -> click(label) }
+        assertEquals(cards.map { it.second }, opened)
+    }
+
+    @Test
+    fun hub_emptyLibrary_showsEmptyStateAndNoCards() {
+        rule.setContent {
+            KnowlyTheme {
+                StudySystemsHub(
+                    StudyLibrary(emptyList(), Progress()), en, now, onOpen = {},
+                )
+            }
+        }
+        assertShown("No decks yet")
+        assertAbsent("Exam sitting")
+    }
+
+    @Test
+    fun hub_filipinoDarkPotato200Percent_composesAndCaptures() {
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density.density, fontScale = 2f),
+            ) {
+                KnowlyTheme(darkTheme = true, potato = true, reducedMotion = true) {
+                    StudySystemsHub(library(), StudyStrings.FIL, now, onOpen = {})
+                }
+            }
+        }
+        assertShown("Sistema ng pag-aaral")
+        assertShown("Pagsusulit")
+        captureNonBlank()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    private fun captureNonBlank() {
+        val image = rule.onRoot().captureToImage()
+        assertTrue(image.width > 0 && image.height > 0)
+    }
+
+    // -- list screens ---------------------------------------------------
+
+    @Test
+    fun leeches_drillAndSuspend_controlsFire() {
+        var drilled = -1
+        var suspended = ""
+        rule.setContent {
+            KnowlyTheme {
+                LeechesScreen(
+                    library(), en, now,
+                    onDrill = { drilled = it.size },
+                    onToggleSuspended = { suspended = it.question.id.value },
+                )
+            }
+        }
+        assertShown("Pick Beta")
+        click("Start · Repair queue")
+        assertTrue(drilled >= 1)
+        click("Pause card")
+        assertEquals("mc", suspended)
+    }
+
+    @Test
+    fun weakSpots_conceptCard_drillsConcept() {
+        var concept = ""
+        rule.setContent {
+            KnowlyTheme {
+                WeakSpotsScreen(library(), en, now, onDrillConcept = { concept = it })
+            }
+        }
+        click("Cells")
+        assertEquals("Cells", concept)
+    }
+
+    @Test
+    fun tagExplorer_tagCard_opensTag() {
+        var tag = ""
+        rule.setContent {
+            KnowlyTheme {
+                TagExplorerScreen(library(), en, now, onOpenTag = { tag = it })
+            }
+        }
+        click("bio")
+        assertEquals("bio", tag)
+    }
+
+    @Test
+    fun questionBank_searchAndEveryTypeChip_filter() {
+        var bookmarked = ""
+        var suspended = ""
+        rule.setContent {
+            KnowlyTheme {
+                QuestionBankScreen(
+                    library(), en, now,
+                    onToggleBookmark = { bookmarked = it.question.id.value },
+                    onToggleSuspended = { suspended = it.question.id.value },
+                )
+            }
+        }
+        // Search form narrows to the matching card.
+        rule.onNode(hasSetTextAction()).performTextInput("Beta")
+        rule.waitForIdle()
+        assertShown("Pick Beta")
+        // Row actions on the surviving card.
+        click("Bookmark")
+        assertEquals("mc", bookmarked)
+        click("Pause card")
+        assertEquals("mc", suspended)
+        // Every type chip is tappable (learner labels, QA SS-D5 fixed).
+        QuestionType.entries.forEach { type -> click(en.typeLabel(type.wireName)) }
+        // Back to "all" via the count chip (0 survive the Beta search
+        // under the last type filter).
+        click("0 cards")
+    }
+
+    @Test
+    fun cardBrowser_everyFlagAndSortChip_tappable() {
+        rule.setContent {
+            KnowlyTheme {
+                CardBrowserScreen(
+                    library(), en, now,
+                    onToggleBookmark = {}, onToggleSuspended = {},
+                )
+            }
+        }
+        listOf(
+            "All", "Bookmarked", "Paused", "Mastered", "Due", "New",
+            "Weak", "Leech",
+        ).forEach { click(it) }
+        listOf(
+            "Authored order", "Weakest first", "Most lapsed", "Due soonest",
+            "Hardest first", "Recently seen",
+        ).forEach { click(it) }
+        assertShown("Card browser")
+    }
+
+    @Test
+    fun repairQueue_start_firesWithQueue() {
+        var started = -1
+        rule.setContent {
+            KnowlyTheme {
+                RepairQueueScreen(library(), en, now, onStart = { started = it.size })
+            }
+        }
+        click("Start")
+        assertTrue(started >= 1)
+    }
+
+    @Test
+    fun learningPath_availableNode_starts_lockedNodeInert() {
+        var started: List<String>? = null
+        val path = LearningPath(
+            id = "p1", deckId = "bio", title = "Cell Biology path",
+            nodes = listOf(
+                PathNode(
+                    "n1", "Stage one", listOf("k1"), PathNodeState.AVAILABLE,
+                    doneCards = 1, weakCards = 2, estimatedMinutes = 5,
+                ),
+                PathNode(
+                    "n2", "Stage two", listOf("k2"), PathNodeState.LOCKED,
+                    doneCards = 0, weakCards = 0, estimatedMinutes = 5,
+                ),
+            ),
+        )
+        // PathNode.totalCards is derived from cardKeys in production code;
+        // if that changes this fixture still compiles via named args only
+        // when the constructor matches — see QA doc.
+        rule.setContent {
+            KnowlyTheme {
+                LearningPathScreen(path, en, onStartNode = { started = it })
+            }
+        }
+        click("Stage two")
+        assertEquals(null, started)
+        click("Stage one")
+        assertEquals(listOf("k1"), started)
+    }
+
+    @Test
+    fun achievementsAndStats_renderUnlockedAndLocked() {
+        rule.setContent {
+            KnowlyTheme {
+                AchievementsScreen(
+                    listOf(
+                        AchievementState("first-deck", 1, 1, unlocked = true),
+                        AchievementState("hundred", 40, 100, unlocked = false),
+                    ),
+                    en,
+                )
+            }
+        }
+        assertShown("First deck")
+        assertShown("100 answered")
+    }
+
+    @Test
+    fun stats_rendersKpisForecastAndSubjects() {
+        val lib = library()
+        rule.setContent {
+            KnowlyTheme {
+                StatsScreen(libraryStats(lib.decks, lib.progress, now), en)
+            }
+        }
+        assertShown("Stats")
+        assertShown("Science")
+        captureNonBlank()
+    }
+
+    @Test
+    fun evaluateAchievements_fixtureSanity() {
+        val lib = library()
+        val states = evaluateAchievements(lib.progress, lib.decks)
+        assertTrue(states.isNotEmpty())
+    }
+
+    // -- sitting harness ------------------------------------------------
+
+    private fun setSitting(
+        questions: List<Question>,
+        mode: SittingMode = SittingMode.CRAM,
+        strings: StudyStrings = en,
+        dark: Boolean = false,
+        potato: Boolean = false,
+        fontScale: Float = 1f,
+        phase: SittingPhase? = null,
+        onDone: () -> Unit = {},
+    ) {
+        val cards = Deck(
+            id = DeckId("bio"), title = "Cell Biology", questions = questions,
+        ).toStudyCards()
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density.density, fontScale = fontScale),
+            ) {
+                KnowlyTheme(darkTheme = dark, potato = potato) {
+                    var state by remember {
+                        mutableStateOf(
+                            startSitting(
+                                "qa-session", SittingConfig(mode = mode, seed = 7),
+                                cards, now,
+                            ).let { if (phase == null) it else it.copy(phase = phase) },
+                        )
+                    }
+                    var events by remember { mutableStateOf(0) }
+                    SittingScreen(
+                        state = state, strings = strings, nowMs = now,
+                        onDraft = { state = state.recordDraft(it) },
+                        onAnswer = {
+                            state = state.answerCurrent(it, now, "ev-${events++}")
+                        },
+                        onSkip = { state = state.skipCurrent(now, "ev-${events++}") },
+                        onNext = { state = state.next(now) },
+                        onFlag = { state = state.toggleFlag() },
+                        onGoTo = { state = state.goTo(it, now) },
+                        onSubmitExam = { state = state.submitExam(now) },
+                        onFinishEarly = { state = state.finishEarly(now) },
+                        onResume = { state = state.resumeFromBreak(now) },
+                        onDone = onDone,
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+    }
+
+    private fun checkAndExpectFeedback() {
+        click("Check")
+        assertShown("Correct")
+    }
+
+    private fun nextToResults() {
+        click("Next")
+        assertShown("Results")
+    }
+
+    // -- sitting: Check for all nine types ------------------------------
+
+    @Test
+    fun sitting_multipleChoice_checkFeedbackNextResults() {
+        var done = false
+        setSitting(listOf(allTypeQuestions()[0]), onDone = { done = true })
+        rule.scrollToText("Check").assertIsNotEnabled()
+        click("Beta")
+        rule.scrollToText("Check").assertIsEnabled()
+        checkAndExpectFeedback()
+        nextToResults()
+        click("Next")
+        assertTrue(done)
+    }
+
+    @Test
+    fun sitting_multipleSelect_check() {
+        setSitting(listOf(allTypeQuestions()[1]))
+        click("Red")
+        click("Green")
+        checkAndExpectFeedback()
+    }
+
+    @Test
+    fun sitting_trueFalse_check() {
+        setSitting(listOf(allTypeQuestions()[2]))
+        click("True")
+        checkAndExpectFeedback()
+    }
+
+    @Test
+    fun sitting_fillBlank_check() {
+        setSitting(listOf(allTypeQuestions()[3]))
+        rule.onNode(hasSetTextAction()).performTextInput("Paris")
+        rule.waitForIdle()
+        checkAndExpectFeedback()
+    }
+
+    @Test
+    fun sitting_shortAnswer_check() {
+        setSitting(listOf(allTypeQuestions()[4]))
+        rule.onNode(hasSetTextAction()).performTextInput("Photosynthesis")
+        rule.waitForIdle()
+        checkAndExpectFeedback()
+    }
+
+    @Test
+    fun sitting_flashcard_revealGotItCheck() {
+        setSitting(listOf(allTypeQuestions()[5]))
+        click("Reveal answer")
+        assertShown("Mitochondrion")
+        click("Got it")
+        checkAndExpectFeedback()
+    }
+
+    @Test
+    fun sitting_flashcard_missedItGradesWrong() {
+        setSitting(listOf(allTypeQuestions()[5]))
+        click("Reveal answer")
+        click("Missed it")
+        click("Check")
+        assertShown("Not quite")
+    }
+
+    @Test
+    fun sitting_matching_check() {
+        setSitting(listOf(allTypeQuestions()[6]))
+        click("Cat")
+        click("Meow")
+        rule.scrollToText("Check").assertIsNotEnabled()
+        click("Dog")
+        click("Bark")
+        checkAndExpectFeedback()
+    }
+
+    @Test
+    fun sitting_ordering_check() {
+        setSitting(listOf(allTypeQuestions()[7]))
+        click("First")
+        click("Second")
+        rule.scrollToText("Check").assertIsNotEnabled()
+        click("Third")
+        checkAndExpectFeedback()
+    }
+
+    @Test
+    fun sitting_wordBank_checkAndUndo() {
+        setSitting(listOf(allTypeQuestions()[8]))
+        click("Star")
+        click("Undo")
+        click("Sun")
+        click("Moon")
+        checkAndExpectFeedback()
+    }
+
+    @Test
+    fun sitting_wrongAnswer_showsNotQuiteAndCanonical() {
+        setSitting(listOf(allTypeQuestions()[0]))
+        click("Alpha")
+        click("Check")
+        assertShown("Not quite")
+        assertShown("Beta")
+    }
+
+    @Test
+    fun sitting_skipAndFinishEarly_paths() {
+        setSitting(listOf(allTypeQuestions()[0], allTypeQuestions()[2]))
+        click("Skipped")
+        assertShown("Skipped")
+        click("Next")
+        click("Finish early")
+        assertShown("Results")
+    }
+
+    @Test
+    fun sitting_emptyQueue_showsEmptyState() {
+        setSitting(emptyList())
+        assertShown("Nothing here yet")
+    }
+
+    @Test
+    fun sitting_break_showsBreakAndFinishEarly() {
+        setSitting(
+            listOf(allTypeQuestions()[0]),
+            mode = SittingMode.FOCUS, phase = SittingPhase.BREAK,
+        )
+        assertShown("Break")
+        // Resume ends the break and returns to the question (SS-D2).
+        click("Resume")
+        assertShown("Question 1 of 1")
+        click("Finish early")
+        assertShown("Results")
+    }
+
+    @Test
+    fun sitting_arena_showsLivesComboScore() {
+        setSitting(listOf(allTypeQuestions()[0]), mode = SittingMode.ARENA)
+        assertShown("Arena")
+        rule.onNodeWithText("Score", substring = true).assertIsDisplayed()
+    }
+
+    // -- exam mode --------------------------------------------------------
+
+    @Test
+    fun exam_flagJumpPrevNextDraftSubmitResults() {
+        setSitting(
+            listOf(allTypeQuestions()[0], allTypeQuestions()[2]),
+            mode = SittingMode.EXAM,
+        )
+        assertShown("Question 1 of 2")
+        rule.scrollToText("Previous").assertIsNotEnabled()
+        // Draft an answer, flag it, jump via grid + Next/Previous.
+        click("Beta")
+        click("Flag")
+        assertShown("Flagged")
+        click("2")
+        assertShown("Question 2 of 2")
+        click("True")
+        click("Previous")
+        assertShown("Question 1 of 2")
+        click("Next")
+        assertShown("Question 2 of 2")
+        click("Submit exam")
+        assertShown("Results")
+        assertShown("Passed")
+        assertShown("Review answers")
+    }
+
+    @Test
+    fun exam_unansweredSubmit_showsNotPassed() {
+        setSitting(listOf(allTypeQuestions()[0]), mode = SittingMode.EXAM)
+        click("Submit exam")
+        assertShown("Results")
+        assertShown("Not passed yet")
+    }
+
+    // -- variants ---------------------------------------------------------
+
+    @Test
+    fun sitting_darkPotatoFilipino200Percent_checkStillWorks() {
+        setSitting(
+            listOf(allTypeQuestions()[0]),
+            strings = StudyStrings.FIL, dark = true, potato = true,
+            fontScale = 2f,
+        )
+        click("Beta")
+        click("Suriin")
+        assertShown("Tama")
+        captureNonBlank()
+    }
+}

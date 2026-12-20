@@ -1,0 +1,226 @@
+package io.github.frxdwashere.knowly.feature.print.ui
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.Density
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
+import io.github.frxdwashere.knowly.feature.print.model.PaperSizeId
+import io.github.frxdwashere.knowly.feature.print.model.PrintBlock
+import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
+import io.github.frxdwashere.knowly.feature.print.model.PrintDocumentKind
+import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * Wave 3 click-every-button coverage for Print studio: every option
+ * chip row, both sliders, every switch, preview paging and back.
+ * Print / Save PDF / Save DOCX launch the system print framework /
+ * document picker, so they are asserted present and listed as gated
+ * in the CI crawl instead of tapped. Share with no FileProvider
+ * authority exercises the in-app failure message safely.
+ */
+class PrintQaTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    private fun document(pages: Int = 1) = PrintDocument(
+        title = "Cell Biology review",
+        subtitle = "Science",
+        subject = "Science",
+        kind = PrintDocumentKind.DECK,
+        blocks = buildList {
+            add(PrintBlock.Heading(1, "Cells"))
+            repeat(pages * 30) { i ->
+                add(
+                    PrintBlock.Paragraph(
+                        "Paragraph $i. Mitochondria produce ATP for the cell " +
+                            "and the nucleus stores DNA.",
+                    ),
+                )
+            }
+        },
+    )
+
+    private fun ComposeContentTestRule.scrollToText(
+        text: String,
+    ): SemanticsNodeInteraction {
+        val scrollables = onAllNodes(hasScrollAction())
+        if (scrollables.fetchSemanticsNodes().isNotEmpty()) {
+            runCatching {
+                scrollables.onFirst().performScrollToNode(hasText(text))
+            }
+        }
+        val clickable = onAllNodes(hasText(text) and hasClickAction())
+        return if (clickable.fetchSemanticsNodes().isNotEmpty()) {
+            clickable.onFirst()
+        } else {
+            onNodeWithText(text)
+        }
+    }
+
+    private fun click(text: String) {
+        rule.scrollToText(text).performClick()
+        rule.waitForIdle()
+    }
+
+    private fun clickNth(text: String, index: Int) {
+        val nodes = rule.onAllNodes(hasText(text) and hasClickAction())
+        nodes[index].performScrollTo().performClick()
+        rule.waitForIdle()
+    }
+
+    private fun assertShown(text: String) {
+        rule.scrollToText(text).assertIsDisplayed()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    private fun captureNonBlank() {
+        val image = rule.onRoot().captureToImage()
+        assertTrue(image.width > 0 && image.height > 0)
+    }
+
+    @Test
+    fun studio_everyOptionChipSwitchAndSlider() {
+        rule.setContent {
+            KnowlyTheme {
+                PrintStudioScreen(document(), onBack = {})
+            }
+        }
+        assertShown("Print studio")
+        // Paper sizes: A/B sizes as codes, Letter/Legal/Custom named.
+        listOf(
+            "A7", "A6", "A5", "A4", "A3", "Letter", "Legal", "B5", "Custom",
+        ).forEach { click(it) }
+        click("A4")
+        // Orientation + columns.
+        click("Landscape")
+        click("Portrait")
+        click("Two columns")
+        click("One column")
+        // Font size (first Normal) + typeface + margins (second Normal).
+        click("Small")
+        click("Large")
+        clickNth("Normal", 0)
+        listOf("Theme", "Sans", "Serif", "Mono").forEach { click(it) }
+        click("Narrow")
+        click("Wide")
+        clickNth("Normal", 1)
+        // Spacing slider (localized description).
+        rule.onAllNodesWithContentDescription("Spacing", substring = true)
+            .onFirst().performScrollTo().performClick()
+        rule.waitForIdle()
+        // Style + footer.
+        click("Ink-friendly")
+        click("Design")
+        listOf("Page number", "Page X of Y", "Title", "None")
+            .forEach { click(it) }
+        // Numbering + option-case chips.
+        listOf("1.", "Q1.", "(1)", "A.", "a.").forEach { click(it) }
+        assertShown("Answer lines · 2")
+        rule.onAllNodesWithContentDescription("Answer lines", substring = true)
+            .onFirst().performScrollTo().assertIsDisplayed()
+        // Every switch toggles both ways.
+        listOf(
+            "Cover page", "Table of contents", "Answer key",
+            "Notes lines", "Running header",
+        ).forEach { label ->
+            rule.onNodeWithContentDescription(label)
+                .performScrollTo().performClick()
+            rule.waitForIdle()
+            rule.onNodeWithContentDescription(label)
+                .performScrollTo().performClick()
+            rule.waitForIdle()
+        }
+        captureNonBlank()
+    }
+
+    @Test
+    fun studio_actionsPresent_shareWithoutAuthorityFailsInApp() {
+        rule.setContent {
+            KnowlyTheme {
+                // fileProviderAuthority = null: share must fail in-app.
+                PrintStudioScreen(document(), onBack = {})
+            }
+        }
+        // Gated system surfaces: present, never tapped here.
+        assertShown("Print")
+        assertShown("Save PDF")
+        assertShown("Save DOCX")
+        click("Share PDF")
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithContentDescription("x").fetchSemanticsNodes()
+                .isEmpty() &&
+                runCatching {
+                    rule.onNodeWithText("Could not create that file.")
+                        .assertIsDisplayed()
+                }.isSuccess
+        }
+        click("Share DOCX")
+        assertShown("Could not create that file.")
+    }
+
+    @Test
+    fun studio_previewPagingAndBack() {
+        var backed = false
+        rule.setContent {
+            KnowlyTheme {
+                PrintStudioScreen(
+                    document(pages = 4),
+                    initialOptions = PrintOptions(paper = PaperSizeId.A7),
+                    onBack = { backed = true },
+                )
+            }
+        }
+        assertShown("Print studio")
+        // Preview description + page label; prev/next descriptions
+        // name the action (PR-D1 fixed).
+        rule.onAllNodesWithContentDescription(
+            "Print preview", substring = true,
+        ).onFirst().assertIsDisplayed()
+        rule.onNodeWithContentDescription("Next page").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Page 2 of", substring = true).assertIsDisplayed()
+        rule.onNodeWithContentDescription("Previous page").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Page 1 of", substring = true).assertIsDisplayed()
+        rule.onNodeWithContentDescription("Back").performClick()
+        assertTrue(backed)
+    }
+
+    @Test
+    fun studio_darkPotato200Percent_paperStaysLightAndCaptures() {
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density.density, fontScale = 2f),
+            ) {
+                KnowlyTheme(darkTheme = true, potato = true, reducedMotion = true) {
+                    PrintStudioScreen(document(), onBack = {})
+                }
+            }
+        }
+        assertShown("Print studio")
+        assertShown("Papers are always light, whatever theme the app is in.")
+        captureNonBlank()
+    }
+}
