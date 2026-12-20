@@ -290,7 +290,7 @@ class BlockRendererTest {
         rule.scrollToText("Unsupported block: future-hologram").assertIsDisplayed()
         rule.scrollToText("Show original data")
             .performClick()
-        rule.scrollToText("hologram", substring = true).assertExists()
+        rule.onAllNodes(androidx.compose.ui.test.hasText("hologram", substring = true)).onFirst().assertExists()
     }
 
     @Test

@@ -107,10 +107,20 @@ class SocialScreensTest {
                 ),
         ).onFirst().assertIsNotEnabled()
         rule.onNodeWithTag("deletion_export_switch").performScrollTo().performClick()
-        rule.onNodeWithTag("deletion_password_field")
-            .performScrollTo().performTextInput("password-123")
-        rule.onNodeWithTag("deletion_phrase_field")
-            .performScrollTo().performTextInput("DELETE")
+        rule.onNodeWithTag("deletion_password_field").performScrollTo()
+        rule.onAllNodes(
+            androidx.compose.ui.test.hasSetTextAction() and
+                androidx.compose.ui.test.hasAnyAncestor(
+                    androidx.compose.ui.test.hasTestTag("deletion_password_field"),
+                ),
+        ).onFirst().performTextInput("password-123")
+        rule.onNodeWithTag("deletion_phrase_field").performScrollTo()
+        rule.onAllNodes(
+            androidx.compose.ui.test.hasSetTextAction() and
+                androidx.compose.ui.test.hasAnyAncestor(
+                    androidx.compose.ui.test.hasTestTag("deletion_phrase_field"),
+                ),
+        ).onFirst().performTextInput("DELETE")
         rule.onNodeWithTag("deletion_confirm_button").performScrollTo().performClick()
         assertEquals("password-123" to "DELETE", deletedWith)
     }

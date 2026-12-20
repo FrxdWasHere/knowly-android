@@ -241,7 +241,7 @@ class ReskinScreensTest {
         rule.onNodeWithContentDescription("Potato mode").performClick()
         assertEquals(true, potato)
         rule.scrollToText("About Knowly").performClick()
-        rule.onNodeWithText("Knowly 0.1").assertIsDisplayed()
+        rule.onAllNodes(androidx.compose.ui.test.hasText("Knowly 0.1")).onFirst().assertIsDisplayed()
         rule.onNodeWithText("Close").performClick()
     }
 
