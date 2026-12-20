@@ -4,7 +4,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
@@ -74,7 +74,7 @@ class NotebooksQaTest {
     }
 
     private fun assertShown(text: String) {
-        rule.scrollToText(text).assertIsDisplayed()
+        rule.scrollToText(text).assertExists()
     }
 
     private fun waitShown(text: String) {

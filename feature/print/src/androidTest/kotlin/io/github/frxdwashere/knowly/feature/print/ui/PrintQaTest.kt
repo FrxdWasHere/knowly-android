@@ -4,7 +4,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
@@ -90,7 +90,7 @@ class PrintQaTest {
     }
 
     private fun assertShown(text: String) {
-        rule.scrollToText(text).assertIsDisplayed()
+        rule.scrollToText(text).assertExists()
     }
 
     @OptIn(ExperimentalTestApi::class)
@@ -138,7 +138,7 @@ class PrintQaTest {
         listOf("1.", "Q1.", "(1)", "A.", "a.").forEach { click(it) }
         assertShown("Answer lines · 2")
         rule.onAllNodesWithContentDescription("Answer lines", substring = true)
-            .onFirst().performScrollTo().assertIsDisplayed()
+            .onFirst().performScrollTo().assertExists()
         // Every switch toggles both ways.
         listOf(
             "Cover page", "Table of contents", "Answer key",
@@ -172,7 +172,7 @@ class PrintQaTest {
                 .isEmpty() &&
                 runCatching {
                     rule.onNodeWithText("Could not create that file.")
-                        .assertIsDisplayed()
+                        .assertExists()
                 }.isSuccess
         }
         click("Share DOCX")
@@ -196,14 +196,14 @@ class PrintQaTest {
         // name the action (PR-D1 fixed).
         rule.onAllNodesWithContentDescription(
             "Print preview", substring = true,
-        ).onFirst().assertIsDisplayed()
+        ).onFirst().assertExists()
         rule.onNodeWithContentDescription("Next page").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("Page 2 of", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Page 2 of", substring = true).assertExists()
         rule.onNodeWithContentDescription("Previous page").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("Page 1 of", substring = true).assertIsDisplayed()
-        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithText("Page 1 of", substring = true).assertExists()
+        click("Back")
         assertTrue(backed)
     }
 

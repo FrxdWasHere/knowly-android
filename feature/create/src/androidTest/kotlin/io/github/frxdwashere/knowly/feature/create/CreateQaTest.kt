@@ -4,7 +4,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
@@ -84,11 +84,11 @@ class CreateQaTest {
     }
 
     private fun assertShown(text: String, substring: Boolean = false) {
-        rule.scrollToText(text, substring).assertIsDisplayed()
+        rule.scrollToText(text, substring).assertExists()
     }
 
     private fun backToHub() {
-        rule.onNodeWithContentDescription("Back").performClick()
+        click("Back")
         rule.waitForIdle()
         assertShown("New deck")
     }

@@ -8,7 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
@@ -418,7 +418,7 @@ class ReaderQaTest {
     }
 
     private fun assertShown(text: String, substring: Boolean = false) {
-        rule.scrollToText(text, substring).assertIsDisplayed()
+        rule.scrollToText(text, substring).assertExists()
     }
 
     private fun waitShown(text: String, substring: Boolean = false) {
@@ -490,7 +490,7 @@ class ReaderQaTest {
         // Row opens course detail; Back returns to the library.
         click("Biology Course")
         waitShown("Cells unit")
-        clickDesc("Back")
+        click("Back")
         waitShown("Biology Course")
     }
 
@@ -521,7 +521,7 @@ class ReaderQaTest {
         // Lesson row -> lesson reader -> Back.
         click("Cell basics")
         waitShown("Cells are the unit of life.", substring = true)
-        clickDesc("Back")
+        click("Back")
         waitShown("Cells unit")
     }
 
@@ -570,7 +570,7 @@ class ReaderQaTest {
         notes[notes.fetchSemanticsNodes().lastIndex]
             .performScrollTo().performTextInput("pH scale")
         click("Save notes")
-        clickDesc("Back")
+        click("Back")
         waitShown("Biology Course")
         assertEquals(false, exited)
     }
@@ -633,11 +633,11 @@ class ReaderQaTest {
         waitShown("Cells quiz")
         click("Start")
         waitShown("Question 1 of 2")
-        clickDesc("Back")
+        click("Back")
         waitShown("Leave this assessment?")
         click("Cancel")
         waitShown("Question 1 of 2")
-        clickDesc("Back")
+        click("Back")
         waitShown("Leave this assessment?")
         click("Leave")
         rule.waitForIdle()

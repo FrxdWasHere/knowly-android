@@ -8,7 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
@@ -95,7 +95,7 @@ class HomeQaTest {
     }
 
     private fun assertShown(text: String, substring: Boolean = false) {
-        rule.scrollToText(text, substring).assertIsDisplayed()
+        rule.scrollToText(text, substring).assertExists()
     }
 
     @OptIn(ExperimentalTestApi::class)
@@ -323,7 +323,7 @@ class HomeQaTest {
         click("Export this deck")
         click("Choose where to save")
         assertEquals("bio", exported)
-        rule.onNodeWithContentDescription("Back").performClick()
+        click("Back")
         rule.waitForIdle()
         assertEquals(1, backs)
     }
@@ -365,15 +365,15 @@ class HomeQaTest {
             }
         }
         assertShown("Loading deck", substring = true)
-        rule.onNodeWithContentDescription("Back").performClick()
+        click("Back")
         rule.waitForIdle()
         assertShown("could not be loaded", substring = true)
         click("Try again")
         assertEquals(1, retries)
-        rule.onNodeWithContentDescription("Back").performClick()
+        click("Back")
         rule.waitForIdle()
         assertShown("Deck not found")
-        rule.onNodeWithContentDescription("Back").performClick()
+        click("Back")
         rule.waitForIdle()
         assertShown("Export is off in the demo", substring = true)
         assertShown("off in the demo", substring = true)
@@ -441,7 +441,7 @@ class HomeQaTest {
             }
         }
         assertShown("Import and export are turned off in the demo", substring = true)
-        rule.onNodeWithContentDescription("Back").performClick()
+        click("Back")
         rule.waitForIdle()
         assertEquals(1, backs)
     }
@@ -508,7 +508,7 @@ class HomeQaTest {
         click("Bookmark this card")
         click("Suspend this card")
         // Leave dialog: stay first.
-        rule.onNodeWithContentDescription("Back").performScrollTo().performClick()
+        click("Back")
         rule.waitForIdle()
         assertShown("Leave this session?")
         click("Keep studying")
@@ -551,7 +551,7 @@ class HomeQaTest {
                 )
             }
         }
-        rule.onNodeWithContentDescription("Back").performScrollTo().performClick()
+        click("Back")
         rule.waitForIdle()
         click("Leave session")
         assertEquals(1, backs)

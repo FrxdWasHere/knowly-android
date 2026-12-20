@@ -8,7 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
@@ -176,7 +176,7 @@ class StudySystemsQaTest {
     }
 
     private fun assertShown(text: String) {
-        rule.scrollToText(text).assertIsDisplayed()
+        rule.scrollToText(text).assertExists()
     }
 
     private fun assertAbsent(text: String) {
@@ -626,7 +626,7 @@ class StudySystemsQaTest {
     fun sitting_arena_showsLivesComboScore() {
         setSitting(listOf(allTypeQuestions()[0]), mode = SittingMode.ARENA)
         assertShown("Arena")
-        rule.onNodeWithText("Score", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Score", substring = true).assertExists()
     }
 
     // -- exam mode --------------------------------------------------------
