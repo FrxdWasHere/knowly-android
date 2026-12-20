@@ -97,7 +97,7 @@ internal fun ScreenScaffold(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .widthIn(max = 840.dp)
-                .fillMaxWidth()
+                .fillMaxSize()
                 .padding(horizontal = gutter, vertical = KnowlySpacing.Lg),
         ) {
             if (topContent != null) {
@@ -141,7 +141,12 @@ internal fun ScreenScaffold(
                 )
             }
             Spacer(Modifier.height(KnowlySpacing.Xl))
-            content()
+            // Bound the content height: a LazyColumn inside a
+            // wrap-height Column never scrolls (found by the API 26
+            // smoke: Start Daily Review below the fold, unreachable).
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                content()
+            }
         }
     }
 }
