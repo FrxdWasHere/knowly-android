@@ -3,6 +3,7 @@ package io.github.frxdwashere.knowly.feature.social
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -98,8 +99,13 @@ class SocialScreensTest {
         rule.onNodeWithTag("delete_entry_button").performScrollTo().performClick()
         rule.onNodeWithTag("account_deletion_section")
             .performScrollTo().assertIsDisplayed()
-        rule.onNodeWithTag("deletion_confirm_button")
-            .performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithTag("deletion_confirm_button").performScrollTo()
+        rule.onAllNodes(
+            androidx.compose.ui.test.hasClickAction() and
+                androidx.compose.ui.test.hasAnyAncestor(
+                    androidx.compose.ui.test.hasTestTag("deletion_confirm_button"),
+                ),
+        ).onFirst().assertIsNotEnabled()
         rule.onNodeWithTag("deletion_export_switch").performScrollTo().performClick()
         rule.onNodeWithTag("deletion_password_field")
             .performScrollTo().performTextInput("password-123")

@@ -167,6 +167,7 @@ class ReskinScreensTest {
                 )
             }
         }
+        rule.scrollToText("Search decks and cards")
         rule.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("cell")
         rule.onNodeWithContentDescription("Clear search").performClick()
         rule.scrollToText("Cell Biology").assertIsDisplayed()
@@ -236,8 +237,8 @@ class ReskinScreensTest {
         }
         rule.scrollToText("Dark").performClick()
         assertEquals(ThemeChoice.DARK, theme)
-        rule.onNodeWithContentDescription("Potato mode")
-            .performScrollTo().performClick()
+        rule.scrollToText("Potato mode")
+        rule.onNodeWithContentDescription("Potato mode").performClick()
         assertEquals(true, potato)
         rule.scrollToText("About Knowly").performClick()
         rule.onNodeWithText("Knowly 0.1").assertIsDisplayed()

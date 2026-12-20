@@ -29,12 +29,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyBorder
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
@@ -115,27 +115,17 @@ internal fun ScreenScaffold(
                 )
                 Spacer(Modifier.height(KnowlySpacing.Xs))
             }
-            // Auto-focus above is for TalkBack/keyboard start-at-top;
-            // the ring is keyboard-only, never shown for the initial
-            // programmatic/touch focus (Fred spotted it as a red box
-            // around the Home title in the Wave 2 screenshot).
-            var headerFocused by remember { mutableStateOf(false) }
+            // Auto-focus above is for TalkBack/keyboard start-at-top.
+            // No visible ring: the header is not interactive, and the
+            // initial programmatic focus painted a red box around the
+            // title for touch users/screenshots (input mode defaults
+            // to Keyboard, so gating on it did not help). Heading +
+            // live-region semantics carry the accessibility signal.
             Box(
                 modifier = Modifier
                     .focusRequester(titleFocus)
-                    .onFocusChanged { headerFocused = it.isFocused }
                     .focusable()
-                    .then(
-                        if (headerFocused && LocalInputModeManager.current.inputMode == InputMode.Keyboard) {
-                            Modifier.border(
-                                KnowlyBorder.Focus,
-                                palette.primary,
-                                RoundedCornerShape(KnowlyRadius.Card),
-                            )
-                        } else {
-                            Modifier
-                        },
-                    )
+                    .semantics { heading() }
                     .padding(KnowlySpacing.Xxs),
             ) {
                 KnowlyPageHeader(
