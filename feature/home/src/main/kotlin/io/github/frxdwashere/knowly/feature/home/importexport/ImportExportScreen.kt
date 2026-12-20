@@ -41,6 +41,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -449,7 +451,7 @@ fun ImportExportScreen(
                             .onFocusChanged { headerFocused = it.isFocused }
                             .focusable()
                             .then(
-                                if (headerFocused) {
+                                if (headerFocused && LocalInputModeManager.current.inputMode == InputMode.Keyboard) {
                                     Modifier.border(
                                         KnowlyBorder.Focus,
                                         palette.primary,

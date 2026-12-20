@@ -29,6 +29,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -113,6 +115,10 @@ internal fun ScreenScaffold(
                 )
                 Spacer(Modifier.height(KnowlySpacing.Xs))
             }
+            // Auto-focus above is for TalkBack/keyboard start-at-top;
+            // the ring is keyboard-only, never shown for the initial
+            // programmatic/touch focus (Fred spotted it as a red box
+            // around the Home title in the Wave 2 screenshot).
             var headerFocused by remember { mutableStateOf(false) }
             Box(
                 modifier = Modifier
@@ -120,7 +126,7 @@ internal fun ScreenScaffold(
                     .onFocusChanged { headerFocused = it.isFocused }
                     .focusable()
                     .then(
-                        if (headerFocused) {
+                        if (headerFocused && LocalInputModeManager.current.inputMode == InputMode.Keyboard) {
                             Modifier.border(
                                 KnowlyBorder.Focus,
                                 palette.primary,
