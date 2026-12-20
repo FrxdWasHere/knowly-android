@@ -1,0 +1,200 @@
+package io.github.frxdwashere.knowly.feature.studysystems
+
+import io.github.frxdwashere.knowly.core.domain.SessionMode
+import io.github.frxdwashere.knowly.core.domain.SessionSummary
+import io.github.frxdwashere.knowly.core.model.Deck
+import io.github.frxdwashere.knowly.core.model.Progress
+import io.github.frxdwashere.knowly.data.library.AppProfile
+import io.github.frxdwashere.knowly.data.library.KnowlyRepository
+import kotlinx.coroutines.flow.first
+
+/**
+ * Persistence boundary for study systems.
+ *
+ * What the existing data layer already provides is used for real:
+ * decks/progress reads, idempotent `commitAnswer` (SRS + history +
+ * progress projection in one transaction, replay-safe by eventId),
+ * `finishSession`, bookmark/suspend. What it does NOT provide yet —
+ * sitting snapshots, exam attempt history, persisted learning
+ * paths, achievement unlock timestamps, focus history — goes
+ * through [StudySystemsStore]. The only implementation in this
+ * module is in-memory (tests / preview); it is NOT shipped
+ * persistence and must not be presented as such. INTEGRATION.md
+ * carries the exact Room spec for the data owner.
+ */
+data class StudyLibrary(val decks: List<Deck>, val progress: Progress) {
+    val cards: List<StudyCard> get() = decks.toStudyCards()
+}
+
+data class ExamAttemptRecord(
+    val sessionId: String,
+    val deckIds: List<String>,
+    val total: Int,
+    val correct: Int,
+    val accuracyPercent: Double,
+    val passed: Boolean,
+    val durationMs: Long,
+    val finishedAtMs: Long,
+)
+
+interface StudySystemsStore {
+    suspend fun saveSnapshot(profile: AppProfile, snapshot: String)
+    suspend fun loadSnapshot(profile: AppProfile): String?
+    suspend fun clearSnapshot(profile: AppProfile)
+    suspend fun recordExamAttempt(profile: AppProfile, attempt: ExamAttemptRecord)
+    suspend fun examAttempts(profile: AppProfile): List<ExamAttemptRecord>
+    suspend fun savePath(profile: AppProfile, path: LearningPath)
+    suspend fun loadPaths(profile: AppProfile): List<LearningPath>
+    /** Returns only the ids that were newly recorded (idempotent). */
+    suspend fun recordAchievementUnlocks(
+        profile: AppProfile, ids: List<String>, unlockedAtMs: Long,
+    ): List<String>
+    suspend fun achievementUnlocks(profile: AppProfile): Map<String, Long>
+    suspend fun recordFocusBlock(profile: AppProfile, workMs: Long, finishedAtMs: Long)
+    suspend fun focusWorkMsTotal(profile: AppProfile): Long
+}
+
+/** Test/preview store. Process death loses everything — by design. */
+class InMemoryStudySystemsStore : StudySystemsStore {
+    private val snapshots = mutableMapOf<AppProfile, String>()
+    private val attempts = mutableMapOf<AppProfile, MutableList<ExamAttemptRecord>>()
+    private val paths = mutableMapOf<AppProfile, MutableMap<String, LearningPath>>()
+    private val unlocks = mutableMapOf<AppProfile, MutableMap<String, Long>>()
+    private val focusMs = mutableMapOf<AppProfile, Long>()
+
+    override suspend fun saveSnapshot(profile: AppProfile, snapshot: String) {
+        snapshots[profile] = snapshot
+    }
+    override suspend fun loadSnapshot(profile: AppProfile): String? = snapshots[profile]
+    override suspend fun clearSnapshot(profile: AppProfile) { snapshots.remove(profile) }
+    override suspend fun recordExamAttempt(profile: AppProfile, attempt: ExamAttemptRecord) {
+        val list = attempts.getOrPut(profile) { mutableListOf() }
+        if (list.none { it.sessionId == attempt.sessionId }) list += attempt
+    }
+    override suspend fun examAttempts(profile: AppProfile): List<ExamAttemptRecord> =
+        attempts[profile].orEmpty().toList()
+    override suspend fun savePath(profile: AppProfile, path: LearningPath) {
+        paths.getOrPut(profile) { mutableMapOf() }[path.id] = path
+    }
+    override suspend fun loadPaths(profile: AppProfile): List<LearningPath> =
+        paths[profile].orEmpty().values.toList()
+    override suspend fun recordAchievementUnlocks(
+        profile: AppProfile, ids: List<String>, unlockedAtMs: Long,
+    ): List<String> {
+        val map = unlocks.getOrPut(profile) { mutableMapOf() }
+        val fresh = ids.filter { it !in map }
+        fresh.forEach { map[it] = unlockedAtMs }
+        return fresh
+    }
+    override suspend fun achievementUnlocks(profile: AppProfile): Map<String, Long> =
+        unlocks[profile].orEmpty().toMap()
+    override suspend fun recordFocusBlock(profile: AppProfile, workMs: Long, finishedAtMs: Long) {
+        focusMs[profile] = (focusMs[profile] ?: 0L) + workMs.coerceAtLeast(0L)
+    }
+    override suspend fun focusWorkMsTotal(profile: AppProfile): Long = focusMs[profile] ?: 0L
+}
+
+interface StudySystemsRepository {
+    suspend fun loadLibrary(profile: AppProfile): StudyLibrary
+    /**
+     * Commit a completed sitting: each first attempt through the
+     * data layer's idempotent commit, then finishSession. Safe to
+     * retry wholesale after a crash — event ids are deterministic.
+     * Returns the updated progress from the last commit (or the
+     * library progress when there was nothing to commit).
+     */
+    suspend fun commitSitting(
+        profile: AppProfile,
+        state: SittingState,
+        todayKey: String,
+        yesterdayKey: String,
+        nowMs: Long,
+    ): Progress
+    suspend fun setBookmarked(profile: AppProfile, card: StudyCard, bookmarked: Boolean)
+    suspend fun setSuspended(profile: AppProfile, card: StudyCard, suspended: Boolean)
+    val store: StudySystemsStore
+}
+
+class KnowlyStudySystemsRepository(
+    private val repository: KnowlyRepository,
+    override val store: StudySystemsStore,
+) : StudySystemsRepository {
+
+    override suspend fun loadLibrary(profile: AppProfile): StudyLibrary {
+        val library = repository.observeLibrary(profile).first()
+        val decks = library.decks.mapNotNull { summary ->
+            repository.deck(profile, summary.id.value)
+        }
+        return StudyLibrary(decks, library.progress)
+    }
+
+    override suspend fun commitSitting(
+        profile: AppProfile,
+        state: SittingState,
+        todayKey: String,
+        yesterdayKey: String,
+        nowMs: Long,
+    ): Progress {
+        require(state.isComplete) { "only a completed sitting can be committed" }
+        var progress: Progress? = null
+        for ((card, answer) in state.committedAnswers()) {
+            progress = repository.commitAnswer(
+                profile = profile,
+                deckId = card.deckId.value,
+                answer = answer,
+                updatedSrs = state.updatedSrs[card.key],
+                nowMs = nowMs, todayKey = todayKey, yesterdayKey = yesterdayKey,
+            )
+        }
+        val result = state.result()
+        repository.finishSession(
+            profile = profile,
+            sessionId = state.sessionId,
+            mode = when (state.config.mode) {
+                SittingMode.EXAM, SittingMode.ARENA -> SessionMode.QUIZ
+                SittingMode.REPAIR, SittingMode.FOCUS -> SessionMode.REVIEW
+                SittingMode.CRAM -> SessionMode.STUDY
+            },
+            deckId = state.queue.map { it.deckId.value }.distinct()
+                .singleOrNull(),
+            summary = SessionSummary(
+                total = result.total, answered = result.answered,
+                correct = result.correct, incorrect = result.incorrect,
+                skipped = result.skipped, xpEarned = result.xpEarned,
+                bestCombo = result.bestCombo,
+                accuracyPercent = if (result.answered == 0) 0.0
+                    else result.correct * 100.0 / result.answered,
+                durationMs = result.durationMs,
+            ),
+            startedAtMs = state.startedAtMs,
+            endedAtMs = state.completedAtMs ?: nowMs,
+        )
+        if (state.config.mode == SittingMode.EXAM) {
+            store.recordExamAttempt(
+                profile,
+                ExamAttemptRecord(
+                    sessionId = state.sessionId,
+                    deckIds = state.queue.map { it.deckId.value }.distinct(),
+                    total = result.total, correct = result.correct,
+                    accuracyPercent = result.accuracyPercent,
+                    passed = result.passed ?: false,
+                    durationMs = result.durationMs,
+                    finishedAtMs = state.completedAtMs ?: nowMs,
+                ),
+            )
+        }
+        if (state.config.mode == SittingMode.FOCUS && state.focusWorkMsTotal > 0) {
+            store.recordFocusBlock(profile, state.focusWorkMsTotal, nowMs)
+        }
+        store.clearSnapshot(profile)
+        return progress ?: loadLibrary(profile).progress
+    }
+
+    override suspend fun setBookmarked(
+        profile: AppProfile, card: StudyCard, bookmarked: Boolean,
+    ) = repository.setBookmarked(profile, card.deckId.value, card.question.id, bookmarked)
+
+    override suspend fun setSuspended(
+        profile: AppProfile, card: StudyCard, suspended: Boolean,
+    ) = repository.setSuspended(profile, card.deckId.value, card.question.id, suspended)
+}

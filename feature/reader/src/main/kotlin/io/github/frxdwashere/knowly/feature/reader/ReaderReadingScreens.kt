@@ -1,0 +1,1191 @@
+package io.github.frxdwashere.knowly.feature.reader
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyConfirmDialog
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyEyebrow
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextField
+import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
+import io.github.frxdwashere.knowly.core.model.CourseId
+import io.github.frxdwashere.knowly.core.model.LessonId
+import io.github.frxdwashere.knowly.core.model.ModuleId
+import io.github.frxdwashere.knowly.core.model.Question
+import io.github.frxdwashere.knowly.core.model.ReadingStatus
+import io.github.frxdwashere.knowly.data.library.AppProfile
+import io.github.frxdwashere.knowly.data.library.KnowlyRepository
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlin.math.roundToInt
+
+/**
+ * Lesson reader, standalone-module reader and assessment/final-exam
+ * runner. Scroll position drives read progress (throttled persistence
+ * in the ViewModels), blocks render through [ContentBlockView] with
+ * bookmark toggles, checkpoints record through the repository, and
+ * notes/completion persist per lesson/module.
+ */
+
+@Composable
+private fun TrackReadProgress(
+    listState: LazyListState,
+    totalItems: Int,
+    onFraction: (Double) -> Unit,
+) {
+    LaunchedEffect(listState, totalItems) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val first = info.visibleItemsInfo.firstOrNull()
+            scrollReadFraction(
+                firstVisibleIndex = listState.firstVisibleItemIndex,
+                firstVisibleOffsetPx = listState.firstVisibleItemScrollOffset,
+                firstVisibleSizePx = first?.size ?: 0,
+                totalItems = info.totalItemsCount,
+                visibleItems = info.visibleItemsInfo.size,
+            )
+        }.distinctUntilChanged().collect { fraction ->
+            onFraction(fraction)
+        }
+    }
+}
+
+@Composable
+private fun NotesEditor(
+    initialNotes: String?,
+    saving: Boolean,
+    onSave: (String) -> Unit,
+) {
+    var notes by remember(initialNotes) { mutableStateOf(initialNotes.orEmpty()) }
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+        KnowlySectionHeader(text = stringResource(R.string.reader_notes_label))
+        KnowlyTextField(
+            value = notes,
+            onValueChange = { notes = it },
+            label = stringResource(R.string.reader_notes_label),
+            placeholder = stringResource(R.string.reader_notes_hint),
+            singleLine = false,
+            minLines = 3,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        KnowlySecondaryButton(
+            text = stringResource(
+                if (saving) R.string.reader_saving else R.string.reader_save_notes,
+            ),
+            enabled = !saving && notes != initialNotes.orEmpty(),
+            onClick = { onSave(notes) },
+        )
+    }
+}
+
+@Composable
+private fun BookmarkedBlocksRow(
+    bookmarkedBlockIds: List<String>,
+    blockIndexFor: (String) -> Int?,
+    onJump: (Int) -> Unit,
+) {
+    if (bookmarkedBlockIds.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+        KnowlyEyebrow(text = stringResource(R.string.reader_bookmarked_blocks))
+        Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+            bookmarkedBlockIds.forEach { blockId ->
+                val index = blockIndexFor(blockId)
+                if (index != null) {
+                    KnowlyChip(
+                        text = stringResource(
+                            R.string.reader_bookmark_block_n, index + 1,
+                        ),
+                        icon = KnowlyIcons.Bookmark,
+                        selected = true,
+                        onClick = { onJump(index) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------ lesson reader
+
+@Composable
+fun LessonReaderScreen(
+    repository: KnowlyRepository,
+    profile: AppProfile,
+    courseId: String,
+    lessonId: String,
+    callbacks: ReaderCallbacks,
+    modifier: Modifier = Modifier,
+    focusBlockId: String? = null,
+) {
+    val viewModel: LessonReaderViewModel = viewModel(
+        key = "reader-lesson:${profile.name}:$courseId:$lessonId",
+        factory = viewModelFactory {
+            initializer {
+                LessonReaderViewModel(
+                    repository, profile,
+                    CourseId(courseId), LessonId(lessonId),
+                )
+            }
+        },
+    )
+    val course = viewModel.course
+    val lesson = viewModel.lesson
+    val listState = rememberLazyListState()
+    val headerItems = 2 // meta/progress + summary/objectives
+    val totalItems = headerItems + (lesson?.blocks?.size ?: 0) + 1
+
+    TrackReadProgress(listState, totalItems, viewModel::onReadFraction)
+    LaunchedEffect(lesson, focusBlockId) {
+        if (lesson != null && focusBlockId != null) {
+            val index = lesson.blocks.indexOfFirst { it.id.value == focusBlockId }
+            if (index >= 0) listState.scrollToItem(headerItems + index)
+        }
+    }
+
+    ReaderScaffold(
+        title = lesson?.title ?: stringResource(R.string.reader_hit_lesson),
+        eyebrow = course?.title,
+        onBack = callbacks.onBack,
+        message = viewModel.message,
+        onClearMessage = viewModel::clearMessage,
+        modifier = modifier,
+    ) {
+        when {
+            viewModel.phase == LoadPhase.LOADING -> ReaderLoading()
+            viewModel.phase == LoadPhase.FAILED -> ReaderLoadFailed(
+                onRetry = viewModel::load,
+            )
+            viewModel.phase == LoadPhase.NOT_FOUND ||
+                course == null || lesson == null -> ReaderNotFound()
+            else -> {
+                val lessonIndex = course.lessons.indexOfFirst {
+                    it.id.value == lessonId
+                }
+                val progress = viewModel.lessonProgress
+                val stats = viewModel.progress?.questionStats.orEmpty()
+                val lessonQuestionIds = lesson.questions.map { it.id }.toSet()
+                val attempts = stats.filterKeys { it in lessonQuestionIds }
+                    .values.sumOf { it.attempts }
+                val correctCount = stats.filterKeys { it in lessonQuestionIds }
+                    .values.sumOf { it.correct }
+                LazyColumn(
+                    state = listState,
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+                ) {
+                    item(key = "header") {
+                        Column(
+                            verticalArrangement =
+                                Arrangement.spacedBy(KnowlySpacing.Sm),
+                        ) {
+                            if (viewModel.isDemo) ReaderDemoBanner()
+                            ReaderMetaChips(
+                                chips = listOfNotNull(
+                                    if (lessonIndex >= 0) {
+                                        stringResource(
+                                            R.string.reader_lesson_of,
+                                            lessonIndex + 1,
+                                            course.lessons.size,
+                                        )
+                                    } else {
+                                        null
+                                    },
+                                    wholeMinutes(lesson.estimatedMinutes)?.let {
+                                        stringResource(R.string.reader_minutes, it)
+                                    },
+                                    stringResource(
+                                        when (progress.status) {
+                                            ReadingStatus.COMPLETED ->
+                                                R.string.reader_status_completed
+                                            ReadingStatus.IN_PROGRESS ->
+                                                R.string.reader_status_in_progress
+                                            ReadingStatus.NOT_STARTED ->
+                                                R.string.reader_status_not_started
+                                        },
+                                    ),
+                                ),
+                            )
+                            ReaderProgressRow(progress.readFraction ?: 0.0)
+                            BookmarkedBlocksRow(
+                                bookmarkedBlockIds = progress.bookmarks,
+                                blockIndexFor = { blockId ->
+                                    lesson.blocks.indexOfFirst {
+                                        it.id.value == blockId
+                                    }.takeIf { it >= 0 }
+                                },
+                                onJump = { index ->
+                                    // Scroll handled by focus effect on
+                                    // re-entry; immediate jump below.
+                                    jumpToBlock(listState, headerItems + index)
+                                },
+                            )
+                        }
+                    }
+                    item(key = "summary") {
+                        Column(
+                            verticalArrangement =
+                                Arrangement.spacedBy(KnowlySpacing.Sm),
+                        ) {
+                            lesson.summary?.takeIf { it.isNotBlank() }
+                                ?.let { summary ->
+                                    MarkdownText(markdown = summary)
+                                }
+                            if (lesson.objectives.isNotEmpty()) {
+                                KnowlySectionHeader(
+                                    text = stringResource(
+                                        R.string.reader_objectives,
+                                    ),
+                                )
+                                lesson.objectives.forEach { objective ->
+                                    Row(modifier = Modifier.fillMaxWidth()) {
+                                        Text(
+                                            text = "•",
+                                            color = LocalKnowlyPalette.current
+                                                .primary,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.width(
+                                                KnowlySpacing.Md,
+                                            ),
+                                        )
+                                        MarkdownText(
+                                            markdown = objective,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    itemsIndexed(
+                        lesson.blocks,
+                        key = { _, block -> "block:${block.id.value}" },
+                    ) { _, block ->
+                        ContentBlockView(
+                            block = block,
+                            context = BlockRenderContext(
+                                questionFor = { id -> lesson.question(id) },
+                                onCheckpointAnswered = { question, correct ->
+                                    viewModel.recordCheckpoint(question, correct)
+                                },
+                                onOpenDeck = callbacks.onOpenDeck,
+                                seedBase = lessonId.hashCode(),
+                            ),
+                            bookmarked = block.id.value in progress.bookmarks,
+                            onToggleBookmark = {
+                                viewModel.toggleBookmark(block.id.value)
+                            },
+                        )
+                    }
+                    item(key = "footer") {
+                        Column(
+                            verticalArrangement =
+                                Arrangement.spacedBy(KnowlySpacing.Md),
+                        ) {
+                            if (attempts > 0) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.reader_checkpoint_stats,
+                                        correctCount, attempts,
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = LocalKnowlyPalette.current
+                                        .mutedForeground,
+                                )
+                            }
+                            if (lesson.linkedDeckIds.isNotEmpty()) {
+                                KnowlySectionHeader(
+                                    text = stringResource(
+                                        R.string.reader_linked_decks,
+                                    ),
+                                )
+                                lesson.linkedDeckIds.forEach { deckId ->
+                                    KnowlySecondaryButton(
+                                        text = stringResource(
+                                            R.string.reader_open_deck,
+                                        ) + " · " + deckId.value,
+                                        leadingIcon = KnowlyIcons.Layers,
+                                        onClick = {
+                                            callbacks.onOpenDeck(deckId.value)
+                                        },
+                                    )
+                                }
+                            }
+                            NotesEditor(
+                                initialNotes = progress.notes,
+                                saving = viewModel.saving,
+                                onSave = viewModel::saveNotes,
+                            )
+                            if (progress.status != ReadingStatus.COMPLETED) {
+                                KnowlyPrimaryButton(
+                                    text = stringResource(
+                                        R.string.reader_mark_complete,
+                                    ),
+                                    leadingIcon = KnowlyIcons.Check,
+                                    onClick = viewModel::markComplete,
+                                )
+                            } else {
+                                Text(
+                                    text = stringResource(
+                                        R.string.reader_completed,
+                                    ),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = LocalKnowlyPalette.current.success,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(
+                                    KnowlySpacing.Xs,
+                                ),
+                            ) {
+                                val previous = course.lessons
+                                    .getOrNull(lessonIndex - 1)
+                                val next = course.lessons
+                                    .getOrNull(lessonIndex + 1)
+                                if (previous != null) {
+                                    KnowlySecondaryButton(
+                                        text = stringResource(
+                                            R.string.reader_previous_lesson,
+                                        ),
+                                        fillWidth = false,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            callbacks.onNavigate(
+                                                ReaderDestination.Lesson(
+                                                    courseId, previous.id.value,
+                                                ),
+                                            )
+                                        },
+                                    )
+                                }
+                                if (next != null) {
+                                    KnowlyPrimaryButton(
+                                        text = stringResource(
+                                            R.string.reader_next_lesson,
+                                        ),
+                                        fillWidth = false,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            callbacks.onNavigate(
+                                                ReaderDestination.Lesson(
+                                                    courseId, next.id.value,
+                                                ),
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(KnowlySpacing.Xl))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Fire-and-forget scroll used by bookmark chips (composition scope). */
+private fun jumpToBlock(listState: LazyListState, index: Int) {
+    // LazyListState.scrollToItem is suspend; the chip click runs in
+    // composition, so use the state's own coroutine-free request via
+    // a launched effect alternative: requestScrollToItem.
+    listState.requestScrollToItem(index)
+}
+
+// ------------------------------------------------------------ module reader
+
+@Composable
+fun ModuleReaderScreen(
+    repository: KnowlyRepository,
+    profile: AppProfile,
+    moduleId: String,
+    callbacks: ReaderCallbacks,
+    modifier: Modifier = Modifier,
+    focusBlockId: String? = null,
+) {
+    val viewModel: ModuleReaderViewModel = viewModel(
+        key = "reader-module:${profile.name}:$moduleId",
+        factory = viewModelFactory {
+            initializer {
+                ModuleReaderViewModel(
+                    repository, profile, ModuleId(moduleId),
+                )
+            }
+        },
+    )
+    val context = LocalContext.current
+    var confirmDelete by remember { mutableStateOf(false) }
+    val module = viewModel.module
+    val listState = rememberLazyListState()
+    val headerItems = 2
+    val totalItems = headerItems + (module?.blocks?.size ?: 0) + 1
+    TrackReadProgress(listState, totalItems, viewModel::onReadFraction)
+    LaunchedEffect(module, focusBlockId) {
+        if (module != null && focusBlockId != null) {
+            val index = module.blocks.indexOfFirst { it.id.value == focusBlockId }
+            if (index >= 0) listState.scrollToItem(headerItems + index)
+        }
+    }
+
+    ReaderScaffold(
+        title = module?.title ?: stringResource(R.string.reader_hit_module),
+        eyebrow = module?.subject?.takeIf { it.isNotBlank() },
+        onBack = callbacks.onBack,
+        message = viewModel.message,
+        onClearMessage = viewModel::clearMessage,
+        modifier = modifier,
+    ) {
+        when {
+            viewModel.phase == LoadPhase.LOADING -> ReaderLoading()
+            viewModel.phase == LoadPhase.FAILED -> ReaderLoadFailed(
+                onRetry = viewModel::load,
+            )
+            viewModel.phase == LoadPhase.NOT_FOUND || module == null ->
+                ReaderNotFound()
+            else -> {
+                val progress = viewModel.progress
+                val stats = progress?.questionStats.orEmpty()
+                val attempts = stats.values.sumOf { it.attempts }
+                val correctCount = stats.values.sumOf { it.correct }
+                LazyColumn(
+                    state = listState,
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+                ) {
+                    item(key = "header") {
+                        Column(
+                            verticalArrangement =
+                                Arrangement.spacedBy(KnowlySpacing.Sm),
+                        ) {
+                            if (viewModel.isDemo) ReaderDemoBanner()
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                ReaderIdentityTile(
+                                    emoji = module.emoji,
+                                    colorToken = module.color,
+                                    fallbackIcon = KnowlyIcons.BookOpen,
+                                    size = 56.dp,
+                                )
+                                Spacer(Modifier.width(KnowlySpacing.Sm))
+                                ReaderMetaChips(
+                                    chips = listOfNotNull(
+                                        stringResource(
+                                            when (module.difficulty) {
+                                                1 -> R.string
+                                                    .reader_difficulty_foundation
+                                                3 -> R.string
+                                                    .reader_difficulty_advanced
+                                                else -> R.string
+                                                    .reader_difficulty_core
+                                            },
+                                        ),
+                                        wholeMinutes(module.estimatedMinutes)
+                                            ?.let {
+                                                stringResource(
+                                                    R.string.reader_minutes, it,
+                                                )
+                                            },
+                                        stringResource(
+                                            R.string.reader_blocks_count,
+                                            module.blocks.size,
+                                        ),
+                                        if (module.archived) {
+                                            stringResource(
+                                                R.string.reader_archived,
+                                            )
+                                        } else {
+                                            null
+                                        },
+                                    ) + module.tags,
+                                )
+                            }
+                            ReaderProgressRow(progress?.readFraction ?: 0.0)
+                            ReaderDetailActions(
+                                favorite = module.favorite,
+                                busy = viewModel.busy,
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onExport = {
+                                    viewModel.export { payload ->
+                                        val share = callbacks.onShareExport
+                                        if (share != null) {
+                                            share(payload)
+                                        } else {
+                                            shareExportPayload(context, payload)
+                                        }
+                                    }
+                                },
+                                onDelete = { confirmDelete = true },
+                            )
+                            BookmarkedBlocksRow(
+                                bookmarkedBlockIds = progress?.bookmarks
+                                    .orEmpty(),
+                                blockIndexFor = { blockId ->
+                                    module.blocks.indexOfFirst {
+                                        it.id.value == blockId
+                                    }.takeIf { it >= 0 }
+                                },
+                                onJump = { index ->
+                                    jumpToBlock(listState, headerItems + index)
+                                },
+                            )
+                        }
+                    }
+                    item(key = "summary") {
+                        Column(
+                            verticalArrangement =
+                                Arrangement.spacedBy(KnowlySpacing.Sm),
+                        ) {
+                            module.description?.takeIf { it.isNotBlank() }
+                                ?.let { description ->
+                                    MarkdownText(markdown = description)
+                                }
+                            if (module.objectives.isNotEmpty()) {
+                                KnowlySectionHeader(
+                                    text = stringResource(
+                                        R.string.reader_objectives,
+                                    ),
+                                )
+                                module.objectives.forEach { objective ->
+                                    Row(modifier = Modifier.fillMaxWidth()) {
+                                        Text(
+                                            text = "•",
+                                            color = LocalKnowlyPalette.current
+                                                .primary,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.width(
+                                                KnowlySpacing.Md,
+                                            ),
+                                        )
+                                        MarkdownText(
+                                            markdown = objective,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    itemsIndexed(
+                        module.blocks,
+                        key = { _, block -> "block:${block.id.value}" },
+                    ) { _, block ->
+                        ContentBlockView(
+                            block = block,
+                            context = BlockRenderContext(
+                                questionFor = { id -> module.question(id) },
+                                onCheckpointAnswered = { question, correct ->
+                                    viewModel.recordCheckpoint(question, correct)
+                                },
+                                onOpenDeck = callbacks.onOpenDeck,
+                                seedBase = moduleId.hashCode(),
+                            ),
+                            bookmarked = block.id.value in
+                                (progress?.bookmarks ?: emptyList()),
+                            onToggleBookmark = {
+                                viewModel.toggleBookmark(block.id.value)
+                            },
+                        )
+                    }
+                    item(key = "footer") {
+                        Column(
+                            verticalArrangement =
+                                Arrangement.spacedBy(KnowlySpacing.Md),
+                        ) {
+                            if (attempts > 0) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.reader_checkpoint_stats,
+                                        correctCount, attempts,
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = LocalKnowlyPalette.current
+                                        .mutedForeground,
+                                )
+                            }
+                            if (module.linkedDeckIds.isNotEmpty()) {
+                                KnowlySectionHeader(
+                                    text = stringResource(
+                                        R.string.reader_linked_decks,
+                                    ),
+                                )
+                                module.linkedDeckIds.forEach { deckId ->
+                                    KnowlySecondaryButton(
+                                        text = stringResource(
+                                            R.string.reader_open_deck,
+                                        ) + " · " + deckId.value,
+                                        leadingIcon = KnowlyIcons.Layers,
+                                        onClick = {
+                                            callbacks.onOpenDeck(deckId.value)
+                                        },
+                                    )
+                                }
+                            }
+                            NotesEditor(
+                                initialNotes = progress?.notes,
+                                saving = viewModel.saving,
+                                onSave = viewModel::saveNotes,
+                            )
+                            if (progress?.status != ReadingStatus.COMPLETED) {
+                                KnowlyPrimaryButton(
+                                    text = stringResource(
+                                        R.string.reader_mark_complete,
+                                    ),
+                                    leadingIcon = KnowlyIcons.Check,
+                                    onClick = viewModel::markComplete,
+                                )
+                            } else {
+                                Text(
+                                    text = stringResource(
+                                        R.string.reader_completed,
+                                    ),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = LocalKnowlyPalette.current.success,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            Spacer(Modifier.height(KnowlySpacing.Xl))
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (confirmDelete && module != null) {
+        KnowlyConfirmDialog(
+            title = stringResource(
+                R.string.reader_delete_confirm_title, module.title,
+            ),
+            body = stringResource(R.string.reader_delete_confirm_body),
+            confirmText = stringResource(R.string.reader_delete),
+            dismissText = stringResource(R.string.reader_cancel),
+            destructive = true,
+            loading = viewModel.busy,
+            closeContentDescription = stringResource(R.string.reader_cancel),
+            onConfirm = {
+                confirmDelete = false
+                viewModel.delete(onDeleted = callbacks.onBack)
+            },
+            onDismiss = { confirmDelete = false },
+        )
+    }
+}
+
+// ------------------------------------------------------------ assessment
+
+@Composable
+fun AssessmentScreen(
+    repository: KnowlyRepository,
+    profile: AppProfile,
+    courseId: String,
+    assessmentId: String,
+    callbacks: ReaderCallbacks,
+    modifier: Modifier = Modifier,
+) {
+    val viewModel: AssessmentViewModel = viewModel(
+        key = "reader-assessment:${profile.name}:$courseId:$assessmentId",
+        factory = viewModelFactory {
+            initializer {
+                AssessmentViewModel(
+                    repository, profile, CourseId(courseId), assessmentId,
+                )
+            }
+        },
+    )
+    val assessment = viewModel.assessment
+    var confirmSubmit by remember { mutableStateOf(false) }
+    var confirmLeave by remember { mutableStateOf(false) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    val answering = viewModel.phase == AssessmentPhase.ANSWERING
+    BackHandler(enabled = answering) { confirmLeave = true }
+
+    LaunchedEffect(answering, viewModel.startedAtMs) {
+        if (!answering || assessment?.timeLimitMinutes == null) {
+            return@LaunchedEffect
+        }
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            val remaining = remainingMs(
+                assessment.timeLimitMinutes, viewModel.startedAtMs, nowMs,
+            )
+            if (remaining != null && remaining <= 0L) {
+                viewModel.submit(fromTimeout = true)
+                break
+            }
+            delay(500)
+        }
+    }
+
+    ReaderScaffold(
+        title = assessment?.title
+            ?: stringResource(R.string.reader_final_exam),
+        eyebrow = viewModel.courseTitle.takeIf { it.isNotBlank() },
+        onBack = {
+            if (answering) confirmLeave = true else callbacks.onBack()
+        },
+        message = viewModel.message,
+        onClearMessage = viewModel::clearMessage,
+        modifier = modifier,
+    ) {
+        when {
+            viewModel.phase == AssessmentPhase.LOADING -> ReaderLoading()
+            viewModel.phase == AssessmentPhase.FAILED -> ReaderLoadFailed(
+                onRetry = viewModel::load,
+            )
+            viewModel.phase == AssessmentPhase.NOT_FOUND || assessment == null ->
+                ReaderNotFound()
+            assessment.questions.isEmpty() -> KnowlyCard {
+                Text(
+                    text = stringResource(R.string.reader_assessment_empty_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Spacer(Modifier.height(KnowlySpacing.Xs))
+                Text(
+                    text = stringResource(R.string.reader_assessment_empty_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LocalKnowlyPalette.current.mutedForeground,
+                )
+            }
+            viewModel.phase == AssessmentPhase.INTRO -> LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+            ) {
+                if (viewModel.isDemo) {
+                    item { ReaderDemoBanner() }
+                }
+                item {
+                    Column(
+                        verticalArrangement =
+                            Arrangement.spacedBy(KnowlySpacing.Sm),
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.reader_assessment_intro,
+                                assessment.questions.size,
+                                assessment.passingScore.roundToInt(),
+                            ),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        ReaderMetaChips(
+                            chips = listOfNotNull(
+                                wholeMinutes(assessment.timeLimitMinutes)?.let {
+                                    stringResource(
+                                        R.string.reader_assessment_time_limit,
+                                        it,
+                                    )
+                                },
+                            ),
+                        )
+                        KnowlyPrimaryButton(
+                            text = stringResource(
+                                R.string.reader_start_assessment,
+                            ),
+                            leadingIcon = KnowlyIcons.Play,
+                            onClick = { viewModel.start() },
+                        )
+                    }
+                }
+            }
+            viewModel.phase == AssessmentPhase.ANSWERING -> {
+                val presented = viewModel.presented
+                    .getOrNull(viewModel.index)
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+                ) {
+                    item(key = "progress") {
+                        Column(
+                            verticalArrangement =
+                                Arrangement.spacedBy(KnowlySpacing.Xs),
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.reader_question_of,
+                                    viewModel.index + 1,
+                                    assessment.questions.size,
+                                ),
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            ReaderProgressRow(
+                                (viewModel.index + 1).toDouble() /
+                                    assessment.questions.size,
+                            )
+                            remainingMs(
+                                assessment.timeLimitMinutes,
+                                viewModel.startedAtMs,
+                                nowMs,
+                            )?.let { remaining ->
+                                Text(
+                                    text = stringResource(
+                                        R.string.reader_time_remaining,
+                                        formatCountdown(remaining),
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (remaining < 60_000) {
+                                        LocalKnowlyPalette.current.destructive
+                                    } else {
+                                        LocalKnowlyPalette.current
+                                            .mutedForeground
+                                    },
+                                    modifier = Modifier.semantics {
+                                        liveRegion = LiveRegionMode.Polite
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    if (presented != null) {
+                        item(key = "question:${presented.question.id.value}") {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(
+                                    KnowlySpacing.Sm,
+                                ),
+                            ) {
+                                QuestionAnswerView(
+                                    presented = presented,
+                                    draft = viewModel.drafts
+                                        .getOrElse(viewModel.index) {
+                                            draftFor(presented)
+                                        },
+                                    onDraftChange = viewModel::updateDraft,
+                                )
+                                AssessmentHint(presented.question)
+                            }
+                        }
+                    }
+                    item(key = "nav") {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(
+                                KnowlySpacing.Xs,
+                            ),
+                        ) {
+                            KnowlySecondaryButton(
+                                text = stringResource(R.string.reader_previous),
+                                enabled = viewModel.index > 0,
+                                fillWidth = false,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    viewModel.goTo(viewModel.index - 1)
+                                },
+                            )
+                            if (viewModel.index <
+                                assessment.questions.lastIndex
+                            ) {
+                                KnowlyPrimaryButton(
+                                    text = stringResource(R.string.reader_next),
+                                    fillWidth = false,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        viewModel.goTo(viewModel.index + 1)
+                                    },
+                                )
+                            } else {
+                                KnowlyPrimaryButton(
+                                    text = stringResource(R.string.reader_submit),
+                                    fillWidth = false,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        if (unansweredCount(
+                                                assessment, viewModel.drafts,
+                                            ) > 0
+                                        ) {
+                                            confirmSubmit = true
+                                        } else {
+                                            viewModel.submit()
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    item { Spacer(Modifier.height(KnowlySpacing.Xl)) }
+                }
+            }
+            else -> {
+                // SUBMITTED: score, pass/fail, per-question review.
+                val outcome = viewModel.outcome
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+                ) {
+                    item(key = "result") {
+                        Column(
+                            verticalArrangement =
+                                Arrangement.spacedBy(KnowlySpacing.Sm),
+                            modifier = Modifier.semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                        ) {
+                            if (viewModel.timedOut) {
+                                Text(
+                                    text = stringResource(R.string.reader_time_up),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = LocalKnowlyPalette.current.warning,
+                                )
+                            }
+                            if (outcome != null) {
+                                Text(
+                                    text = stringResource(
+                                        if (outcome.passed) {
+                                            R.string.reader_passed
+                                        } else {
+                                            R.string.reader_failed
+                                        },
+                                    ),
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = if (outcome.passed) {
+                                        LocalKnowlyPalette.current.success
+                                    } else {
+                                        LocalKnowlyPalette.current.destructive
+                                    },
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.semantics { heading() },
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.reader_score_result,
+                                        outcome.score,
+                                        outcome.total,
+                                        outcome.percentage.roundToInt(),
+                                    ),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.reader_passing_needed,
+                                        assessment.passingScore.roundToInt(),
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = LocalKnowlyPalette.current
+                                        .mutedForeground,
+                                )
+                            }
+                            when {
+                                viewModel.isDemo -> Text(
+                                    text = stringResource(
+                                        R.string.reader_demo_not_saved,
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = LocalKnowlyPalette.current
+                                        .mutedForeground,
+                                )
+                                viewModel.resultSaved == true -> Text(
+                                    text = stringResource(
+                                        R.string.reader_result_saved,
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = LocalKnowlyPalette.current.success,
+                                )
+                                viewModel.resultSaved == false -> Column(
+                                    verticalArrangement = Arrangement.spacedBy(
+                                        KnowlySpacing.Xs,
+                                    ),
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.reader_result_not_saved,
+                                        ),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = LocalKnowlyPalette.current
+                                            .destructive,
+                                    )
+                                    KnowlySecondaryButton(
+                                        text = stringResource(
+                                            R.string.reader_retry_save_result,
+                                        ),
+                                        onClick = viewModel::retrySaveResult,
+                                    )
+                                }
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(
+                                    KnowlySpacing.Xs,
+                                ),
+                            ) {
+                                KnowlySecondaryButton(
+                                    text = stringResource(R.string.reader_retake),
+                                    fillWidth = false,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { viewModel.start() },
+                                )
+                                KnowlyPrimaryButton(
+                                    text = stringResource(
+                                        R.string.reader_back_to_course,
+                                    ),
+                                    fillWidth = false,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = callbacks.onBack,
+                                )
+                            }
+                        }
+                    }
+                    item(key = "review-heading") {
+                        KnowlySectionHeader(
+                            text = stringResource(
+                                R.string.reader_review_answers,
+                            ),
+                        )
+                    }
+                    itemsIndexed(
+                        assessment.questions,
+                        key = { _, question -> "review:${question.id.value}" },
+                    ) { index, question ->
+                        val presented = viewModel.presented.getOrNull(index)
+                        val draft = viewModel.drafts.getOrNull(index)
+                            ?: AnswerDraft()
+                        val correct = outcome?.correctByIndex
+                            ?.getOrNull(index) ?: false
+                        KnowlyCard {
+                            Text(
+                                text = stringResource(
+                                    R.string.reader_question_of,
+                                    index + 1,
+                                    assessment.questions.size,
+                                ) + " · " + stringResource(
+                                    if (correct) {
+                                        R.string.reader_correct
+                                    } else {
+                                        R.string.reader_incorrect
+                                    },
+                                ),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (correct) {
+                                    LocalKnowlyPalette.current.success
+                                } else {
+                                    LocalKnowlyPalette.current.destructive
+                                },
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Spacer(Modifier.height(KnowlySpacing.Xs))
+                            if (presented != null) {
+                                QuestionAnswerView(
+                                    presented = presented,
+                                    draft = draft,
+                                    onDraftChange = {},
+                                    enabled = false,
+                                    revealedCorrect = correct,
+                                )
+                            } else {
+                                MarkdownText(markdown = question.question)
+                            }
+                            Spacer(Modifier.height(KnowlySpacing.Xs))
+                            Text(
+                                text = stringResource(
+                                    R.string.reader_your_answer,
+                                    draftAnswerText(question, draft)
+                                        ?: stringResource(
+                                            R.string.reader_no_answer,
+                                        ),
+                                ),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            if (!correct) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.reader_correct_answer,
+                                        correctAnswerText(question),
+                                    ),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                            }
+                            question.explanation?.takeIf { it.isNotBlank() }
+                                ?.let { explanation ->
+                                    Spacer(Modifier.height(KnowlySpacing.Xs))
+                                    MarkdownText(markdown = explanation)
+                                }
+                        }
+                    }
+                    item { Spacer(Modifier.height(KnowlySpacing.Xl)) }
+                }
+            }
+        }
+    }
+
+    if (confirmSubmit && assessment != null) {
+        KnowlyConfirmDialog(
+            title = stringResource(R.string.reader_submit_confirm_title),
+            body = stringResource(
+                R.string.reader_submit_confirm_body,
+                unansweredCount(assessment, viewModel.drafts),
+                assessment.questions.size,
+            ),
+            confirmText = stringResource(R.string.reader_submit),
+            dismissText = stringResource(R.string.reader_cancel),
+            closeContentDescription = stringResource(R.string.reader_cancel),
+            onConfirm = {
+                confirmSubmit = false
+                viewModel.submit()
+            },
+            onDismiss = { confirmSubmit = false },
+        )
+    }
+    if (confirmLeave) {
+        KnowlyConfirmDialog(
+            title = stringResource(R.string.reader_leave_title),
+            body = stringResource(R.string.reader_leave_body),
+            confirmText = stringResource(R.string.reader_back),
+            dismissText = stringResource(R.string.reader_cancel),
+            closeContentDescription = stringResource(R.string.reader_cancel),
+            onConfirm = {
+                confirmLeave = false
+                callbacks.onBack()
+            },
+            onDismiss = { confirmLeave = false },
+        )
+    }
+}
+
+@Composable
+private fun AssessmentHint(question: Question) {
+    var shown by remember(question.id) { mutableStateOf(false) }
+    val hint = question.hint?.takeIf { it.isNotBlank() } ?: return
+    if (shown) {
+        Text(
+            text = stringResource(R.string.reader_hint_label) + ": " + hint,
+            style = MaterialTheme.typography.bodyMedium,
+            color = LocalKnowlyPalette.current.mutedForeground,
+        )
+    } else {
+        io.github.frxdwashere.knowly.core.designsystem.KnowlyButton(
+            text = stringResource(R.string.reader_show_hint),
+            variant = io.github.frxdwashere.knowly.core.designsystem
+                .KnowlyButtonVariant.Ghost,
+            onClick = { shown = true },
+        )
+    }
+}

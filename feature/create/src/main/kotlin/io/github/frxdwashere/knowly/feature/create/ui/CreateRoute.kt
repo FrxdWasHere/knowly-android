@@ -1,0 +1,634 @@
+package io.github.frxdwashere.knowly.feature.create.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyControlSize
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyEmptyState
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyIconTile
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyStatus
+import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
+import io.github.frxdwashere.knowly.data.library.AppProfile
+import io.github.frxdwashere.knowly.data.library.KnowlyRepository
+import io.github.frxdwashere.knowly.data.library.LibraryState
+import io.github.frxdwashere.knowly.data.library.StructuredLibraryState
+import io.github.frxdwashere.knowly.feature.create.ArtifactKind
+import io.github.frxdwashere.knowly.feature.create.CheatSheetDraft
+import io.github.frxdwashere.knowly.feature.create.CourseDraft
+import io.github.frxdwashere.knowly.feature.create.CreateGateway
+import io.github.frxdwashere.knowly.feature.create.DeckDraft
+import io.github.frxdwashere.knowly.feature.create.DraftEnvelope
+import io.github.frxdwashere.knowly.feature.create.DraftStore
+import io.github.frxdwashere.knowly.feature.create.ModuleDraft
+import io.github.frxdwashere.knowly.feature.create.ProductivityStore
+import io.github.frxdwashere.knowly.feature.create.R
+import io.github.frxdwashere.knowly.feature.create.RepositoryCreateGateway
+import io.github.frxdwashere.knowly.feature.create.artifactKind
+import io.github.frxdwashere.knowly.feature.create.decodeCheatSheet
+import io.github.frxdwashere.knowly.feature.create.decodeCourse
+import io.github.frxdwashere.knowly.feature.create.decodeDeck
+import io.github.frxdwashere.knowly.feature.create.decodeModule
+import io.github.frxdwashere.knowly.feature.create.draftSlotId
+import io.github.frxdwashere.knowly.feature.create.newLocalId
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.launch
+
+/**
+ * Create / Forge entry point.
+ *
+ * Integration contract (see module README): the composition root
+ * adds `:feature:create` to settings + app dependencies, routes a
+ * nav key here, and supplies app-private stores, e.g.
+ * `FileDraftStore(File(filesDir, "create-drafts"))` and
+ * `FileProductivityStore(File(filesDir, "productivity.json"))`.
+ * Everything inside the route (hub, four editors, Forge,
+ * productivity) is self-contained; [onImported] lets the shell
+ * refresh library surfaces after a Forge import or editor save.
+ */
+@Composable
+fun CreateRoute(
+    repository: KnowlyRepository,
+    profile: AppProfile,
+    isDemo: Boolean,
+    draftStore: DraftStore,
+    productivityStore: ProductivityStore,
+    onBack: () -> Unit,
+    onImported: () -> Unit = {},
+) {
+    val gateway = remember(repository) { RepositoryCreateGateway(repository) }
+    CreateRouteContent(
+        gateway = gateway,
+        profile = profile,
+        isDemo = isDemo || profile == AppProfile.DEMO,
+        draftStore = draftStore,
+        productivityStore = productivityStore,
+        onBack = onBack,
+        onImported = onImported,
+    )
+}
+
+private sealed interface Destination {
+    data object Hub : Destination
+    data object Forge : Destination
+    data object Productivity : Destination
+    data class Deck(val draftId: String, val initial: DeckDraft) : Destination
+    data class Module(val draftId: String, val initial: ModuleDraft) : Destination
+    data class Course(val draftId: String, val initial: CourseDraft) : Destination
+    data class CheatSheet(
+        val draftId: String,
+        val initial: CheatSheetDraft,
+    ) : Destination
+}
+
+@Composable
+internal fun CreateRouteContent(
+    gateway: CreateGateway,
+    profile: AppProfile,
+    isDemo: Boolean,
+    draftStore: DraftStore,
+    productivityStore: ProductivityStore,
+    onBack: () -> Unit,
+    onImported: () -> Unit,
+) {
+    var destination by remember { mutableStateOf<Destination>(Destination.Hub) }
+    var refreshToken by remember { mutableStateOf(0) }
+    val nowMs = remember { { System.currentTimeMillis() } }
+
+    fun session(draftId: String) = EditorSession(
+        gateway = gateway,
+        profile = profile,
+        isDemo = isDemo,
+        draftStore = draftStore,
+        draftId = draftId,
+        nowMs = nowMs,
+        onSaved = {
+            refreshToken++
+            onImported()
+        },
+        onBack = { destination = Destination.Hub },
+    )
+
+    BackHandler(enabled = destination != Destination.Hub) {
+        destination = Destination.Hub
+    }
+
+    when (val dest = destination) {
+        Destination.Hub -> CreateHub(
+            gateway = gateway,
+            profile = profile,
+            isDemo = isDemo,
+            draftStore = draftStore,
+            refreshToken = refreshToken,
+            onBack = onBack,
+            onOpen = { destination = it },
+        )
+        Destination.Forge -> ForgeScreen(
+            gateway = gateway,
+            profile = profile,
+            isDemo = isDemo,
+            onBack = { destination = Destination.Hub },
+            onImported = {
+                refreshToken++
+                onImported()
+                destination = Destination.Hub
+            },
+        )
+        Destination.Productivity -> {
+            var library by remember { mutableStateOf<LibraryState?>(null) }
+            var structured by remember {
+                mutableStateOf<StructuredLibraryState?>(null)
+            }
+            LaunchedEffect(profile, refreshToken) {
+                library = runCatching { gateway.library(profile) }.getOrNull()
+                structured = runCatching {
+                    gateway.structuredLibrary(profile)
+                }.getOrNull()
+            }
+            val lib = library
+            val struct = structured
+            if (lib == null || struct == null) {
+                CreatePage(
+                    title = stringResource(R.string.cr_productivity_title),
+                    onBack = { destination = Destination.Hub },
+                ) {
+                    item(key = "loading") {
+                        Text(
+                            text = stringResource(R.string.cr_loading),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = LocalKnowlyPalette.current.mutedForeground,
+                        )
+                    }
+                }
+            } else {
+                val today = remember { LocalDate.now() }
+                val formatter = remember {
+                    DateTimeFormatter.ofPattern("yyyy-MM-dd")
+                }
+                ProductivityScreen(
+                    gateway = gateway,
+                    profile = profile,
+                    library = lib,
+                    structured = struct,
+                    store = productivityStore,
+                    todayKey = today.format(formatter),
+                    recentDayKeys = (27 downTo 0).map { offset ->
+                        today.minusDays(offset.toLong()).format(formatter)
+                    },
+                    nowMs = nowMs,
+                    onBack = { destination = Destination.Hub },
+                )
+            }
+        }
+        is Destination.Deck -> DeckEditor(session(dest.draftId), dest.initial)
+        is Destination.Module -> ModuleEditor(session(dest.draftId), dest.initial)
+        is Destination.Course -> CourseEditor(session(dest.draftId), dest.initial)
+        is Destination.CheatSheet ->
+            CheatSheetEditor(session(dest.draftId), dest.initial)
+    }
+}
+
+@Composable
+private fun CreateHub(
+    gateway: CreateGateway,
+    profile: AppProfile,
+    isDemo: Boolean,
+    draftStore: DraftStore,
+    refreshToken: Int,
+    onBack: () -> Unit,
+    onOpen: (Destination) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var library by remember { mutableStateOf<LibraryState?>(null) }
+    var structured by remember { mutableStateOf<StructuredLibraryState?>(null) }
+    var drafts by remember { mutableStateOf<List<DraftEnvelope>>(emptyList()) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var opening by remember { mutableStateOf(false) }
+
+    LaunchedEffect(profile, refreshToken) {
+        loadError = null
+        library = runCatching { gateway.library(profile) }
+            .onFailure { loadError = it.message }
+            .getOrNull()
+        structured = runCatching { gateway.structuredLibrary(profile) }
+            .getOrNull()
+        drafts = runCatching { draftStore.list() }.getOrDefault(emptyList())
+    }
+
+    fun openExisting(kind: ArtifactKind, id: String) {
+        if (opening) return
+        opening = true
+        loadError = null
+        scope.launch {
+            try {
+                // A recovered autosave for this artifact wins over the
+                // stored copy: it is the user's latest work.
+                val slot = draftSlotId(kind, id, id)
+                val recovered = draftStore.load(slot)
+                val destination = when (kind) {
+                    ArtifactKind.DECK -> {
+                        val draft = recovered?.decodeDeck()
+                            ?: gateway.loadDeckDraft(profile, id)
+                        draft?.let { Destination.Deck(slot, it) }
+                    }
+                    ArtifactKind.MODULE -> {
+                        val draft = recovered?.decodeModule()
+                            ?: gateway.loadModuleDraft(profile, id)
+                        draft?.let { Destination.Module(slot, it) }
+                    }
+                    ArtifactKind.COURSE -> {
+                        val draft = recovered?.decodeCourse()
+                            ?: gateway.loadCourseDraft(profile, id)
+                        draft?.let { Destination.Course(slot, it) }
+                    }
+                    ArtifactKind.CHEAT_SHEET -> {
+                        val draft = recovered?.decodeCheatSheet()
+                            ?: gateway.loadCheatSheetDraft(profile, id)
+                        draft?.let { Destination.CheatSheet(slot, it) }
+                    }
+                }
+                if (destination != null) {
+                    onOpen(destination)
+                } else {
+                    loadError = "not-found"
+                }
+            } catch (e: Exception) {
+                loadError = e.message
+            } finally {
+                opening = false
+            }
+        }
+    }
+
+    fun resumeDraft(envelope: DraftEnvelope) {
+        val destination = when (envelope.artifactKind()) {
+            ArtifactKind.DECK -> envelope.decodeDeck()
+                ?.let { Destination.Deck(envelope.draftId, it) }
+            ArtifactKind.MODULE -> envelope.decodeModule()
+                ?.let { Destination.Module(envelope.draftId, it) }
+            ArtifactKind.COURSE -> envelope.decodeCourse()
+                ?.let { Destination.Course(envelope.draftId, it) }
+            ArtifactKind.CHEAT_SHEET -> envelope.decodeCheatSheet()
+                ?.let { Destination.CheatSheet(envelope.draftId, it) }
+            null -> null
+        }
+        if (destination != null) onOpen(destination)
+    }
+
+    CreatePage(
+        title = stringResource(R.string.cr_hub_title),
+        description = stringResource(R.string.cr_hub_description),
+        eyebrow = stringResource(R.string.cr_create_eyebrow),
+        onBack = onBack,
+    ) {
+        if (isDemo) {
+            item(key = "demo") {
+                StatusMessage(
+                    title = stringResource(R.string.cr_demo_cannot_save_title),
+                    body = stringResource(R.string.cr_demo_cannot_save_body),
+                    status = KnowlyStatus.Warning,
+                )
+            }
+        }
+        if (loadError != null) {
+            item(key = "error") {
+                StatusMessage(
+                    title = stringResource(R.string.cr_load_failed_title),
+                    body = if (loadError == "not-found") {
+                        stringResource(R.string.cr_not_found_body)
+                    } else {
+                        loadError
+                    },
+                    status = KnowlyStatus.Destructive,
+                )
+            }
+        }
+        item(key = "new") {
+            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+                Text(
+                    text = stringResource(R.string.cr_create_new),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = LocalKnowlyPalette.current.foreground,
+                )
+                HubCard(
+                    icon = KnowlyIcons.Layers,
+                    title = stringResource(R.string.cr_new_deck),
+                    body = stringResource(R.string.cr_new_deck_body),
+                    onClick = {
+                        val sessionId = newLocalId("new-deck")
+                        onOpen(
+                            Destination.Deck(
+                                draftSlotId(ArtifactKind.DECK, null, sessionId),
+                                DeckDraft(),
+                            ),
+                        )
+                    },
+                )
+                HubCard(
+                    icon = KnowlyIcons.BookOpen,
+                    title = stringResource(R.string.cr_new_module),
+                    body = stringResource(R.string.cr_new_module_body),
+                    onClick = {
+                        val draft = ModuleDraft()
+                        onOpen(
+                            Destination.Module(
+                                draftSlotId(ArtifactKind.MODULE, draft.id, draft.id),
+                                draft,
+                            ),
+                        )
+                    },
+                )
+                HubCard(
+                    icon = KnowlyIcons.GraduationCap,
+                    title = stringResource(R.string.cr_new_course),
+                    body = stringResource(R.string.cr_new_course_body),
+                    onClick = {
+                        val draft = CourseDraft()
+                        onOpen(
+                            Destination.Course(
+                                draftSlotId(ArtifactKind.COURSE, draft.id, draft.id),
+                                draft,
+                            ),
+                        )
+                    },
+                )
+                HubCard(
+                    icon = KnowlyIcons.ListChecks,
+                    title = stringResource(R.string.cr_new_cheat_sheet),
+                    body = stringResource(R.string.cr_new_cheat_sheet_body),
+                    onClick = {
+                        val draft = CheatSheetDraft()
+                        onOpen(
+                            Destination.CheatSheet(
+                                draftSlotId(
+                                    ArtifactKind.CHEAT_SHEET, draft.id, draft.id,
+                                ),
+                                draft,
+                            ),
+                        )
+                    },
+                )
+                HubCard(
+                    icon = KnowlyIcons.Sparkles,
+                    title = stringResource(R.string.cr_forge_title),
+                    body = stringResource(R.string.cr_forge_card_body),
+                    onClick = { onOpen(Destination.Forge) },
+                )
+                HubCard(
+                    icon = KnowlyIcons.Target,
+                    title = stringResource(R.string.cr_productivity_title),
+                    body = stringResource(R.string.cr_productivity_card_body),
+                    onClick = { onOpen(Destination.Productivity) },
+                )
+            }
+        }
+        if (drafts.isNotEmpty()) {
+            item(key = "drafts") {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                ) {
+                    Text(
+                        text = stringResource(R.string.cr_recovered_drafts),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = LocalKnowlyPalette.current.foreground,
+                    )
+                    Text(
+                        text = stringResource(R.string.cr_recovered_drafts_body),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LocalKnowlyPalette.current.mutedForeground,
+                    )
+                    drafts.forEach { envelope ->
+                        KnowlyCard {
+                            Column(
+                                verticalArrangement = Arrangement
+                                    .spacedBy(KnowlySpacing.Xs),
+                            ) {
+                                Text(
+                                    text = envelope.title.ifBlank {
+                                        stringResource(R.string.cr_untitled)
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = LocalKnowlyPalette.current.foreground,
+                                )
+                                Text(
+                                    text = kindLabel(envelope.artifactKind()),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = LocalKnowlyPalette.current
+                                        .mutedForeground,
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement
+                                        .spacedBy(KnowlySpacing.Xs),
+                                ) {
+                                    KnowlyButton(
+                                        text = stringResource(R.string.cr_resume),
+                                        onClick = { resumeDraft(envelope) },
+                                        variant = KnowlyButtonVariant.Primary,
+                                        size = KnowlyControlSize.Small,
+                                    )
+                                    KnowlyButton(
+                                        text = stringResource(R.string.cr_discard),
+                                        onClick = {
+                                            scope.launch {
+                                                draftStore.delete(envelope.draftId)
+                                                drafts = draftStore.list()
+                                            }
+                                        },
+                                        variant = KnowlyButtonVariant.Ghost,
+                                        size = KnowlyControlSize.Small,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "existing") {
+            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+                Text(
+                    text = stringResource(R.string.cr_edit_existing),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = LocalKnowlyPalette.current.foreground,
+                )
+                val lib = library
+                val struct = structured
+                if (lib == null && struct == null) {
+                    Text(
+                        text = stringResource(R.string.cr_loading),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LocalKnowlyPalette.current.mutedForeground,
+                    )
+                } else if (
+                    lib?.decks.isNullOrEmpty() &&
+                    struct?.courses.isNullOrEmpty() &&
+                    struct?.modules.isNullOrEmpty() &&
+                    struct?.cheatSheets.isNullOrEmpty()
+                ) {
+                    KnowlyEmptyState(
+                        title = stringResource(R.string.cr_nothing_to_edit_title),
+                        body = stringResource(R.string.cr_nothing_to_edit_body),
+                        icon = KnowlyIcons.Inbox,
+                    )
+                } else {
+                    lib?.decks?.forEach { deck ->
+                        ExistingRow(
+                            title = deck.title,
+                            subtitle = stringResource(
+                                R.string.cr_existing_deck_meta,
+                                deck.subject,
+                                deck.cardCount,
+                            ),
+                            enabled = !opening,
+                            onClick = {
+                                openExisting(ArtifactKind.DECK, deck.id.value)
+                            },
+                        )
+                    }
+                    struct?.modules?.forEach { module ->
+                        ExistingRow(
+                            title = module.title,
+                            subtitle = stringResource(
+                                R.string.cr_existing_module_meta,
+                                module.subject,
+                                module.blockCount,
+                                module.checkpointCount,
+                            ),
+                            enabled = !opening,
+                            onClick = {
+                                openExisting(ArtifactKind.MODULE, module.id.value)
+                            },
+                        )
+                    }
+                    struct?.courses?.forEach { course ->
+                        ExistingRow(
+                            title = course.title,
+                            subtitle = stringResource(
+                                R.string.cr_existing_course_meta,
+                                course.subject,
+                                course.lessonCount,
+                                course.checkpointCount,
+                            ),
+                            enabled = !opening,
+                            onClick = {
+                                openExisting(ArtifactKind.COURSE, course.id.value)
+                            },
+                        )
+                    }
+                    struct?.cheatSheets?.forEach { sheet ->
+                        ExistingRow(
+                            title = sheet.title,
+                            subtitle = stringResource(
+                                R.string.cr_existing_cheat_meta,
+                                sheet.subject,
+                                sheet.sectionCount,
+                                sheet.pointCount,
+                            ),
+                            enabled = !opening,
+                            onClick = {
+                                openExisting(
+                                    ArtifactKind.CHEAT_SHEET, sheet.id.value,
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HubCard(
+    icon: ImageVector,
+    title: String,
+    body: String,
+    onClick: () -> Unit,
+) {
+    KnowlyCard(onClick = onClick, contentDescription = "$title. $body") {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+        ) {
+            KnowlyIconTile(icon = icon)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = LocalKnowlyPalette.current.foreground,
+                )
+                Text(
+                    text = body,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LocalKnowlyPalette.current.mutedForeground,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExistingRow(
+    title: String,
+    subtitle: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    KnowlyCard(
+        onClick = if (enabled) onClick else null,
+        contentDescription = "$title. $subtitle",
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = LocalKnowlyPalette.current.foreground,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LocalKnowlyPalette.current.mutedForeground,
+                )
+            }
+            Text(
+                text = stringResource(R.string.cr_edit),
+                style = MaterialTheme.typography.labelLarge,
+                color = LocalKnowlyPalette.current.primary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun kindLabel(kind: ArtifactKind?): String = stringResource(
+    when (kind) {
+        ArtifactKind.DECK -> R.string.cr_kind_deck
+        ArtifactKind.MODULE -> R.string.cr_kind_module
+        ArtifactKind.COURSE -> R.string.cr_kind_course
+        ArtifactKind.CHEAT_SHEET -> R.string.cr_kind_cheat_sheet
+        null -> R.string.cr_kind_unknown
+    },
+)

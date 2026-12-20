@@ -1,0 +1,140 @@
+package io.github.frxdwashere.knowly.feature.studysystems
+
+/**
+ * EN/FIL copy for every study-systems surface. Kept as data (not
+ * Android resources) so engines/tests and the UI share one catalogue
+ * and a missing Filipino string is a compile error, not a fallback.
+ * [forTag] accepts the stored DeviceSettings languageTag values
+ * ("en" / "fil" / "system" already resolved by the shell).
+ */
+data class StudyStrings(
+    val hubTitle: String, val hubEyebrow: String,
+    val exam: String, val examBody: String,
+    val cram: String, val cramBody: String,
+    val arena: String, val arenaBody: String,
+    val focus: String, val focusBody: String,
+    val leeches: String, val leechesBody: String,
+    val weakSpots: String, val weakSpotsBody: String,
+    val tagExplorer: String, val tagExplorerBody: String,
+    val questionBank: String, val questionBankBody: String,
+    val cardBrowser: String, val cardBrowserBody: String,
+    val repairQueue: String, val repairQueueBody: String,
+    val learningPath: String, val learningPathBody: String,
+    val achievements: String, val stats: String,
+    val start: String, val next: String, val previous: String,
+    val submitExam: String, val flag: String, val flagged: String,
+    val unanswered: String, val correct: String, val incorrect: String,
+    val skipped: String, val check: String, val reveal: String,
+    val gotIt: String, val missedIt: String, val typeAnswer: String,
+    val searchCards: String, val noCards: String, val noCardsBody: String,
+    val emptyLibrary: String, val emptyLibraryBody: String,
+    val questionOf: String, val timeLeft: String, val livesLeft: String,
+    val combo: String, val score: String, val xpEarned: String,
+    val accuracy: String, val passed: String, val notPassed: String,
+    val breakTime: String, val breakBody: String, val resume: String,
+    val finishEarly: String, val results: String, val reviewAnswers: String,
+    val bookmark: String, val suspend: String, val unsuspend: String,
+    val due: String, val weak: String, val mastered: String,
+    val suspendedLabel: String, val lapses: String, val cards: String,
+    val selectAllThatApply: String, val tapInOrder: String,
+    val matchPairs: String, val fillBlanks: String,
+    val achievementTitles: Map<String, String>,
+) {
+    fun achievementTitle(id: String): String = achievementTitles[id] ?: id
+
+    companion object {
+        fun forTag(tag: String?): StudyStrings =
+            if (tag?.lowercase()?.startsWith("fil") == true ||
+                tag?.lowercase()?.startsWith("tl") == true) FIL else EN
+
+        val EN = StudyStrings(
+            hubTitle = "Study systems", hubEyebrow = "Exam · Cram · Arena · Focus",
+            exam = "Exam sitting", examBody = "A timed paper. Flag, revisit, submit once.",
+            cram = "Cram", cramBody = "Schedule-free blitz. Misses come back until they stick.",
+            arena = "Arena", arenaBody = "30 seconds a question, 3 lives, combo score.",
+            focus = "Focus", focusBody = "Pomodoro blocks over your due queue.",
+            leeches = "Leeches", leechesBody = "Cards that keep lapsing, worst first.",
+            weakSpots = "Weak spots", weakSpotsBody = "Concepts dragging your accuracy down.",
+            tagExplorer = "Tag explorer", tagExplorerBody = "Every tag, with due and weak counts.",
+            questionBank = "Question bank", questionBankBody = "Search every question you own.",
+            cardBrowser = "Card browser", cardBrowserBody = "Filter by stage, flag and difficulty.",
+            repairQueue = "Repair queue", repairQueueBody = "One queue that fixes what is shaky.",
+            learningPath = "Learning path", learningPathBody = "Stages from weakest concept up.",
+            achievements = "Achievements", stats = "Stats",
+            start = "Start", next = "Next", previous = "Previous",
+            submitExam = "Submit exam", flag = "Flag", flagged = "Flagged",
+            unanswered = "Unanswered", correct = "Correct", incorrect = "Not quite",
+            skipped = "Skipped", check = "Check", reveal = "Reveal answer",
+            gotIt = "Got it", missedIt = "Missed it", typeAnswer = "Type your answer",
+            searchCards = "Search cards", noCards = "Nothing here yet",
+            noCardsBody = "No cards match. Study a deck and this fills itself in.",
+            emptyLibrary = "No decks yet",
+            emptyLibraryBody = "Import or create a deck first — every mode here runs on your real cards.",
+            questionOf = "Question %1\$d of %2\$d", timeLeft = "Time left %1\$s",
+            livesLeft = "%1\$d lives left", combo = "Combo ×%1\$d",
+            score = "Score", xpEarned = "XP earned", accuracy = "Accuracy",
+            passed = "Passed", notPassed = "Not passed yet",
+            breakTime = "Break", breakBody = "Rest your eyes. The queue waits.",
+            resume = "Resume", finishEarly = "Finish early", results = "Results",
+            reviewAnswers = "Review answers", bookmark = "Bookmark",
+            suspend = "Pause card", unsuspend = "Un-pause card",
+            due = "Due", weak = "Weak", mastered = "Mastered",
+            suspendedLabel = "Paused", lapses = "missed %1\$d×", cards = "%1\$d cards",
+            selectAllThatApply = "Select all that apply", tapInOrder = "Tap in order",
+            matchPairs = "Match each pair", fillBlanks = "Fill the blanks in order",
+            achievementTitles = mapOf(
+                "first-deck" to "First deck", "hundred" to "100 answered",
+                "thousand" to "1,000 answered", "perfect" to "Perfect quiz",
+                "streak-7" to "7-day streak", "streak-30" to "30-day streak",
+                "night-owl" to "Night owl", "early-bird" to "Early bird",
+                "deck-master" to "Deck master", "quiz-master" to "Quiz master",
+                "recall-expert" to "Recall expert", "combo-10" to "Combo ×10",
+            ),
+        )
+
+        val FIL = StudyStrings(
+            hubTitle = "Sistema ng pag-aaral", hubEyebrow = "Exam · Cram · Arena · Focus",
+            exam = "Pagsusulit", examBody = "May oras na papel. I-flag, balikan, isang submit lang.",
+            cram = "Cram", cramBody = "Mabilisang review. Bumabalik ang mali hanggang tumama.",
+            arena = "Arena", arenaBody = "30 segundo bawat tanong, 3 buhay, combo score.",
+            focus = "Focus", focusBody = "Pomodoro blocks sa due queue mo.",
+            leeches = "Leeches", leechesBody = "Mga card na laging nalilimutan, pinakamalala muna.",
+            weakSpots = "Mahihinang bahagi", weakSpotsBody = "Mga konseptong humihila pababa sa accuracy mo.",
+            tagExplorer = "Tag explorer", tagExplorerBody = "Lahat ng tag, may due at weak counts.",
+            questionBank = "Question bank", questionBankBody = "Hanapin ang lahat ng tanong mo.",
+            cardBrowser = "Card browser", cardBrowserBody = "I-filter ayon sa stage, flag at hirap.",
+            repairQueue = "Repair queue", repairQueueBody = "Isang queue na nag-aayos ng mahihina.",
+            learningPath = "Learning path", learningPathBody = "Mga stage mula sa pinakamahinang konsepto.",
+            achievements = "Mga tagumpay", stats = "Estadistika",
+            start = "Simulan", next = "Susunod", previous = "Nakaraan",
+            submitExam = "I-submit ang exam", flag = "I-flag", flagged = "Naka-flag",
+            unanswered = "Walang sagot", correct = "Tama", incorrect = "Hindi pa tama",
+            skipped = "Nilaktawan", check = "Suriin", reveal = "Ipakita ang sagot",
+            gotIt = "Alam ko", missedIt = "Hindi ko alam", typeAnswer = "I-type ang sagot mo",
+            searchCards = "Maghanap ng card", noCards = "Wala pa rito",
+            noCardsBody = "Walang tumutugmang card. Mag-aral ng deck at mapupuno ito.",
+            emptyLibrary = "Wala pang deck",
+            emptyLibraryBody = "Mag-import o gumawa muna ng deck — lahat ng mode dito ay sa totoong card mo tumatakbo.",
+            questionOf = "Tanong %1\$d sa %2\$d", timeLeft = "Natitirang oras %1\$s",
+            livesLeft = "%1\$d buhay pa", combo = "Combo ×%1\$d",
+            score = "Score", xpEarned = "XP na nakuha", accuracy = "Accuracy",
+            passed = "Pasado", notPassed = "Hindi pa pasado",
+            breakTime = "Pahinga", breakBody = "Ipahinga ang mata. Naghihintay ang queue.",
+            resume = "Magpatuloy", finishEarly = "Tapusin nang maaga", results = "Resulta",
+            reviewAnswers = "Balikan ang mga sagot", bookmark = "Bookmark",
+            suspend = "I-pause ang card", unsuspend = "I-unpause ang card",
+            due = "Due", weak = "Mahina", mastered = "Mastered na",
+            suspendedLabel = "Naka-pause", lapses = "namali %1\$d×", cards = "%1\$d card",
+            selectAllThatApply = "Piliin ang lahat ng tama", tapInOrder = "I-tap nang sunod-sunod",
+            matchPairs = "Itugma ang bawat pares", fillBlanks = "Punan ang mga patlang nang sunod-sunod",
+            achievementTitles = mapOf(
+                "first-deck" to "Unang deck", "hundred" to "100 nasagutan",
+                "thousand" to "1,000 nasagutan", "perfect" to "Perpektong quiz",
+                "streak-7" to "7 araw na streak", "streak-30" to "30 araw na streak",
+                "night-owl" to "Night owl", "early-bird" to "Early bird",
+                "deck-master" to "Deck master", "quiz-master" to "Quiz master",
+                "recall-expert" to "Recall expert", "combo-10" to "Combo ×10",
+            ),
+        )
+    }
+}

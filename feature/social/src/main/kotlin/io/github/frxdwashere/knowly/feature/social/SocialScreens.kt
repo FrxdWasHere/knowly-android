@@ -1,0 +1,509 @@
+package io.github.frxdwashere.knowly.feature.social
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyBanner
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyEmptyState
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySegmented
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyStatus
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySwitch
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextField
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
+import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
+import io.github.frxdwashere.knowly.core.identity.AccountId
+import io.github.frxdwashere.knowly.core.identity.ProfileKind
+
+/**
+ * Social surface (friends/chat/rooms/duels/leagues/activity),
+ * state-hoisted for QA. When the gate is closed — the default, and
+ * always in demo — the screen renders the honest gated state and no
+ * transport exists behind it. Bound Edition components only; every
+ * control is ≥48dp via the design system, headings are semantic, and
+ * status is never colour-only (chips/banners carry text).
+ */
+data class SocialUiState(
+    val profileKind: ProfileKind = ProfileKind.LOCAL,
+    val gateOpen: Boolean = false,
+    val friends: List<Friend> = emptyList(),
+    val threads: List<ChatThread> = emptyList(),
+    val rooms: List<StudyRoom> = emptyList(),
+    val duels: List<Duel> = emptyList(),
+    val league: List<LeagueEntry> = emptyList(),
+    val activity: List<ActivityItem> = emptyList(),
+    val privacy: PrivacySettings = PrivacySettings.PrivateByDefault,
+    val reportSent: Boolean = false,
+)
+
+data class SocialCallbacks(
+    val onAcceptFriend: (AccountId) -> Unit = {},
+    val onDeclineFriend: (AccountId) -> Unit = {},
+    val onBlock: (AccountId) -> Unit = {},
+    val onReportUser: (AccountId, ReportReason, String?) -> Unit = { _, _, _ -> },
+    val onOpenThread: (String) -> Unit = {},
+    val onJoinRoom: (String) -> Unit = {},
+    val onPrivacyChange: (PrivacySettings) -> Unit = {},
+)
+
+@Composable
+fun SocialScreen(
+    state: SocialUiState,
+    callbacks: SocialCallbacks = SocialCallbacks(),
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalKnowlyPalette.current
+    var tab by remember { mutableIntStateOf(0) }
+    var blockTarget by remember { mutableStateOf<Friend?>(null) }
+    var reportTarget by remember { mutableStateOf<Friend?>(null) }
+    var roomCode by remember { mutableStateOf("") }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(KnowlySpacing.GutterCompact)
+            .testTag("social_screen"),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+    ) {
+        KnowlyPageHeader(
+            title = stringResource(R.string.social_title),
+            eyebrow = stringResource(R.string.social_eyebrow),
+        )
+
+        if (state.reportSent) {
+            ReportSentBanner()
+        }
+
+        if (!state.gateOpen) {
+            // Honest gated state: no fake friends, no fictional graph.
+            if (state.profileKind == ProfileKind.DEMO) {
+                KnowlyBanner(
+                    title = stringResource(R.string.social_demo_title),
+                    body = stringResource(R.string.social_demo_body),
+                    status = KnowlyStatus.Info,
+                    icon = KnowlyIcons.WifiOff,
+                    modifier = Modifier.testTag("social_demo_banner"),
+                )
+            } else {
+                KnowlyBanner(
+                    title = stringResource(R.string.social_gated_title),
+                    body = stringResource(R.string.social_gated_body),
+                    status = KnowlyStatus.Info,
+                    icon = KnowlyIcons.ShieldCheck,
+                    modifier = Modifier.testTag("social_gated_banner"),
+                )
+            }
+            return@Column
+        }
+
+        val tabs = listOf(
+            stringResource(R.string.social_tab_friends),
+            stringResource(R.string.social_tab_chat),
+            stringResource(R.string.social_tab_rooms),
+            stringResource(R.string.social_tab_duels),
+            stringResource(R.string.social_tab_leagues),
+            stringResource(R.string.social_tab_activity),
+        )
+        KnowlySegmented(
+            options = tabs,
+            selectedIndex = tab,
+            onSelect = { tab = it },
+            modifier = Modifier.testTag("social_tabs"),
+        )
+
+        when (tab) {
+            0 -> FriendsTab(
+                friends = state.friends,
+                onAccept = callbacks.onAcceptFriend,
+                onDecline = callbacks.onDeclineFriend,
+                onBlock = { blockTarget = it },
+                onReport = { reportTarget = it },
+            )
+            1 -> ChatTab(state.threads, callbacks.onOpenThread)
+            2 -> Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+                RoomsTab(state.rooms)
+                KnowlyTextField(
+                    value = roomCode,
+                    onValueChange = { roomCode = it },
+                    label = stringResource(R.string.social_room_join_label),
+                    modifier = Modifier.testTag("room_code_field"),
+                )
+                KnowlyButton(
+                    text = stringResource(R.string.social_room_join),
+                    onClick = { callbacks.onJoinRoom(roomCode.trim()) },
+                    enabled = roomCode.isNotBlank(),
+                    modifier = Modifier.testTag("room_join_button"),
+                )
+            }
+            3 -> DuelsTab(state.duels)
+            4 -> LeagueTab(state.league)
+            else -> ActivityTab(state.activity)
+        }
+
+        Spacer(Modifier.height(KnowlySpacing.Sm))
+        PrivacySection(state.privacy, callbacks.onPrivacyChange)
+
+        Text(
+            text = stringResource(R.string.social_duels_empty_body),
+            style = KnowlyTextStyles.Meta,
+            color = palette.mutedForeground,
+        )
+    }
+
+    blockTarget?.let { friend ->
+        BlockConfirmDialog(
+            displayName = friend.profile.displayName,
+            onConfirm = {
+                callbacks.onBlock(friend.profile.accountId)
+                blockTarget = null
+            },
+            onDismiss = { blockTarget = null },
+        )
+    }
+    reportTarget?.let { friend ->
+        ReportDialog(
+            onSubmit = { reason, details ->
+                callbacks.onReportUser(friend.profile.accountId, reason, details)
+                reportTarget = null
+            },
+            onDismiss = { reportTarget = null },
+        )
+    }
+}
+
+@Composable
+private fun FriendsTab(
+    friends: List<Friend>,
+    onAccept: (AccountId) -> Unit,
+    onDecline: (AccountId) -> Unit,
+    onBlock: (Friend) -> Unit,
+    onReport: (Friend) -> Unit,
+) {
+    if (friends.isEmpty()) {
+        KnowlyEmptyState(
+            title = stringResource(R.string.social_friends_empty_title),
+            body = stringResource(R.string.social_friends_empty_body),
+            icon = KnowlyIcons.User,
+            modifier = Modifier.testTag("friends_empty"),
+        )
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+        for (friend in friends) {
+            KnowlyCard(modifier = Modifier.testTag("friend_${friend.profile.accountId.value}")) {
+                Text(
+                    text = friend.profile.displayName,
+                    style = KnowlyTextStyles.CardTitle,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Text(
+                    text = "@${friend.profile.username}",
+                    style = KnowlyTextStyles.Meta,
+                    color = LocalKnowlyPalette.current.mutedForeground,
+                )
+                Spacer(Modifier.height(KnowlySpacing.Xs))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    when (friend.state) {
+                        FriendshipState.PENDING_INCOMING -> {
+                            KnowlyChip(
+                                text = stringResource(R.string.social_friend_pending_in),
+                                selected = true,
+                            )
+                            KnowlyButton(
+                                text = stringResource(R.string.social_friend_accept),
+                                onClick = { onAccept(friend.profile.accountId) },
+                            )
+                            KnowlyButton(
+                                text = stringResource(R.string.social_friend_decline),
+                                onClick = { onDecline(friend.profile.accountId) },
+                                variant = KnowlyButtonVariant.Ghost,
+                            )
+                        }
+                        FriendshipState.PENDING_OUTGOING -> KnowlyChip(
+                            text = stringResource(R.string.social_friend_pending_out),
+                        )
+                        FriendshipState.ACCEPTED -> {
+                            KnowlyButton(
+                                text = stringResource(R.string.social_block),
+                                onClick = { onBlock(friend) },
+                                variant = KnowlyButtonVariant.Outline,
+                            )
+                            KnowlyButton(
+                                text = stringResource(R.string.social_report),
+                                onClick = { onReport(friend) },
+                                variant = KnowlyButtonVariant.Ghost,
+                                leadingIcon = KnowlyIcons.Flag,
+                            )
+                        }
+                        FriendshipState.BLOCKED -> Unit
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatTab(threads: List<ChatThread>, onOpenThread: (String) -> Unit) {
+    if (threads.isEmpty()) {
+        KnowlyEmptyState(
+            title = stringResource(R.string.social_chat_empty_title),
+            body = stringResource(R.string.social_chat_empty_body),
+            icon = KnowlyIcons.Inbox,
+            modifier = Modifier.testTag("chat_empty"),
+        )
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+        for (thread in threads) {
+            KnowlyCard(
+                onClick = { onOpenThread(thread.id) },
+                contentDescription = thread.title,
+                modifier = Modifier.testTag("thread_${thread.id}"),
+            ) {
+                Text(text = thread.title, style = KnowlyTextStyles.CardTitle)
+                thread.lastMessagePreview?.let { preview ->
+                    Text(
+                        text = preview,
+                        style = KnowlyTextStyles.Meta,
+                        color = LocalKnowlyPalette.current.mutedForeground,
+                    )
+                }
+                if (thread.unreadCount > 0) {
+                    KnowlyChip(
+                        text = stringResource(
+                            R.string.social_chat_unread,
+                            thread.unreadCount,
+                        ),
+                        selected = true,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoomsTab(rooms: List<StudyRoom>) {
+    if (rooms.isEmpty()) {
+        KnowlyEmptyState(
+            title = stringResource(R.string.social_rooms_empty_title),
+            body = stringResource(R.string.social_rooms_empty_body),
+            icon = KnowlyIcons.BookOpen,
+            modifier = Modifier.testTag("rooms_empty"),
+        )
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+        for (room in rooms) {
+            KnowlyCard(modifier = Modifier.testTag("room_${room.id}")) {
+                Text(text = room.title, style = KnowlyTextStyles.CardTitle)
+                Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                    KnowlyChip(
+                        text = stringResource(
+                            R.string.social_room_members,
+                            room.memberIds.size,
+                        ),
+                    )
+                    if (room.locked) {
+                        KnowlyChip(text = stringResource(R.string.social_room_locked))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DuelsTab(duels: List<Duel>) {
+    if (duels.isEmpty()) {
+        KnowlyEmptyState(
+            title = stringResource(R.string.social_duels_empty_title),
+            body = stringResource(R.string.social_duels_empty_body),
+            icon = KnowlyIcons.Zap,
+            modifier = Modifier.testTag("duels_empty"),
+        )
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+        for (duel in duels) {
+            KnowlyCard(modifier = Modifier.testTag("duel_${duel.id}")) {
+                Text(text = duel.opponent.displayName, style = KnowlyTextStyles.CardTitle)
+                // Casual labelling is mandatory: scores are client-counted.
+                KnowlyChip(text = stringResource(R.string.social_duel_casual))
+                if (duel.myScore != null && duel.opponentScore != null) {
+                    Text(
+                        text = "${duel.myScore} – ${duel.opponentScore}",
+                        style = KnowlyTextStyles.MonoCount,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LeagueTab(league: List<LeagueEntry>) {
+    if (league.isEmpty()) {
+        KnowlyEmptyState(
+            title = stringResource(R.string.social_leagues_empty_title),
+            body = stringResource(R.string.social_leagues_empty_body),
+            icon = KnowlyIcons.Trophy,
+            modifier = Modifier.testTag("league_empty"),
+        )
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+        for (entry in league) {
+            KnowlyCard(modifier = Modifier.testTag("league_${entry.rank}")) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "#${entry.rank} ${entry.profile.displayName}",
+                        style = KnowlyTextStyles.CardTitle,
+                    )
+                    if (entry.isMe) {
+                        KnowlyChip(
+                            text = stringResource(R.string.social_league_you),
+                            selected = true,
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.social_league_xp, entry.xp),
+                        style = KnowlyTextStyles.MonoCount,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActivityTab(activity: List<ActivityItem>) {
+    if (activity.isEmpty()) {
+        KnowlyEmptyState(
+            title = stringResource(R.string.social_activity_empty_title),
+            body = stringResource(R.string.social_activity_empty_body),
+            icon = KnowlyIcons.Flame,
+            modifier = Modifier.testTag("activity_empty"),
+        )
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+        for (item in activity) {
+            KnowlyCard(modifier = Modifier.testTag("activity_${item.id}")) {
+                Text(text = item.actor.displayName, style = KnowlyTextStyles.CardTitle)
+                Text(
+                    text = item.summary,
+                    style = KnowlyTextStyles.Meta,
+                    color = LocalKnowlyPalette.current.mutedForeground,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun PrivacySection(
+    privacy: PrivacySettings,
+    onPrivacyChange: (PrivacySettings) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.testTag("privacy_section"),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+    ) {
+        KnowlySectionHeader(text = stringResource(R.string.social_privacy_title))
+        Text(
+            text = stringResource(R.string.social_privacy_body),
+            style = KnowlyTextStyles.Description,
+            color = LocalKnowlyPalette.current.mutedForeground,
+        )
+        PrivacyToggle(
+            label = stringResource(R.string.social_privacy_profile),
+            checked = privacy.profilePublic,
+        ) { onPrivacyChange(privacy.copy(profilePublic = it)) }
+        PrivacyToggle(
+            label = stringResource(R.string.social_privacy_activity),
+            checked = privacy.activityVisibleToFriends,
+        ) { onPrivacyChange(privacy.copy(activityVisibleToFriends = it)) }
+        PrivacyToggle(
+            label = stringResource(R.string.social_privacy_presence),
+            checked = privacy.presenceVisible,
+        ) { onPrivacyChange(privacy.copy(presenceVisible = it)) }
+        PrivacyToggle(
+            label = stringResource(R.string.social_privacy_typing),
+            checked = privacy.typingIndicators,
+        ) { onPrivacyChange(privacy.copy(typingIndicators = it)) }
+        PrivacyToggle(
+            label = stringResource(R.string.social_privacy_receipts),
+            checked = privacy.readReceipts,
+        ) { onPrivacyChange(privacy.copy(readReceipts = it)) }
+        PrivacyToggle(
+            label = stringResource(R.string.social_privacy_league),
+            checked = privacy.leagueVisible,
+        ) { onPrivacyChange(privacy.copy(leagueVisible = it)) }
+        PrivacyToggle(
+            label = stringResource(R.string.social_privacy_previews),
+            checked = privacy.notificationPreviews,
+        ) { onPrivacyChange(privacy.copy(notificationPreviews = it)) }
+    }
+}
+
+@Composable
+private fun PrivacyToggle(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = KnowlyTextStyles.Stem,
+            modifier = Modifier.weight(1f),
+        )
+        KnowlySwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            contentDescription = label,
+        )
+    }
+}

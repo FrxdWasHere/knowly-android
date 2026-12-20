@@ -1,0 +1,469 @@
+package io.github.frxdwashere.knowly.feature.print.export
+
+import io.github.frxdwashere.knowly.feature.print.model.HeaderAlign
+import io.github.frxdwashere.knowly.feature.print.model.PaperGeometry
+import io.github.frxdwashere.knowly.feature.print.model.PaperTypeface
+import io.github.frxdwashere.knowly.feature.print.model.PrintBlock
+import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
+import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
+import io.github.frxdwashere.knowly.feature.print.model.PrintPalette
+import io.github.frxdwashere.knowly.feature.print.model.optionLetter
+import io.github.frxdwashere.knowly.feature.print.model.questionNumberLabel
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlin.math.roundToInt
+
+/**
+ * Real DOCX (Office Open XML) generation with no third-party library:
+ * a zip of `[Content_Types].xml`, package rels, `word/document.xml`,
+ * styles, numbering, a footer with a page-number field, and core
+ * properties. Paper size/margins come from [PrintOptions]; the document
+ * is single-column (web rule: two-column DOCX squeezes covers/tables)
+ * and always light — no dark background is ever emitted.
+ */
+object DocxGenerator {
+    const val MIME: String =
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+    fun generate(document: PrintDocument, options: PrintOptions): ByteArray {
+        val geometry = options.geometry()
+        val entries = linkedMapOf(
+            "[Content_Types].xml" to contentTypes(),
+            "_rels/.rels" to packageRels(),
+            "word/document.xml" to documentXml(document, options, geometry),
+            "word/styles.xml" to stylesXml(options),
+            "word/numbering.xml" to numberingXml(),
+            "word/footer1.xml" to footerXml(document, options),
+            "word/_rels/document.xml.rels" to documentRels(),
+            "docProps/core.xml" to coreProps(document),
+        )
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            for ((name, xml) in entries) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(xml.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+        }
+        return out.toByteArray()
+    }
+
+    // ------------------------------------------------------------ document
+
+    private fun documentXml(
+        document: PrintDocument,
+        options: PrintOptions,
+        geometry: PaperGeometry,
+    ): String {
+        val body = StringBuilder()
+        if (options.includeCover) {
+            document.subject?.takeIf { it.isNotBlank() }?.let {
+                body.append(paragraph(it.uppercase(), style = "Eyebrow", options = options))
+            }
+            body.append(paragraph(document.title, style = "Title", options = options))
+            document.subtitle?.takeIf { it.isNotBlank() }?.let {
+                body.append(paragraph(it, style = "Subtitle", options = options))
+            }
+            if (options.coverAsPage) body.append(pageBreakParagraph())
+        }
+        document.examHeader?.let { header ->
+            if (header.showNameLines) {
+                body.append(paragraph("Name: ${header.studentName.ifBlank { "________________________" }}", options = options))
+                body.append(paragraph("Class / Section: ${header.studentClass.ifBlank { "________________________" }}", options = options))
+                body.append(paragraph("Date: ${header.date.ifBlank { "________________________" }}", options = options))
+            }
+            val meta = listOfNotNull(
+                header.totalPoints?.let { "Total: ${formatPoints(it)} points" },
+                header.timeLimitMinutes?.let { "Time: ${formatPoints(it)} minutes" },
+            )
+            if (meta.isNotEmpty()) {
+                body.append(paragraph(meta.joinToString(" · "), bold = true, options = options))
+            }
+            header.instructions?.takeIf { it.isNotBlank() }?.let {
+                body.append(paragraph(it, italic = true, options = options))
+            }
+        }
+        for (block in document.blocks) {
+            body.append(blockXml(block, options))
+        }
+        // Section properties: paper size + margins in twips (1/1440in).
+        val widthTwips = (geometry.widthPt * 20).roundToInt()
+        val heightTwips = (geometry.heightPt * 20).roundToInt()
+        fun marginTwips(mm: Double): Int = (PaperGeometry.mmToPt(mm) * 20).roundToInt()
+        val orient = if (geometry.widthPt > geometry.heightPt) "landscape" else "portrait"
+        body.append(
+            """
+            <w:sectPr>
+              <w:footerReference w:type="default" r:id="rIdFooter"/>
+              <w:pgSz w:w="$widthTwips" w:h="$heightTwips" w:orient="$orient"/>
+              <w:pgMar w:top="${marginTwips(geometry.margins.top)}"
+                       w:right="${marginTwips(geometry.margins.right)}"
+                       w:bottom="${marginTwips(geometry.margins.bottom)}"
+                       w:left="${marginTwips(geometry.margins.left)}"
+                       w:header="360" w:footer="360" w:gutter="0"/>
+            </w:sectPr>
+            """.trimIndent(),
+        )
+        return xmlHeader() + """
+            <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+                        xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+              <w:body>$body</w:body>
+            </w:document>
+        """.trimIndent()
+    }
+
+    private fun blockXml(block: PrintBlock, options: PrintOptions): String = when (block) {
+        is PrintBlock.Heading -> paragraph(
+            block.text,
+            style = "Heading${block.level.coerceIn(1, 3)}",
+            options = options,
+        )
+        is PrintBlock.Paragraph -> paragraph(block.text, italic = block.italic, options = options)
+        is PrintBlock.Bullet -> paragraph(
+            block.text,
+            style = if (block.level > 0) "ListBullet2" else "ListBullet",
+            options = options,
+        )
+        is PrintBlock.Callout -> {
+            val sb = StringBuilder()
+            block.title?.let { sb.append(paragraph(it, bold = true, style = "Callout", options = options)) }
+            sb.append(paragraph(block.text, style = "Callout", options = options))
+            sb.toString()
+        }
+        is PrintBlock.Table -> tableXml(block, options)
+        is PrintBlock.QuestionBlock -> questionXml(block, options)
+        is PrintBlock.AnswerKeyEntry -> paragraph(
+            "${questionNumberLabel(block.number, options.numberStyle)} ${block.answer}" +
+                (block.explanation?.let { " — $it" } ?: ""),
+            options = options,
+        )
+        is PrintBlock.Flashcard ->
+            paragraph(block.front, bold = true, style = "Callout", options = options) +
+                paragraph(block.back, style = "Callout", options = options)
+        is PrintBlock.RuledLines -> buildString {
+            repeat(block.count.coerceIn(0, 60)) {
+                append(paragraph("________________________________________________________________", options = options))
+            }
+        }
+        PrintBlock.Divider -> paragraph(
+            "",
+            bottomBorder = true,
+            options = options,
+        )
+        PrintBlock.PageBreak -> pageBreakParagraph()
+    }
+
+    private fun questionXml(block: PrintBlock.QuestionBlock, options: PrintOptions): String {
+        val sb = StringBuilder()
+        val points = block.points?.let { " (${formatPoints(it)} pt)" } ?: ""
+        sb.append(
+            paragraph(
+                "${questionNumberLabel(block.number, options.numberStyle)} ${block.prompt}$points",
+                options = options,
+                keepNext = true,
+            ),
+        )
+        if (block.wordBank.isNotEmpty()) {
+            sb.append(
+                paragraph(
+                    block.wordBank.joinToString("   ·   "),
+                    style = "Callout",
+                    options = options,
+                ),
+            )
+        }
+        block.options.forEachIndexed { index, option ->
+            sb.append(
+                paragraph(
+                    "${optionLetter(index, options.optionCase)} $option",
+                    indentTwips = 720,
+                    options = options,
+                ),
+            )
+        }
+        if (block.matchLeft.isNotEmpty()) {
+            val rows = maxOf(block.matchLeft.size, block.matchRight.size)
+            val tableRows = (0 until rows).map { row ->
+                listOf(
+                    "${row + 1}. ${block.matchLeft.getOrElse(row) { "" }}",
+                    if (row < block.matchRight.size) {
+                        "${optionLetter(row, options.optionCase)} ${block.matchRight[row]}"
+                    } else {
+                        ""
+                    },
+                )
+            }
+            sb.append(tableXml(PrintBlock.Table(emptyList(), tableRows), options))
+        }
+        repeat(block.answerLines.coerceIn(0, 8)) {
+            sb.append(paragraph("________________________________________________________________", options = options))
+        }
+        return sb.toString()
+    }
+
+    private fun tableXml(block: PrintBlock.Table, options: PrintOptions): String {
+        val sb = StringBuilder()
+        sb.append("<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/>")
+        sb.append(
+            "<w:tblBorders>" +
+                listOf("top", "left", "bottom", "right", "insideH", "insideV")
+                    .joinToString("") {
+                        "<w:$it w:val=\"single\" w:sz=\"4\" w:space=\"0\" " +
+                            "w:color=\"${PrintPalette.BORDER.removePrefix("#")}\"/>"
+                    } +
+                "</w:tblBorders></w:tblPr>",
+        )
+        fun row(cells: List<String>, bold: Boolean, shade: Boolean) {
+            sb.append("<w:tr>")
+            for (cell in cells) {
+                sb.append("<w:tc><w:tcPr>")
+                if (shade) {
+                    sb.append(
+                        "<w:shd w:val=\"clear\" w:color=\"auto\" " +
+                            "w:fill=\"${PrintPalette.WASH.removePrefix("#")}\"/>",
+                    )
+                }
+                sb.append("</w:tcPr>")
+                sb.append(paragraph(cell, bold = bold, options = options))
+                sb.append("</w:tc>")
+            }
+            sb.append("</w:tr>")
+        }
+        val hasLabels = block.rowLabels.isNotEmpty()
+        if (block.columns.isNotEmpty()) {
+            row(
+                (if (hasLabels) listOf("") else emptyList()) + block.columns,
+                bold = true,
+                shade = options.printStyle.name == "DESIGN",
+            )
+        }
+        block.rows.forEachIndexed { index, cells ->
+            row(
+                (if (hasLabels) listOf(block.rowLabels.getOrElse(index) { "" }) else emptyList()) +
+                    cells,
+                bold = false,
+                shade = false,
+            )
+        }
+        sb.append("</w:tbl>")
+        sb.append(paragraph("", options = options))
+        return sb.toString()
+    }
+
+    private fun paragraph(
+        text: String,
+        style: String? = null,
+        bold: Boolean = false,
+        italic: Boolean = false,
+        indentTwips: Int = 0,
+        bottomBorder: Boolean = false,
+        keepNext: Boolean = false,
+        options: PrintOptions,
+    ): String {
+        val align = if (style == "Title" || style == "Subtitle" || style == "Eyebrow") {
+            if (options.headerAlign == HeaderAlign.CENTER) "center" else "left"
+        } else {
+            null
+        }
+        val pPr = StringBuilder("<w:pPr>")
+        style?.let { pPr.append("<w:pStyle w:val=\"$it\"/>") }
+        if (keepNext) pPr.append("<w:keepNext/>")
+        if (indentTwips > 0) pPr.append("<w:ind w:left=\"$indentTwips\"/>")
+        align?.let { pPr.append("<w:jc w:val=\"$it\"/>") }
+        if (bottomBorder) {
+            pPr.append(
+                "<w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"4\" " +
+                    "w:color=\"${PrintPalette.BORDER.removePrefix("#")}\"/></w:pBdr>",
+            )
+        }
+        pPr.append("</w:pPr>")
+        val rPr = StringBuilder()
+        if (bold || italic) {
+            rPr.append("<w:rPr>")
+            if (bold) rPr.append("<w:b/>")
+            if (italic) rPr.append("<w:i/>")
+            rPr.append("</w:rPr>")
+        }
+        val runs = text.split("\n").joinToString("") { line ->
+            "<w:r>$rPr<w:t xml:space=\"preserve\">${escapeXml(line)}</w:t></w:r>"
+        }
+        return "<w:p>$pPr$runs</w:p>"
+    }
+
+    private fun pageBreakParagraph(): String =
+        "<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>"
+
+    // ------------------------------------------------------------ parts
+
+    private fun xmlHeader(): String =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+
+    private fun contentTypes(): String = xmlHeader() + """
+        <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+          <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+          <Default Extension="xml" ContentType="application/xml"/>
+          <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+          <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+          <Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>
+          <Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>
+          <Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>
+        </Types>
+    """.trimIndent()
+
+    private fun packageRels(): String = xmlHeader() + """
+        <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+          <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+          <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>
+        </Relationships>
+    """.trimIndent()
+
+    private fun documentRels(): String = xmlHeader() + """
+        <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+          <Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+          <Relationship Id="rIdNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>
+          <Relationship Id="rIdFooter" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>
+        </Relationships>
+    """.trimIndent()
+
+    private fun stylesXml(options: PrintOptions): String {
+        val font = when (options.typeface) {
+            PaperTypeface.SERIF -> "Georgia"
+            PaperTypeface.MONO -> "Consolas"
+            else -> "Calibri"
+        }
+        val bodyHalfPoints = (options.bodyPt * 2).roundToInt()
+        val accent = options.accentHex.removePrefix("#").uppercase()
+        val ink = PrintPalette.INK.removePrefix("#").uppercase()
+        val muted = PrintPalette.MUTED.removePrefix("#").uppercase()
+        fun style(
+            id: String,
+            name: String,
+            sizeHalfPoints: Int,
+            bold: Boolean = false,
+            color: String = ink,
+            before: Int = 0,
+            after: Int = 120,
+            basedOn: String = "Normal",
+            extra: String = "",
+        ): String = """
+            <w:style w:type="paragraph" w:styleId="$id">
+              <w:name w:val="$name"/>
+              <w:basedOn w:val="$basedOn"/>
+              <w:pPr><w:spacing w:before="$before" w:after="$after" w:line="320" w:lineRule="auto"/>$extra</w:pPr>
+              <w:rPr>${if (bold) "<w:b/>" else ""}<w:color w:val="$color"/>
+                <w:sz w:val="$sizeHalfPoints"/><w:szCs w:val="$sizeHalfPoints"/></w:rPr>
+            </w:style>
+        """.trimIndent()
+        return xmlHeader() + """
+            <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+              <w:docDefaults><w:rPrDefault><w:rPr>
+                <w:rFonts w:ascii="$font" w:hAnsi="$font" w:cs="$font"/>
+                <w:color w:val="$ink"/>
+                <w:sz w:val="$bodyHalfPoints"/><w:szCs w:val="$bodyHalfPoints"/>
+                <w:lang w:val="en-PH"/>
+              </w:rPr></w:rPrDefault></w:docDefaults>
+              <w:style w:type="paragraph" w:default="1" w:styleId="Normal">
+                <w:name w:val="Normal"/>
+                <w:pPr><w:spacing w:after="120" w:line="320" w:lineRule="auto"/></w:pPr>
+              </w:style>
+              ${style("Title", "Title", (options.bodyPt * 2 * 2.2).roundToInt(), bold = true, after = 160)}
+              ${style("Subtitle", "Subtitle", (options.bodyPt * 2 * 1.15).roundToInt(), color = muted)}
+              ${style("Eyebrow", "Eyebrow", 19, bold = true, color = accent, after = 60)}
+              ${style("Heading1", "heading 1", (options.bodyPt * 2 * 1.55).roundToInt(), bold = true, color = accent, before = 280, after = 120, extra = "<w:keepNext/>")}
+              ${style("Heading2", "heading 2", (options.bodyPt * 2 * 1.3).roundToInt(), bold = true, color = accent, before = 220, after = 100, extra = "<w:keepNext/>")}
+              ${style("Heading3", "heading 3", (options.bodyPt * 2 * 1.12).roundToInt(), bold = true, before = 180, after = 80, extra = "<w:keepNext/>")}
+              ${style("Callout", "Callout", bodyHalfPoints, after = 80, extra = "<w:ind w:left=\"240\" w:right=\"240\"/>")}
+              <w:style w:type="paragraph" w:styleId="ListBullet">
+                <w:name w:val="List Bullet"/><w:basedOn w:val="Normal"/>
+                <w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>
+                <w:spacing w:after="60"/></w:pPr>
+              </w:style>
+              <w:style w:type="paragraph" w:styleId="ListBullet2">
+                <w:name w:val="List Bullet 2"/><w:basedOn w:val="Normal"/>
+                <w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr>
+                <w:spacing w:after="60"/></w:pPr>
+              </w:style>
+            </w:styles>
+        """.trimIndent()
+    }
+
+    private fun numberingXml(): String = xmlHeader() + """
+        <w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+          <w:abstractNum w:abstractNumId="0">
+            <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/>
+              <w:lvlText w:val="•"/><w:lvlJc w:val="left"/>
+              <w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl>
+            <w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="bullet"/>
+              <w:lvlText w:val="–"/><w:lvlJc w:val="left"/>
+              <w:pPr><w:ind w:left="1080" w:hanging="360"/></w:pPr></w:lvl>
+          </w:abstractNum>
+          <w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>
+        </w:numbering>
+    """.trimIndent()
+
+    private fun footerXml(document: PrintDocument, options: PrintOptions): String {
+        val muted = PrintPalette.MUTED.removePrefix("#").uppercase()
+        val text = when (options.footerStyle.name) {
+            "PLAIN" -> escapeXml(document.footerText ?: document.title)
+            "NONE" -> ""
+            else -> null // page-number field below
+        }
+        val content = if (text != null) {
+            if (text.isEmpty()) {
+                "<w:p/>"
+            } else {
+                "<w:p><w:pPr><w:jc w:val=\"center\"/></w:pPr>" +
+                    "<w:r><w:rPr><w:color w:val=\"$muted\"/><w:sz w:val=\"17\"/></w:rPr>" +
+                    "<w:t xml:space=\"preserve\">$text</w:t></w:r></w:p>"
+            }
+        } else {
+            val label = if (options.footerStyle.name == "OF") "Page " else "Page "
+            val ofField = if (options.footerStyle.name == "OF") {
+                "<w:r><w:t xml:space=\"preserve\"> of </w:t></w:r>" +
+                    fieldRun(" NUMPAGES ")
+            } else {
+                ""
+            }
+            "<w:p><w:pPr><w:jc w:val=\"center\"/></w:pPr>" +
+                "<w:r><w:rPr><w:color w:val=\"$muted\"/><w:sz w:val=\"17\"/></w:rPr>" +
+                "<w:t xml:space=\"preserve\">$label</w:t></w:r>" +
+                fieldRun(" PAGE ") + ofField + "</w:p>"
+        }
+        return xmlHeader() +
+            "<w:ftr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">" +
+            content + "</w:ftr>"
+    }
+
+    private fun fieldRun(instruction: String): String =
+        "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>" +
+            "<w:r><w:instrText xml:space=\"preserve\">$instruction</w:instrText></w:r>" +
+            "<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>"
+
+    private fun coreProps(document: PrintDocument): String = xmlHeader() + """
+        <cp:coreProperties
+            xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"
+            xmlns:dc="http://purl.org/dc/elements/1.1/">
+          <dc:title>${escapeXml(document.title)}</dc:title>
+          <dc:creator>Knowly</dc:creator>
+          <cp:lastModifiedBy>Knowly</cp:lastModifiedBy>
+        </cp:coreProperties>
+    """.trimIndent()
+
+    fun escapeXml(text: String): String = buildString {
+        for (ch in text) {
+            when (ch) {
+                '&' -> append("&amp;")
+                '<' -> append("&lt;")
+                '>' -> append("&gt;")
+                '"' -> append("&quot;")
+                '\'' -> append("&apos;")
+                else -> if (ch.code >= 0x20 || ch == '\t') append(ch)
+            }
+        }
+    }
+
+    private fun formatPoints(value: Double): String =
+        if (value == value.toLong().toDouble()) value.toLong().toString()
+        else "%.1f".format(value)
+}

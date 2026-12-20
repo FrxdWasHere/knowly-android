@@ -1,0 +1,534 @@
+package io.github.frxdwashere.knowly.feature.create
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+
+/**
+ * Editor validation: the same rules the strict import contract
+ * enforces, checked against the draft so the author sees field-level
+ * problems before save instead of a raw import report after it.
+ *
+ * Tutor coverage (whyCorrect / whyWrong on MC/MS/TF) is a WARNING
+ * here, not an error: the repository import path is lenient about
+ * tutor explanations for existing content, and a hand-authored deck
+ * must not be unsavable just because explanations come later. Forge
+ * output is held to the strict bar separately (see ForgeReturn).
+ *
+ * [DraftIssue.path] is a human locator ("Question 3", "Block 2") built
+ * from 1-based positions the caller supplies via [label] prefixes;
+ * [DraftIssue.detail] carries the offending value when useful. The UI
+ * maps [DraftIssueCode] to localised text (EN/FIL).
+ */
+
+enum class IssueSeverity { ERROR, WARNING }
+
+enum class DraftIssueCode {
+    TITLE_BLANK,
+    NO_QUESTIONS,
+    QUESTION_BLANK,
+    DUPLICATE_QUESTION,
+    ANSWER_BLANK,
+    OPTIONS_TOO_FEW,
+    OPTION_BLANK,
+    OPTION_DUPLICATE,
+    ANSWER_NOT_IN_OPTIONS,
+    CORRECT_TOO_FEW,
+    CORRECT_NOT_IN_OPTIONS,
+    CORRECT_ALL_OPTIONS,
+    TF_ANSWER_INVALID,
+    FILL_NO_PLACEHOLDER,
+    ITEMS_TOO_FEW,
+    ITEM_BLANK,
+    ITEM_DUPLICATE,
+    PAIRS_TOO_FEW,
+    PAIR_BLANK,
+    PAIR_DUPLICATE,
+    BLANKS_EMPTY,
+    BLANK_BLANK,
+    PLACEHOLDER_MISMATCH,
+    BLANK_NOT_IN_POOL,
+    WORDBANK_DISTRACTORS,
+    WORDBANK_DUPLICATE,
+    WHY_CORRECT_MISSING,
+    WHY_WRONG_MISSING,
+    WHY_CORRECT_FORBIDDEN,
+    BLOCK_MARKDOWN_BLANK,
+    HIGHLIGHT_NOT_SUBSTRING,
+    HIGHLIGHT_MARKUP,
+    HIGHLIGHT_DUPLICATE,
+    CHECKPOINT_UNRESOLVED,
+    IMAGE_URL_INVALID,
+    IMAGE_ALT_BLANK,
+    ACTIVITY_NO_TARGET,
+    CONTENT_JSON_INVALID,
+    CONTENT_MISSING,
+    UNKNOWN_BLOCK_TYPE,
+    NO_BLOCKS,
+    NO_MODULES,
+    NO_LESSONS,
+    LESSON_TITLE_BLANK,
+    MODULE_TITLE_BLANK,
+    NO_SECTIONS,
+    TOO_MANY_SECTIONS,
+    SECTION_TITLE_BLANK,
+    SECTION_NO_POINTS,
+    TOO_MANY_POINTS,
+    POINT_BLANK,
+    ESTIMATED_MINUTES_INVALID,
+    PASSING_SCORE_INVALID,
+    DIFFICULTY_INVALID,
+}
+
+data class DraftIssue(
+    val severity: IssueSeverity,
+    val code: DraftIssueCode,
+    /** Human locator, e.g. "Question 3" (already localised by caller
+     * when it passes a label; pure callers get the English default). */
+    val path: String,
+    val detail: String? = null,
+) {
+    val isError: Boolean get() = severity == IssueSeverity.ERROR
+}
+
+fun List<DraftIssue>.errors(): List<DraftIssue> = filter { it.isError }
+fun List<DraftIssue>.warnings(): List<DraftIssue> = filter { !it.isError }
+
+private fun normalizeKey(value: String): String =
+    value.trim().lowercase().replace(Regex("\\s+"), " ")
+
+private fun placeholderCount(text: String): Int =
+    Regex("_{3,}").findAll(text).count()
+
+/** Validate one question pool; [label] names the pool for paths. */
+fun validateQuestions(
+    questions: List<QuestionDraft>,
+    label: (Int) -> String = { "Question ${it + 1}" },
+    requireNonEmpty: Boolean = true,
+    poolPath: String = "Questions",
+): List<DraftIssue> {
+    val issues = mutableListOf<DraftIssue>()
+    if (requireNonEmpty && questions.isEmpty()) {
+        issues += DraftIssue(
+            IssueSeverity.ERROR, DraftIssueCode.NO_QUESTIONS, poolPath,
+        )
+    }
+    val seenText = mutableSetOf<String>()
+    questions.forEachIndexed { index, q ->
+        val path = label(index)
+        if (q.question.isBlank()) {
+            issues += DraftIssue(IssueSeverity.ERROR, DraftIssueCode.QUESTION_BLANK, path)
+        } else if (!seenText.add(normalizeKey(q.question))) {
+            issues += DraftIssue(
+                IssueSeverity.ERROR, DraftIssueCode.DUPLICATE_QUESTION, path,
+                q.question.trim().take(64),
+            )
+        }
+        validateQuestion(q, path, issues)
+    }
+    return issues
+}
+
+private fun validateQuestion(
+    q: QuestionDraft,
+    path: String,
+    issues: MutableList<DraftIssue>,
+) {
+    fun err(code: DraftIssueCode, detail: String? = null) {
+        issues += DraftIssue(IssueSeverity.ERROR, code, path, detail)
+    }
+    fun warn(code: DraftIssueCode, detail: String? = null) {
+        issues += DraftIssue(IssueSeverity.WARNING, code, path, detail)
+    }
+    when (q.type) {
+        "multiple-choice" -> {
+            checkOptions(q.options, path, issues, min = 2)
+            if (q.answer.isBlank()) {
+                err(DraftIssueCode.ANSWER_BLANK)
+            } else if (q.answer !in q.options) {
+                err(DraftIssueCode.ANSWER_NOT_IN_OPTIONS, q.answer.take(64))
+            }
+        }
+        "multiple-select" -> {
+            if (q.options.size !in 3..6) {
+                err(DraftIssueCode.OPTIONS_TOO_FEW, q.options.size.toString())
+            }
+            checkOptionValues(q.options, path, issues)
+            if (q.correctOptions.size < 2) {
+                err(DraftIssueCode.CORRECT_TOO_FEW)
+            }
+            q.correctOptions.forEach { correct ->
+                if (correct !in q.options) {
+                    err(DraftIssueCode.CORRECT_NOT_IN_OPTIONS, correct.take(64))
+                }
+            }
+            if (q.options.isNotEmpty() && q.correctOptions.size >= q.options.size) {
+                err(DraftIssueCode.CORRECT_ALL_OPTIONS)
+            }
+        }
+        "true-false" -> {
+            if (q.answer.trim().lowercase() !in setOf("true", "false")) {
+                err(DraftIssueCode.TF_ANSWER_INVALID)
+            }
+        }
+        "fill-blank" -> {
+            if (placeholderCount(q.question) < 1) {
+                err(DraftIssueCode.FILL_NO_PLACEHOLDER)
+            }
+            if (q.answer.isBlank()) err(DraftIssueCode.ANSWER_BLANK)
+        }
+        "short-answer", "flashcard" -> {
+            if (q.answer.isBlank()) err(DraftIssueCode.ANSWER_BLANK)
+        }
+        "ordering" -> {
+            if (q.items.size < 2) err(DraftIssueCode.ITEMS_TOO_FEW)
+            checkUniqueNonBlank(
+                q.items, path, issues,
+                DraftIssueCode.ITEM_BLANK, DraftIssueCode.ITEM_DUPLICATE,
+            )
+        }
+        "matching" -> {
+            if (q.pairs.size < 2) err(DraftIssueCode.PAIRS_TOO_FEW)
+            q.pairs.forEach { pair ->
+                if (pair.left.isBlank() || pair.right.isBlank()) {
+                    err(DraftIssueCode.PAIR_BLANK)
+                }
+            }
+            checkUniqueNonBlank(
+                q.pairs.map { it.left }, path, issues,
+                DraftIssueCode.PAIR_BLANK, DraftIssueCode.PAIR_DUPLICATE,
+            )
+            checkUniqueNonBlank(
+                q.pairs.map { it.right }, path, issues,
+                DraftIssueCode.PAIR_BLANK, DraftIssueCode.PAIR_DUPLICATE,
+            )
+        }
+        "word-bank" -> {
+            if (q.blanks.isEmpty()) err(DraftIssueCode.BLANKS_EMPTY)
+            q.blanks.forEach { if (it.isBlank()) err(DraftIssueCode.BLANK_BLANK) }
+            val placeholders = placeholderCount(q.question)
+            if (placeholders != q.blanks.size) {
+                err(
+                    DraftIssueCode.PLACEHOLDER_MISMATCH,
+                    "$placeholders/${q.blanks.size}",
+                )
+            }
+            val pool = q.wordBank.map { normalizeKey(it) }.toSet()
+            q.blanks.forEach { blank ->
+                if (blank.isNotBlank() && normalizeKey(blank) !in pool) {
+                    err(DraftIssueCode.BLANK_NOT_IN_POOL, blank.trim().take(64))
+                }
+            }
+            checkUniqueNonBlank(
+                q.wordBank, path, issues,
+                DraftIssueCode.BLANK_BLANK, DraftIssueCode.WORDBANK_DUPLICATE,
+            )
+            if (q.wordBank.size < q.blanks.size + 2) {
+                err(DraftIssueCode.WORDBANK_DISTRACTORS)
+            }
+        }
+    }
+    // Tutor coverage: warning in the editor, error for Forge output.
+    if (q.type in WHY_CORRECT_TYPES) {
+        if (q.tutorWhyCorrect.isBlank()) warn(DraftIssueCode.WHY_CORRECT_MISSING)
+        val correctSet = when (q.type) {
+            "multiple-choice" -> setOf(q.answer)
+            "multiple-select" -> q.correctOptions.toSet()
+            else -> setOf(q.answer.trim().lowercase())
+        }
+        val incorrect = when (q.type) {
+            "true-false" -> listOf(
+                if (q.answer.trim().lowercase() == "true") "false" else "true",
+            )
+            else -> q.options.filter { it.isNotBlank() && it !in correctSet }
+        }
+        val covered = q.tutorWhyWrong
+            .filter { it.why.isNotBlank() }
+            .map { if (q.type == "true-false") it.option.trim().lowercase() else it.option }
+            .toSet()
+        val uncovered = incorrect.filter {
+            (if (q.type == "true-false") it.lowercase() else it) !in covered
+        }
+        if (uncovered.isNotEmpty()) {
+            warn(
+                DraftIssueCode.WHY_WRONG_MISSING,
+                uncovered.joinToString(", ") { it.take(32) },
+            )
+        }
+    } else if (q.tutorWhyCorrect.isNotBlank() || q.tutorWhyWrong.isNotEmpty()) {
+        warn(DraftIssueCode.WHY_CORRECT_FORBIDDEN)
+    }
+}
+
+private fun checkOptions(
+    options: List<String>,
+    path: String,
+    issues: MutableList<DraftIssue>,
+    min: Int,
+) {
+    if (options.size < min) {
+        issues += DraftIssue(
+            IssueSeverity.ERROR, DraftIssueCode.OPTIONS_TOO_FEW, path,
+            options.size.toString(),
+        )
+    }
+    checkOptionValues(options, path, issues)
+}
+
+private fun checkOptionValues(
+    options: List<String>,
+    path: String,
+    issues: MutableList<DraftIssue>,
+) = checkUniqueNonBlank(
+    options, path, issues,
+    DraftIssueCode.OPTION_BLANK, DraftIssueCode.OPTION_DUPLICATE,
+)
+
+private fun checkUniqueNonBlank(
+    values: List<String>,
+    path: String,
+    issues: MutableList<DraftIssue>,
+    blankCode: DraftIssueCode,
+    duplicateCode: DraftIssueCode,
+) {
+    val seen = mutableSetOf<String>()
+    values.forEach { value ->
+        if (value.isBlank()) {
+            issues += DraftIssue(IssueSeverity.ERROR, blankCode, path)
+        } else if (!seen.add(normalizeKey(value))) {
+            issues += DraftIssue(
+                IssueSeverity.ERROR, duplicateCode, path, value.trim().take(64),
+            )
+        }
+    }
+}
+
+/** Validate blocks against their checkpoint question pool. */
+fun validateBlocks(
+    blocks: List<BlockDraft>,
+    pool: List<QuestionDraft>,
+    label: (Int) -> String = { "Block ${it + 1}" },
+): List<DraftIssue> {
+    val issues = mutableListOf<DraftIssue>()
+    val poolIds = pool.map { it.id }.toSet()
+    blocks.forEachIndexed { index, block ->
+        val path = label(index)
+        fun err(code: DraftIssueCode, detail: String? = null) {
+            issues += DraftIssue(IssueSeverity.ERROR, code, path, detail)
+        }
+        if (block.type !in ALL_BLOCK_TYPES) {
+            err(DraftIssueCode.UNKNOWN_BLOCK_TYPE, block.type)
+            return@forEachIndexed
+        }
+        when (block.type) {
+            "markdown", "callout", "example" -> {
+                if (block.markdown.isBlank()) {
+                    err(DraftIssueCode.BLOCK_MARKDOWN_BLANK)
+                }
+            }
+            "image" -> {
+                if (!isSafeMediaUrl(block.url)) {
+                    err(DraftIssueCode.IMAGE_URL_INVALID)
+                }
+                if (block.alt.isBlank()) err(DraftIssueCode.IMAGE_ALT_BLANK)
+            }
+            "checkpoint" -> {
+                if (block.questionId.isBlank() || block.questionId !in poolIds) {
+                    err(DraftIssueCode.CHECKPOINT_UNRESOLVED)
+                }
+            }
+            "activity" -> {
+                if (block.deckId.isBlank() && block.markdown.isBlank()) {
+                    err(DraftIssueCode.ACTIVITY_NO_TARGET)
+                }
+            }
+            "divider" -> Unit
+            else -> {
+                if (block.contentJson.isBlank()) {
+                    err(DraftIssueCode.CONTENT_MISSING)
+                } else {
+                    val parsed = runCatching {
+                        Json.parseToJsonElement(block.contentJson)
+                    }.getOrNull()
+                    if (parsed !is JsonObject) {
+                        err(DraftIssueCode.CONTENT_JSON_INVALID)
+                    }
+                }
+            }
+        }
+        // highlightedText: a list of exact substrings of THIS block.
+        if (block.highlightedText.isNotEmpty()) {
+            val seen = mutableSetOf<String>()
+            block.highlightedText.forEach { highlight ->
+                if (!seen.add(highlight)) {
+                    err(DraftIssueCode.HIGHLIGHT_DUPLICATE, highlight.take(64))
+                }
+                if (highlight.contains("**") || highlight.contains("__") ||
+                    highlight.contains('`') || highlight.contains('$') ||
+                    highlight.startsWith("#") || highlight.startsWith(">")
+                ) {
+                    err(DraftIssueCode.HIGHLIGHT_MARKUP, highlight.take(64))
+                }
+                if (block.markdown.isBlank() || highlight !in block.markdown) {
+                    err(DraftIssueCode.HIGHLIGHT_NOT_SUBSTRING, highlight.take(64))
+                }
+            }
+        }
+    }
+    return issues
+}
+
+private fun isSafeMediaUrl(url: String): Boolean =
+    url.startsWith("https://") || url.startsWith("data:image/")
+
+private fun checkMinutes(
+    value: String,
+    path: String,
+    issues: MutableList<DraftIssue>,
+) {
+    if (value.isBlank()) return
+    val parsed = value.trim().toDoubleOrNull()
+    if (parsed == null || !parsed.isFinite() || parsed <= 0) {
+        issues += DraftIssue(
+            IssueSeverity.ERROR, DraftIssueCode.ESTIMATED_MINUTES_INVALID, path,
+        )
+    }
+}
+
+fun validateDeck(draft: DeckDraft): List<DraftIssue> {
+    val issues = mutableListOf<DraftIssue>()
+    if (draft.title.isBlank()) {
+        issues += DraftIssue(IssueSeverity.ERROR, DraftIssueCode.TITLE_BLANK, "Title")
+    }
+    issues += validateQuestions(draft.questions)
+    return issues
+}
+
+fun validateModule(draft: ModuleDraft): List<DraftIssue> {
+    val issues = mutableListOf<DraftIssue>()
+    if (draft.title.isBlank()) {
+        issues += DraftIssue(IssueSeverity.ERROR, DraftIssueCode.TITLE_BLANK, "Title")
+    }
+    if (draft.difficulty !in 1..3) {
+        issues += DraftIssue(
+            IssueSeverity.ERROR, DraftIssueCode.DIFFICULTY_INVALID, "Difficulty",
+        )
+    }
+    checkMinutes(draft.estimatedMinutes, "Estimated minutes", issues)
+    if (draft.blocks.isEmpty()) {
+        issues += DraftIssue(IssueSeverity.WARNING, DraftIssueCode.NO_BLOCKS, "Blocks")
+    }
+    issues += validateQuestions(
+        draft.questions,
+        label = { "Checkpoint ${it + 1}" },
+        requireNonEmpty = false,
+    )
+    issues += validateBlocks(draft.blocks, draft.questions)
+    return issues
+}
+
+private fun validateAssessment(
+    assessment: AssessmentDraft,
+    path: String,
+    issues: MutableList<DraftIssue>,
+) {
+    val passing = assessment.passingScore.trim().toDoubleOrNull()
+    if (passing == null || passing !in 0.0..100.0) {
+        issues += DraftIssue(
+            IssueSeverity.ERROR, DraftIssueCode.PASSING_SCORE_INVALID, path,
+        )
+    }
+    checkMinutes(assessment.timeLimitMinutes, path, issues)
+    issues += validateQuestions(
+        assessment.questions,
+        label = { "$path question ${it + 1}" },
+        requireNonEmpty = false,
+    )
+}
+
+fun validateCourse(draft: CourseDraft): List<DraftIssue> {
+    val issues = mutableListOf<DraftIssue>()
+    if (draft.title.isBlank()) {
+        issues += DraftIssue(IssueSeverity.ERROR, DraftIssueCode.TITLE_BLANK, "Title")
+    }
+    checkMinutes(draft.estimatedMinutes, "Estimated minutes", issues)
+    if (draft.modules.isEmpty()) {
+        issues += DraftIssue(IssueSeverity.ERROR, DraftIssueCode.NO_MODULES, "Modules")
+    }
+    draft.modules.forEachIndexed { mi, module ->
+        val modulePath = "Module ${mi + 1}"
+        if (module.title.isBlank()) {
+            issues += DraftIssue(
+                IssueSeverity.ERROR, DraftIssueCode.MODULE_TITLE_BLANK, modulePath,
+            )
+        }
+        if (module.lessons.isEmpty()) {
+            issues += DraftIssue(
+                IssueSeverity.ERROR, DraftIssueCode.NO_LESSONS, modulePath,
+            )
+        }
+        module.lessons.forEachIndexed { li, lesson ->
+            val lessonPath = "$modulePath lesson ${li + 1}"
+            if (lesson.title.isBlank()) {
+                issues += DraftIssue(
+                    IssueSeverity.ERROR, DraftIssueCode.LESSON_TITLE_BLANK, lessonPath,
+                )
+            }
+            checkMinutes(lesson.estimatedMinutes, lessonPath, issues)
+            issues += validateQuestions(
+                lesson.questions,
+                label = { "$lessonPath checkpoint ${it + 1}" },
+                requireNonEmpty = false,
+            )
+            issues += validateBlocks(
+                lesson.blocks, lesson.questions,
+                label = { "$lessonPath block ${it + 1}" },
+            )
+        }
+        module.quiz?.let { validateAssessment(it, "$modulePath quiz", issues) }
+    }
+    draft.finalExam?.let { validateAssessment(it, "Final exam", issues) }
+    return issues
+}
+
+fun validateCheatSheet(draft: CheatSheetDraft): List<DraftIssue> {
+    val issues = mutableListOf<DraftIssue>()
+    if (draft.title.isBlank()) {
+        issues += DraftIssue(IssueSeverity.ERROR, DraftIssueCode.TITLE_BLANK, "Title")
+    }
+    if (draft.sections.isEmpty()) {
+        issues += DraftIssue(IssueSeverity.ERROR, DraftIssueCode.NO_SECTIONS, "Sections")
+    }
+    if (draft.sections.size > 20) {
+        issues += DraftIssue(
+            IssueSeverity.ERROR, DraftIssueCode.TOO_MANY_SECTIONS, "Sections",
+            draft.sections.size.toString(),
+        )
+    }
+    draft.sections.forEachIndexed { si, section ->
+        val path = "Section ${si + 1}"
+        if (section.title.isBlank()) {
+            issues += DraftIssue(
+                IssueSeverity.ERROR, DraftIssueCode.SECTION_TITLE_BLANK, path,
+            )
+        }
+        if (section.points.isEmpty()) {
+            issues += DraftIssue(
+                IssueSeverity.WARNING, DraftIssueCode.SECTION_NO_POINTS, path,
+            )
+        }
+        if (section.points.size > 15) {
+            issues += DraftIssue(
+                IssueSeverity.ERROR, DraftIssueCode.TOO_MANY_POINTS, path,
+                section.points.size.toString(),
+            )
+        }
+        section.points.forEach { point ->
+            if (point.text.isBlank()) {
+                issues += DraftIssue(
+                    IssueSeverity.ERROR, DraftIssueCode.POINT_BLANK, path,
+                )
+            }
+        }
+    }
+    return issues
+}

@@ -1,0 +1,769 @@
+package io.github.frxdwashere.knowly.feature.studysystems.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyEmptyState
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyEyebrow
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyKpi
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyProgressIndicator
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySearchField
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
+import io.github.frxdwashere.knowly.core.domain.AnswerSubmission
+import io.github.frxdwashere.knowly.core.model.QuestionType
+import io.github.frxdwashere.knowly.feature.studysystems.AchievementState
+import io.github.frxdwashere.knowly.feature.studysystems.CardFlag
+import io.github.frxdwashere.knowly.feature.studysystems.CardQuery
+import io.github.frxdwashere.knowly.feature.studysystems.CardSort
+import io.github.frxdwashere.knowly.feature.studysystems.LearningPath
+import io.github.frxdwashere.knowly.feature.studysystems.LibraryStats
+import io.github.frxdwashere.knowly.feature.studysystems.PathNodeState
+import io.github.frxdwashere.knowly.feature.studysystems.SittingMode
+import io.github.frxdwashere.knowly.feature.studysystems.SittingPhase
+import io.github.frxdwashere.knowly.feature.studysystems.SittingState
+import io.github.frxdwashere.knowly.feature.studysystems.StudyCard
+import io.github.frxdwashere.knowly.feature.studysystems.StudyLibrary
+import io.github.frxdwashere.knowly.feature.studysystems.StudyStrings
+import io.github.frxdwashere.knowly.feature.studysystems.collectLeeches
+import io.github.frxdwashere.knowly.feature.studysystems.isWeak
+import io.github.frxdwashere.knowly.feature.studysystems.libraryStats
+import io.github.frxdwashere.knowly.feature.studysystems.queryCards
+import io.github.frxdwashere.knowly.feature.studysystems.repairQueue
+import io.github.frxdwashere.knowly.feature.studysystems.result
+import io.github.frxdwashere.knowly.feature.studysystems.tagStats
+import io.github.frxdwashere.knowly.feature.studysystems.weakSpots
+
+/** Every study-systems surface the shell can route to. */
+enum class StudySurface {
+    EXAM, CRAM, ARENA, FOCUS, LEECHES, WEAK_SPOTS, TAGS,
+    QUESTION_BANK, CARD_BROWSER, REPAIR, LEARNING_PATH, ACHIEVEMENTS, STATS,
+}
+
+private fun formatClock(ms: Long): String {
+    val totalSeconds = (ms.coerceAtLeast(0L) + 999) / 1000
+    return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
+}
+
+@Composable
+private fun SurfaceCard(
+    title: String, body: String, count: Int?, strings: StudyStrings, onClick: () -> Unit,
+) {
+    KnowlyCard(onClick = onClick, contentDescription = "$title. $body") {
+        Text(title, style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.semantics { heading() })
+        Spacer(Modifier.height(KnowlySpacing.Xxs))
+        Text(body, style = MaterialTheme.typography.bodyMedium)
+        if (count != null) {
+            Spacer(Modifier.height(KnowlySpacing.Xs))
+            KnowlyChip(text = strings.cards.format(count))
+        }
+    }
+}
+
+/** Hub: live counts from the real library; empty library says so. */
+@Composable
+fun StudySystemsHub(
+    library: StudyLibrary,
+    strings: StudyStrings,
+    nowMs: Long,
+    onOpen: (StudySurface) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val stats = remember(library, nowMs) { libraryStats(library.decks, library.progress, nowMs) }
+    LazyColumn(
+        modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+    ) {
+        item { KnowlyPageHeader(title = strings.hubTitle, eyebrow = strings.hubEyebrow) }
+        if (library.decks.isEmpty()) {
+            item {
+                KnowlyEmptyState(
+                    title = strings.emptyLibrary, body = strings.emptyLibraryBody,
+                    icon = KnowlyIcons.Library,
+                )
+            }
+        } else {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
+                    KnowlyKpi(stats.dueCount.toString(), strings.due)
+                    KnowlyKpi(stats.weakCount.toString(), strings.weak)
+                    KnowlyKpi(stats.leechCount.toString(), strings.leeches)
+                    KnowlyKpi(stats.level.toString(), "Level")
+                }
+            }
+            item { SurfaceCard(strings.exam, strings.examBody, stats.cardCount, strings) { onOpen(StudySurface.EXAM) } }
+            item { SurfaceCard(strings.cram, strings.cramBody, stats.cardCount, strings) { onOpen(StudySurface.CRAM) } }
+            item { SurfaceCard(strings.arena, strings.arenaBody, stats.dueCount, strings) { onOpen(StudySurface.ARENA) } }
+            item { SurfaceCard(strings.focus, strings.focusBody, stats.dueCount, strings) { onOpen(StudySurface.FOCUS) } }
+            item { SurfaceCard(strings.repairQueue, strings.repairQueueBody, stats.weakCount, strings) { onOpen(StudySurface.REPAIR) } }
+            item { SurfaceCard(strings.leeches, strings.leechesBody, stats.leechCount, strings) { onOpen(StudySurface.LEECHES) } }
+            item { SurfaceCard(strings.weakSpots, strings.weakSpotsBody, null, strings) { onOpen(StudySurface.WEAK_SPOTS) } }
+            item { SurfaceCard(strings.learningPath, strings.learningPathBody, null, strings) { onOpen(StudySurface.LEARNING_PATH) } }
+            item { SurfaceCard(strings.tagExplorer, strings.tagExplorerBody, null, strings) { onOpen(StudySurface.TAGS) } }
+            item { SurfaceCard(strings.questionBank, strings.questionBankBody, stats.cardCount, strings) { onOpen(StudySurface.QUESTION_BANK) } }
+            item { SurfaceCard(strings.cardBrowser, strings.cardBrowserBody, stats.cardCount, strings) { onOpen(StudySurface.CARD_BROWSER) } }
+            item { SurfaceCard(strings.achievements, strings.stats, null, strings) { onOpen(StudySurface.ACHIEVEMENTS) } }
+            item { SurfaceCard(strings.stats, strings.accuracy, null, strings) { onOpen(StudySurface.STATS) } }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun StudyCardRow(
+    card: StudyCard,
+    strings: StudyStrings,
+    nowMs: Long,
+    modifier: Modifier = Modifier,
+    onToggleBookmark: ((StudyCard) -> Unit)? = null,
+    onToggleSuspended: ((StudyCard) -> Unit)? = null,
+) {
+    KnowlyCard(modifier = modifier) {
+        KnowlyEyebrow("${card.deckTitle} · ${card.question.type.wireName} · ${card.question.difficulty.wireName}")
+        Spacer(Modifier.height(KnowlySpacing.Xxs))
+        Text(card.question.question, style = MaterialTheme.typography.bodyLarge)
+        Spacer(Modifier.height(KnowlySpacing.Xs))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+            if (card.isDueAt(nowMs)) KnowlyChip(strings.due)
+            if (isWeak(card.srs)) KnowlyChip(strings.weak)
+            if ((card.srs?.lapses ?: 0) > 0) KnowlyChip(strings.lapses.format(card.srs?.lapses ?: 0))
+            if (card.mastered) KnowlyChip(strings.mastered)
+            if (card.suspended) KnowlyChip(strings.suspendedLabel)
+            card.allTags.take(3).forEach { KnowlyChip(it) }
+        }
+        if (onToggleBookmark != null || onToggleSuspended != null) {
+            Spacer(Modifier.height(KnowlySpacing.Xs))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                if (onToggleBookmark != null) KnowlyChip(
+                    text = strings.bookmark, selected = card.bookmarked,
+                    onClick = { onToggleBookmark(card) },
+                )
+                if (onToggleSuspended != null) KnowlyChip(
+                    text = if (card.suspended) strings.unsuspend else strings.suspend,
+                    selected = card.suspended,
+                    onClick = { onToggleSuspended(card) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CardList(
+    title: String, body: String, cards: List<StudyCard>, strings: StudyStrings,
+    nowMs: Long, modifier: Modifier = Modifier,
+    header: (@Composable () -> Unit)? = null,
+    onToggleBookmark: ((StudyCard) -> Unit)? = null,
+    onToggleSuspended: ((StudyCard) -> Unit)? = null,
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+    ) {
+        item { KnowlyPageHeader(title = title, description = body) }
+        if (header != null) item { header() }
+        if (cards.isEmpty()) {
+            item { KnowlyEmptyState(title = strings.noCards, body = strings.noCardsBody) }
+        }
+        items(cards, key = { it.key }) { card ->
+            StudyCardRow(card, strings, nowMs,
+                onToggleBookmark = onToggleBookmark, onToggleSuspended = onToggleSuspended)
+        }
+    }
+}
+
+@Composable
+fun LeechesScreen(
+    library: StudyLibrary, strings: StudyStrings, nowMs: Long,
+    onDrill: (List<StudyCard>) -> Unit,
+    onToggleSuspended: (StudyCard) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val leeches = remember(library) { collectLeeches(library.cards) }
+    CardList(
+        strings.leeches, strings.leechesBody, leeches.map { it.card }, strings, nowMs, modifier,
+        header = {
+            if (leeches.isNotEmpty()) KnowlyButton(
+                text = "${strings.start} · ${strings.repairQueue}",
+                onClick = { onDrill(leeches.filter { !it.card.suspended }.map { it.card }) },
+            )
+        },
+        onToggleSuspended = onToggleSuspended,
+    )
+}
+
+@Composable
+fun WeakSpotsScreen(
+    library: StudyLibrary, strings: StudyStrings, nowMs: Long,
+    onDrillConcept: (String) -> Unit, modifier: Modifier = Modifier,
+) {
+    val spots = remember(library) { weakSpots(library.progress, library.cards) }
+    LazyColumn(
+        modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+    ) {
+        item { KnowlyPageHeader(title = strings.weakSpots, description = strings.weakSpotsBody) }
+        if (spots.isEmpty()) item {
+            KnowlyEmptyState(title = strings.noCards, body = strings.noCardsBody)
+        }
+        items(spots, key = { it.concept }) { spot ->
+            KnowlyCard(onClick = { onDrillConcept(spot.concept) }) {
+                Text(spot.concept, style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { heading() })
+                Spacer(Modifier.height(KnowlySpacing.Xxs))
+                Text(
+                    "${strings.accuracy}: ${"%.0f".format(spot.accuracyPercent)}% " +
+                        "(${spot.correct}/${spot.total}) · ${strings.weak}: ${spot.weakCards}",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(KnowlySpacing.Xs))
+                KnowlyProgressIndicator(
+                    progress = { (spot.accuracyPercent / 100.0).toFloat() },
+                    contentDescription = "${spot.concept} ${strings.accuracy} " +
+                        "${"%.0f".format(spot.accuracyPercent)}%",
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun TagExplorerScreen(
+    library: StudyLibrary, strings: StudyStrings, nowMs: Long,
+    onOpenTag: (String) -> Unit, modifier: Modifier = Modifier,
+) {
+    val tags = remember(library, nowMs) { tagStats(library.cards, nowMs) }
+    LazyColumn(
+        modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+    ) {
+        item { KnowlyPageHeader(title = strings.tagExplorer, description = strings.tagExplorerBody) }
+        if (tags.isEmpty()) item {
+            KnowlyEmptyState(title = strings.noCards, body = strings.noCardsBody)
+        }
+        items(tags, key = { it.tag }) { tag ->
+            KnowlyCard(onClick = { onOpenTag(tag.tag) }) {
+                Text(tag.tag, style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { heading() })
+                Text(
+                    "${strings.cards.format(tag.cardCount)} · ${strings.due}: ${tag.dueCount}" +
+                        " · ${strings.weak}: ${tag.weakCount} · ${strings.mastered}: ${tag.masteredCount}",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun QuestionBankScreen(
+    library: StudyLibrary, strings: StudyStrings, nowMs: Long,
+    modifier: Modifier = Modifier,
+    onToggleBookmark: ((StudyCard) -> Unit)? = null,
+    onToggleSuspended: ((StudyCard) -> Unit)? = null,
+) {
+    var text by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf<QuestionType?>(null) }
+    val results = remember(library, text, type, nowMs) {
+        queryCards(library.cards, CardQuery(
+            text = text, types = type?.let { setOf(it) } ?: emptySet(),
+        ), nowMs)
+    }
+    CardList(
+        strings.questionBank, strings.questionBankBody, results, strings, nowMs, modifier,
+        header = {
+            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                KnowlySearchField(
+                    value = text, onValueChange = { text = it },
+                    label = strings.searchCards, modifier = Modifier.fillMaxWidth(),
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                    KnowlyChip(strings.cards.format(results.size), selected = type == null,
+                        onClick = { type = null })
+                    QuestionType.entries.forEach { candidate ->
+                        KnowlyChip(candidate.wireName, selected = type == candidate,
+                            onClick = { type = candidate })
+                    }
+                }
+            }
+        },
+        onToggleBookmark = onToggleBookmark, onToggleSuspended = onToggleSuspended,
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CardBrowserScreen(
+    library: StudyLibrary, strings: StudyStrings, nowMs: Long,
+    modifier: Modifier = Modifier,
+    onToggleBookmark: ((StudyCard) -> Unit)? = null,
+    onToggleSuspended: ((StudyCard) -> Unit)? = null,
+) {
+    var flag by remember { mutableStateOf(CardFlag.ANY) }
+    var sort by remember { mutableStateOf(CardSort.WEAKEST) }
+    val results = remember(library, flag, sort, nowMs) {
+        queryCards(library.cards, CardQuery(flag = flag, sort = sort), nowMs)
+    }
+    CardList(
+        strings.cardBrowser, strings.cardBrowserBody, results, strings, nowMs, modifier,
+        header = {
+            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                    CardFlag.entries.forEach { candidate ->
+                        KnowlyChip(candidate.name.lowercase(), selected = flag == candidate,
+                            onClick = { flag = candidate })
+                    }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                    CardSort.entries.forEach { candidate ->
+                        KnowlyChip(candidate.name.lowercase(), selected = sort == candidate,
+                            onClick = { sort = candidate })
+                    }
+                }
+            }
+        },
+        onToggleBookmark = onToggleBookmark, onToggleSuspended = onToggleSuspended,
+    )
+}
+
+@Composable
+fun RepairQueueScreen(
+    library: StudyLibrary, strings: StudyStrings, nowMs: Long,
+    onStart: (List<StudyCard>) -> Unit, modifier: Modifier = Modifier,
+) {
+    val queue = remember(library, nowMs) { repairQueue(library.cards, library.progress, nowMs) }
+    CardList(
+        strings.repairQueue, strings.repairQueueBody, queue.map { it.card },
+        strings, nowMs, modifier,
+        header = {
+            if (queue.isNotEmpty()) KnowlyButton(
+                text = strings.start,
+                onClick = { onStart(queue.map { it.card }) },
+            )
+        },
+    )
+}
+
+@Composable
+fun LearningPathScreen(
+    path: LearningPath, strings: StudyStrings,
+    onStartNode: (List<String>) -> Unit, modifier: Modifier = Modifier,
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+    ) {
+        item {
+            KnowlyPageHeader(title = strings.learningPath, description = path.title)
+            Spacer(Modifier.height(KnowlySpacing.Xs))
+            KnowlyProgressIndicator(
+                progress = { path.fraction.toFloat() },
+                contentDescription = "${strings.learningPath} ${"%.0f".format(path.fraction * 100)}%",
+            )
+        }
+        if (path.nodes.isEmpty()) item {
+            KnowlyEmptyState(title = strings.noCards, body = strings.noCardsBody)
+        }
+        items(path.nodes, key = { it.id }) { node ->
+            KnowlyCard(
+                onClick = if (node.state == PathNodeState.AVAILABLE)
+                    ({ onStartNode(node.cardKeys) }) else null,
+            ) {
+                KnowlyEyebrow(node.state.name.lowercase())
+                Text(node.title, style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { heading() })
+                Text(
+                    "${node.doneCards}/${node.totalCards} · ${strings.weak}: ${node.weakCards}" +
+                        " · ~${node.estimatedMinutes} min",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(KnowlySpacing.Xs))
+                KnowlyProgressIndicator(progress = { node.fraction.toFloat() })
+            }
+        }
+    }
+}
+
+@Composable
+fun AchievementsScreen(
+    achievements: List<AchievementState>, strings: StudyStrings,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+    ) {
+        item { KnowlyPageHeader(title = strings.achievements) }
+        items(achievements, key = { it.id }) { achievement ->
+            KnowlyCard {
+                Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+                    Text(
+                        strings.achievementTitle(achievement.id),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    if (achievement.unlocked) KnowlyChip(strings.correct)
+                }
+                Spacer(Modifier.height(KnowlySpacing.Xs))
+                KnowlyProgressIndicator(
+                    progress = { achievement.fraction.toFloat() },
+                    contentDescription = "${strings.achievementTitle(achievement.id)} " +
+                        "${achievement.current} / ${achievement.target}",
+                )
+                Text("${achievement.current} / ${achievement.target}",
+                    style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+@Composable
+fun StatsScreen(stats: LibraryStats, strings: StudyStrings, modifier: Modifier = Modifier) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+    ) {
+        item { KnowlyPageHeader(title = strings.stats) }
+        item {
+            KnowlyCard {
+                Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
+                    KnowlyKpi(stats.level.toString(), "Level")
+                    KnowlyKpi(stats.lifetimeXp.toString(), "XP")
+                    KnowlyKpi("${"%.0f".format(stats.accuracyPercent)}%", strings.accuracy)
+                    KnowlyKpi(stats.streak.toString(), "Streak")
+                }
+                Spacer(Modifier.height(KnowlySpacing.Sm))
+                KnowlyProgressIndicator(
+                    progress = {
+                        if (stats.xpNeededForLevel <= 0) 0f
+                        else (stats.xpIntoLevel.toFloat() / stats.xpNeededForLevel)
+                    },
+                    contentDescription = "Level ${stats.level}, " +
+                        "${stats.xpIntoLevel} / ${stats.xpNeededForLevel} XP",
+                )
+            }
+        }
+        item {
+            KnowlyCard {
+                Text(strings.due, style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { heading() })
+                Text(
+                    stats.forecast7Days.joinToString(" · "),
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.semantics {
+                        contentDescription = "${strings.due}: " +
+                            stats.forecast7Days.joinToString(", ")
+                    },
+                )
+                Spacer(Modifier.height(KnowlySpacing.Xs))
+                stats.stageCounts.forEach { (stage, count) ->
+                    Text("${stage.wireName}: $count", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+        items(stats.subjects, key = { it.subject }) { subject ->
+            KnowlyCard {
+                Text(subject.subject, style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { heading() })
+                Text(
+                    "${strings.cards.format(subject.cards)} · ${strings.due}: ${subject.due}" +
+                        " · ${strings.weak}: ${subject.weak} · ${strings.mastered}: ${subject.mastered}",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+    }
+}
+
+// ----------------------------------------------------------------- sitting
+
+/**
+ * Sitting UI for every mode. The parent owns [state] and a 1s timer
+ * calling `tick(nowMs)`; this screen renders and emits intents.
+ * Exam: draft-on-change, flag, jump grid, submit. Others: Check →
+ * feedback (live region) → Next. Arena shows lives/combo/countdown,
+ * Focus shows the break surface. Results replace the question.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SittingScreen(
+    state: SittingState,
+    strings: StudyStrings,
+    nowMs: Long,
+    onDraft: (AnswerSubmission) -> Unit,
+    onAnswer: (AnswerSubmission) -> Unit,
+    onSkip: () -> Unit,
+    onNext: () -> Unit,
+    onFlag: () -> Unit,
+    onGoTo: (Int) -> Unit,
+    onSubmitExam: () -> Unit,
+    onFinishEarly: () -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var pending by remember(state.index, state.phase) {
+        mutableStateOf<AnswerSubmission?>(null)
+    }
+    LazyColumn(
+        modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+    ) {
+        item {
+            val title = when (state.config.mode) {
+                SittingMode.EXAM -> strings.exam
+                SittingMode.CRAM -> strings.cram
+                SittingMode.ARENA -> strings.arena
+                SittingMode.FOCUS -> strings.focus
+                SittingMode.REPAIR -> strings.repairQueue
+            }
+            KnowlyPageHeader(title = title, eyebrow = strings.hubEyebrow)
+            val total = state.queue.map { it.key }.toSet().size
+            if (total > 0 && !state.isComplete) {
+                Text(
+                    strings.questionOf.format(
+                        minOf(state.index + 1, state.queue.size), state.queue.size,
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                Spacer(Modifier.height(KnowlySpacing.Xxs))
+                KnowlyProgressIndicator(
+                    progress = {
+                        if (state.queue.isEmpty()) 0f
+                        else state.index.toFloat() / state.queue.size
+                    },
+                )
+            }
+            val remaining = state.remainingMs(nowMs) ?: state.questionRemainingMs(nowMs)
+            if (remaining != null && !state.isComplete) {
+                Text(
+                    strings.timeLeft.format(formatClock(remaining)),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics {
+                        contentDescription = strings.timeLeft.format(formatClock(remaining))
+                    },
+                )
+            }
+            if (state.config.mode == SittingMode.ARENA && !state.isComplete) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                    KnowlyChip(strings.livesLeft.format(state.livesLeft))
+                    KnowlyChip(strings.combo.format(state.combo))
+                    KnowlyChip("${strings.score}: ${state.score}")
+                }
+            }
+        }
+
+        when {
+            state.isComplete -> item {
+                val result = state.result()
+                KnowlyCard {
+                    Text(strings.results, style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.semantics { heading() })
+                    Spacer(Modifier.height(KnowlySpacing.Xs))
+                    Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
+                        KnowlyKpi("${result.correct}/${result.total}", strings.correct)
+                        KnowlyKpi("${"%.0f".format(result.accuracyPercent)}%", strings.accuracy)
+                        KnowlyKpi(result.xpEarned.toString(), strings.xpEarned)
+                    }
+                    result.passed?.let { passed ->
+                        Spacer(Modifier.height(KnowlySpacing.Xs))
+                        KnowlyChip(if (passed) strings.passed else strings.notPassed)
+                    }
+                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                    KnowlyButton(text = strings.next, onClick = onDone)
+                }
+                Spacer(Modifier.height(KnowlySpacing.Sm))
+                Text(strings.reviewAnswers, style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { heading() })
+            }
+            state.phase == SittingPhase.BREAK -> item {
+                KnowlyEmptyState(
+                    title = strings.breakTime, body = strings.breakBody,
+                    icon = KnowlyIcons.Clock,
+                )
+                Spacer(Modifier.height(KnowlySpacing.Sm))
+                KnowlyButton(
+                    text = strings.finishEarly, variant = KnowlyButtonVariant.Outline,
+                    onClick = onFinishEarly,
+                )
+            }
+            else -> {
+                val presented = state.currentPresentation()
+                val card = state.current
+                if (presented == null || card == null) {
+                    item { KnowlyEmptyState(title = strings.noCards, body = strings.noCardsBody) }
+                } else {
+                    item {
+                        KnowlyCard {
+                            KnowlyEyebrow(
+                                "${card.deckTitle} · ${card.question.type.wireName}" +
+                                    " · ${card.question.difficulty.wireName}",
+                            )
+                            Spacer(Modifier.height(KnowlySpacing.Xs))
+                            Text(card.question.question,
+                                style = MaterialTheme.typography.titleLarge)
+                            card.question.hint?.takeIf { it.isNotBlank() }?.let { hint ->
+                                Spacer(Modifier.height(KnowlySpacing.Xxs))
+                                Text(hint, style = MaterialTheme.typography.bodyMedium)
+                            }
+                            Spacer(Modifier.height(KnowlySpacing.Sm))
+                            val lastAttempt = state.attempts.lastOrNull()
+                            QuestionInput(
+                                presented = presented, strings = strings,
+                                enabled = state.phase == SittingPhase.ANSWERING,
+                                revealedCorrect = if (state.phase == SittingPhase.FEEDBACK)
+                                    lastAttempt?.correct else null,
+                                onChange = { submission ->
+                                    pending = submission
+                                    if (state.config.mode == SittingMode.EXAM &&
+                                        submission != null
+                                    ) onDraft(submission)
+                                },
+                            )
+                        }
+                    }
+                    if (state.phase == SittingPhase.FEEDBACK) {
+                        item {
+                            val attempt = state.attempts.lastOrNull()
+                            val feedback = when {
+                                attempt == null -> ""
+                                attempt.skipped -> strings.skipped
+                                attempt.correct -> strings.correct
+                                else -> strings.incorrect
+                            }
+                            KnowlyCard {
+                                Text(
+                                    feedback, style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier.semantics {
+                                        liveRegion = LiveRegionMode.Polite
+                                        heading()
+                                    },
+                                )
+                                card.question.explanation?.takeIf { it.isNotBlank() }?.let {
+                                    Spacer(Modifier.height(KnowlySpacing.Xxs))
+                                    Text(it, style = MaterialTheme.typography.bodyMedium)
+                                }
+                                if (!attempt?.correct.orFalse()) {
+                                    Spacer(Modifier.height(KnowlySpacing.Xxs))
+                                    Text(
+                                        card.question.canonicalAnswer(),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                    )
+                                }
+                                Spacer(Modifier.height(KnowlySpacing.Sm))
+                                KnowlyButton(text = strings.next, onClick = onNext)
+                            }
+                        }
+                    } else {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                                if (state.config.mode == SittingMode.EXAM) {
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                                        KnowlyChip(
+                                            text = if (card.key in state.flagged)
+                                                strings.flagged else strings.flag,
+                                            selected = card.key in state.flagged,
+                                            onClick = onFlag,
+                                        )
+                                        KnowlyChip(
+                                            text = "${strings.unanswered}: ${state.unansweredCount}",
+                                        )
+                                    }
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                                        state.queue.indices.forEach { position ->
+                                            val key = state.queue[position].key
+                                            KnowlyChip(
+                                                text = (position + 1).toString() +
+                                                    if (key in state.flagged) " ⚑" else "",
+                                                selected = position == state.index,
+                                                onClick = { onGoTo(position) },
+                                            )
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                                        KnowlyButton(
+                                            text = strings.previous,
+                                            variant = KnowlyButtonVariant.Outline,
+                                            enabled = state.index > 0,
+                                            onClick = { onGoTo(state.index - 1) },
+                                        )
+                                        KnowlyButton(
+                                            text = strings.next,
+                                            variant = KnowlyButtonVariant.Outline,
+                                            enabled = state.index < state.queue.size - 1,
+                                            onClick = { onGoTo(state.index + 1) },
+                                        )
+                                    }
+                                    KnowlyButton(text = strings.submitExam, onClick = onSubmitExam)
+                                } else {
+                                    KnowlyButton(
+                                        text = strings.check, enabled = pending != null,
+                                        onClick = { pending?.let(onAnswer) },
+                                    )
+                                    KnowlyButton(
+                                        text = strings.skipped,
+                                        variant = KnowlyButtonVariant.Ghost,
+                                        onClick = onSkip,
+                                    )
+                                    KnowlyButton(
+                                        text = strings.finishEarly,
+                                        variant = KnowlyButtonVariant.Outline,
+                                        onClick = onFinishEarly,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (state.isComplete) {
+            val byKey = state.queue.associateBy { it.key }
+            items(state.attempts.filter { it.firstAttempt }, key = { it.eventId }) { attempt ->
+                val card = byKey[attempt.cardKey]
+                if (card != null) KnowlyCard {
+                    KnowlyEyebrow(
+                        when {
+                            attempt.skipped -> strings.skipped
+                            attempt.correct -> strings.correct
+                            else -> strings.incorrect
+                        },
+                    )
+                    Text(card.question.question, style = MaterialTheme.typography.bodyLarge)
+                    Text(card.question.canonicalAnswer(),
+                        style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+}
+
+private fun Boolean?.orFalse(): Boolean = this == true

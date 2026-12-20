@@ -1,0 +1,588 @@
+package io.github.frxdwashere.knowly.feature.print.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyIconButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySwitch
+import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
+import io.github.frxdwashere.knowly.core.designsystem.PaperSurface
+import io.github.frxdwashere.knowly.feature.print.R
+import io.github.frxdwashere.knowly.feature.print.export.PrintExportFormat
+import io.github.frxdwashere.knowly.feature.print.export.createDocumentIntent
+import io.github.frxdwashere.knowly.feature.print.export.printDocument
+import io.github.frxdwashere.knowly.feature.print.export.shareExportIntent
+import io.github.frxdwashere.knowly.feature.print.export.writeExportToUri
+import io.github.frxdwashere.knowly.feature.print.layout.PlacedAlign
+import io.github.frxdwashere.knowly.feature.print.layout.PrintPage
+import io.github.frxdwashere.knowly.feature.print.layout.PrintPaginator
+import io.github.frxdwashere.knowly.feature.print.model.NumberStyle
+import io.github.frxdwashere.knowly.feature.print.model.OptionCase
+import io.github.frxdwashere.knowly.feature.print.model.PaperFontScale
+import io.github.frxdwashere.knowly.feature.print.model.PaperOrientation
+import io.github.frxdwashere.knowly.feature.print.model.PaperSizeId
+import io.github.frxdwashere.knowly.feature.print.model.PaperTypeface
+import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
+import io.github.frxdwashere.knowly.feature.print.model.PrintMarginsMm
+import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
+import io.github.frxdwashere.knowly.feature.print.model.PaperFooterStyle
+import io.github.frxdwashere.knowly.feature.print.model.PrintStyle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Print studio: options + live paginated preview + print/share/save.
+ * The preview renders the exact [PrintPage]s the PDF generator consumes,
+ * inside [PaperSurface] so the sheet is always light. [rebuildDocument]
+ * lets the host regenerate the document when options that affect content
+ * (answer key, TOC, columns of questions) change.
+ */
+@Composable
+fun PrintStudioScreen(
+    document: PrintDocument,
+    initialOptions: PrintOptions = PrintOptions(),
+    onBack: (() -> Unit)? = null,
+    rebuildDocument: (PrintOptions) -> PrintDocument = { document },
+    fileProviderAuthority: String? = null,
+    modifier: Modifier = Modifier,
+) {
+    var options by remember(document.title) { mutableStateOf(initialOptions) }
+    val currentDocument = remember(options, document) { rebuildDocument(options) }
+    val pages = remember(currentDocument, options) {
+        PrintPaginator.paginate(currentDocument, options)
+    }
+    var pageIndex by remember(pages.size) { mutableIntStateOf(0) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val savedText = stringResource(R.string.pr_saved)
+    val failedText = stringResource(R.string.pr_failed)
+    val chooserTitle = stringResource(R.string.pr_share_chooser)
+
+    var pendingSaveFormat by remember { mutableStateOf(PrintExportFormat.PDF) }
+    val saveLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val uri = result.data?.data
+        if (uri != null) {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        writeExportToUri(
+                            context, uri, currentDocument, options, pendingSaveFormat,
+                        )
+                    }
+                    message = savedText
+                } catch (_: Exception) {
+                    message = failedText
+                }
+            }
+        }
+    }
+
+    fun share(format: PrintExportFormat) {
+        val authority = fileProviderAuthority
+        if (authority == null) {
+            message = failedText
+            return
+        }
+        scope.launch {
+            try {
+                val intent = withContext(Dispatchers.IO) {
+                    shareExportIntent(
+                        context, currentDocument, options, format, authority, chooserTitle,
+                    )
+                }
+                context.startActivity(intent)
+            } catch (_: Exception) {
+                message = failedText
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = KnowlySpacing.GutterCompact),
+    ) {
+        if (onBack != null) {
+            KnowlyIconButton(
+                icon = KnowlyIcons.ArrowLeft,
+                contentDescription = stringResource(R.string.pr_back),
+                onClick = onBack,
+            )
+        }
+        KnowlyPageHeader(
+            title = stringResource(R.string.pr_title),
+            description = stringResource(R.string.pr_subtitle),
+        )
+        Spacer(Modifier.height(KnowlySpacing.Md))
+
+        // Preview (always light paper).
+        val page = pages.getOrNull(pageIndex.coerceIn(0, maxOf(0, pages.lastIndex)))
+        if (page != null) {
+            PaperSurface(modifier = Modifier.fillMaxWidth()) {
+                PrintPagePreview(
+                    page = page,
+                    options = options,
+                    contentDescription = stringResource(
+                        R.string.pr_preview_desc, page.number, page.totalPages,
+                    ),
+                    modifier = Modifier.fillMaxWidth().padding(KnowlySpacing.Sm),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                KnowlyIconButton(
+                    icon = KnowlyIcons.ChevronLeft,
+                    contentDescription = stringResource(R.string.pr_page_of, 1, pages.size),
+                    onClick = { pageIndex = (pageIndex - 1).coerceAtLeast(0) },
+                    enabled = pageIndex > 0,
+                )
+                Text(
+                    stringResource(R.string.pr_page_of, page.number, page.totalPages),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                KnowlyIconButton(
+                    icon = KnowlyIcons.ChevronRight,
+                    contentDescription = stringResource(
+                        R.string.pr_page_of, pages.size, pages.size,
+                    ),
+                    onClick = { pageIndex = (pageIndex + 1).coerceAtMost(pages.lastIndex) },
+                    enabled = pageIndex < pages.lastIndex,
+                )
+            }
+        }
+
+        // Actions.
+        Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+            KnowlyPrimaryButton(
+                text = stringResource(R.string.pr_print),
+                onClick = {
+                    runCatching { printDocument(context, currentDocument, options) }
+                        .onFailure { message = failedText }
+                },
+                modifier = Modifier.weight(1f),
+            )
+            KnowlySecondaryButton(
+                text = stringResource(R.string.pr_share_pdf),
+                onClick = { share(PrintExportFormat.PDF) },
+                modifier = Modifier.weight(1f),
+            )
+            KnowlySecondaryButton(
+                text = stringResource(R.string.pr_share_docx),
+                onClick = { share(PrintExportFormat.DOCX) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(KnowlySpacing.Xs))
+        Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+            KnowlySecondaryButton(
+                text = stringResource(R.string.pr_save_pdf),
+                onClick = {
+                    pendingSaveFormat = PrintExportFormat.PDF
+                    saveLauncher.launch(
+                        createDocumentIntent(currentDocument, PrintExportFormat.PDF),
+                    )
+                },
+                modifier = Modifier.weight(1f),
+            )
+            KnowlySecondaryButton(
+                text = stringResource(R.string.pr_save_docx),
+                onClick = {
+                    pendingSaveFormat = PrintExportFormat.DOCX
+                    saveLauncher.launch(
+                        createDocumentIntent(currentDocument, PrintExportFormat.DOCX),
+                    )
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
+        message?.let {
+            Spacer(Modifier.height(KnowlySpacing.Xs))
+            Text(it, style = MaterialTheme.typography.bodyMedium)
+        }
+        Spacer(Modifier.height(KnowlySpacing.Md))
+
+        // Options.
+        OptionLabel(stringResource(R.string.pr_paper))
+        ChipRow {
+            PaperSizeId.entries.forEach { size ->
+                KnowlyChip(
+                    text = size.wireName.uppercase(),
+                    selected = options.paper == size,
+                    onClick = { options = options.copy(paper = size) },
+                )
+            }
+        }
+        OptionLabel(stringResource(R.string.pr_orientation))
+        ChipRow {
+            KnowlyChip(
+                text = stringResource(R.string.pr_portrait),
+                selected = options.orientation == PaperOrientation.PORTRAIT,
+                onClick = { options = options.copy(orientation = PaperOrientation.PORTRAIT) },
+            )
+            KnowlyChip(
+                text = stringResource(R.string.pr_landscape),
+                selected = options.orientation == PaperOrientation.LANDSCAPE,
+                onClick = { options = options.copy(orientation = PaperOrientation.LANDSCAPE) },
+            )
+        }
+        OptionLabel(stringResource(R.string.pr_columns))
+        ChipRow {
+            KnowlyChip(
+                text = stringResource(R.string.pr_one_column),
+                selected = options.columnCount == 1,
+                onClick = { options = options.copy(columns = 1) },
+            )
+            KnowlyChip(
+                text = stringResource(R.string.pr_two_columns),
+                selected = options.columnCount == 2,
+                onClick = { options = options.copy(columns = 2) },
+            )
+        }
+        OptionLabel(stringResource(R.string.pr_font_size))
+        ChipRow {
+            KnowlyChip(
+                text = stringResource(R.string.pr_small),
+                selected = options.fontScale == PaperFontScale.SMALL,
+                onClick = { options = options.copy(fontScale = PaperFontScale.SMALL, fontSizePt = null) },
+            )
+            KnowlyChip(
+                text = stringResource(R.string.pr_normal),
+                selected = options.fontScale == PaperFontScale.NORMAL,
+                onClick = { options = options.copy(fontScale = PaperFontScale.NORMAL, fontSizePt = null) },
+            )
+            KnowlyChip(
+                text = stringResource(R.string.pr_large),
+                selected = options.fontScale == PaperFontScale.LARGE,
+                onClick = { options = options.copy(fontScale = PaperFontScale.LARGE, fontSizePt = null) },
+            )
+        }
+        OptionLabel(stringResource(R.string.pr_typeface))
+        ChipRow {
+            listOf(
+                PaperTypeface.THEME to R.string.pr_typeface_theme,
+                PaperTypeface.SANS to R.string.pr_typeface_sans,
+                PaperTypeface.SERIF to R.string.pr_typeface_serif,
+                PaperTypeface.MONO to R.string.pr_typeface_mono,
+            ).forEach { (typeface, labelRes) ->
+                KnowlyChip(
+                    text = stringResource(labelRes),
+                    selected = options.typeface == typeface,
+                    onClick = { options = options.copy(typeface = typeface) },
+                )
+            }
+        }
+        OptionLabel(stringResource(R.string.pr_margins))
+        ChipRow {
+            KnowlyChip(
+                text = stringResource(R.string.pr_margins_narrow),
+                selected = options.margins == PrintMarginsMm.NARROW,
+                onClick = { options = options.copy(margins = PrintMarginsMm.NARROW) },
+            )
+            KnowlyChip(
+                text = stringResource(R.string.pr_margins_normal),
+                selected = options.margins == PrintMarginsMm.HALF_INCH,
+                onClick = { options = options.copy(margins = PrintMarginsMm.HALF_INCH) },
+            )
+            KnowlyChip(
+                text = stringResource(R.string.pr_margins_wide),
+                selected = options.margins == PrintMarginsMm.WIDE,
+                onClick = { options = options.copy(margins = PrintMarginsMm.WIDE) },
+            )
+        }
+        OptionLabel(
+            stringResource(R.string.pr_spacing) + " · ${options.spacingPercent}%",
+        )
+        Slider(
+            value = options.spacingPercent.toFloat(),
+            onValueChange = { value ->
+                val stepped = (value / PrintOptions.SPACING_STEP).toInt() *
+                    PrintOptions.SPACING_STEP
+                options = options.copy(
+                    spacingPercent = stepped.coerceIn(
+                        PrintOptions.SPACING_MIN, PrintOptions.SPACING_MAX,
+                    ),
+                )
+            },
+            valueRange = PrintOptions.SPACING_MIN.toFloat()..PrintOptions.SPACING_MAX.toFloat(),
+            modifier = Modifier.semantics {
+                contentDescription = "Spacing ${options.spacingPercent} percent"
+            },
+        )
+        OptionLabel(stringResource(R.string.pr_style))
+        ChipRow {
+            KnowlyChip(
+                text = stringResource(R.string.pr_style_design),
+                selected = options.printStyle == PrintStyle.DESIGN,
+                onClick = { options = options.copy(printStyle = PrintStyle.DESIGN) },
+            )
+            KnowlyChip(
+                text = stringResource(R.string.pr_style_friendly),
+                selected = options.printStyle == PrintStyle.FRIENDLY,
+                onClick = { options = options.copy(printStyle = PrintStyle.FRIENDLY) },
+            )
+        }
+        OptionLabel(stringResource(R.string.pr_footer))
+        ChipRow {
+            listOf(
+                PaperFooterStyle.COUNT to R.string.pr_footer_count,
+                PaperFooterStyle.OF to R.string.pr_footer_of,
+                PaperFooterStyle.PLAIN to R.string.pr_footer_plain,
+                PaperFooterStyle.NONE to R.string.pr_footer_none,
+            ).forEach { (style, labelRes) ->
+                KnowlyChip(
+                    text = stringResource(labelRes),
+                    selected = options.footerStyle == style,
+                    onClick = { options = options.copy(footerStyle = style) },
+                )
+            }
+        }
+        OptionLabel(stringResource(R.string.pr_number_style))
+        ChipRow {
+            KnowlyChip(
+                text = "1.",
+                selected = options.numberStyle == NumberStyle.DOT,
+                onClick = { options = options.copy(numberStyle = NumberStyle.DOT) },
+            )
+            KnowlyChip(
+                text = "Q1.",
+                selected = options.numberStyle == NumberStyle.Q,
+                onClick = { options = options.copy(numberStyle = NumberStyle.Q) },
+            )
+            KnowlyChip(
+                text = "(1)",
+                selected = options.numberStyle == NumberStyle.PAREN,
+                onClick = { options = options.copy(numberStyle = NumberStyle.PAREN) },
+            )
+            KnowlyChip(
+                text = "A.",
+                selected = options.optionCase == OptionCase.UPPER,
+                onClick = { options = options.copy(optionCase = OptionCase.UPPER) },
+            )
+            KnowlyChip(
+                text = "a.",
+                selected = options.optionCase == OptionCase.LOWER,
+                onClick = { options = options.copy(optionCase = OptionCase.LOWER) },
+            )
+        }
+        OptionLabel(stringResource(R.string.pr_answer_lines) + " · ${options.answerLines}")
+        Slider(
+            value = options.answerLines.toFloat(),
+            onValueChange = { options = options.copy(answerLines = it.toInt().coerceIn(0, 8)) },
+            valueRange = 0f..8f,
+            steps = 7,
+        )
+        SwitchRow(
+            label = stringResource(R.string.pr_cover),
+            checked = options.includeCover,
+            onCheckedChange = { options = options.copy(includeCover = it) },
+        )
+        SwitchRow(
+            label = stringResource(R.string.pr_toc),
+            checked = options.includeToc,
+            onCheckedChange = { options = options.copy(includeToc = it) },
+        )
+        SwitchRow(
+            label = stringResource(R.string.pr_answer_key),
+            checked = options.includeAnswerKey,
+            onCheckedChange = { options = options.copy(includeAnswerKey = it) },
+        )
+        SwitchRow(
+            label = stringResource(R.string.pr_notes_lines),
+            checked = options.includeNotesLines,
+            onCheckedChange = { options = options.copy(includeNotesLines = it) },
+        )
+        SwitchRow(
+            label = stringResource(R.string.pr_running_header),
+            checked = options.runningHeader,
+            onCheckedChange = { options = options.copy(runningHeader = it) },
+        )
+        Spacer(Modifier.height(KnowlySpacing.Xl))
+    }
+}
+
+@Composable
+private fun OptionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = KnowlySpacing.Sm, bottom = KnowlySpacing.Xxs),
+    )
+}
+
+@Composable
+private fun ChipRow(content: @Composable () -> Unit) {
+    Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = KnowlySpacing.Xxs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+        KnowlySwitch(checked = checked, onCheckedChange = onCheckedChange, contentDescription = label)
+    }
+}
+
+/** Renders one paginated sheet at preview scale. Always light. */
+@Composable
+fun PrintPagePreview(
+    page: PrintPage,
+    options: PrintOptions,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+) {
+    val textMeasurer = rememberTextMeasurer()
+    val palette = LocalKnowlyPalette.current
+    val aspect = (page.geometry.widthPt / page.geometry.heightPt).toFloat()
+    Box(
+        modifier = modifier
+            .aspectRatio(aspect)
+            .clip(RoundedCornerShape(4.dp))
+            .background(Color.White)
+            .border(1.dp, palette.border, RoundedCornerShape(4.dp))
+            .semantics { this.contentDescription = contentDescription },
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val scale = size.width / page.geometry.widthPt.toFloat()
+            // Light paper, always.
+            drawRect(Color.White, size = size)
+            for (rect in page.rects) {
+                val topLeft = Offset(rect.xPt.toFloat() * scale, rect.yPt.toFloat() * scale)
+                val rectSize = Size(
+                    rect.widthPt.toFloat() * scale,
+                    rect.heightPt.toFloat() * scale,
+                )
+                rect.fillHex?.let { drawRect(parsePrintColor(it), topLeft, rectSize) }
+                rect.strokeHex?.let {
+                    drawRect(
+                        parsePrintColor(it), topLeft, rectSize,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = maxOf(0.75f, rect.strokeWidthPt.toFloat() * scale),
+                        ),
+                    )
+                }
+            }
+            for (rule in page.rules) {
+                drawLine(
+                    color = parsePrintColor(rule.colorHex),
+                    start = Offset(rule.x1Pt.toFloat() * scale, rule.y1Pt.toFloat() * scale),
+                    end = Offset(rule.x2Pt.toFloat() * scale, rule.y2Pt.toFloat() * scale),
+                    strokeWidth = maxOf(0.75f, rule.widthPt.toFloat() * scale),
+                )
+            }
+            for (text in page.texts) {
+                if (text.text.isEmpty()) continue
+                val style = TextStyle(
+                    color = parsePrintColor(text.colorHex),
+                    fontSize = (text.fontSizePt * scale).toFloat().sp,
+                    fontWeight = if (text.bold) FontWeight.Bold else FontWeight.Normal,
+                    fontStyle = if (text.italic) FontStyle.Italic else FontStyle.Normal,
+                    fontFamily = when (options.typeface) {
+                        PaperTypeface.SERIF -> FontFamily.Serif
+                        PaperTypeface.MONO -> FontFamily.Monospace
+                        else -> FontFamily.SansSerif
+                    },
+                    textAlign = when (text.align) {
+                        PlacedAlign.LEFT -> TextAlign.Left
+                        PlacedAlign.CENTER -> TextAlign.Center
+                        PlacedAlign.RIGHT -> TextAlign.Right
+                    },
+                )
+                val layout = textMeasurer.measure(
+                    text = text.text,
+                    style = style,
+                    constraints = Constraints(
+                        maxWidth = (text.widthPt * scale).toInt().coerceAtLeast(1),
+                    ),
+                )
+                drawText(
+                    textLayoutResult = layout,
+                    topLeft = Offset(text.xPt.toFloat() * scale, text.yPt.toFloat() * scale),
+                )
+            }
+        }
+    }
+}
+
+fun parsePrintColor(hex: String): Color {
+    val raw = hex.trim().removePrefix("#")
+    val value = raw.toLongOrNull(16) ?: return Color(0xFF1F2937)
+    return when (raw.length) {
+        3 -> Color(
+            (((value shr 8) and 0xF).toInt() * 17),
+            (((value shr 4) and 0xF).toInt() * 17),
+            ((value and 0xF).toInt() * 17),
+        )
+        6 -> Color(0xFF000000L or value)
+        8 -> Color(value)
+        else -> Color(0xFF1F2937)
+    }
+}

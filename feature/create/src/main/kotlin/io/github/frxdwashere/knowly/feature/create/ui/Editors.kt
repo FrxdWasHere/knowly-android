@@ -1,0 +1,1376 @@
+package io.github.frxdwashere.knowly.feature.create.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyControlSize
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyStatus
+import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
+import io.github.frxdwashere.knowly.data.library.AppProfile
+import io.github.frxdwashere.knowly.feature.create.ALL_BLOCK_TYPES
+import io.github.frxdwashere.knowly.feature.create.AssessmentDraft
+import io.github.frxdwashere.knowly.feature.create.BlockDraft
+import io.github.frxdwashere.knowly.feature.create.CheatPointDraft
+import io.github.frxdwashere.knowly.feature.create.CheatSectionDraft
+import io.github.frxdwashere.knowly.feature.create.CheatSheetDraft
+import io.github.frxdwashere.knowly.feature.create.CourseDraft
+import io.github.frxdwashere.knowly.feature.create.CourseModuleDraft
+import io.github.frxdwashere.knowly.feature.create.CreateGateway
+import io.github.frxdwashere.knowly.feature.create.DeckDraft
+import io.github.frxdwashere.knowly.feature.create.DraftIssue
+import io.github.frxdwashere.knowly.feature.create.DraftStore
+import io.github.frxdwashere.knowly.feature.create.LessonDraft
+import io.github.frxdwashere.knowly.feature.create.ModuleDraft
+import io.github.frxdwashere.knowly.feature.create.QuestionDraft
+import io.github.frxdwashere.knowly.feature.create.R
+import io.github.frxdwashere.knowly.feature.create.STRUCTURED_BLOCK_TYPES
+import io.github.frxdwashere.knowly.feature.create.SaveResult
+import io.github.frxdwashere.knowly.feature.create.SourceDraft
+import io.github.frxdwashere.knowly.feature.create.errors
+import io.github.frxdwashere.knowly.feature.create.newLocalId
+import io.github.frxdwashere.knowly.feature.create.structuredBlockTemplate
+import io.github.frxdwashere.knowly.feature.create.toEnvelope
+import io.github.frxdwashere.knowly.feature.create.validateCheatSheet
+import io.github.frxdwashere.knowly.feature.create.validateCourse
+import io.github.frxdwashere.knowly.feature.create.validateDeck
+import io.github.frxdwashere.knowly.feature.create.validateModule
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * The four artifact editors. Each owns its draft state, autosaves to
+ * [DraftStore] (debounced) for crash/process-death recovery, shows
+ * live validation, and saves through [CreateGateway] — success is
+ * only shown when the repository outcome confirms it, and the
+ * autosaved draft is deleted only then.
+ */
+
+internal class EditorSession(
+    val gateway: CreateGateway,
+    val profile: AppProfile,
+    val isDemo: Boolean,
+    val draftStore: DraftStore,
+    val draftId: String,
+    val nowMs: () -> Long,
+    val onSaved: () -> Unit,
+    val onBack: () -> Unit,
+)
+
+@Composable
+private fun SaveBar(
+    issues: List<DraftIssue>,
+    busy: Boolean,
+    saved: Boolean,
+    saveError: String?,
+    isDemo: Boolean,
+    onSave: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+        IssueList(issues)
+        if (isDemo) {
+            StatusMessage(
+                title = stringResource(R.string.cr_demo_cannot_save_title),
+                body = stringResource(R.string.cr_demo_cannot_save_body),
+                status = KnowlyStatus.Warning,
+            )
+        }
+        if (saved) {
+            StatusMessage(
+                title = stringResource(R.string.cr_saved_title),
+                body = stringResource(R.string.cr_saved_body),
+                status = KnowlyStatus.Success,
+            )
+        }
+        if (saveError != null) {
+            StatusMessage(
+                title = stringResource(R.string.cr_save_failed_title),
+                body = saveError,
+                status = KnowlyStatus.Destructive,
+            )
+        }
+        KnowlyPrimaryButton(
+            text = stringResource(R.string.cr_save),
+            onClick = onSave,
+            enabled = !busy && !isDemo && issues.errors().isEmpty(),
+            loading = busy,
+        )
+        Text(
+            text = stringResource(R.string.cr_autosave_note),
+            style = MaterialTheme.typography.bodyMedium,
+            color = LocalKnowlyPalette.current.mutedForeground,
+        )
+    }
+}
+
+@Composable
+private fun rememberSaveState(): Triple<
+    androidx.compose.runtime.MutableState<Boolean>,
+    androidx.compose.runtime.MutableState<Boolean>,
+    androidx.compose.runtime.MutableState<String?>,
+    > = Triple(
+    remember { mutableStateOf(false) },
+    remember { mutableStateOf(false) },
+    remember { mutableStateOf<String?>(null) },
+)
+
+private fun SaveResult.errorText(): String? = when (this) {
+    is SaveResult.Saved -> null
+    is SaveResult.InvalidDraft -> null // shown via IssueList
+    is SaveResult.InvalidImport -> errors.joinToString("\n") {
+        "${it.path}: ${it.message}"
+    }
+    is SaveResult.Failed -> problems.joinToString("\n")
+}
+
+// ------------------------------------------------------------- deck
+
+@Composable
+internal fun DeckEditor(
+    session: EditorSession,
+    initial: DeckDraft,
+) {
+    var draft by remember(session.draftId) { mutableStateOf(initial) }
+    val (busy, saved, saveError) = rememberSaveState()
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(draft) {
+        delay(700)
+        session.draftStore.save(draft.toEnvelope(session.draftId, session.nowMs()))
+    }
+    val issues = remember(draft) { validateDeck(draft) }
+    CreatePage(
+        title = stringResource(
+            if (draft.existingDeckId == null) R.string.cr_new_deck
+            else R.string.cr_edit_deck,
+        ),
+        description = stringResource(R.string.cr_deck_editor_description),
+        eyebrow = stringResource(R.string.cr_create_eyebrow),
+        onBack = session.onBack,
+    ) {
+        item(key = "meta") {
+            SectionCard(title = stringResource(R.string.cr_details)) {
+                Field(
+                    value = draft.title,
+                    onValueChange = { draft = draft.copy(title = it) },
+                    label = stringResource(R.string.cr_title),
+                    errorText = if (draft.title.isBlank()) {
+                        stringResource(R.string.cr_issue_title_blank)
+                    } else {
+                        null
+                    },
+                )
+                Field(
+                    value = draft.subject,
+                    onValueChange = { draft = draft.copy(subject = it) },
+                    label = stringResource(R.string.cr_subject),
+                )
+                Field(
+                    value = draft.description,
+                    onValueChange = { draft = draft.copy(description = it) },
+                    label = stringResource(R.string.cr_description),
+                    singleLine = false,
+                )
+                TagsField(
+                    values = draft.tags,
+                    onValuesChange = { draft = draft.copy(tags = it) },
+                    label = stringResource(R.string.cr_tags),
+                )
+                SwitchRow(
+                    label = stringResource(R.string.cr_is_stem),
+                    checked = draft.isSTEM,
+                    onCheckedChange = { draft = draft.copy(isSTEM = it) },
+                )
+                SwitchRow(
+                    label = stringResource(R.string.cr_needs_equations),
+                    checked = draft.needsEquations,
+                    onCheckedChange = { draft = draft.copy(needsEquations = it) },
+                )
+                SwitchRow(
+                    label = stringResource(R.string.cr_needs_graphs),
+                    checked = draft.needsGraphs,
+                    onCheckedChange = { draft = draft.copy(needsGraphs = it) },
+                )
+                if (draft.hasUncarriedFields) {
+                    StatusMessage(
+                        title = stringResource(R.string.cr_deck_uncarried_title),
+                        body = stringResource(R.string.cr_deck_uncarried_body),
+                        status = KnowlyStatus.Warning,
+                    )
+                }
+                if (draft.learningPathJson != null) {
+                    Text(
+                        text = stringResource(R.string.cr_deck_learning_path_kept),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LocalKnowlyPalette.current.mutedForeground,
+                    )
+                }
+            }
+        }
+        item(key = "questions") {
+            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+                Text(
+                    text = stringResource(
+                        R.string.cr_questions_count, draft.questions.size,
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = LocalKnowlyPalette.current.foreground,
+                )
+                QuestionPoolEditor(
+                    questions = draft.questions,
+                    onChange = { draft = draft.copy(questions = it) },
+                    addText = stringResource(R.string.cr_add_question),
+                )
+            }
+        }
+        item(key = "save") {
+            SaveBar(
+                issues = issues,
+                busy = busy.value,
+                saved = saved.value,
+                saveError = saveError.value,
+                isDemo = session.isDemo,
+                onSave = {
+                    scope.launch {
+                        busy.value = true
+                        saveError.value = null
+                        saved.value = false
+                        val result = runCatching {
+                            session.gateway.saveDeck(session.profile, draft)
+                        }.getOrElse {
+                            SaveResult.Failed(listOf(it.message ?: "Save failed"))
+                        }
+                        busy.value = false
+                        if (result is SaveResult.Saved) {
+                            session.draftStore.delete(session.draftId)
+                            saved.value = true
+                            session.onSaved()
+                        } else {
+                            saveError.value = result.errorText()
+                        }
+                    }
+                },
+            )
+        }
+    }
+}
+
+// ----------------------------------------------------------- blocks
+
+@Composable
+internal fun BlockEditor(
+    draft: BlockDraft,
+    index: Int,
+    total: Int,
+    pool: List<QuestionDraft>,
+    onChange: (BlockDraft) -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    KnowlyCard {
+        Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
+            RowControls(
+                label = stringResource(R.string.cr_block_number, index + 1) +
+                    " · " + blockTypeLabel(draft.type),
+                canMoveUp = index > 0,
+                canMoveDown = index < total - 1,
+                onMoveUp = onMoveUp,
+                onMoveDown = onMoveDown,
+                onDelete = onDelete,
+            )
+            ChipRow(
+                options = ALL_BLOCK_TYPES.map { it to blockTypeLabel(it) },
+                selected = draft.type,
+                onSelect = { type ->
+                    onChange(
+                        draft.copy(
+                            type = type,
+                            contentJson = when {
+                                type in STRUCTURED_BLOCK_TYPES &&
+                                    draft.contentJson.isBlank() ->
+                                    structuredBlockTemplate(type)
+                                type in STRUCTURED_BLOCK_TYPES &&
+                                    draft.type !in STRUCTURED_BLOCK_TYPES ->
+                                    structuredBlockTemplate(type)
+                                else -> draft.contentJson
+                            },
+                            tone = if (type == "callout" && draft.tone.isBlank()) {
+                                "info"
+                            } else {
+                                draft.tone
+                            },
+                        ),
+                    )
+                },
+                label = stringResource(R.string.cr_block_type),
+            )
+            when (draft.type) {
+                "markdown", "callout", "example" -> {
+                    Field(
+                        value = draft.title,
+                        onValueChange = { onChange(draft.copy(title = it)) },
+                        label = stringResource(R.string.cr_block_title_optional),
+                    )
+                    Field(
+                        value = draft.markdown,
+                        onValueChange = { onChange(draft.copy(markdown = it)) },
+                        label = stringResource(R.string.cr_block_markdown),
+                        supportingText = stringResource(
+                            R.string.cr_block_markdown_supporting,
+                        ),
+                        singleLine = false,
+                        minLines = 4,
+                    )
+                    if (draft.type == "callout") {
+                        ChipRow(
+                            options = listOf(
+                                "info" to stringResource(R.string.cr_tone_info),
+                                "tip" to stringResource(R.string.cr_tone_tip),
+                                "warning" to stringResource(R.string.cr_tone_warning),
+                                "definition" to
+                                    stringResource(R.string.cr_tone_definition),
+                            ),
+                            selected = draft.tone.ifBlank { "info" },
+                            onSelect = { onChange(draft.copy(tone = it)) },
+                            label = stringResource(R.string.cr_callout_tone),
+                        )
+                    }
+                    LinesField(
+                        values = draft.highlightedText,
+                        onValuesChange = {
+                            onChange(draft.copy(highlightedText = it))
+                        },
+                        label = stringResource(R.string.cr_highlights),
+                        supportingText = stringResource(
+                            R.string.cr_highlights_supporting,
+                        ),
+                    )
+                }
+                "image" -> {
+                    Field(
+                        value = draft.url,
+                        onValueChange = { onChange(draft.copy(url = it)) },
+                        label = stringResource(R.string.cr_image_url),
+                        supportingText = stringResource(
+                            R.string.cr_image_url_supporting,
+                        ),
+                    )
+                    Field(
+                        value = draft.alt,
+                        onValueChange = { onChange(draft.copy(alt = it)) },
+                        label = stringResource(R.string.cr_image_alt),
+                    )
+                    Field(
+                        value = draft.caption,
+                        onValueChange = { onChange(draft.copy(caption = it)) },
+                        label = stringResource(R.string.cr_image_caption),
+                    )
+                }
+                "checkpoint" -> {
+                    if (pool.isEmpty()) {
+                        StatusMessage(
+                            title = stringResource(
+                                R.string.cr_checkpoint_no_pool_title,
+                            ),
+                            body = stringResource(
+                                R.string.cr_checkpoint_no_pool_body,
+                            ),
+                            status = KnowlyStatus.Warning,
+                        )
+                    } else {
+                        ChipRow(
+                            options = pool.mapIndexed { i, q ->
+                                q.id to stringResource(
+                                    R.string.cr_checkpoint_option,
+                                    i + 1,
+                                    q.question.ifBlank { "…" }.take(40),
+                                )
+                            },
+                            selected = draft.questionId,
+                            onSelect = { onChange(draft.copy(questionId = it)) },
+                            label = stringResource(R.string.cr_checkpoint_question),
+                        )
+                    }
+                }
+                "divider" -> Text(
+                    text = stringResource(R.string.cr_divider_note),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LocalKnowlyPalette.current.mutedForeground,
+                )
+                "activity" -> {
+                    Field(
+                        value = draft.deckId,
+                        onValueChange = { onChange(draft.copy(deckId = it)) },
+                        label = stringResource(R.string.cr_activity_deck_id),
+                        supportingText = stringResource(
+                            R.string.cr_activity_deck_id_supporting,
+                        ),
+                    )
+                    Field(
+                        value = draft.markdown,
+                        onValueChange = { onChange(draft.copy(markdown = it)) },
+                        label = stringResource(R.string.cr_block_markdown),
+                        singleLine = false,
+                        minLines = 2,
+                    )
+                }
+                else -> {
+                    // Structured payloads: JSON editor seeded with a
+                    // valid template; strict validation is the judge.
+                    Field(
+                        value = draft.title,
+                        onValueChange = { onChange(draft.copy(title = it)) },
+                        label = stringResource(R.string.cr_block_title_optional),
+                    )
+                    Field(
+                        value = draft.contentJson,
+                        onValueChange = { onChange(draft.copy(contentJson = it)) },
+                        label = stringResource(R.string.cr_block_content_json),
+                        supportingText = stringResource(
+                            R.string.cr_block_content_json_supporting,
+                        ),
+                        singleLine = false,
+                        minLines = 6,
+                    )
+                    KnowlyButton(
+                        text = stringResource(R.string.cr_reset_template),
+                        onClick = {
+                            onChange(
+                                draft.copy(
+                                    contentJson = structuredBlockTemplate(draft.type),
+                                ),
+                            )
+                        },
+                        variant = KnowlyButtonVariant.Ghost,
+                        size = KnowlyControlSize.Small,
+                    )
+                    Field(
+                        value = draft.markdown,
+                        onValueChange = { onChange(draft.copy(markdown = it)) },
+                        label = stringResource(R.string.cr_block_markdown_optional),
+                        singleLine = false,
+                        minLines = 2,
+                    )
+                    if (draft.markdown.isNotBlank()) {
+                        LinesField(
+                            values = draft.highlightedText,
+                            onValuesChange = {
+                                onChange(draft.copy(highlightedText = it))
+                            },
+                            label = stringResource(R.string.cr_highlights),
+                            supportingText = stringResource(
+                                R.string.cr_highlights_supporting,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BlockListEditor(
+    blocks: List<BlockDraft>,
+    pool: List<QuestionDraft>,
+    onChange: (List<BlockDraft>) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
+        blocks.forEachIndexed { index, block ->
+            BlockEditor(
+                draft = block,
+                index = index,
+                total = blocks.size,
+                pool = pool,
+                onChange = { onChange(blocks.replaced(index, it)) },
+                onMoveUp = { onChange(blocks.moved(index, index - 1)) },
+                onMoveDown = { onChange(blocks.moved(index, index + 1)) },
+                onDelete = {
+                    onChange(blocks.filterIndexed { i, _ -> i != index })
+                },
+            )
+        }
+        AddButton(
+            text = stringResource(R.string.cr_add_block),
+            onClick = { onChange(blocks + BlockDraft()) },
+        )
+    }
+}
+
+// ----------------------------------------------------------- module
+
+@Composable
+internal fun ModuleEditor(
+    session: EditorSession,
+    initial: ModuleDraft,
+) {
+    var draft by remember(session.draftId) { mutableStateOf(initial) }
+    val (busy, saved, saveError) = rememberSaveState()
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(draft) {
+        delay(700)
+        session.draftStore.save(draft.toEnvelope(session.draftId, session.nowMs()))
+    }
+    val issues = remember(draft) { validateModule(draft) }
+    CreatePage(
+        title = stringResource(
+            if (draft.isExisting) R.string.cr_edit_module else R.string.cr_new_module,
+        ),
+        description = stringResource(R.string.cr_module_editor_description),
+        eyebrow = stringResource(R.string.cr_create_eyebrow),
+        onBack = session.onBack,
+    ) {
+        item(key = "meta") {
+            SectionCard(title = stringResource(R.string.cr_details)) {
+                Field(
+                    value = draft.title,
+                    onValueChange = { draft = draft.copy(title = it) },
+                    label = stringResource(R.string.cr_title),
+                    errorText = if (draft.title.isBlank()) {
+                        stringResource(R.string.cr_issue_title_blank)
+                    } else {
+                        null
+                    },
+                )
+                Field(
+                    value = draft.subject,
+                    onValueChange = { draft = draft.copy(subject = it) },
+                    label = stringResource(R.string.cr_subject),
+                )
+                Field(
+                    value = draft.description,
+                    onValueChange = { draft = draft.copy(description = it) },
+                    label = stringResource(R.string.cr_description),
+                    singleLine = false,
+                )
+                ChipRow(
+                    options = listOf(
+                        "1" to stringResource(R.string.cr_module_difficulty_1),
+                        "2" to stringResource(R.string.cr_module_difficulty_2),
+                        "3" to stringResource(R.string.cr_module_difficulty_3),
+                    ),
+                    selected = draft.difficulty.toString(),
+                    onSelect = {
+                        draft = draft.copy(difficulty = it.toIntOrNull() ?: 2)
+                    },
+                    label = stringResource(R.string.cr_question_difficulty),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Field(
+                            value = draft.emoji,
+                            onValueChange = { draft = draft.copy(emoji = it) },
+                            label = stringResource(R.string.cr_emoji),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Field(
+                            value = draft.estimatedMinutes,
+                            onValueChange = {
+                                draft = draft.copy(estimatedMinutes = it)
+                            },
+                            label = stringResource(R.string.cr_estimated_minutes),
+                        )
+                    }
+                }
+                LinesField(
+                    values = draft.objectives,
+                    onValuesChange = { draft = draft.copy(objectives = it) },
+                    label = stringResource(R.string.cr_objectives),
+                    supportingText = stringResource(R.string.cr_one_per_line),
+                )
+                TagsField(
+                    values = draft.tags,
+                    onValuesChange = { draft = draft.copy(tags = it) },
+                    label = stringResource(R.string.cr_tags),
+                )
+                SwitchRow(
+                    label = stringResource(R.string.cr_is_stem),
+                    checked = draft.isSTEM,
+                    onCheckedChange = { draft = draft.copy(isSTEM = it) },
+                )
+                SwitchRow(
+                    label = stringResource(R.string.cr_needs_equations),
+                    checked = draft.needsEquations,
+                    onCheckedChange = { draft = draft.copy(needsEquations = it) },
+                )
+                SwitchRow(
+                    label = stringResource(R.string.cr_needs_graphs),
+                    checked = draft.needsGraphs,
+                    onCheckedChange = { draft = draft.copy(needsGraphs = it) },
+                )
+            }
+        }
+        item(key = "blocks") {
+            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+                Text(
+                    text = stringResource(R.string.cr_blocks_count, draft.blocks.size),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = LocalKnowlyPalette.current.foreground,
+                )
+                BlockListEditor(
+                    blocks = draft.blocks,
+                    pool = draft.questions,
+                    onChange = { draft = draft.copy(blocks = it) },
+                )
+            }
+        }
+        item(key = "checkpoints") {
+            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+                Text(
+                    text = stringResource(
+                        R.string.cr_checkpoints_count, draft.questions.size,
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = LocalKnowlyPalette.current.foreground,
+                )
+                Text(
+                    text = stringResource(R.string.cr_checkpoints_supporting),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LocalKnowlyPalette.current.mutedForeground,
+                )
+                QuestionPoolEditor(
+                    questions = draft.questions,
+                    onChange = { draft = draft.copy(questions = it) },
+                    addText = stringResource(R.string.cr_add_checkpoint),
+                )
+            }
+        }
+        item(key = "save") {
+            SaveBar(
+                issues = issues,
+                busy = busy.value,
+                saved = saved.value,
+                saveError = saveError.value,
+                isDemo = session.isDemo,
+                onSave = {
+                    scope.launch {
+                        busy.value = true
+                        saveError.value = null
+                        saved.value = false
+                        val result = runCatching {
+                            session.gateway.saveModule(
+                                session.profile, draft, session.nowMs(),
+                            )
+                        }.getOrElse {
+                            SaveResult.Failed(listOf(it.message ?: "Save failed"))
+                        }
+                        busy.value = false
+                        if (result is SaveResult.Saved) {
+                            session.draftStore.delete(session.draftId)
+                            saved.value = true
+                            draft = draft.copy(isExisting = true)
+                            session.onSaved()
+                        } else {
+                            saveError.value = result.errorText()
+                        }
+                    }
+                },
+            )
+        }
+    }
+}
+
+// ----------------------------------------------------------- course
+
+@Composable
+internal fun CourseEditor(
+    session: EditorSession,
+    initial: CourseDraft,
+) {
+    var draft by remember(session.draftId) { mutableStateOf(initial) }
+    val (busy, saved, saveError) = rememberSaveState()
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(draft) {
+        delay(700)
+        session.draftStore.save(draft.toEnvelope(session.draftId, session.nowMs()))
+    }
+    val issues = remember(draft) { validateCourse(draft) }
+    CreatePage(
+        title = stringResource(
+            if (draft.isExisting) R.string.cr_edit_course else R.string.cr_new_course,
+        ),
+        description = stringResource(R.string.cr_course_editor_description),
+        eyebrow = stringResource(R.string.cr_create_eyebrow),
+        onBack = session.onBack,
+    ) {
+        item(key = "meta") {
+            SectionCard(title = stringResource(R.string.cr_details)) {
+                Field(
+                    value = draft.title,
+                    onValueChange = { draft = draft.copy(title = it) },
+                    label = stringResource(R.string.cr_title),
+                    errorText = if (draft.title.isBlank()) {
+                        stringResource(R.string.cr_issue_title_blank)
+                    } else {
+                        null
+                    },
+                )
+                Field(
+                    value = draft.subject,
+                    onValueChange = { draft = draft.copy(subject = it) },
+                    label = stringResource(R.string.cr_subject),
+                )
+                Field(
+                    value = draft.description,
+                    onValueChange = { draft = draft.copy(description = it) },
+                    label = stringResource(R.string.cr_description),
+                    singleLine = false,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Field(
+                            value = draft.level,
+                            onValueChange = { draft = draft.copy(level = it) },
+                            label = stringResource(R.string.cr_level),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Field(
+                            value = draft.estimatedMinutes,
+                            onValueChange = {
+                                draft = draft.copy(estimatedMinutes = it)
+                            },
+                            label = stringResource(R.string.cr_estimated_minutes),
+                        )
+                    }
+                }
+                LinesField(
+                    values = draft.objectives,
+                    onValuesChange = { draft = draft.copy(objectives = it) },
+                    label = stringResource(R.string.cr_objectives),
+                    supportingText = stringResource(R.string.cr_one_per_line),
+                )
+                TagsField(
+                    values = draft.tags,
+                    onValuesChange = { draft = draft.copy(tags = it) },
+                    label = stringResource(R.string.cr_tags),
+                )
+                SwitchRow(
+                    label = stringResource(R.string.cr_is_stem),
+                    checked = draft.isSTEM,
+                    onCheckedChange = { draft = draft.copy(isSTEM = it) },
+                )
+                SwitchRow(
+                    label = stringResource(R.string.cr_needs_equations),
+                    checked = draft.needsEquations,
+                    onCheckedChange = { draft = draft.copy(needsEquations = it) },
+                )
+                SwitchRow(
+                    label = stringResource(R.string.cr_needs_graphs),
+                    checked = draft.needsGraphs,
+                    onCheckedChange = { draft = draft.copy(needsGraphs = it) },
+                )
+            }
+        }
+        item(key = "sources") {
+            SectionCard(title = stringResource(R.string.cr_sources)) {
+                draft.sources.forEachIndexed { index, source ->
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                    ) {
+                        RowControls(
+                            label = stringResource(
+                                R.string.cr_source_number, index + 1,
+                            ),
+                            canMoveUp = index > 0,
+                            canMoveDown = index < draft.sources.size - 1,
+                            onMoveUp = {
+                                draft = draft.copy(
+                                    sources = draft.sources.moved(index, index - 1),
+                                )
+                            },
+                            onMoveDown = {
+                                draft = draft.copy(
+                                    sources = draft.sources.moved(index, index + 1),
+                                )
+                            },
+                            onDelete = {
+                                draft = draft.copy(
+                                    sources = draft.sources
+                                        .filterIndexed { i, _ -> i != index },
+                                )
+                            },
+                        )
+                        Field(
+                            value = source.title,
+                            onValueChange = {
+                                draft = draft.copy(
+                                    sources = draft.sources.replaced(
+                                        index, source.copy(title = it),
+                                    ),
+                                )
+                            },
+                            label = stringResource(R.string.cr_source_title),
+                        )
+                        Field(
+                            value = source.content,
+                            onValueChange = {
+                                draft = draft.copy(
+                                    sources = draft.sources.replaced(
+                                        index, source.copy(content = it),
+                                    ),
+                                )
+                            },
+                            label = stringResource(R.string.cr_source_content),
+                            singleLine = false,
+                            minLines = 3,
+                        )
+                    }
+                }
+                AddButton(
+                    text = stringResource(R.string.cr_add_source),
+                    onClick = {
+                        draft = draft.copy(sources = draft.sources + SourceDraft())
+                    },
+                )
+            }
+        }
+        items(
+            count = draft.modules.size,
+            key = { index -> draft.modules[index].id },
+        ) { moduleIndex ->
+            val module = draft.modules[moduleIndex]
+            CourseModuleEditor(
+                module = module,
+                index = moduleIndex,
+                total = draft.modules.size,
+                onChange = { updated ->
+                    draft = draft.copy(
+                        modules = draft.modules.replaced(moduleIndex, updated),
+                    )
+                },
+                onMoveUp = {
+                    draft = draft.copy(
+                        modules = draft.modules.moved(moduleIndex, moduleIndex - 1),
+                    )
+                },
+                onMoveDown = {
+                    draft = draft.copy(
+                        modules = draft.modules.moved(moduleIndex, moduleIndex + 1),
+                    )
+                },
+                onDelete = {
+                    draft = draft.copy(
+                        modules = draft.modules
+                            .filterIndexed { i, _ -> i != moduleIndex },
+                    )
+                },
+            )
+        }
+        item(key = "add-module") {
+            AddButton(
+                text = stringResource(R.string.cr_add_course_module),
+                onClick = {
+                    draft = draft.copy(modules = draft.modules + CourseModuleDraft())
+                },
+            )
+        }
+        item(key = "final-exam") {
+            SectionCard(title = stringResource(R.string.cr_final_exam)) {
+                if (draft.finalExam == null) {
+                    AddButton(
+                        text = stringResource(R.string.cr_add_final_exam),
+                        onClick = {
+                            draft = draft.copy(
+                                finalExam = AssessmentDraft(
+                                    title = "Final exam",
+                                ),
+                            )
+                        },
+                    )
+                } else {
+                    AssessmentEditor(
+                        assessment = draft.finalExam!!,
+                        onChange = { draft = draft.copy(finalExam = it) },
+                        onRemove = { draft = draft.copy(finalExam = null) },
+                    )
+                }
+            }
+        }
+        item(key = "save") {
+            SaveBar(
+                issues = issues,
+                busy = busy.value,
+                saved = saved.value,
+                saveError = saveError.value,
+                isDemo = session.isDemo,
+                onSave = {
+                    scope.launch {
+                        busy.value = true
+                        saveError.value = null
+                        saved.value = false
+                        val result = runCatching {
+                            session.gateway.saveCourse(
+                                session.profile, draft, session.nowMs(),
+                            )
+                        }.getOrElse {
+                            SaveResult.Failed(listOf(it.message ?: "Save failed"))
+                        }
+                        busy.value = false
+                        if (result is SaveResult.Saved) {
+                            session.draftStore.delete(session.draftId)
+                            saved.value = true
+                            draft = draft.copy(isExisting = true)
+                            session.onSaved()
+                        } else {
+                            saveError.value = result.errorText()
+                        }
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun CourseModuleEditor(
+    module: CourseModuleDraft,
+    index: Int,
+    total: Int,
+    onChange: (CourseModuleDraft) -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    SectionCard(
+        title = stringResource(R.string.cr_course_module_number, index + 1),
+    ) {
+        RowControls(
+            label = module.title.ifBlank {
+                stringResource(R.string.cr_course_module_number, index + 1)
+            },
+            canMoveUp = index > 0,
+            canMoveDown = index < total - 1,
+            onMoveUp = onMoveUp,
+            onMoveDown = onMoveDown,
+            onDelete = onDelete,
+            deleteEnabled = total > 1,
+        )
+        Field(
+            value = module.title,
+            onValueChange = { onChange(module.copy(title = it)) },
+            label = stringResource(R.string.cr_title),
+        )
+        Field(
+            value = module.summary,
+            onValueChange = { onChange(module.copy(summary = it)) },
+            label = stringResource(R.string.cr_summary),
+            singleLine = false,
+        )
+        LinesField(
+            values = module.objectives,
+            onValuesChange = { onChange(module.copy(objectives = it)) },
+            label = stringResource(R.string.cr_objectives),
+            supportingText = stringResource(R.string.cr_one_per_line),
+        )
+        module.lessons.forEachIndexed { lessonIndex, lesson ->
+            LessonEditor(
+                lesson = lesson,
+                index = lessonIndex,
+                total = module.lessons.size,
+                onChange = { updated ->
+                    onChange(
+                        module.copy(
+                            lessons = module.lessons.replaced(lessonIndex, updated),
+                        ),
+                    )
+                },
+                onMoveUp = {
+                    onChange(
+                        module.copy(
+                            lessons = module.lessons.moved(
+                                lessonIndex, lessonIndex - 1,
+                            ),
+                        ),
+                    )
+                },
+                onMoveDown = {
+                    onChange(
+                        module.copy(
+                            lessons = module.lessons.moved(
+                                lessonIndex, lessonIndex + 1,
+                            ),
+                        ),
+                    )
+                },
+                onDelete = {
+                    onChange(
+                        module.copy(
+                            lessons = module.lessons
+                                .filterIndexed { i, _ -> i != lessonIndex },
+                        ),
+                    )
+                },
+            )
+        }
+        AddButton(
+            text = stringResource(R.string.cr_add_lesson),
+            onClick = {
+                onChange(module.copy(lessons = module.lessons + LessonDraft()))
+            },
+        )
+        if (module.quiz == null) {
+            AddButton(
+                text = stringResource(R.string.cr_add_module_quiz),
+                onClick = {
+                    onChange(
+                        module.copy(
+                            quiz = AssessmentDraft(title = "Module quiz"),
+                        ),
+                    )
+                },
+            )
+        } else {
+            Text(
+                text = stringResource(R.string.cr_module_quiz),
+                style = MaterialTheme.typography.titleMedium,
+                color = LocalKnowlyPalette.current.foreground,
+            )
+            AssessmentEditor(
+                assessment = module.quiz,
+                onChange = { onChange(module.copy(quiz = it)) },
+                onRemove = { onChange(module.copy(quiz = null)) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun LessonEditor(
+    lesson: LessonDraft,
+    index: Int,
+    total: Int,
+    onChange: (LessonDraft) -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    KnowlyCard {
+        Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
+            RowControls(
+                label = stringResource(R.string.cr_lesson_number, index + 1) +
+                    if (lesson.title.isNotBlank()) " · ${lesson.title}" else "",
+                canMoveUp = index > 0,
+                canMoveDown = index < total - 1,
+                onMoveUp = onMoveUp,
+                onMoveDown = onMoveDown,
+                onDelete = onDelete,
+                deleteEnabled = total > 1,
+            )
+            Field(
+                value = lesson.title,
+                onValueChange = { onChange(lesson.copy(title = it)) },
+                label = stringResource(R.string.cr_title),
+            )
+            Field(
+                value = lesson.summary,
+                onValueChange = { onChange(lesson.copy(summary = it)) },
+                label = stringResource(R.string.cr_summary),
+                singleLine = false,
+            )
+            Field(
+                value = lesson.estimatedMinutes,
+                onValueChange = { onChange(lesson.copy(estimatedMinutes = it)) },
+                label = stringResource(R.string.cr_estimated_minutes),
+            )
+            LinesField(
+                values = lesson.objectives,
+                onValuesChange = { onChange(lesson.copy(objectives = it)) },
+                label = stringResource(R.string.cr_objectives),
+                supportingText = stringResource(R.string.cr_one_per_line),
+            )
+            Text(
+                text = stringResource(R.string.cr_blocks_count, lesson.blocks.size),
+                style = MaterialTheme.typography.titleMedium,
+                color = LocalKnowlyPalette.current.foreground,
+            )
+            BlockListEditor(
+                blocks = lesson.blocks,
+                pool = lesson.questions,
+                onChange = { onChange(lesson.copy(blocks = it)) },
+            )
+            Text(
+                text = stringResource(
+                    R.string.cr_checkpoints_count, lesson.questions.size,
+                ),
+                style = MaterialTheme.typography.titleMedium,
+                color = LocalKnowlyPalette.current.foreground,
+            )
+            QuestionPoolEditor(
+                questions = lesson.questions,
+                onChange = { onChange(lesson.copy(questions = it)) },
+                addText = stringResource(R.string.cr_add_checkpoint),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AssessmentEditor(
+    assessment: AssessmentDraft,
+    onChange: (AssessmentDraft) -> Unit,
+    onRemove: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
+        Field(
+            value = assessment.title,
+            onValueChange = { onChange(assessment.copy(title = it)) },
+            label = stringResource(R.string.cr_title),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+            Column(modifier = Modifier.weight(1f)) {
+                Field(
+                    value = assessment.passingScore,
+                    onValueChange = { onChange(assessment.copy(passingScore = it)) },
+                    label = stringResource(R.string.cr_passing_score),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Field(
+                    value = assessment.timeLimitMinutes,
+                    onValueChange = {
+                        onChange(assessment.copy(timeLimitMinutes = it))
+                    },
+                    label = stringResource(R.string.cr_time_limit),
+                )
+            }
+        }
+        QuestionPoolEditor(
+            questions = assessment.questions,
+            onChange = { onChange(assessment.copy(questions = it)) },
+            addText = stringResource(R.string.cr_add_question),
+        )
+        KnowlyButton(
+            text = stringResource(R.string.cr_remove_assessment),
+            onClick = onRemove,
+            variant = KnowlyButtonVariant.Destructive,
+            size = KnowlyControlSize.Small,
+        )
+    }
+}
+
+// ------------------------------------------------------- cheat sheet
+
+@Composable
+internal fun CheatSheetEditor(
+    session: EditorSession,
+    initial: CheatSheetDraft,
+) {
+    var draft by remember(session.draftId) { mutableStateOf(initial) }
+    val (busy, saved, saveError) = rememberSaveState()
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(draft) {
+        delay(700)
+        session.draftStore.save(draft.toEnvelope(session.draftId, session.nowMs()))
+    }
+    val issues = remember(draft) { validateCheatSheet(draft) }
+    CreatePage(
+        title = stringResource(
+            if (draft.isExisting) R.string.cr_edit_cheat_sheet
+            else R.string.cr_new_cheat_sheet,
+        ),
+        description = stringResource(R.string.cr_cheat_editor_description),
+        eyebrow = stringResource(R.string.cr_create_eyebrow),
+        onBack = session.onBack,
+    ) {
+        item(key = "meta") {
+            SectionCard(title = stringResource(R.string.cr_details)) {
+                Field(
+                    value = draft.title,
+                    onValueChange = { draft = draft.copy(title = it) },
+                    label = stringResource(R.string.cr_title),
+                    errorText = if (draft.title.isBlank()) {
+                        stringResource(R.string.cr_issue_title_blank)
+                    } else {
+                        null
+                    },
+                )
+                Field(
+                    value = draft.subject,
+                    onValueChange = { draft = draft.copy(subject = it) },
+                    label = stringResource(R.string.cr_subject),
+                )
+                Text(
+                    text = stringResource(
+                        R.string.cr_cheat_caps,
+                        draft.sections.size,
+                        draft.sections.sumOf { it.points.size },
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LocalKnowlyPalette.current.mutedForeground,
+                )
+            }
+        }
+        items(
+            count = draft.sections.size,
+            key = { index -> draft.sections[index].id },
+        ) { sectionIndex ->
+            val section = draft.sections[sectionIndex]
+            KnowlyCard {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+                ) {
+                    RowControls(
+                        label = stringResource(
+                            R.string.cr_section_number, sectionIndex + 1,
+                        ),
+                        canMoveUp = sectionIndex > 0,
+                        canMoveDown = sectionIndex < draft.sections.size - 1,
+                        onMoveUp = {
+                            draft = draft.copy(
+                                sections = draft.sections
+                                    .moved(sectionIndex, sectionIndex - 1),
+                            )
+                        },
+                        onMoveDown = {
+                            draft = draft.copy(
+                                sections = draft.sections
+                                    .moved(sectionIndex, sectionIndex + 1),
+                            )
+                        },
+                        onDelete = {
+                            draft = draft.copy(
+                                sections = draft.sections
+                                    .filterIndexed { i, _ -> i != sectionIndex },
+                            )
+                        },
+                        deleteEnabled = draft.sections.size > 1,
+                    )
+                    Field(
+                        value = section.title,
+                        onValueChange = { title ->
+                            draft = draft.copy(
+                                sections = draft.sections.replaced(
+                                    sectionIndex, section.copy(title = title),
+                                ),
+                            )
+                        },
+                        label = stringResource(R.string.cr_section_title),
+                    )
+                    section.points.forEachIndexed { pointIndex, point ->
+                        Row(
+                            horizontalArrangement = Arrangement
+                                .spacedBy(KnowlySpacing.Xs),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Field(
+                                    value = point.text,
+                                    onValueChange = { text ->
+                                        val updatedSection = section.copy(
+                                            points = section.points.replaced(
+                                                pointIndex,
+                                                point.copy(text = text),
+                                            ),
+                                        )
+                                        draft = draft.copy(
+                                            sections = draft.sections.replaced(
+                                                sectionIndex, updatedSection,
+                                            ),
+                                        )
+                                    },
+                                    label = stringResource(
+                                        R.string.cr_point_number, pointIndex + 1,
+                                    ),
+                                    singleLine = false,
+                                )
+                            }
+                            KnowlyButton(
+                                text = stringResource(R.string.cr_remove),
+                                onClick = {
+                                    val updatedSection = section.copy(
+                                        points = section.points
+                                            .filterIndexed { i, _ -> i != pointIndex },
+                                    )
+                                    draft = draft.copy(
+                                        sections = draft.sections.replaced(
+                                            sectionIndex, updatedSection,
+                                        ),
+                                    )
+                                },
+                                variant = KnowlyButtonVariant.Ghost,
+                                size = KnowlyControlSize.Small,
+                                enabled = section.points.size > 1,
+                            )
+                        }
+                    }
+                    AddButton(
+                        text = stringResource(R.string.cr_add_point),
+                        onClick = {
+                            val updatedSection = section.copy(
+                                points = section.points + CheatPointDraft(
+                                    id = newLocalId("point"),
+                                ),
+                            )
+                            draft = draft.copy(
+                                sections = draft.sections.replaced(
+                                    sectionIndex, updatedSection,
+                                ),
+                            )
+                        },
+                    )
+                }
+            }
+        }
+        item(key = "add-section") {
+            AddButton(
+                text = stringResource(R.string.cr_add_section),
+                onClick = {
+                    draft = draft.copy(
+                        sections = draft.sections + CheatSectionDraft(
+                            id = newLocalId("section"),
+                        ),
+                    )
+                },
+            )
+        }
+        item(key = "save") {
+            SaveBar(
+                issues = issues,
+                busy = busy.value,
+                saved = saved.value,
+                saveError = saveError.value,
+                isDemo = session.isDemo,
+                onSave = {
+                    scope.launch {
+                        busy.value = true
+                        saveError.value = null
+                        saved.value = false
+                        val result = runCatching {
+                            session.gateway.saveCheatSheet(
+                                session.profile, draft, session.nowMs(),
+                            )
+                        }.getOrElse {
+                            SaveResult.Failed(listOf(it.message ?: "Save failed"))
+                        }
+                        busy.value = false
+                        if (result is SaveResult.Saved) {
+                            session.draftStore.delete(session.draftId)
+                            saved.value = true
+                            draft = draft.copy(isExisting = true)
+                            session.onSaved()
+                        } else {
+                            saveError.value = result.errorText()
+                        }
+                    }
+                },
+            )
+        }
+    }
+}

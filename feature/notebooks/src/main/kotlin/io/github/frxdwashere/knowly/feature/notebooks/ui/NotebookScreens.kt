@@ -1,0 +1,1157 @@
+package io.github.frxdwashere.knowly.feature.notebooks.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyConfirmDialog
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyEmptyState
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyIconButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyMinTarget
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySearchField
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextField
+import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
+import io.github.frxdwashere.knowly.feature.notebooks.R
+import io.github.frxdwashere.knowly.feature.notebooks.data.BundleException
+import io.github.frxdwashere.knowly.feature.notebooks.data.NotebookBundleCodec
+import io.github.frxdwashere.knowly.feature.notebooks.data.NotebookLibrary
+import io.github.frxdwashere.knowly.feature.notebooks.media.NotebookAudioPlayer
+import io.github.frxdwashere.knowly.feature.notebooks.media.NotebookAudioRecorder
+import io.github.frxdwashere.knowly.feature.notebooks.media.NotebookImageImporter
+import io.github.frxdwashere.knowly.feature.notebooks.media.NotebookPdfImporter
+import io.github.frxdwashere.knowly.feature.notebooks.media.formatRecordingTime
+import io.github.frxdwashere.knowly.feature.notebooks.model.EraserMode
+import io.github.frxdwashere.knowly.feature.notebooks.model.HIGHLIGHTER_COLORS
+import io.github.frxdwashere.knowly.feature.notebooks.model.NOTE_COLORS
+import io.github.frxdwashere.knowly.feature.notebooks.model.NoteBounds
+import io.github.frxdwashere.knowly.feature.notebooks.model.NoteElement
+import io.github.frxdwashere.knowly.feature.notebooks.model.NoteTool
+import io.github.frxdwashere.knowly.feature.notebooks.model.NotebookMeta
+import io.github.frxdwashere.knowly.feature.notebooks.model.PEN_COLORS
+import io.github.frxdwashere.knowly.feature.notebooks.model.PageTemplate
+import io.github.frxdwashere.knowly.feature.notebooks.model.ShapeKind
+import io.github.frxdwashere.knowly.feature.notebooks.model.newNotebookId
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Notebook library + editor screens (Bound Edition, EN/FIL via string
+ * resources). The host supplies the store-backed [NotebookLibrary] /
+ * [NotebookController] and media implementations; export/share intents are
+ * host callbacks because FileProvider/manifest wiring is app-owned.
+ */
+
+@Composable
+fun NotebookLibraryScreen(
+    library: NotebookLibrary,
+    onOpenNotebook: (String) -> Unit,
+    onExportJson: (notebookId: String, title: String) -> Unit = { _, _ -> },
+    onExportZip: (notebookId: String, title: String) -> Unit = { _, _ -> },
+    modifier: Modifier = Modifier,
+) {
+    val state by library.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var showCreate by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<NotebookMeta?>(null) }
+    var deleteTarget by remember { mutableStateOf<NotebookMeta?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val importFailed = stringResource(R.string.nb_import_failed)
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            try {
+                val bytes = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                } ?: throw BundleException("Could not open file")
+                val name = uri.lastPathSegment.orEmpty().lowercase()
+                val isZip = name.endsWith(".zip") ||
+                    (bytes.size > 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte())
+                val result = library.importBundle(bytes, isZip)
+                onOpenNotebook(result.notebook.meta.id)
+            } catch (_: Exception) {
+                message = importFailed
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { library.refresh() }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize().padding(horizontal = KnowlySpacing.GutterCompact),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+    ) {
+        item {
+            KnowlyPageHeader(
+                title = stringResource(R.string.nb_title),
+                description = stringResource(R.string.nb_subtitle),
+            )
+            Spacer(Modifier.height(KnowlySpacing.Md))
+            KnowlySearchField(
+                value = state.query,
+                onValueChange = { library.setQuery(it) },
+                label = stringResource(R.string.nb_search),
+            )
+            Spacer(Modifier.height(KnowlySpacing.Sm))
+            Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                KnowlyPrimaryButton(
+                    text = stringResource(R.string.nb_new),
+                    onClick = { showCreate = true },
+                    modifier = Modifier.weight(1f),
+                )
+                KnowlySecondaryButton(
+                    text = stringResource(R.string.nb_import),
+                    onClick = {
+                        importLauncher.launch(
+                            arrayOf("application/json", "application/zip", "application/octet-stream"),
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            message?.let {
+                Spacer(Modifier.height(KnowlySpacing.Xs))
+                Text(it, style = MaterialTheme.typography.bodyMedium)
+            }
+            Spacer(Modifier.height(KnowlySpacing.Sm))
+        }
+        if (!state.loading && state.visible.isEmpty()) {
+            item {
+                KnowlyEmptyState(
+                    title = stringResource(
+                        if (state.query.isBlank()) R.string.nb_empty_title else R.string.nb_no_results,
+                    ),
+                    body = stringResource(R.string.nb_empty_body),
+                )
+            }
+        }
+        items(state.visible, key = { it.id }) { meta ->
+            NotebookRow(
+                meta = meta,
+                onOpen = { onOpenNotebook(meta.id) },
+                onFavorite = { scope.launch { library.setFavorite(meta.id, !meta.favorite) } },
+                onRename = { renameTarget = meta },
+                onDuplicate = { scope.launch { library.duplicate(meta.id) } },
+                onDelete = { deleteTarget = meta },
+                onExportJson = { onExportJson(meta.id, meta.title) },
+                onExportZip = { onExportZip(meta.id, meta.title) },
+            )
+        }
+        item { Spacer(Modifier.height(KnowlySpacing.Xl)) }
+    }
+
+    if (showCreate) {
+        NotebookCreateDialog(
+            onDismiss = { showCreate = false },
+            onCreate = { title, subject, template, color ->
+                showCreate = false
+                scope.launch {
+                    val notebook = library.create(title, subject, template, color)
+                    onOpenNotebook(notebook.meta.id)
+                }
+            },
+        )
+    }
+    renameTarget?.let { meta ->
+        var title by remember(meta.id) { mutableStateOf(meta.title) }
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text(stringResource(R.string.nb_rename)) },
+            text = {
+                KnowlyTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = stringResource(R.string.nb_title_label),
+                )
+            },
+            confirmButton = {
+                KnowlyPrimaryButton(
+                    text = stringResource(R.string.nb_save),
+                    onClick = {
+                        renameTarget = null
+                        scope.launch { library.rename(meta.id, title) }
+                    },
+                    fillWidth = false,
+                )
+            },
+            dismissButton = {
+                KnowlySecondaryButton(
+                    text = stringResource(R.string.nb_cancel),
+                    onClick = { renameTarget = null },
+                    fillWidth = false,
+                )
+            },
+        )
+    }
+    deleteTarget?.let { meta ->
+        KnowlyConfirmDialog(
+            title = stringResource(R.string.nb_delete_title),
+            body = stringResource(R.string.nb_delete_body, meta.title),
+            confirmText = stringResource(R.string.nb_delete),
+            dismissText = stringResource(R.string.nb_cancel),
+            destructive = true,
+            onConfirm = {
+                deleteTarget = null
+                scope.launch { library.delete(meta.id) }
+            },
+            onDismiss = { deleteTarget = null },
+        )
+    }
+}
+
+@Composable
+private fun NotebookRow(
+    meta: NotebookMeta,
+    onOpen: () -> Unit,
+    onFavorite: () -> Unit,
+    onRename: () -> Unit,
+    onDuplicate: () -> Unit,
+    onDelete: () -> Unit,
+    onExportJson: () -> Unit,
+    onExportZip: () -> Unit,
+) {
+    val palette = LocalKnowlyPalette.current
+    KnowlyCard(onClick = onOpen, contentDescription = meta.title) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(parseNoteColor(meta.color, palette.primary)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = meta.emoji.ifBlank { meta.title.take(1).uppercase() },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = androidx.compose.ui.graphics.Color.White,
+                )
+            }
+            Spacer(Modifier.width(KnowlySpacing.Sm))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(meta.title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = meta.subject + " · " +
+                        stringResource(R.string.nb_pages, meta.pageIds.size),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.mutedForeground,
+                )
+            }
+            KnowlyIconButton(
+                icon = KnowlyIcons.Star,
+                contentDescription = stringResource(
+                    if (meta.favorite) R.string.nb_unfavorite else R.string.nb_favorite,
+                ),
+                onClick = onFavorite,
+                tint = if (meta.favorite) palette.primary else palette.mutedForeground,
+            )
+        }
+        Spacer(Modifier.height(KnowlySpacing.Xs))
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
+        ) {
+            KnowlyChip(text = stringResource(R.string.nb_rename), onClick = onRename)
+            KnowlyChip(text = stringResource(R.string.nb_duplicate), onClick = onDuplicate)
+            KnowlyChip(text = stringResource(R.string.nb_export_json), onClick = onExportJson)
+            KnowlyChip(text = stringResource(R.string.nb_export_zip), onClick = onExportZip)
+            KnowlyChip(text = stringResource(R.string.nb_delete), onClick = onDelete)
+        }
+    }
+}
+
+@Composable
+private fun NotebookCreateDialog(
+    onDismiss: () -> Unit,
+    onCreate: (title: String, subject: String, template: PageTemplate, color: String) -> Unit,
+) {
+    var title by remember { mutableStateOf("") }
+    var subject by remember { mutableStateOf("") }
+    var template by remember { mutableStateOf(PageTemplate.LINED) }
+    var color by remember { mutableStateOf(NOTE_COLORS[0]) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.nb_new)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+                KnowlyTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = stringResource(R.string.nb_title_label),
+                )
+                KnowlyTextField(
+                    value = subject,
+                    onValueChange = { subject = it },
+                    label = stringResource(R.string.nb_subject_label),
+                )
+                Text(
+                    stringResource(R.string.nb_template),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
+                ) {
+                    PageTemplate.entries.forEach { entry ->
+                        KnowlyChip(
+                            text = stringResource(templateLabelRes(entry)),
+                            selected = template == entry,
+                            onClick = { template = entry },
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs)) {
+                    NOTE_COLORS.forEach { option ->
+                        ColorSwatch(
+                            color = option,
+                            selected = color == option,
+                            contentDescription = stringResource(R.string.nb_color, option),
+                            onClick = { color = option },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            KnowlyPrimaryButton(
+                text = stringResource(R.string.nb_new),
+                onClick = { onCreate(title, subject, template, color) },
+                fillWidth = false,
+            )
+        },
+        dismissButton = {
+            KnowlySecondaryButton(
+                text = stringResource(R.string.nb_cancel),
+                onClick = onDismiss,
+                fillWidth = false,
+            )
+        },
+    )
+}
+
+fun templateLabelRes(template: PageTemplate): Int = when (template) {
+    PageTemplate.BLANK -> R.string.nb_template_blank
+    PageTemplate.LINED -> R.string.nb_template_lined
+    PageTemplate.GRID -> R.string.nb_template_grid
+    PageTemplate.DOTTED -> R.string.nb_template_dotted
+    PageTemplate.CORNELL -> R.string.nb_template_cornell
+    PageTemplate.CHECKLIST -> R.string.nb_template_checklist
+    PageTemplate.GRAPH -> R.string.nb_template_graph
+    PageTemplate.MUSIC -> R.string.nb_template_music
+}
+
+@Composable
+private fun ColorSwatch(
+    color: String,
+    selected: Boolean,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    val palette = LocalKnowlyPalette.current
+    Box(
+        modifier = Modifier
+            .size(KnowlyMinTarget)
+            .clip(CircleShape)
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .semantics { this.contentDescription = contentDescription }
+            .padding(8.dp)
+            .clip(CircleShape)
+            .background(parseNoteColor(color))
+            .border(
+                width = if (selected) 3.dp else 1.dp,
+                color = if (selected) palette.primary else palette.border,
+                shape = CircleShape,
+            ),
+    )
+}
+
+// ------------------------------------------------------------ editor
+
+@Composable
+fun NotebookEditorScreen(
+    controller: NotebookController,
+    onBack: () -> Unit,
+    mediaFileFor: (mediaId: String) -> File? = { null },
+    imageImporter: NotebookImageImporter? = null,
+    pdfImporter: NotebookPdfImporter? = null,
+    audioRecorder: NotebookAudioRecorder? = null,
+    audioPlayer: NotebookAudioPlayer? = null,
+    onExportJson: () -> Unit = {},
+    onExportZip: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    val state by controller.state.collectAsState()
+    val notebook = state.notebook
+    val page = state.currentPage
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var fitSignal by remember { mutableIntStateOf(0) }
+    var editingElement by remember { mutableStateOf<NoteElement?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var showSections by remember { mutableStateOf(false) }
+    val micDenied = stringResource(R.string.nb_mic_permission)
+    val pdfTruncatedText = stringResource(R.string.nb_pdf_truncated, 100)
+
+    val imageLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null || imageImporter == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching { imageImporter.importImage(uri) }
+                .onSuccess { imported ->
+                    val aspect = if (imported.heightPx > 0) {
+                        imported.widthPx.toDouble() / imported.heightPx
+                    } else {
+                        1.0
+                    }
+                    val width = 420.0
+                    controller.addElement(
+                        NoteElement.ImageBox(
+                            id = newNotebookId("el"),
+                            x = 120.0, y = 140.0,
+                            width = width, height = (width / aspect).coerceIn(80.0, 640.0),
+                            src = "media:${imported.mediaId}",
+                        ),
+                    )
+                }
+                .onFailure { message = it.message }
+        }
+    }
+    val pdfLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        val current = state.notebook
+        if (uri == null || pdfImporter == null || current == null) {
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            runCatching {
+                pdfImporter.importPdf(
+                    uri, current.meta.id, state.currentPage?.sectionId,
+                )
+            }.onSuccess { result ->
+                controller.addPages(result.pages)
+                if (result.truncated) message = pdfTruncatedText
+            }.onFailure { message = it.message }
+        }
+    }
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted && audioRecorder != null) {
+            scope.launch { audioRecorder.start() }
+        } else {
+            message = micDenied
+        }
+    }
+
+    // Decode media bitmaps for the current page (images + PDF background).
+    var mediaBitmaps by remember(page?.id) { mutableStateOf<Map<String, ImageBitmap>>(emptyMap()) }
+    LaunchedEffect(page?.id, page?.elements, page?.background) {
+        val current = page ?: return@LaunchedEffect
+        val srcs = buildList {
+            current.background?.let { add(it) }
+            current.elements.filterIsInstance<NoteElement.ImageBox>().forEach { add(it.src) }
+        }.distinct()
+        mediaBitmaps = withContext(Dispatchers.IO) {
+            srcs.mapNotNull { src ->
+                val bitmap = decodeMediaBitmap(src, mediaFileFor) ?: return@mapNotNull null
+                src to bitmap
+            }.toMap()
+        }
+    }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        // Header: back, title, undo/redo, export.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = KnowlySpacing.Sm, vertical = KnowlySpacing.Xxs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            KnowlyIconButton(
+                icon = KnowlyIcons.ArrowLeft,
+                contentDescription = stringResource(R.string.nb_back),
+                onClick = {
+                    scope.launch { controller.flush() }
+                    onBack()
+                },
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = notebook?.meta?.title.orEmpty(),
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                )
+                if (page != null) {
+                    Text(
+                        text = stringResource(
+                            R.string.nb_page_of,
+                            state.currentPageIndex + 1,
+                            state.pageCount,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LocalKnowlyPalette.current.mutedForeground,
+                    )
+                }
+            }
+            KnowlyIconButton(
+                icon = KnowlyIcons.RotateCcw,
+                contentDescription = stringResource(R.string.nb_undo),
+                onClick = { controller.undo() },
+                enabled = state.canUndo,
+            )
+            KnowlyIconButton(
+                icon = KnowlyIcons.ArrowRight,
+                contentDescription = stringResource(R.string.nb_redo),
+                onClick = { controller.redo() },
+                enabled = state.canRedo,
+            )
+            KnowlyIconButton(
+                icon = KnowlyIcons.Bookmark,
+                contentDescription = stringResource(R.string.nb_bookmark_page),
+                onClick = { controller.toggleBookmarkCurrentPage() },
+                tint = if (controller.currentPageBookmarked) {
+                    LocalKnowlyPalette.current.primary
+                } else {
+                    LocalKnowlyPalette.current.foreground
+                },
+            )
+            KnowlyIconButton(
+                icon = KnowlyIcons.Download,
+                contentDescription = stringResource(R.string.nb_export),
+                onClick = onExportJson,
+            )
+        }
+
+        // Tool row.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = KnowlySpacing.Sm),
+            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
+        ) {
+            val tools = listOf(
+                NoteTool.PEN to R.string.nb_tool_pen,
+                NoteTool.PENCIL to R.string.nb_tool_pencil,
+                NoteTool.HIGHLIGHTER to R.string.nb_tool_highlighter,
+                NoteTool.ERASER to R.string.nb_tool_eraser,
+                NoteTool.SELECT to R.string.nb_tool_select,
+                NoteTool.MOVE to R.string.nb_tool_move,
+                NoteTool.TEXT to R.string.nb_tool_text,
+                NoteTool.STICKY to R.string.nb_tool_sticky,
+                NoteTool.TAPE to R.string.nb_tool_tape,
+                NoteTool.SHAPE to R.string.nb_tool_shape,
+                NoteTool.PAN to R.string.nb_tool_pan,
+            )
+            tools.forEach { (tool, labelRes) ->
+                KnowlyChip(
+                    text = stringResource(labelRes),
+                    selected = state.tool == tool,
+                    onClick = { controller.setTool(tool) },
+                )
+            }
+        }
+
+        // Tool options row: colours / width / eraser mode / shape kind.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = KnowlySpacing.Sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
+        ) {
+            when (state.tool) {
+                NoteTool.PEN, NoteTool.PENCIL, NoteTool.TEXT, NoteTool.SHAPE -> {
+                    PEN_COLORS.forEach { color ->
+                        ColorSwatch(
+                            color = color,
+                            selected = state.penColor == color,
+                            contentDescription = stringResource(R.string.nb_color, color),
+                            onClick = { controller.setColor(color) },
+                        )
+                    }
+                }
+                NoteTool.HIGHLIGHTER -> {
+                    HIGHLIGHTER_COLORS.forEach { color ->
+                        ColorSwatch(
+                            color = color,
+                            selected = state.highlighterColor == color,
+                            contentDescription = stringResource(R.string.nb_color, color),
+                            onClick = { controller.setColor(color) },
+                        )
+                    }
+                }
+                NoteTool.ERASER -> {
+                    KnowlyChip(
+                        text = stringResource(R.string.nb_eraser_stroke),
+                        selected = state.eraserMode == EraserMode.STROKE,
+                        onClick = { controller.setEraserMode(EraserMode.STROKE) },
+                    )
+                    KnowlyChip(
+                        text = stringResource(R.string.nb_eraser_point),
+                        selected = state.eraserMode == EraserMode.POINT,
+                        onClick = { controller.setEraserMode(EraserMode.POINT) },
+                    )
+                }
+                else -> Unit
+            }
+            if (state.tool == NoteTool.SHAPE) {
+                ShapeKind.entries.forEach { kind ->
+                    KnowlyChip(
+                        text = stringResource(
+                            when (kind) {
+                                ShapeKind.RECT -> R.string.nb_shape_rect
+                                ShapeKind.ELLIPSE -> R.string.nb_shape_ellipse
+                                ShapeKind.LINE -> R.string.nb_shape_line
+                                ShapeKind.ARROW -> R.string.nb_shape_arrow
+                            },
+                        ),
+                        selected = state.shapeKind == kind,
+                        onClick = { controller.setShapeKind(kind) },
+                    )
+                }
+            }
+            if (state.tool.isInk || state.tool == NoteTool.ERASER) {
+                Text(
+                    stringResource(R.string.nb_width),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                Slider(
+                    value = state.strokeWidth.toFloat(),
+                    onValueChange = { controller.setStrokeWidth(it.toDouble()) },
+                    valueRange = 1f..16f,
+                    modifier = Modifier.width(140.dp)
+                        .semantics { contentDescription = "Stroke width" },
+                )
+            }
+        }
+
+        message?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(horizontal = KnowlySpacing.Md),
+            )
+        }
+
+        // Canvas.
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            if (page != null) {
+                NotebookCanvas(
+                    page = page,
+                    tool = state.tool,
+                    inkTool = state.inkTool,
+                    activeColor = state.activeColor,
+                    strokeWidth = state.strokeWidth,
+                    selectedElementId = state.selectedElementId,
+                    mediaBitmaps = mediaBitmaps,
+                    contentDescription = stringResource(R.string.nb_canvas_desc),
+                    fitSignal = fitSignal,
+                    callbacks = CanvasCallbacks(
+                        onStrokeFinished = { controller.addStroke(it) },
+                        onErase = { x, y, begin ->
+                            if (begin) controller.beginDrag()
+                            controller.eraseAt(
+                                x, y,
+                                radius = 10.0 + state.strokeWidth * 3,
+                                recordHistory = false,
+                            )
+                        },
+                        onSelectAt = { x, y ->
+                            controller.selectElement(controller.elementAt(x, y)?.id)
+                        },
+                        onTapAt = { x, y ->
+                            val element = controller.elementAt(x, y)
+                            when (element) {
+                                is NoteElement.Tape -> controller.toggleTape(element.id)
+                                is NoteElement.AudioBox -> {
+                                    val mediaId = NotebookBundleCodec.mediaIdOf(element.src)
+                                    val file = mediaId?.let(mediaFileFor)
+                                    if (audioPlayer != null && mediaId != null && file != null) {
+                                        scope.launch { audioPlayer.play(mediaId, file) }
+                                    }
+                                }
+                                else -> Unit
+                            }
+                        },
+                        onDragElement = { id, dx, dy, begin ->
+                            if (begin) controller.beginDrag()
+                            controller.moveElement(id, dx, dy)
+                        },
+                        onResizeElement = { id, bounds, begin ->
+                            if (begin) controller.beginDrag()
+                            controller.resizeElement(id, bounds)
+                        },
+                        onBoxCreated = { bounds ->
+                            val element = boxedElementForTool(
+                                tool = state.tool,
+                                bounds = bounds,
+                                color = state.penColor,
+                                shapeKind = state.shapeKind,
+                            )
+                            if (element != null) {
+                                controller.addElement(element)
+                                if (element is NoteElement.TextBox ||
+                                    element is NoteElement.Sticky ||
+                                    element is NoteElement.Tape
+                                ) {
+                                    editingElement = element
+                                }
+                            }
+                        },
+                        elementAt = { x, y -> controller.elementAt(x, y) },
+                        selectedElement = {
+                            page.element(state.selectedElementId ?: "")
+                        },
+                    ),
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        // Selected-element actions.
+        val selected = page?.element(state.selectedElementId ?: "")
+        if (selected != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = KnowlySpacing.Sm),
+                horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
+            ) {
+                Text(
+                    stringResource(R.string.nb_selected),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(top = 14.dp),
+                )
+                if (selected !is NoteElement.Stroke && selected !is NoteElement.Shape) {
+                    KnowlyChip(
+                        text = stringResource(R.string.nb_edit_element),
+                        onClick = { editingElement = selected },
+                    )
+                }
+                KnowlyChip(
+                    text = stringResource(R.string.nb_duplicate_element),
+                    onClick = { controller.duplicateElement(selected.id) },
+                )
+                KnowlyChip(
+                    text = stringResource(R.string.nb_delete_element),
+                    onClick = { controller.deleteElement(selected.id) },
+                )
+            }
+        }
+
+        // Page + media actions.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = KnowlySpacing.Sm, vertical = KnowlySpacing.Xxs),
+            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            KnowlyIconButton(
+                icon = KnowlyIcons.ChevronLeft,
+                contentDescription = stringResource(R.string.nb_page_of, 1, state.pageCount),
+                onClick = { controller.selectPage(state.currentPageIndex - 1) },
+                enabled = state.currentPageIndex > 0,
+            )
+            KnowlyIconButton(
+                icon = KnowlyIcons.ChevronRight,
+                contentDescription = stringResource(R.string.nb_page_of, state.pageCount, state.pageCount),
+                onClick = { controller.selectPage(state.currentPageIndex + 1) },
+                enabled = state.currentPageIndex < state.pageCount - 1,
+            )
+            KnowlyChip(
+                text = stringResource(R.string.nb_add_page),
+                onClick = { controller.addPage() },
+            )
+            KnowlyChip(
+                text = stringResource(R.string.nb_delete_page),
+                onClick = { controller.deleteCurrentPage() },
+                enabled = state.pageCount > 1,
+            )
+            KnowlyChip(
+                text = stringResource(R.string.nb_sections),
+                onClick = { showSections = !showSections },
+            )
+            KnowlyChip(
+                text = stringResource(R.string.nb_zoom_reset),
+                onClick = { fitSignal++ },
+            )
+            if (imageImporter != null) {
+                KnowlyChip(
+                    text = stringResource(R.string.nb_tool_image),
+                    onClick = { imageLauncher.launch(arrayOf("image/*")) },
+                )
+            }
+            if (pdfImporter != null) {
+                KnowlyChip(
+                    text = stringResource(R.string.nb_import_pdf),
+                    onClick = { pdfLauncher.launch(arrayOf("application/pdf")) },
+                )
+            }
+            if (audioRecorder != null) {
+                val recorderState by audioRecorder.state.collectAsState()
+                if (recorderState.recording) {
+                    KnowlyChip(
+                        text = stringResource(
+                            R.string.nb_recording,
+                            formatRecordingTime(recorderState.elapsedMs),
+                        ) + " · " + stringResource(R.string.nb_stop_recording),
+                        selected = true,
+                        onClick = {
+                            scope.launch {
+                                val result = audioRecorder.stop()
+                                if (result != null) {
+                                    controller.addElement(
+                                        NoteElement.AudioBox(
+                                            id = newNotebookId("el"),
+                                            x = 120.0, y = 160.0,
+                                            width = 460.0, height = 110.0,
+                                            src = "media:${result.mediaId}",
+                                            durationMs = result.durationMs,
+                                            waveform = result.waveform,
+                                        ),
+                                    )
+                                }
+                            }
+                        },
+                    )
+                } else {
+                    KnowlyChip(
+                        text = stringResource(R.string.nb_record),
+                        onClick = {
+                            val granted = ContextCompat.checkSelfPermission(
+                                context, Manifest.permission.RECORD_AUDIO,
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (granted) {
+                                scope.launch { audioRecorder.start() }
+                            } else {
+                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        },
+                    )
+                }
+            }
+            KnowlyChip(
+                text = stringResource(R.string.nb_export_zip),
+                onClick = onExportZip,
+            )
+        }
+
+        if (showSections && notebook != null) {
+            SectionBar(
+                sections = notebook.meta.sections,
+                currentSectionId = page?.sectionId ?: notebook.meta.sections.firstOrNull()?.id,
+                onSelectSection = { sectionId ->
+                    val firstPage = notebook.pagesInSection(sectionId).firstOrNull()
+                    if (firstPage != null) {
+                        val index = notebook.orderedPages().indexOfFirst { it.id == firstPage.id }
+                        if (index >= 0) controller.selectPage(index)
+                    } else {
+                        controller.addPage(sectionId = sectionId)
+                    }
+                },
+                onAddSection = { name -> controller.addSection(name) },
+                onMovePageHere = { sectionId -> controller.moveCurrentPageToSection(sectionId) },
+            )
+        }
+
+        // Template row.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = KnowlySpacing.Sm, vertical = KnowlySpacing.Xxs),
+            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.nb_template),
+                style = MaterialTheme.typography.labelMedium,
+            )
+            PageTemplate.entries.forEach { template ->
+                KnowlyChip(
+                    text = stringResource(templateLabelRes(template)),
+                    selected = page?.template == template,
+                    onClick = { controller.setCurrentTemplate(template) },
+                )
+            }
+        }
+        Text(
+            stringResource(R.string.nb_stylus_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalKnowlyPalette.current.mutedForeground,
+            modifier = Modifier.padding(horizontal = KnowlySpacing.Md, vertical = KnowlySpacing.Xxs),
+        )
+    }
+
+    editingElement?.let { element ->
+        ElementEditDialog(
+            element = element,
+            onDismiss = { editingElement = null },
+            onSave = { updated ->
+                editingElement = null
+                controller.updateElement(updated)
+            },
+        )
+    }
+}
+
+@Composable
+private fun SectionBar(
+    sections: List<io.github.frxdwashere.knowly.feature.notebooks.model.NotebookSection>,
+    currentSectionId: String?,
+    onSelectSection: (String) -> Unit,
+    onAddSection: (String) -> Unit,
+    onMovePageHere: (String) -> Unit,
+) {
+    var newName by remember { mutableStateOf("") }
+    Column(modifier = Modifier.padding(horizontal = KnowlySpacing.Sm)) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
+        ) {
+            sections.forEach { section ->
+                KnowlyChip(
+                    text = section.name,
+                    selected = section.id == currentSectionId,
+                    onClick = { onSelectSection(section.id) },
+                )
+                if (section.id != currentSectionId) {
+                    KnowlyChip(
+                        text = "→ " + section.name,
+                        onClick = { onMovePageHere(section.id) },
+                    )
+                }
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+        ) {
+            Box(modifier = Modifier.weight(1f)) {
+                KnowlyTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    label = stringResource(R.string.nb_section_name),
+                )
+            }
+            KnowlySecondaryButton(
+                text = stringResource(R.string.nb_add_section),
+                onClick = {
+                    if (newName.isNotBlank()) {
+                        onAddSection(newName)
+                        newName = ""
+                    }
+                },
+                fillWidth = false,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ElementEditDialog(
+    element: NoteElement,
+    onDismiss: () -> Unit,
+    onSave: (NoteElement) -> Unit,
+) {
+    var text by remember(element.id) {
+        mutableStateOf(
+            when (element) {
+                is NoteElement.TextBox -> element.text
+                is NoteElement.Sticky -> element.text
+                is NoteElement.Tape -> element.label.orEmpty()
+                is NoteElement.AudioBox -> element.label
+                is NoteElement.ImageBox -> element.alt.orEmpty()
+                else -> ""
+            },
+        )
+    }
+    var transcript by remember(element.id) {
+        mutableStateOf((element as? NoteElement.AudioBox)?.transcript.orEmpty())
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.nb_edit_element)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+                KnowlyTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = stringResource(
+                        when (element) {
+                            is NoteElement.Tape, is NoteElement.AudioBox -> R.string.nb_label_label
+                            else -> R.string.nb_text_label
+                        },
+                    ),
+                    singleLine = false,
+                    minLines = 3,
+                )
+                if (element is NoteElement.AudioBox) {
+                    KnowlyTextField(
+                        value = transcript,
+                        onValueChange = { transcript = it },
+                        label = stringResource(R.string.nb_transcript_label),
+                        singleLine = false,
+                        minLines = 3,
+                    )
+                }
+                if (element is NoteElement.Sticky || element is NoteElement.Tape) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs)) {
+                        HIGHLIGHTER_COLORS.forEach { color ->
+                            ColorSwatch(
+                                color = color,
+                                selected = when (element) {
+                                    is NoteElement.Sticky -> element.color == color
+                                    is NoteElement.Tape -> element.color == color
+                                    else -> false
+                                },
+                                contentDescription = stringResource(R.string.nb_color, color),
+                                onClick = {
+                                    onSave(
+                                        when (element) {
+                                            is NoteElement.Sticky ->
+                                                element.copy(text = text, color = color)
+                                            is NoteElement.Tape ->
+                                                element.copy(label = text.ifBlank { null }, color = color)
+                                            else -> element
+                                        },
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            KnowlyPrimaryButton(
+                text = stringResource(R.string.nb_save),
+                onClick = {
+                    onSave(
+                        when (element) {
+                            is NoteElement.TextBox -> element.copy(text = text)
+                            is NoteElement.Sticky -> element.copy(text = text)
+                            is NoteElement.Tape -> element.copy(label = text.ifBlank { null })
+                            is NoteElement.AudioBox -> element.copy(
+                                label = text.ifBlank { element.label },
+                                transcript = transcript.ifBlank { null },
+                            )
+                            is NoteElement.ImageBox -> element.copy(alt = text.ifBlank { null })
+                            else -> element
+                        },
+                    )
+                },
+                fillWidth = false,
+            )
+        },
+        dismissButton = {
+            KnowlySecondaryButton(
+                text = stringResource(R.string.nb_cancel),
+                onClick = onDismiss,
+                fillWidth = false,
+            )
+        },
+    )
+}
+
+private fun boxedElementForTool(
+    tool: NoteTool,
+    bounds: NoteBounds,
+    color: String,
+    shapeKind: ShapeKind,
+): NoteElement? = when (tool) {
+    NoteTool.TEXT -> NoteElement.TextBox(
+        id = newNotebookId("el"),
+        x = bounds.x, y = bounds.y, width = bounds.width, height = bounds.height,
+        color = color,
+    )
+    NoteTool.STICKY -> NoteElement.Sticky(
+        id = newNotebookId("el"),
+        x = bounds.x, y = bounds.y, width = bounds.width, height = bounds.height,
+    )
+    NoteTool.TAPE -> NoteElement.Tape(
+        id = newNotebookId("el"),
+        x = bounds.x, y = bounds.y, width = bounds.width, height = bounds.height,
+    )
+    NoteTool.SHAPE -> NoteElement.Shape(
+        id = newNotebookId("el"),
+        shape = shapeKind,
+        x = bounds.x, y = bounds.y, width = bounds.width, height = bounds.height,
+        stroke = color,
+    )
+    else -> null
+}
+
+private fun decodeMediaBitmap(src: String, mediaFileFor: (String) -> File?): ImageBitmap? {
+    val mediaId = NotebookBundleCodec.mediaIdOf(src)
+    val bytes = when {
+        mediaId != null -> mediaFileFor(mediaId)?.takeIf { it.isFile }?.readBytes()
+        src.startsWith("data:") -> NotebookBundleCodec.parseDataUrl(src)?.first
+        else -> null
+    } ?: return null
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+}

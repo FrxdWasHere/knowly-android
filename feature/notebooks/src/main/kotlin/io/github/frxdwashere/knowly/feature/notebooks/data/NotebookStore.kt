@@ -1,0 +1,295 @@
+package io.github.frxdwashere.knowly.feature.notebooks.data
+
+import io.github.frxdwashere.knowly.feature.notebooks.model.NotePage
+import io.github.frxdwashere.knowly.feature.notebooks.model.Notebook
+import io.github.frxdwashere.knowly.feature.notebooks.model.NotebookMeta
+import io.github.frxdwashere.knowly.feature.notebooks.model.PageTemplate
+import io.github.frxdwashere.knowly.feature.notebooks.model.newNotebookId
+import io.github.frxdwashere.knowly.feature.notebooks.model.textFromPage
+import java.io.File
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Notebook persistence boundary. The data layer (Room) can implement this
+ * later without touching the feature; the shipped implementation is
+ * file-backed so notebooks work fully offline today: one JSON bundle file
+ * per notebook (media referenced, not inlined) plus a media directory.
+ * Writes are atomic (tmp file + rename) so a crash mid-save cannot
+ * truncate a notebook.
+ */
+interface NotebookStore {
+    suspend fun list(): List<NotebookMeta>
+    suspend fun load(notebookId: String): Notebook?
+    suspend fun save(notebook: Notebook)
+    suspend fun delete(notebookId: String)
+    val media: BundleMediaStore
+}
+
+/** File-backed store rooted at [rootDir] (app filesDir/notebooks). */
+class FileNotebookStore(private val rootDir: File) : NotebookStore {
+    private val notebooksDir = File(rootDir, "notebooks")
+    private val mediaDir = File(rootDir, "media")
+
+    override val media: BundleMediaStore = FileBundleMediaStore(mediaDir)
+
+    init {
+        notebooksDir.mkdirs()
+        mediaDir.mkdirs()
+    }
+
+    private fun fileFor(notebookId: String): File {
+        // Ids are ours, but never let one escape the directory.
+        val safe = notebookId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        return File(notebooksDir, "$safe.json")
+    }
+
+    override suspend fun list(): List<NotebookMeta> {
+        val files = notebooksDir.listFiles { file -> file.extension == "json" } ?: return emptyList()
+        return files.mapNotNull { file ->
+            try {
+                NotebookBundleCodec.importJson(file.readText(Charsets.UTF_8)).notebook.meta
+            } catch (_: Exception) {
+                null // A damaged file must not take the whole library down.
+            }
+        }.sortedWith(
+            compareByDescending<NotebookMeta> { it.favorite }
+                .thenByDescending { it.lastOpenedAtMs }
+                .thenByDescending { it.updatedAtMs },
+        )
+    }
+
+    override suspend fun load(notebookId: String): Notebook? {
+        val file = fileFor(notebookId)
+        if (!file.isFile) return null
+        return try {
+            NotebookBundleCodec.importJson(file.readText(Charsets.UTF_8)).notebook
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    override suspend fun save(notebook: Notebook) {
+        notebooksDir.mkdirs()
+        // Stored form keeps media: references (no media store passed, so
+        // nothing is inlined); export is the path that inlines.
+        val text = NotebookBundleCodec.exportJson(notebook)
+        val target = fileFor(notebook.meta.id)
+        val tmp = File(notebooksDir, target.name + ".tmp")
+        tmp.writeText(text, Charsets.UTF_8)
+        if (!tmp.renameTo(target)) {
+            target.writeText(text, Charsets.UTF_8)
+            tmp.delete()
+        }
+    }
+
+    override suspend fun delete(notebookId: String) {
+        fileFor(notebookId).delete()
+    }
+}
+
+/** Media files named `<id>.<ext>`; mime is recovered from the extension. */
+class FileBundleMediaStore(private val mediaDir: File) : BundleMediaStore {
+    init {
+        mediaDir.mkdirs()
+    }
+
+    private fun safeId(mediaId: String): String =
+        mediaId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+
+    fun fileFor(mediaId: String): File? {
+        val safe = safeId(mediaId)
+        return mediaDir.listFiles { file -> file.nameWithoutExtension == safe }
+            ?.firstOrNull()
+    }
+
+    /** Create (but do not write) the file a recorder/camera should write to. */
+    fun newMediaFile(mimeType: String): Pair<String, File> {
+        mediaDir.mkdirs()
+        val id = newNotebookId("md")
+        val ext = NotebookBundleCodec.extensionForMime(mimeType)
+        return id to File(mediaDir, "$id.$ext")
+    }
+
+    override fun read(mediaId: String): Pair<ByteArray, String>? {
+        val file = fileFor(mediaId) ?: return null
+        if (!file.isFile || file.length() > BundleLimits.MAX_MEDIA_BYTES) return null
+        return file.readBytes() to NotebookBundleCodec.mimeForExtension(file.name)
+    }
+
+    override fun write(bytes: ByteArray, mimeType: String): String {
+        val (id, file) = newMediaFile(mimeType)
+        file.writeBytes(bytes)
+        return id
+    }
+}
+
+/** In-memory store for tests, previews and demo data. */
+class InMemoryNotebookStore : NotebookStore {
+    private val notebooks = linkedMapOf<String, Notebook>()
+    override val media: BundleMediaStore = InMemoryBundleMediaStore()
+
+    override suspend fun list(): List<NotebookMeta> =
+        notebooks.values.map { it.meta }.sortedByDescending { it.updatedAtMs }
+
+    override suspend fun load(notebookId: String): Notebook? = notebooks[notebookId]
+
+    override suspend fun save(notebook: Notebook) {
+        notebooks[notebook.meta.id] = notebook
+    }
+
+    override suspend fun delete(notebookId: String) {
+        notebooks.remove(notebookId)
+    }
+}
+
+data class NotebookLibraryState(
+    val notebooks: List<NotebookMeta> = emptyList(),
+    val loading: Boolean = true,
+    val query: String = "",
+    val error: String? = null,
+) {
+    val visible: List<NotebookMeta>
+        get() {
+            val q = query.trim().lowercase()
+            if (q.isEmpty()) return notebooks
+            return notebooks.filter {
+                it.title.lowercase().contains(q) ||
+                    it.subject.lowercase().contains(q) ||
+                    it.tags.any { tag -> tag.lowercase().contains(q) }
+            }
+        }
+}
+
+/**
+ * Library-level operations over a [NotebookStore]: create/rename/favourite/
+ * delete/duplicate, bundle import/export, and full-text search across page
+ * text (typed boxes, stickies, transcripts, PDF search text).
+ */
+class NotebookLibrary(private val store: NotebookStore) {
+    private val _state = MutableStateFlow(NotebookLibraryState())
+    val state: StateFlow<NotebookLibraryState> = _state.asStateFlow()
+
+    suspend fun refresh() {
+        _state.value = _state.value.copy(loading = true, error = null)
+        try {
+            _state.value = _state.value.copy(notebooks = store.list(), loading = false)
+        } catch (e: Exception) {
+            _state.value = _state.value.copy(loading = false, error = e.message)
+        }
+    }
+
+    fun setQuery(query: String) {
+        _state.value = _state.value.copy(query = query)
+    }
+
+    suspend fun create(
+        title: String,
+        subject: String = "General",
+        template: PageTemplate = PageTemplate.LINED,
+        color: String = io.github.frxdwashere.knowly.feature.notebooks.model.NOTE_COLORS[0],
+        nowMs: Long = System.currentTimeMillis(),
+    ): Notebook {
+        val meta = NotebookMeta(
+            id = newNotebookId("nb"),
+            title = title.ifBlank { "Untitled notebook" },
+            subject = subject.ifBlank { "General" },
+            color = color,
+            createdAtMs = nowMs,
+            updatedAtMs = nowMs,
+            lastOpenedAtMs = nowMs,
+            defaultTemplate = template,
+        ).withDefaultSection()
+        val page = NotePage.empty(
+            notebookId = meta.id,
+            template = template,
+            width = meta.width,
+            height = meta.height,
+            sectionId = meta.sections.firstOrNull()?.id,
+            nowMs = nowMs,
+        )
+        val notebook = Notebook(meta.copy(pageIds = listOf(page.id)), listOf(page))
+        store.save(notebook)
+        refresh()
+        return notebook
+    }
+
+    suspend fun rename(notebookId: String, title: String) {
+        mutate(notebookId) { it.copy(meta = it.meta.copy(title = title.ifBlank { it.meta.title })) }
+    }
+
+    suspend fun setFavorite(notebookId: String, favorite: Boolean) {
+        mutate(notebookId) { it.copy(meta = it.meta.copy(favorite = favorite)) }
+    }
+
+    suspend fun delete(notebookId: String) {
+        store.delete(notebookId)
+        refresh()
+    }
+
+    /** Duplicate with fresh ids so the copy is independent. */
+    suspend fun duplicate(notebookId: String, nowMs: Long = System.currentTimeMillis()): Notebook? {
+        val original = store.load(notebookId) ?: return null
+        val copy = NotebookBundleCodec.remapNotebookIds(original).let {
+            it.copy(
+                meta = it.meta.copy(
+                    title = it.meta.title + " copy",
+                    createdAtMs = nowMs,
+                    updatedAtMs = nowMs,
+                    lastOpenedAtMs = nowMs,
+                ),
+            )
+        }
+        store.save(copy)
+        refresh()
+        return copy
+    }
+
+    suspend fun importBundle(bytes: ByteArray, isZip: Boolean): BundleImportResult {
+        val result = if (isZip) {
+            NotebookBundleCodec.importZip(bytes, store.media, remapIds = true)
+        } else {
+            NotebookBundleCodec.importJson(
+                bytes.toString(Charsets.UTF_8), store.media, remapIds = true,
+            )
+        }
+        store.save(result.notebook)
+        refresh()
+        return result
+    }
+
+    suspend fun exportJson(notebookId: String): String? =
+        store.load(notebookId)?.let { NotebookBundleCodec.exportJson(it, store.media) }
+
+    suspend fun exportZip(notebookId: String): ByteArray? =
+        store.load(notebookId)?.let { NotebookBundleCodec.exportZip(it, store.media) }
+
+    /** Notebooks whose title/subject/tags or any page text matches [query]. */
+    suspend fun search(query: String): List<NotebookMeta> {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return store.list()
+        return store.list().filter { meta ->
+            if (meta.title.lowercase().contains(q) ||
+                meta.subject.lowercase().contains(q) ||
+                meta.tags.any { it.lowercase().contains(q) }
+            ) {
+                true
+            } else {
+                val notebook = store.load(meta.id)
+                notebook?.pages?.any { textFromPage(it).lowercase().contains(q) } == true
+            }
+        }
+    }
+
+    private suspend fun mutate(notebookId: String, change: (Notebook) -> Notebook) {
+        val current = store.load(notebookId) ?: return
+        val updated = change(current)
+        store.save(
+            updated.copy(
+                meta = updated.meta.copy(updatedAtMs = System.currentTimeMillis()),
+            ),
+        )
+        refresh()
+    }
+}

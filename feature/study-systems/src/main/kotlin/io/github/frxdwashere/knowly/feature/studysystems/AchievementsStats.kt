@@ -1,0 +1,155 @@
+package io.github.frxdwashere.knowly.feature.studysystems
+
+import io.github.frxdwashere.knowly.core.domain.levelFromXp
+import io.github.frxdwashere.knowly.core.model.Deck
+import io.github.frxdwashere.knowly.core.model.Progress
+import io.github.frxdwashere.knowly.core.model.SrsStage
+
+/**
+ * Achievements + stats, computed from real [Progress] / deck state.
+ * Achievement ids match the web catalogue (`gamification.ts`) so an
+ * unlock recorded on either platform means the same thing; titles
+ * are localised in [StudyStrings] by id. Evaluation is pure and
+ * idempotent: already-unlocked ids are never re-reported as new.
+ */
+data class AchievementDef(val id: String, val target: Long)
+
+val ACHIEVEMENTS: List<AchievementDef> = listOf(
+    AchievementDef("first-deck", 1),
+    AchievementDef("hundred", 100),
+    AchievementDef("thousand", 1_000),
+    AchievementDef("perfect", 1),
+    AchievementDef("streak-7", 7),
+    AchievementDef("streak-30", 30),
+    AchievementDef("night-owl", 1),
+    AchievementDef("early-bird", 1),
+    AchievementDef("deck-master", 1),
+    AchievementDef("quiz-master", 10),
+    AchievementDef("recall-expert", 90),
+    AchievementDef("combo-10", 10),
+)
+
+data class AchievementState(
+    val id: String,
+    val current: Long,
+    val target: Long,
+    val unlocked: Boolean,
+) {
+    val fraction: Double get() =
+        if (target <= 0) 1.0 else (current.toDouble() / target).coerceIn(0.0, 1.0)
+}
+
+private fun achievementCurrent(
+    id: String, progress: Progress, decks: List<Deck>,
+): Long = when (id) {
+    "first-deck" -> decks.size.toLong()
+    "hundred", "thousand" -> progress.totalAnswered.coerceAtLeast(0).toLong()
+    "perfect" -> progress.perfectQuizzes.coerceAtLeast(0).toLong()
+    "streak-7", "streak-30" -> maxOf(progress.streak, progress.longestStreak)
+        .coerceAtLeast(0).toLong()
+    "night-owl" -> if (progress.nightOwl) 1 else 0
+    "early-bird" -> if (progress.earlyBird) 1 else 0
+    "deck-master" -> decks.count { deck ->
+        deck.questions.isNotEmpty() &&
+            deck.questions.all { it.id in deck.masteredIds }
+    }.toLong()
+    "quiz-master" -> progress.quizzesCompleted.coerceAtLeast(0).toLong()
+    "recall-expert" -> if (progress.bestAccuracy.isFinite())
+        progress.bestAccuracy.coerceIn(0.0, 100.0).toLong() else 0
+    "combo-10" -> progress.bestCombo.coerceAtLeast(0).toLong()
+    else -> 0
+}
+
+fun evaluateAchievements(progress: Progress, decks: List<Deck>): List<AchievementState> {
+    val recorded = progress.unlockedAchievements.toSet()
+    return ACHIEVEMENTS.map { def ->
+        val current = achievementCurrent(def.id, progress, decks)
+        AchievementState(
+            id = def.id, current = current, target = def.target,
+            unlocked = def.id in recorded || current >= def.target,
+        )
+    }
+}
+
+/** Ids earned now but not yet recorded — safe to call repeatedly. */
+fun newlyUnlocked(progress: Progress, decks: List<Deck>): List<String> {
+    val recorded = progress.unlockedAchievements.toSet()
+    return evaluateAchievements(progress, decks)
+        .filter { it.unlocked && it.id !in recorded }.map { it.id }
+}
+
+// ------------------------------------------------------------------- stats
+
+data class SubjectStat(
+    val subject: String, val cards: Int, val due: Int, val weak: Int, val mastered: Int,
+)
+
+data class LibraryStats(
+    val deckCount: Int,
+    val cardCount: Int,
+    val dueCount: Int,
+    val newCount: Int,
+    val weakCount: Int,
+    val leechCount: Int,
+    val masteredCount: Int,
+    val suspendedCount: Int,
+    val bookmarkedCount: Int,
+    val stageCounts: Map<SrsStage, Int>,
+    val level: Int,
+    val xpIntoLevel: Long,
+    val xpNeededForLevel: Long,
+    val lifetimeXp: Long,
+    val accuracyPercent: Double,
+    val streak: Int,
+    val longestStreak: Int,
+    val studyTimeMs: Long,
+    val subjects: List<SubjectStat>,
+    /** Due counts for today + next 6 days (index 0 = overdue/today). */
+    val forecast7Days: List<Int>,
+)
+
+fun libraryStats(decks: List<Deck>, progress: Progress, nowMs: Long): LibraryStats {
+    val cards = decks.toStudyCards()
+    val level = levelFromXp(progress.lifetimeXp)
+    val answered = progress.totalAnswered.coerceAtLeast(0)
+    val dayMs = 86_400_000L
+    val forecast = (0..6).map { offset ->
+        val start = nowMs + offset * dayMs
+        val end = start + dayMs
+        cards.count { c ->
+            if (c.suspended) false
+            else if (offset == 0) c.isDueAt(nowMs)
+            else {
+                val due = c.srs?.dueMs
+                due != null && c.srs.reps > 0 && due in start until end
+            }
+        }
+    }
+    return LibraryStats(
+        deckCount = decks.size,
+        cardCount = cards.size,
+        dueCount = cards.count { it.isDueAt(nowMs) },
+        newCount = cards.count { it.isNew && !it.suspended },
+        weakCount = cards.count { !it.suspended && isWeak(it.srs) },
+        leechCount = cards.count { (it.srs?.lapses ?: 0) >= LEECH_THRESHOLD },
+        masteredCount = cards.count { it.mastered },
+        suspendedCount = cards.count { it.suspended },
+        bookmarkedCount = cards.count { it.bookmarked },
+        stageCounts = SrsStage.entries.associateWith { stage ->
+            cards.count { it.stage == stage }
+        },
+        level = level.level, xpIntoLevel = level.intoLevel,
+        xpNeededForLevel = level.needed,
+        lifetimeXp = progress.lifetimeXp.coerceAtLeast(0),
+        accuracyPercent = if (answered == 0) 0.0
+            else progress.totalCorrect.coerceIn(0, answered) * 100.0 / answered,
+        streak = progress.streak.coerceAtLeast(0),
+        longestStreak = progress.longestStreak.coerceAtLeast(0),
+        studyTimeMs = progress.studyTimeMs.coerceAtLeast(0),
+        subjects = cards.groupBy { it.subject }.map { (subject, group) ->
+            SubjectStat(subject, group.size, group.count { it.isDueAt(nowMs) },
+                group.count { isWeak(it.srs) }, group.count { it.mastered })
+        }.sortedByDescending { it.cards },
+        forecast7Days = forecast,
+    )
+}
