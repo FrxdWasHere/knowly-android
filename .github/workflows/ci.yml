@@ -151,7 +151,7 @@ jobs:
             if adb logcat -d | grep -E "FATAL EXCEPTION|Process io.github.frxdwashere.knowly .* has died"; then echo "::error::app crashed during smoke checks"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
             python3 .github/scripts/study-smoke.py || (echo "::error::demo review study smoke failed; logcat tail:"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1)
             if adb logcat -d | grep -E "FATAL EXCEPTION|Process io.github.frxdwashere.knowly .* has died"; then echo "::error::app crashed during demo review study smoke"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
-            ./gradlew :feature:home:connectedDebugAndroidTest :feature:reader:connectedDebugAndroidTest :feature:create:connectedDebugAndroidTest :feature:social:connectedDebugAndroidTest --stacktrace > /tmp/study_tests.log 2>&1; status=$?; tail -40 /tmp/study_tests.log; if [ $status -ne 0 ]; then echo "::error::study instrumentation tests failed (Check-answer UI coverage)"; grep -B2 -A8 -E "FAILED|What went wrong" /tmp/study_tests.log | head -80 | while IFS= read -r line; do echo "::error::$line"; done; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
+            ./gradlew :feature:home:connectedDebugAndroidTest :feature:reader:connectedDebugAndroidTest :feature:create:connectedDebugAndroidTest :feature:social:connectedDebugAndroidTest --stacktrace > /tmp/study_tests.log 2>&1; status=$?; tail -40 /tmp/study_tests.log; if [ $status -ne 0 ]; then echo "::error::study instrumentation tests failed (Check-answer UI coverage)"; grep -B2 -A8 -E "FAILED|What went wrong" /tmp/study_tests.log | head -80; grep -rh -A6 "<failure" feature/*/build/outputs/androidTest-results/connected/debug/*.xml 2>/dev/null | head -120 | while IFS= read -r line; do echo "::error::$line"; done; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
             if adb logcat -d | grep -E "FATAL EXCEPTION"; then echo "::error::fatal crash in logcat after study tests"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
             echo "Emulator smoke OK: process alive, MainActivity resumed, past loading screen, demo review reached feedback, study Check-answer instrumentation tests passed, no fatal crash in logcat."
       - name: Upload emulator screenshots
@@ -159,5 +159,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: knowly-screenshots
-          path: screenshots/
+          path: |
+            screenshots/
+            feature/*/build/reports/androidTests/**
           if-no-files-found: ignore
