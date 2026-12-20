@@ -295,16 +295,16 @@ class AndroidNotebookAudioRecorder(
     private suspend fun pollAmplitude() {
         while (true) {
             if (!_state.value.recording) break
-                    delay(100)
-                    val active = recorder ?: break
-                    val elapsed = System.currentTimeMillis() - startedAtMs
-                    // maxAmplitude is 0..32767 since the last call.
-                    val amplitude = runCatching { active.maxAmplitude }.getOrDefault(0)
-                    peaks += (amplitude / 32767.0).coerceIn(0.0, 1.0)
-                    _state.value = _state.value.copy(
-                        elapsedMs = elapsed,
-                        peaks = downsampleWaveform(peaks),
-                    )
+            delay(100)
+            val active = recorder ?: break
+            val elapsed = System.currentTimeMillis() - startedAtMs
+            // maxAmplitude is 0..32767 since the last call.
+            val amplitude = runCatching { active.maxAmplitude }.getOrDefault(0)
+            peaks += (amplitude / 32767.0).coerceIn(0.0, 1.0)
+            _state.value = _state.value.copy(
+                elapsedMs = elapsed,
+                peaks = downsampleWaveform(peaks),
+            )
             if (recordingHitCap(elapsed)) {
                 stop()
                 break
