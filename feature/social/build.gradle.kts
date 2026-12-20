@@ -35,6 +35,10 @@ dependencies {
     implementation(project(":core:designsystem"))
     implementation(project(":core:identity"))
     implementation(project(":core:sync"))
+    // Align activity/core with every other feature module; without it
+    // this module resolves ancient transitive AARs (activity 1.2.1,
+    // core 1.2.0) that verification metadata rightly does not cover.
+    implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.savedstate.compose)
