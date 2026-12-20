@@ -4,11 +4,13 @@ Native Android Knowly: turn your own study material into active recall and
 measurable progress — offline first, no account required, no AI inside the
 app, no ads, no analytics, no subscriptions.
 
-> Status: **0.1 "Study" foundation (S-01/S-02 staging).** This repository
-> currently contains the project foundation: documentation, the Gradle
-> module skeleton, the Paper & Ink design shell, CI, and the hashed fixture
-> corpus. The study loop (import → library → study → Review/SRS → export)
-> is built in the following PRs. Nothing here is a release yet.
+> Status: **pre-release development.** The offline study loop
+> (import → library → study → Review/SRS → export), reader, create/Forge,
+> study systems, notebooks, and print surfaces are built and covered by
+> unit tests, lint, an R8 release assemble, and an API 26 emulator smoke
+> in CI. Account/sync/social surfaces are gated until live-backend
+> evidence exists. Nothing here is a signed release yet; see
+> `docs/RELEASING.md`.
 
 ## Principles
 
@@ -51,8 +53,10 @@ build together in Phase 0; bump Gradle/AGP/Kotlin together only when
 Kotlin's compatibility table covers the new pair, and re-prove the build.
 
 Distribution is a signed universal APK via GitHub Releases (no Play Store
-requirement). Signing keys are custodied by the maintainer; see
-`docs/RELEASING.md` when the first signed release is prepared.
+requirement). Signing keys are custodied by the maintainer and never
+committed; `docs/RELEASING.md` is the release runbook (versioning in
+`gradle.properties`, signing via environment/`keystore.properties`, SBOM
++ third-party notices generated per release).
 
 ## Layout
 

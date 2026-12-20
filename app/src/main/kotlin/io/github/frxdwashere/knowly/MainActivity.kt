@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -578,7 +579,7 @@ private fun KnowlyShellContent(
             icon = KnowlyIcons.RotateCcw,
             badgeCount = dueCount,
             badgeContentDescription = if (dueCount > 0) {
-                stringResource(R.string.w5_due_badge, dueCount)
+                pluralStringResource(R.plurals.w5_due_badge, dueCount, dueCount)
             } else {
                 null
             },

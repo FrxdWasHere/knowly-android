@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -127,10 +128,7 @@ fun LibraryScreen(
                 trimmedQuery.isNotEmpty() -> {
                     item {
                         Text(
-                            text = stringResource(
-                                R.string.w3l_search_results_count,
-                                groups.total,
-                            ),
+                            text = pluralStringResource(R.plurals.w3l_search_results_count, groups.total, groups.total),
                             style = KnowlyTextStyles.Meta,
                             color = LocalKnowlyPalette.current.mutedForeground,
                             modifier = Modifier.semantics {
@@ -205,7 +203,7 @@ fun LibraryScreen(
                 else -> {
                     item {
                         BodyText(
-                            stringResource(R.string.library_results, state.decks.size),
+                            pluralStringResource(R.plurals.library_results, state.decks.size, state.decks.size),
                         )
                     }
                     items(libraryDecks(state.decks), key = { it.id.value }) { deck ->

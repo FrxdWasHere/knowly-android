@@ -30,7 +30,7 @@
     <string name="w3i_replaces_library_title">Babala: papalitan nito ang buong aklatan mo</string>
     <string name="w3i_replaces_library_body">Ang pag-restore ng backup ay papalit sa kasalukuyang aklatan mo sa halip na madagdag dito. Aalisin ang mga deck at progress na wala sa backup na ito.</string>
     <string name="w3i_duplicates_title">Mga deck na papalitan (%1$d)</string>
-    <string name="w3i_duplicates_body">Umiiral na ang mga deck na ito sa library mo. Kapag kinumpirma mo, papalitan ang mga ito ng mga nasa file na ito.</string>
+    <string name="w3i_duplicates_body">Umiiral na ang mga deck na ito sa aklatan mo. Kapag kinumpirma mo, papalitan ang mga ito ng mga nasa file na ito.</string>
     <string name="w3i_duplicates_more">…at %1$d pa</string>
     <string name="w3i_no_duplicates">Walang umiiral na deck na papalitan.</string>
     <string name="w3i_repairs_title">Mga inayos habang binabasa ang backup</string>

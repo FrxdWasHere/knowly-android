@@ -177,6 +177,7 @@ fun KnowlyButton(
     val motion = LocalKnowlyMotion.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val focus = rememberKnowlyFocus()
     val shape = when (variant) {
         KnowlyButtonVariant.Primary, KnowlyButtonVariant.Destructive ->
             RoundedCornerShape(percent = 50)
@@ -203,6 +204,7 @@ fun KnowlyButton(
         label = "buttonOffsetShadow",
     )
     val buttonModifier = Modifier
+        .onFocusChanged { focus.focused = it.isFocused }
         .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
         .heightIn(min = size.height)
         .alpha(if (enabled) 1f else 0.5f)
@@ -227,10 +229,12 @@ fun KnowlyButton(
                 disabledContainerColor = container,
                 disabledContentColor = content,
             ),
-            border = if (variant == KnowlyButtonVariant.Outline) {
-                BorderStroke(KnowlyBorder.Hairline, palette.border)
-            } else {
-                null
+            border = when {
+                focus.focused ->
+                    BorderStroke(KnowlyBorder.Focus, palette.ring)
+                variant == KnowlyButtonVariant.Outline ->
+                    BorderStroke(KnowlyBorder.Hairline, palette.border)
+                else -> null
             },
             elevation = if (variant == KnowlyButtonVariant.Outline) {
                 ButtonDefaults.buttonElevation(
@@ -345,6 +349,7 @@ fun KnowlyIconButton(
     val motion = LocalKnowlyMotion.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val focus = rememberKnowlyFocus()
     val scale by animateFloatAsState(
         targetValue = if (pressed) motion.pressScale else 1f,
         animationSpec = tween(motion.duration(KnowlyMotion.FAST_MS), easing = KnowlyMotion.EaseOutPaper),
@@ -357,6 +362,7 @@ fun KnowlyIconButton(
             .alpha(if (enabled) 1f else 0.5f)
             .clip(CircleShape)
             .background(if (pressed) palette.surfaceHover else containerColor)
+            .then(focus.modifier(CircleShape, palette.ring))
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(color = palette.primary),

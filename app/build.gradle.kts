@@ -6,6 +6,39 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+// Release signing without secrets in the repo (docs/RELEASING.md).
+// Credentials come from environment variables (CI) or a gitignored
+// keystore.properties at the repo root (local release builds):
+//   KNOWLY_KEYSTORE_PATH / storeFile
+//   KNOWLY_KEYSTORE_PASSWORD / storePassword
+//   KNOWLY_KEY_ALIAS / keyAlias
+//   KNOWLY_KEY_PASSWORD / keyPassword
+// When any piece is missing the release build is left unsigned so CI
+// can still prove R8/resource shrinking; the release workflow refuses
+// to publish an unsigned APK. Never commit a keystore or password:
+// .gitignore covers *.keystore, *.jks, and keystore.properties.
+val keystorePropsFile = rootProject.file("keystore.properties")
+val keystoreProps = java.util.Properties().apply {
+    if (keystorePropsFile.exists()) {
+        keystorePropsFile.inputStream().use { load(it) }
+    }
+}
+fun signingValue(envName: String, propName: String): String? =
+    System.getenv(envName)?.takeIf { it.isNotBlank() }
+        ?: keystoreProps.getProperty(propName)?.takeIf { it.isNotBlank() }
+
+val releaseStoreFile = signingValue("KNOWLY_KEYSTORE_PATH", "storeFile")
+val releaseStorePassword =
+    signingValue("KNOWLY_KEYSTORE_PASSWORD", "storePassword")
+val releaseKeyAlias = signingValue("KNOWLY_KEY_ALIAS", "keyAlias")
+val releaseKeyPassword = signingValue("KNOWLY_KEY_PASSWORD", "keyPassword")
+val hasReleaseSigning = listOf(
+    releaseStoreFile,
+    releaseStorePassword,
+    releaseKeyAlias,
+    releaseKeyPassword,
+).all { it != null }
+
 android {
     namespace = "io.github.frxdwashere.knowly"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
@@ -14,8 +47,29 @@ android {
         applicationId = "io.github.frxdwashere.knowly"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0-dev"
+        // Single source of truth: gradle.properties (docs/RELEASING.md).
+        versionCode = providers.gradleProperty("knowly.versionCode")
+            .get().toInt()
+        versionName = providers.gradleProperty("knowly.versionName").get()
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                // v1 (JAR) signing is only needed below API 24; minSdk
+                // is 26, so v2+ is enough and avoids the v1 digest
+                // surface. Keep v3/v4 for key rotation / incremental
+                // install support.
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true
+                enableV4Signing = true
+            }
+        }
     }
 
     buildTypes {
@@ -26,7 +80,18 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
+    }
+
+    lint {
+        // Release lint is a gate, not advice: a11y/i18n errors
+        // (MissingTranslation, ContentDescription, ...) fail the build.
+        checkReleaseBuilds = true
+        abortOnError = true
+        warningsAsErrors = false
     }
 
     compileOptions {

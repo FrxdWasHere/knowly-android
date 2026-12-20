@@ -237,7 +237,9 @@ object KnowlyPalettes {
         surfaceHover = Color(0xFFEEF1F5),
         mutedForeground = Color(0xFF5B6472),
         border = Color(0xFF9CA3AF),
-        input = Color(0xFF9CA3AF),
+        // Field boundary must clear 3:1 on paper white (WCAG non-text
+        // AA); 0xFF9CA3AF measured 2.54:1. Border stays the hairline.
+        input = Color(0xFF6B7280),
         success = Color(0xFF127A4A),
         onSuccessContainer = Color(0xFF127A4A),
         warning = Color(0xFFA05E0A),

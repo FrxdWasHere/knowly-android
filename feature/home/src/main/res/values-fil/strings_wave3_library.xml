@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Wave 3 Slice D: home / library / review / more (repository-fed). -->
+    <!-- Wave 3 Slice D: home / aklatan / review / more (repository-fed). -->
     <string name="w3l_home_greeting">Handa nang mag-aral?</string>
     <string name="w3l_home_greeting_demo">Handa nang tuklasin ang demo?</string>
-    <string name="w3l_profile_local_title">Ang library mo</string>
+    <string name="w3l_profile_local_title">Ang aklatan mo</string>
     <string name="w3l_profile_local_body">Sarili mong mga deck ang pinag-aaralan mo, na naka-imbak lang sa device na ito.</string>
     <string name="w3l_profile_demo_exit">Lumabas sa demo</string>
     <string name="w3l_profile_demo_reenter">Bumalik sa demo</string>
@@ -21,15 +21,18 @@
     <string name="w3l_import_export">Import / export</string>
     <string name="w3l_deck_meta">%1$s · %2$d card · %3$d kailangang balikan · %4$d bago</string>
     <string name="w3l_deck_meta_favorite">%1$s · %2$d card · %3$d kailangang balikan · %4$d bago · Paborito</string>
-    <string name="w3l_library_loading">Nilo-load ang library mo…</string>
+    <string name="w3l_library_loading">Nilo-load ang aklatan mo…</string>
     <string name="w3l_searching">Naghahanap…</string>
     <string name="w3l_clear_search">I-clear ang paghahanap</string>
     <string name="w3l_search_deck_hits">Mga deck</string>
     <string name="w3l_search_question_hits">Mga card</string>
-    <string name="w3l_search_results_count">%1$d resulta</string>
+    <plurals name="w3l_search_results_count">
+        <item quantity="one">%1$d resulta</item>
+        <item quantity="other">%1$d resulta</item>
+    </plurals>
     <string name="w3l_search_in_deck">Sa %1$s</string>
     <string name="w3l_library_empty_local_body">Mag-import ng deck o backup para makapagsimulang mag-aral. Mananatili ang lahat sa device na ito.</string>
-    <string name="w3l_library_empty_demo_body">Walang laman ang demo library sa ngayon. Naka-off ang import sa demo; lumabas sa demo para gamitin ang sarili mong library.</string>
+    <string name="w3l_library_empty_demo_body">Walang laman ang demo aklatan sa ngayon. Naka-off ang import sa demo; lumabas sa demo para gamitin ang sarili mong aklatan.</string>
     <string name="w3l_detail_loading">Nilo-load ang deck…</string>
     <string name="w3l_detail_counts">%1$d card · %2$d naka-bookmark · %3$d naka-suspend · %4$d mastered na</string>
     <string name="w3l_detail_favorite">Paboritong deck</string>
@@ -55,9 +58,9 @@
     <string name="w3l_potato_on">Naka-on ang Potato mode</string>
     <string name="w3l_potato_off">Naka-off ang Potato mode</string>
     <string name="w3l_more_profile_title">Profile</string>
-    <string name="w3l_more_profile_local_body">Sarili mong library ang ginagamit mo. Hiwalay na sample na nilalaman ang demo; hindi nito gagalawin ang mga deck mo.</string>
+    <string name="w3l_more_profile_local_body">Sarili mong aklatan ang ginagamit mo. Hiwalay na sample na nilalaman ang demo; hindi nito gagalawin ang mga deck mo.</string>
     <string name="w3l_more_import_export_title">Import / export</string>
-    <string name="w3l_more_import_export_body">Magpasok ng deck o backup, o i-export ang library mo bilang file na ikaw ang magtatago.</string>
+    <string name="w3l_more_import_export_body">Magpasok ng deck o backup, o i-export ang aklatan mo bilang file na ikaw ang magtatago.</string>
     <string name="w3l_about_version_title">Knowly 0.1</string>
     <string name="w3l_about_version_body">Offline na pag-aaral gamit ang sarili mong mga deck. Walang account, walang network.</string>
 </resources>

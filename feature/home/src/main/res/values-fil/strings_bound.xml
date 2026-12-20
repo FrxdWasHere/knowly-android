@@ -5,7 +5,7 @@
     <string name="w5_home_eyebrow">Ang iyong mesa sa pag-aaral</string>
     <string name="w5_review_eyebrow">Arawang review</string>
     <string name="w5_library_eyebrow">Ang iyong mga deck</string>
-    <string name="w5_library_description">Maghanap, magbukas, at itago ang bawat deck sa iisang library.</string>
+    <string name="w5_library_description">Maghanap, magbukas, at itago ang bawat deck sa iisang aklatan.</string>
     <string name="w5_more_eyebrow">Mga setting</string>
     <string name="w5_more_description">Wika, hitsura, at ang device na ito, pinakasimple.</string>
     <string name="w5_due_label">Due na</string>
@@ -26,7 +26,7 @@
     <string name="w5_review_session_eyebrow">Arawang review</string>
     <string name="w5_correct_state">Tama</string>
     <string name="w5_incorrect_state">Mali</string>
-    <string name="w5_import_eyebrow">Ang iyong library, madadala kahit saan</string>
+    <string name="w5_import_eyebrow">Ang iyong aklatan, madadala kahit saan</string>
     <string name="w5_accuracy_label">Katumpakan</string>
     <string name="w5_best_combo_label">Pinakamahusay na combo</string>
 </resources>

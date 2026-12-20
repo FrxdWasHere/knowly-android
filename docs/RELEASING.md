@@ -1,0 +1,160 @@
+# Releasing Knowly for Android
+
+Distribution is a **signed universal APK via GitHub Releases** — no
+Play Store, no app-store accounts, zero spending. One APK serves every
+device (minSdk 26 / Android 8.0, all ABIs; the app ships no native
+libraries of its own).
+
+Nothing in this repo contains a signing key or password, and nothing
+ever may. Keys live with the maintainer; CI receives them as GitHub
+Actions secrets at release time only.
+
+## Versioning
+
+Single source of truth: `gradle.properties`.
+
+```properties
+knowly.versionCode=1
+knowly.versionName=0.1.0-dev
+```
+
+- `versionCode` — monotonically increasing integer. Bump by 1 for
+  every published APK, **including a withdrawn one** (Android refuses
+  to install a lower-or-equal code over a higher one, so a reused code
+  strands testers). Never decrease it.
+- `versionName` — follows the release ladder (`0.1` Study, `0.2` Read,
+  `0.3` Create, `0.4` Sync, `0.5` Social, `0.6` Notebooks/Media/Print,
+  `1.0`). A `-dev` or `-rc.N` suffix marks a build that must not be
+  tagged as a release.
+- Release tag is `v<versionName>` (e.g. `v0.1.0`). The release
+  workflow fails if the tag and `knowly.versionName` disagree, or if
+  the version still carries a `-dev` suffix.
+
+## Signing
+
+`app/build.gradle.kts` reads credentials from, in order:
+
+1. Environment variables (CI): `KNOWLY_KEYSTORE_PATH`,
+   `KNOWLY_KEYSTORE_PASSWORD`, `KNOWLY_KEY_ALIAS`,
+   `KNOWLY_KEY_PASSWORD`.
+2. A gitignored `keystore.properties` at the repo root (local builds):
+
+   ```properties
+   storeFile=/absolute/path/to/knowly-release.keystore
+   storePassword=…
+   keyAlias=knowly
+   keyPassword=…
+   ```
+
+If any piece is missing, `assembleRelease` still succeeds **unsigned**
+so ordinary CI can prove R8 minification + resource shrinking on every
+push. The release workflow refuses to publish an unsigned APK.
+
+Signing scheme: v2 + v3 + v4, v1 off (minSdk 26 makes JAR signing
+unnecessary). Losing the keystore means existing installs cannot
+upgrade in place — back it up offline, in two places, with the
+passwords stored separately from the file. That custody is the
+maintainer's; it is never committed, pasted in chat, or uploaded
+anywhere except the GitHub Actions secret store.
+
+### One-time maintainer setup (before the first signed release)
+
+1. Generate the keystore locally (never in this repo):
+
+   ```sh
+   keytool -genkeypair -v \
+     -keystore ~/knowly-release.keystore \
+     -alias knowly -keyalg RSA -keysize 4096 -validity 10000
+   ```
+
+2. Record the certificate fingerprint for release notes / users who
+   verify downloads:
+
+   ```sh
+   keytool -list -v -keystore ~/knowly-release.keystore -alias knowly
+   ```
+
+3. Add GitHub Actions secrets (repo → Settings → Secrets and
+   variables → Actions):
+   - `KNOWLY_KEYSTORE_BASE64` — `base64 -w0 ~/knowly-release.keystore`
+   - `KNOWLY_KEYSTORE_PASSWORD`
+   - `KNOWLY_KEY_ALIAS`
+   - `KNOWLY_KEY_PASSWORD`
+4. Enable secret scanning + push protection on the repo, and branch
+   protection on `main`.
+
+## R8 / minification
+
+Release builds run R8 (`isMinifyEnabled`) + resource shrinking.
+`app/proguard-rules.pro` is deliberately near-empty: Room, Hilt,
+Compose, Navigation 3, DataStore, and kotlinx.serialization ship
+consumer rules, and the app uses no reflection by class name. Add a
+keep rule only with evidence from a release build (a crash or missing
+class that reproduces in `assembleRelease` but not debug), and note
+the evidence in the commit.
+
+**Archive `app/build/outputs/mapping/release/mapping.txt` for every
+published release** (the release workflow uploads it as a workflow
+artifact and attaches it to the GitHub Release). Without it, an
+obfuscated crash report from a tester cannot be retraced.
+
+Before tagging, smoke-test the *release* APK, not just debug: R8-only
+failures (missing serializer, Room schema, Hilt binding) do not show
+up in debug builds. The API 26 emulator job in CI covers debug; the
+release APK gets installed and launched by hand (or on the Infinix
+test device) before publish.
+
+## SBOM and third-party notices
+
+Generated per release from the resolved dependency graph — never
+hand-edited (they drift; see `NOTICE.md`):
+
+```sh
+python3 scripts/release/generate_sbom.py \
+  --version "$(grep knowly.versionName gradle.properties | cut -d= -f2)" \
+  --out-dir build/release-artifacts \
+  --fail-on-unknown
+```
+
+This writes a CycloneDX 1.5 SBOM (`knowly-<version>-sbom.cdx.json`)
+and `THIRD-PARTY-NOTICES.md`. `--fail-on-unknown` fails the release
+if a new dependency group has no licence mapping in the script — add
+the group to `GROUP_LICENSES` only after checking the artifact's POM.
+Both files are attached to the GitHub Release.
+
+## Release checklist
+
+1. `main` is green in CI (build, unit tests, lint, `assembleRelease`,
+   API 26 emulator smoke).
+2. Bump `knowly.versionCode` (+1) and set `knowly.versionName` to the
+   release version (drop `-dev`) in `gradle.properties`.
+3. Update `CHANGELOG.md`: move Unreleased entries under
+   `## [<version>] - <date>`.
+4. Accessibility/i18n gate: EN/FIL string parity holds, lint
+   `MissingTranslation` clean, TalkBack + 200% font scale + Filipino
+   pass on the changed screens, Potato Mode still flattens/stills.
+5. Commit, tag `v<version>`, push the tag. The release workflow
+   (`.github/workflows/release.yml`) then:
+   - verifies tag ↔ versionName,
+   - runs unit tests + lint,
+   - builds the signed release APK from the Actions secrets,
+   - verifies the signature with `apksigner`,
+   - generates the SBOM + notices (fail-on-unknown),
+   - writes `SHA256SUMS.txt`,
+   - creates the GitHub Release with APK, checksums, SBOM, notices,
+     and `mapping.txt` attached.
+6. Install the published APK on a real device (upgrade over the
+   previous release if one exists — this proves versionCode and
+   signing continuity), launch, open Library + one study session.
+7. Bump `versionName` back to the next `-dev` version on `main` so
+   development builds are never mistaken for the release.
+
+## What a release must never contain
+
+- A keystore, password, token, or `keystore.properties` (gitignored;
+  secret scanning is the backstop, not the plan).
+- The demo profile exported as user data, or any real user backup.
+- An unsigned or debug-signed APK presented as a release. Debug APKs
+  from CI artifacts are for testing only and cannot upgrade a signed
+  install.
+- Placeholder screens or dead buttons (release-ladder rule).

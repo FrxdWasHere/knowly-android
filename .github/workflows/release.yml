@@ -1,0 +1,123 @@
+name: Release
+
+# Signed universal APK via GitHub Releases (docs/RELEASING.md).
+# Triggered only by a v<versionName> tag. Signing material exists
+# solely as Actions secrets; this workflow refuses to publish an
+# unsigned APK. Ordinary CI (ci.yml) proves the unsigned R8 build on
+# every push.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Signed release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android SDK platform 37.2
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-37.2" "build-tools;36.0.0" "platform-tools"
+
+      - name: Verify tag matches versionName
+        id: version
+        run: |
+          version="$(grep '^knowly.versionName=' gradle.properties | cut -d= -f2)"
+          code="$(grep '^knowly.versionCode=' gradle.properties | cut -d= -f2)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match knowly.versionName=$version in gradle.properties"
+            exit 1
+          fi
+          case "$version" in
+            *-dev|*-dev.*)
+              echo "::error::Refusing to release a -dev version ($version); set the release versionName first (docs/RELEASING.md)"
+              exit 1
+              ;;
+          esac
+
+      - name: Verify fixture corpus hashes
+        run: python3 fixtures/verify_manifest.py
+
+      - name: Unit tests and lint
+        run: ./gradlew testDebugUnitTest test lintRelease --stacktrace
+
+      - name: Decode signing keystore from secret
+        env:
+          KNOWLY_KEYSTORE_BASE64: ${{ secrets.KNOWLY_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KNOWLY_KEYSTORE_BASE64" ]; then
+            echo "::error::KNOWLY_KEYSTORE_BASE64 secret is not set; refusing to publish an unsigned release (docs/RELEASING.md)"
+            exit 1
+          fi
+          printf '%s' "$KNOWLY_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/knowly-release.keystore"
+          chmod 600 "$RUNNER_TEMP/knowly-release.keystore"
+
+      - name: Assemble signed release APK
+        env:
+          KNOWLY_KEYSTORE_PATH: ${{ runner.temp }}/knowly-release.keystore
+          KNOWLY_KEYSTORE_PASSWORD: ${{ secrets.KNOWLY_KEYSTORE_PASSWORD }}
+          KNOWLY_KEY_ALIAS: ${{ secrets.KNOWLY_KEY_ALIAS }}
+          KNOWLY_KEY_PASSWORD: ${{ secrets.KNOWLY_KEY_PASSWORD }}
+        run: ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Verify signature and collect artifacts
+        id: artifacts
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          mkdir -p build/release-artifacts
+          apk="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$apk" ]; then
+            echo "::error::Signed APK not found at $apk (unsigned output would be app-release-unsigned.apk)"
+            ls app/build/outputs/apk/release/ || true
+            exit 1
+          fi
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk"
+          cp "$apk" "build/release-artifacts/knowly-$version.apk"
+          cp app/build/outputs/mapping/release/mapping.txt \
+            "build/release-artifacts/knowly-$version-mapping.txt"
+
+      - name: Generate SBOM and third-party notices
+        run: |
+          python3 scripts/release/generate_sbom.py \
+            --version "${{ steps.version.outputs.version }}" \
+            --out-dir build/release-artifacts \
+            --fail-on-unknown
+
+      - name: Checksums
+        working-directory: build/release-artifacts
+        run: sha256sum knowly-*.apk > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - name: Remove keystore from runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/knowly-release.keystore"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          gh release create "$GITHUB_REF_NAME" \
+            --title "Knowly $version" \
+            --notes "Signed universal APK (Android 8.0 / API 26+). Verify the download against SHA256SUMS.txt. SBOM (CycloneDX) and third-party notices attached; mapping.txt retained for crash retracing. See CHANGELOG.md and docs/RELEASING.md." \
+            build/release-artifacts/knowly-"$version".apk \
+            build/release-artifacts/SHA256SUMS.txt \
+            build/release-artifacts/knowly-"$version"-sbom.cdx.json \
+            build/release-artifacts/THIRD-PARTY-NOTICES.md \
+            build/release-artifacts/knowly-"$version"-mapping.txt

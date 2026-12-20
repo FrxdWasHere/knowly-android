@@ -2,6 +2,9 @@
 <!-- Bound Edition shell strings (Wave 2 UI slice). -->
 <resources>
     <string name="w5_close">Close</string>
-    <string name="w5_due_badge">%1$d cards due</string>
+    <plurals name="w5_due_badge">
+        <item quantity="one">%1$d card due</item>
+        <item quantity="other">%1$d cards due</item>
+    </plurals>
     <string name="w5_brand">Knowly</string>
 </resources>

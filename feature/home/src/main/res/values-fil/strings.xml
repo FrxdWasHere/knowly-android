@@ -2,7 +2,7 @@
 <resources>
     <string name="home_title">Knowly</string>
     <string name="home_empty_title">Wala pang deck</string>
-    <string name="home_empty_body">Mag-import ng deck o backup para makapag-aral offline. Mananatili ang library mo sa device na ito.</string>
+    <string name="home_empty_body">Mag-import ng deck o backup para makapag-aral offline. Mananatili ang aklatan mo sa device na ito.</string>
     <string name="demo_banner_title">Demo profile</string>
     <string name="demo_banner_body">Demo ang ginagamit mo ngayon. Mananatili ang mga demo deck sa device na ito at hindi kailanman isi-sync o ie-export bilang data mo.</string>
     <string name="home_due_title">Kailangang balikan ngayon</string>
@@ -12,7 +12,10 @@
     <string name="deck_meta">%1$s · %2$d tanong</string>
     <string name="library_title">Aklatan</string>
     <string name="library_search_label">Maghanap ng deck at card</string>
-    <string name="library_results">%1$d deck ang ipinapakita</string>
+    <plurals name="library_results">
+        <item quantity="one">%1$d deck ang ipinapakita</item>
+        <item quantity="other">%1$d deck ang ipinapakita</item>
+    </plurals>
     <string name="library_empty_title">Walang laman ang aklatan mo</string>
     <string name="library_empty_body">Mag-import ng deck o backup para makapagsimulang mag-aral. Mananatili ang lahat sa device na ito.</string>
     <string name="library_no_results_title">Walang tumutugmang deck</string>
@@ -73,10 +76,10 @@
     <string name="more_exit_demo">Lumabas sa demo</string>
     <string name="more_reenter_demo">Bumalik sa demo</string>
     <string name="demo_exited_title">Naka-exit ang demo</string>
-    <string name="demo_exited_body">Sarili mong library ang ginagamit mo. Bumalik sa demo anumang oras na gusto mong tuklasin ulit ang mga sample na deck.</string>
+    <string name="demo_exited_body">Sarili mong aklatan ang ginagamit mo. Bumalik sa demo anumang oras na gusto mong tuklasin ulit ang mga sample na deck.</string>
     <string name="more_about_title">Tungkol dito</string>
     <string name="about_version_title">Knowly 0.1</string>
     <string name="about_version_body">Offline na pag-aaral gamit ang sarili mong mga deck. Walang account, walang ginagamit na network.</string>
     <string name="about_offline_title">Offline muna</string>
-    <string name="about_offline_body">Mananatili ang library mo sa device na ito.</string>
+    <string name="about_offline_body">Mananatili ang aklatan mo sa device na ito.</string>
 </resources>

@@ -115,16 +115,22 @@ fun KnowlyChip(
     enabled: Boolean = true,
 ) {
     val palette = LocalKnowlyPalette.current
+    val focus = rememberKnowlyFocus()
     val fill = if (selected) palette.primaryContainer else palette.surface2
     val content = if (selected) palette.onPrimaryContainer else palette.mutedForeground
     var chipModifier = modifier
         .clip(RoundedCornerShape(percent = 50))
         .background(fill)
         .border(
-            KnowlyBorder.Hairline,
-            if (selected) palette.primary.copy(alpha = 0.6f) else palette.border,
+            if (focus.focused) KnowlyBorder.Focus else KnowlyBorder.Hairline,
+            when {
+                focus.focused -> palette.ring
+                selected -> palette.primary.copy(alpha = 0.6f)
+                else -> palette.border
+            },
             RoundedCornerShape(percent = 50),
         )
+        .then(if (onClick != null) focus.tracking() else Modifier)
     if (onClick != null) {
         chipModifier = chipModifier
             .heightIn(min = KnowlyMinTarget)
@@ -427,6 +433,7 @@ fun KnowlySwitch(
 ) {
     val palette = LocalKnowlyPalette.current
     val motion = LocalKnowlyMotion.current
+    val focus = rememberKnowlyFocus()
     val thumbOffset by animateFloatAsState(
         targetValue = if (checked) 20f else 0f,
         animationSpec = tween(
@@ -439,6 +446,7 @@ fun KnowlySwitch(
         modifier = modifier
             .size(width = KnowlyMinTarget, height = KnowlyMinTarget)
             .alpha(if (enabled) 1f else 0.5f)
+            .then(focus.modifier(RoundedCornerShape(percent = 50), palette.ring))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = ripple(color = palette.primary, bounded = false),
@@ -514,12 +522,16 @@ fun KnowlySegmented(
                 coral -> palette.onPrimary
                 else -> palette.foreground
             }
+            val segmentFocus = androidx.compose.runtime.key(index) {
+                rememberKnowlyFocus()
+            }
             Row(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = KnowlyMinTarget)
                     .clip(RoundedCornerShape(percent = 50))
                     .background(fill)
+                    .then(segmentFocus.modifier(RoundedCornerShape(percent = 50), palette.ring))
                     .then(
                         if (selected && !coral) {
                             Modifier.border(

@@ -12,7 +12,10 @@
     <string name="deck_meta">%1$s · %2$d questions</string>
     <string name="library_title">Library</string>
     <string name="library_search_label">Search decks and cards</string>
-    <string name="library_results">%1$d decks shown</string>
+    <plurals name="library_results">
+        <item quantity="one">%1$d deck shown</item>
+        <item quantity="other">%1$d decks shown</item>
+    </plurals>
     <string name="library_empty_title">Your library is empty</string>
     <string name="library_empty_body">Import a deck or a backup to start studying. Everything stays on this device.</string>
     <string name="library_no_results_title">No matching decks</string>

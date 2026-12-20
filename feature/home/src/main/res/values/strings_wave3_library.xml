@@ -26,7 +26,10 @@
     <string name="w3l_clear_search">Clear search</string>
     <string name="w3l_search_deck_hits">Decks</string>
     <string name="w3l_search_question_hits">Cards</string>
-    <string name="w3l_search_results_count">%1$d results</string>
+    <plurals name="w3l_search_results_count">
+        <item quantity="one">%1$d result</item>
+        <item quantity="other">%1$d results</item>
+    </plurals>
     <string name="w3l_search_in_deck">In %1$s</string>
     <string name="w3l_library_empty_local_body">Import a deck or a backup to start studying. Everything stays on this device.</string>
     <string name="w3l_library_empty_demo_body">The demo library is empty right now. Import is off in the demo; exit the demo to use your own library.</string>

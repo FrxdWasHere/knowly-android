@@ -2,6 +2,9 @@
 <!-- Bound Edition shell strings (Wave 2 UI slice), Filipino. -->
 <resources>
     <string name="w5_close">Isara</string>
-    <string name="w5_due_badge">%1$d card ang due</string>
+    <plurals name="w5_due_badge">
+        <item quantity="one">%1$d card ang due</item>
+        <item quantity="other">%1$d card ang due</item>
+    </plurals>
     <string name="w5_brand">Knowly</string>
 </resources>

@@ -79,12 +79,16 @@ fun KnowlyNavBar(
             items.forEachIndexed { index, item ->
                 val selected = index == selectedIndex
                 val content = if (selected) palette.onPrimary else palette.mutedForeground
+                val itemFocus = androidx.compose.runtime.key(index) {
+                    rememberKnowlyFocus()
+                }
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 56.dp)
                         .clip(RoundedCornerShape(KnowlyRadius.Md))
                         .background(if (selected) palette.primary else Color.Transparent)
+                        .then(itemFocus.modifier(RoundedCornerShape(KnowlyRadius.Md), palette.ring))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = ripple(color = palette.primary),
@@ -165,12 +169,16 @@ fun KnowlyNavRail(
             items.forEachIndexed { index, item ->
                 val selected = index == selectedIndex
                 val content = if (selected) palette.onPrimary else palette.mutedForeground
+                val itemFocus = androidx.compose.runtime.key(index) {
+                    rememberKnowlyFocus()
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 56.dp)
                         .clip(RoundedCornerShape(KnowlyRadius.Md))
                         .background(if (selected) palette.primary else Color.Transparent)
+                        .then(itemFocus.modifier(RoundedCornerShape(KnowlyRadius.Md), palette.ring))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = ripple(color = palette.primary),

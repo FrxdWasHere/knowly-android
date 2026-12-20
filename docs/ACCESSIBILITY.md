@@ -1,0 +1,111 @@
+# Accessibility, localisation, and Potato Mode — proof record
+
+Target: WCAG 2.2 AA adapted to Android, English + Filipino, 48dp
+minimum targets, usable at 200% font scale. This file records what is
+proved, how, and what is still unverified — keep implemented / tested
+/ unverified separate when updating it.
+
+## Contrast (measured, regression-tested)
+
+`TokensTest.statusPairsMeetWcagAa` computes WCAG contrast for every
+text pair in Light, Dark, **and Paper** (papers always render light,
+so Paper pairs are user-facing in both modes) and asserts ≥ 4.5:1,
+plus ≥ 3:1 for the field boundary (`input`) and focus ring (`ring`)
+against background and surface. Representative measured ratios:
+
+| Pair | Ratio |
+|---|---|
+| Light foreground / background | 17.10 |
+| Light muted / background | 7.30 |
+| Light primary / white | 5.82 |
+| Light accent / white | 5.16 |
+| Dark foreground / background | 14.61 |
+| Dark muted / background | 7.48 |
+| Dark primary / background | 6.08 |
+| Paper muted / white | 5.98 |
+| Paper input / white | 4.83 (was 2.54 before 2026-12-20 fix) |
+
+Decorative hairlines (`border`, 1.41:1 light / 1.78:1 dark) are not
+the sole boundary of any control: fields and option rows use `input`
+or a selected/focus state colour. Deck identity colours are fills and
+icon tints paired with text labels, never text themselves (light sky
+on white is 2.54:1 and must stay non-text). Disabled controls render
+at 50% opacity, which WCAG exempts for inactive components.
+
+## Focus visibility
+
+Keyboard / D-pad input focus shows a 2dp ring in the palette `ring`
+colour (`core/designsystem/FocusRing.kt`, `rememberKnowlyFocus`):
+buttons, icon buttons, chips, switches, segmented control, nav bar /
+rail items, cards, option rows, and text fields. This is input focus
+only (`onFocusChanged`); touch and TalkBack accessibility focus do
+not draw it, so titles never get the red box touch focus once caused.
+Selection is never colour-only: marker icon, semibold text, and
+semantics state (`selected` / `toggleableState`) all carry it.
+
+## Targets and 200% font scale
+
+- Control ladder floor is 48dp (`KnowlyControlSize.Small`); icon
+  buttons and switches expose a 48dp target; nav items ≥ 56dp.
+- Buttons use `heightIn(min = …)`, never a fixed height, so labels
+  wrap and grow at 200% instead of clipping.
+- The one `maxLines = 1` header title (notebook editor) now allows
+  two lines. Remaining truncation risk is long user content in
+  single-line rows, which TalkBack still reads in full via semantics.
+- Unverified: a full 200% + Filipino screenshot pass on every screen
+  on a real device. QA instrumentation covers selected surfaces
+  (e.g. notebooks dark/Potato/200% compose test); that is not a
+  whole-app visual proof.
+
+## Localisation (EN / FIL)
+
+- 1,318 strings + 9 plurals per locale at last audit (2026-12-20);
+  key parity and format-placeholder parity are exact, and lint
+  `MissingTranslation` is a release gate (`lintRelease` in the
+  release workflow, `checkReleaseBuilds` in `app/build.gradle.kts`).
+- Count strings that can be 1 use `<plurals>` (one/other) in both
+  locales: due badge, library results, search results, notebook
+  pages, reader lessons/checkpoints/blocks, room members. Filipino
+  nouns do not inflect for number, so FIL one/other share a form —
+  the category is explicit so a future locale cannot inherit the
+  English plural by accident. Remaining count strings in the create
+  editor (`cr_count_*`) and multi-count sentences (e.g. "%1$d cards
+  across %2$d decks") still use plain strings; converting the editor
+  set is editor-owned follow-up, multi-count sentences need
+  restructuring rather than a mechanical plurals swap.
+- Filipino review (2026-12-20): terminology normalized to the UI
+  label **Aklatan** (body copy previously mixed in "library", 59
+  occurrences), English plural -s removed after counts/`mga`
+  (deck/card/course/module/section/point/block/lesson/checkpoint),
+  verb aspect fixed (`Mababasa`), untranslated labels translated
+  (`Punan ang patlang`, `Mga sistema ng pag-aaral`, checkpoint
+  questions → `mga tanong sa checkpoint`). Loanwords that Filipino
+  students actually use (deck, card, checkpoint, cheat sheet, sync,
+  device) are kept deliberately — this is Taglish UI copy, not
+  formal Filipino. A native-speaker read-through of the full corpus
+  is still outstanding; the audit was systematic (parity,
+  placeholders, terminology, pluralisation, untranslated strings),
+  not a line-by-line literary review of all 1,318 strings.
+
+## Potato Mode proof
+
+Potato is real, device-local, and central — not a placebo toggle:
+
+- Setting persists in device settings (`DeviceSettingsStore`) and is
+  wired in the shell into `KnowlyTheme(potato = …)` alongside system
+  reduced-motion (`MainActivity`).
+- One policy object (`KnowlyMotionPolicy` in `Tokens.kt`) drives
+  every effect: durations collapse to 0, press scale to 1f, skeleton
+  pulse off, dot-grid texture off, elevation flattened to the
+  hairline, button offset shadow removed. The loading spinner keeps
+  spinning in Potato (a frozen spinner reads as a hung app) but
+  stills under an explicit reduced-motion request.
+- Unit proof: `TokensTest.potatoAndReducedMotionPolicy`.
+- Device-local guarantee: Potato is stripped from backups on import
+  (`BackupParser`, fixture F-12, `BackupFixtureTest`) and from sync
+  payloads (`SyncCodec` device-local keys), so it can never travel
+  to another device or leak into an export.
+- Unverified: frame-time / jank measurement on a low-end device.
+  The Infinix Note 50 Pro test device is mid-range; Potato's benefit
+  on a true low-end (API 26-class) phone is reasoned from the policy
+  (no animation, no shadow, no texture), not measured.

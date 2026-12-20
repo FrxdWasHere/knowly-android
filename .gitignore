@@ -14,6 +14,10 @@ captures/
 *.jks
 keystore.properties
 
+# Release outputs (published via GitHub Releases, not git)
+*.aab
+build/release-artifacts/
+
 # OS / editor
 .DS_Store
 *.swp

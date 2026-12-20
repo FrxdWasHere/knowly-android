@@ -102,7 +102,14 @@ class TokensTest {
     }
 
     @Test fun statusPairsMeetWcagAa() {
-        listOf(KnowlyPalettes.Light, KnowlyPalettes.Dark).forEach { p ->
+        // Paper included: papers always render light, so its pairs are
+        // user-facing in both modes (its input boundary previously
+        // measured 2.54:1, under the 3:1 non-text floor).
+        listOf(
+            KnowlyPalettes.Light,
+            KnowlyPalettes.Dark,
+            KnowlyPalettes.Paper,
+        ).forEach { p ->
             listOf(
                 p.onPrimary to p.primary,
                 p.onAccent to p.accent,
@@ -119,12 +126,18 @@ class TokensTest {
                 p.onWarningContainer to p.warningContainer,
                 p.foreground to p.background,
                 p.mutedForeground to p.background,
+                p.mutedForeground to p.surface2,
+                p.mutedForeground to p.surfaceHover,
+                p.primary to p.background,
+                p.accent to p.background,
             ).forEach { (fg, bg) ->
                 val ratio = contrast(fg, bg)
                 assertTrue("contrast $ratio < 4.5 for $fg on $bg", ratio >= 4.5)
             }
-            // Field boundary is a UI component: 3:1 minimum.
+            // Field boundary and focus ring are UI components: 3:1.
             assertTrue(contrast(p.input, p.surface) >= 3.0)
+            assertTrue(contrast(p.ring, p.background) >= 3.0)
+            assertTrue(contrast(p.ring, p.surface) >= 3.0)
         }
     }
 
