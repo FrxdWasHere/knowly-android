@@ -109,8 +109,8 @@ def find_containing(nodes, needle):
 
 
 def swipe_up(height):
-    adb("shell", "input", "swipe", "500", str(int(height * 0.65)),
-        "500", str(int(height * 0.35)), "600")
+    adb("shell", "input", "swipe", "500", str(int(height * 0.75)),
+        "500", str(int(height * 0.25)), "600")
     time.sleep(1)
 
 
@@ -120,7 +120,7 @@ def swipe_down(height):
     time.sleep(1)
 
 
-def tap_label(label, attempts=8):
+def tap_label(label, attempts=14):
     for _ in range(attempts):
         nodes = dump_nodes()
         bounds = find(nodes, label)
@@ -136,7 +136,7 @@ def tap_label(label, attempts=8):
     return False
 
 
-def tap_containing(needle, attempts=8):
+def tap_containing(needle, attempts=14):
     for _ in range(attempts):
         nodes = dump_nodes()
         bounds = find_containing(nodes, needle)
@@ -172,7 +172,7 @@ def at_tab_root(nodes=None):
     return find(nodes, "Home") is not None and find(nodes, "More") is not None
 
 
-def leave_until(needle=None, tab_root=False, attempts=6):
+def leave_until(needle=None, tab_root=False, attempts=6, exact=False):
     """Leave a destination: prefer the in-app Back bar (some roots
     swallow system back), else keyevent, until the target shows.
     A focused search field eats the first back, so retry."""
@@ -180,7 +180,8 @@ def leave_until(needle=None, tab_root=False, attempts=6):
         nodes = dump_nodes()
         if tab_root and at_tab_root(nodes):
             return True
-        if needle and find_containing(nodes, needle) is not None:
+        if needle and (find(nodes, needle) if exact
+                       else find_containing(nodes, needle)) is not None:
             return True
         if find(nodes, "Back") is not None:
             tap_label("Back", attempts=1)
@@ -189,7 +190,10 @@ def leave_until(needle=None, tab_root=False, attempts=6):
     nodes = dump_nodes()
     if tab_root:
         return at_tab_root(nodes)
-    return needle is not None and find_containing(nodes, needle) is not None
+    if needle is None:
+        return False
+    return (find(nodes, needle) if exact
+            else find_containing(nodes, needle)) is not None
 
 
 def go_more():
@@ -365,7 +369,7 @@ def main():
                 record_screen(f"create-{entry.lower().replace(' ', '-')}")
                 if entry == "Prompt Forge":
                     screenshot("create-forge-light")
-                leave_until("New deck")
+                leave_until("New deck", exact=True)
             else:
                 fail(f"create entry '{entry}' not tappable")
         go_home()
@@ -388,7 +392,7 @@ def main():
                 if surface in ("Stats", "Question bank"):
                     screenshot(
                         f"study-{surface.lower().replace(' ', '-')}-light")
-                leave_until("Exam sitting")
+                leave_until("Exam sitting", exact=True)
             else:
                 fail(f"study surface '{surface}' not tappable")
         go_home()
@@ -454,8 +458,14 @@ def main():
         fail("Dark theme chip not tappable in More")
 
     # --- Potato variant (device-local switch in More) ---
-    nodes = dump_nodes()
-    potato = find(nodes, "Potato mode")
+    potato = None
+    for _ in range(14):
+        nodes = dump_nodes()
+        potato = find(nodes, "Potato mode")
+        if potato is not None and potato[3] <= screen_height(nodes) - 40:
+            break
+        potato = None
+        swipe_up(screen_height(nodes) if nodes else 1920)
     if potato is not None:
         cx = (potato[0] + potato[2]) // 2
         cy = (potato[1] + potato[3]) // 2
@@ -467,8 +477,14 @@ def main():
         screenshot("home-potato")
         tap_label("More", attempts=3)
         time.sleep(1)
-        nodes = dump_nodes()
-        potato = find(nodes, "Potato mode")
+        potato = None
+        for _ in range(14):
+            nodes = dump_nodes()
+            potato = find(nodes, "Potato mode")
+            if potato is not None and potato[3] <= screen_height(nodes) - 40:
+                break
+            potato = None
+            swipe_up(screen_height(nodes) if nodes else 1920)
         if potato is not None:
             cx = (potato[0] + potato[2]) // 2
             cy = (potato[1] + potato[3]) // 2
