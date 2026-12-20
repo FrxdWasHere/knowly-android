@@ -268,20 +268,19 @@ fun OnboardingScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (step == 0 || step in 3..9) {
-                    KnowlySecondaryButton(
-                        text = if (step == 0) stringResource(R.string.ob_skip) else stringResource(R.string.ob_back),
-                        onClick = { if (step == 0) onSkip() else step -= 1 },
-                    )
-                } else {
-                    KnowlySecondaryButton(text = stringResource(R.string.ob_skip), onClick = onSkip)
-                }
+                KnowlySecondaryButton(
+                    text = if (step in 3..9) stringResource(R.string.ob_back) else stringResource(R.string.ob_skip),
+                    onClick = { if (step in 3..9) step -= 1 else onSkip() },
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.size(KnowlySpacing.Sm))
                 KnowlyPrimaryButton(
                     text = when {
                         step < 3 -> stringResource(R.string.ob_next)
                         step < 9 -> stringResource(R.string.ob_continue)
                         else -> stringResource(R.string.ob_start)
                     },
+                    modifier = Modifier.weight(1f),
                     onClick = {
                         if (step < 9) {
                             step += 1
@@ -399,7 +398,7 @@ private fun IntroArt(step: Int) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(300.dp)
+            .height(260.dp)
             .clip(RoundedCornerShape(24.dp))
             .border(2.dp, palette.ink, RoundedCornerShape(24.dp))
             .background(palette.surface),
