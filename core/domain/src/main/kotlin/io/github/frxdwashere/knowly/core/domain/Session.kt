@@ -22,6 +22,16 @@ import io.github.frxdwashere.knowly.core.model.SrsGrade
  * or answering again while in FEEDBACK/COMPLETE — returns the state
  * unchanged, so double taps and process-death replays cannot double-count
  * XP, combo or SRS.
+ *
+ * First attempt only (P0-02 §13.6): when the same question is presented
+ * again in one session (study retry, re-entry over committed answers),
+ * the repeat is recorded for feedback/history but earns no XP, does not
+ * move the combo, and never re-grades the SRS card — a correct-then-
+ * wrong repeat cannot overwrite a GOOD schedule with AGAIN, and repeats
+ * cannot farm XP/combo. Session totals likewise count first attempts
+ * only. [SessionState.sessionId] is the idempotency token carried into
+ * [Progress.applySession]; callers must give each real session a fresh
+ * id and reuse it verbatim on retry/replay.
  */
 
 enum class SessionMode { STUDY, REVIEW, QUIZ }
@@ -43,6 +53,14 @@ data class CommittedAnswer(
     val comboAfter: Int = 0,
     val timeMs: Long = 0L,
     val hintUsed: Boolean = false,
+    /**
+     * False for a repeat presentation of an already-attempted question:
+     * recorded, but xpEarned is 0, srsGrade is null and the combo is
+     * untouched. Persistence must not fold repeats into progress totals.
+     */
+    val firstAttempt: Boolean = true,
+    /** Session idempotency token; blank only for legacy callers. */
+    val sessionId: String = "",
 ) {
     fun toAnswerRecord(deckId: DeckId? = null): AnswerRecord = AnswerRecord(
         questionId = questionId,
@@ -98,13 +116,22 @@ data class SessionState(
     val srsConfig: SrsConfig = SrsConfig.DEFAULT,
     val startedAtMs: Long = 0L,
     val completedAtMs: Long? = null,
+    /** Idempotency token for [Progress.applySession]; fresh per session. */
+    val sessionId: String = "",
 ) {
     val currentQuestion: Question?
         get() = if (phase == SessionPhase.COMPLETE) null else questions.getOrNull(index)
 
     /** Presentation of the current question, or null when complete. */
     fun currentPresentation(): PresentedQuestion? =
-        currentQuestion?.let { present(it, seed + index) }
+        currentQuestion?.let { question ->
+            // Mix seed, position and question identity so a forgotten/
+            // default seed still varies per question instead of dealing
+            // every question the identical shuffle.
+            val mixed = seed xor ((index + 1) * -1640531527) xor
+                question.id.value.hashCode()
+            present(question, mixed)
+        }
 
     val isComplete: Boolean get() = phase == SessionPhase.COMPLETE
 }
@@ -118,9 +145,11 @@ fun startSession(
     srsCards: Map<QuestionId, SrsCard> = emptyMap(),
     srsConfig: SrsConfig = SrsConfig.DEFAULT,
     nowMs: Long = 0L,
+    sessionId: String = "",
 ): SessionState = SessionState(
     mode = mode,
     questions = questions,
+    sessionId = sessionId,
     phase = if (questions.isEmpty()) SessionPhase.COMPLETE else SessionPhase.PRESENTING,
     xpEnabled = xpEnabled,
     seed = seed,
@@ -174,8 +203,11 @@ private fun commit(
     nowMs: Long,
 ): SessionState {
     if (state.phase != SessionPhase.PRESENTING) return state
+    if (eventId.isBlank()) return state
     if (state.answers.any { it.eventId == eventId }) return state
     val question = state.questions.getOrNull(state.index) ?: return state
+    val firstAttempt = state.answers.none { it.questionId == question.id }
+    val safeTimeMs = timeMs.coerceAtLeast(0L)
 
     val skipped = submission is AnswerSubmission.Skipped
     val reviewGrade = if (state.mode == SessionMode.REVIEW && !skipped) selfGrade else null
@@ -186,11 +218,16 @@ private fun commit(
     }
 
     val xp = when {
-        !state.xpEnabled || skipped -> 0
+        !firstAttempt || !state.xpEnabled || skipped -> 0
         reviewGrade != null -> xpForReviewGrade(reviewGrade, question.difficulty)
         else -> xpForAnswer(correct, skipped = false, question.difficulty, state.combo)
     }
-    val comboAfter = if (correct && !skipped) state.combo + 1 else 0
+    // Repeats neither farm nor break the combo.
+    val comboAfter = when {
+        !firstAttempt -> state.combo
+        correct && !skipped -> state.combo + 1
+        else -> 0
+    }
 
     val outcome = when {
         skipped -> AnswerOutcome.SKIP
@@ -199,15 +236,14 @@ private fun commit(
     }
     val derivedGrade = reviewGrade ?: gradeFromOutcome(
         outcome = outcome,
-        timeMs = timeMs,
+        timeMs = safeTimeMs,
         type = question.type,
         hintUsed = hintUsed,
     )
-    // Retry cap: a card graded "again" earlier this session is not re-graded.
-    val gradedAgainThisSession = state.answers.any {
-        it.questionId == question.id && it.srsGrade == SrsGrade.AGAIN
-    }
-    val appliedGrade = derivedGrade?.let { capRetryGrade(it, gradedAgainThisSession) }
+    // First attempt only: a repeat never re-grades the card, so a
+    // correct-then-wrong repeat cannot overwrite GOOD with AGAIN (and a
+    // wrong-then-correct retry cannot erase the relearning step).
+    val appliedGrade = if (firstAttempt) derivedGrade else null
     val updatedCards = if (appliedGrade != null) {
         state.srsCards + (question.id to schedule(
             card = state.srsCards[question.id],
@@ -230,8 +266,10 @@ private fun commit(
         xpEarned = xp,
         srsGrade = appliedGrade,
         comboAfter = comboAfter,
-        timeMs = timeMs,
+        timeMs = safeTimeMs,
         hintUsed = hintUsed,
+        firstAttempt = firstAttempt,
+        sessionId = state.sessionId,
     )
     return state.copy(
         phase = SessionPhase.FEEDBACK,
@@ -259,15 +297,18 @@ data class SessionSummary(
 )
 
 fun SessionState.summary(nowMs: Long? = null): SessionSummary {
-    val answered = answers.count { !it.skipped }
-    val correct = answers.count { it.correct && !it.skipped }
+    // Totals count first attempts only (P0-02 §13.6); repeats are
+    // feedback/history, never score.
+    val firstAttempts = answers.filter { it.firstAttempt }
+    val answered = firstAttempts.count { !it.skipped }
+    val correct = firstAttempts.count { it.correct && !it.skipped }
     val endMs = completedAtMs ?: nowMs ?: startedAtMs
     return SessionSummary(
         total = questions.size,
         answered = answered,
         correct = correct,
         incorrect = answered - correct,
-        skipped = answers.count { it.skipped },
+        skipped = firstAttempts.count { it.skipped },
         xpEarned = xpEarned,
         bestCombo = bestCombo,
         accuracyPercent = if (answered == 0) 0.0 else correct.toDouble() / answered * 100.0,
@@ -280,6 +321,7 @@ fun SessionState.totals(nowMs: Long? = null): SessionTotals {
     val summary = summary(nowMs)
     val concepts = mutableMapOf<String, ConceptStat>()
     for (answer in answers) {
+        if (!answer.firstAttempt) continue
         val concept = answer.concept ?: continue
         if (answer.skipped) continue
         val previous = concepts[concept] ?: ConceptStat()
@@ -298,5 +340,6 @@ fun SessionState.totals(nowMs: Long? = null): SessionTotals {
         accuracyPercent = summary.accuracyPercent,
         isQuiz = mode == SessionMode.QUIZ,
         conceptStats = concepts,
+        sessionId = sessionId,
     )
 }

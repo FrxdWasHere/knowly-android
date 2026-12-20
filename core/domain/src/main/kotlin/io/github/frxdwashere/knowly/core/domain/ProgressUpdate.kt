@@ -7,23 +7,38 @@ import io.github.frxdwashere.knowly.core.model.Progress
  * Streak and lifetime-progress updates (web store `recordSession` formula).
  * Day keys are local-calendar `YYYY-MM-DD` strings supplied by the caller
  * from the device timezone; this layer never reads the wall clock.
+ *
+ * Replay safety: [SessionTotals.sessionId] is the idempotency token.
+ * Applying totals whose session id is already in
+ * [Progress.appliedSessionIds] returns the progress unchanged, so a
+ * process-death replay of "finish" cannot double-grant XP, totals,
+ * streak or quiz credit. Callers must supply a stable, unique session id
+ * (the same id on retry, a fresh id per real session) and persist
+ * [Progress.appliedSessionIds] with the rest of progress. A blank id
+ * keeps legacy behaviour (always applies) and is NOT replay-safe.
  */
 
 /**
  * Streak after studying on [today]: same day as [lastStudyDay] keeps the
  * streak, yesterday increments it, anything else (gap, first ever, or a
- * future last day from clock rollback) resets to 1.
+ * future last day from clock rollback) resets to 1. Hostile streak values
+ * are sanitised (negative reads as 0, increments saturate).
  */
-fun nextStreak(lastStudyDay: String?, today: String, yesterday: String, streakBefore: Int): Int =
-    when (lastStudyDay) {
-        today -> streakBefore
-        yesterday -> streakBefore + 1
+fun nextStreak(lastStudyDay: String?, today: String, yesterday: String, streakBefore: Int): Int {
+    val before = streakBefore.coerceIn(0, MAX_STREAK)
+    return when (lastStudyDay) {
+        today -> before
+        yesterday -> minOf(MAX_STREAK, before + 1)
         else -> 1
     }
+}
+
+private const val MAX_STREAK = 100_000
+private const val MAX_APPLIED_SESSION_IDS = 512
 
 /** Totals of one finished session, as folded into [Progress]. */
 data class SessionTotals(
-    /** Non-skipped answers. */
+    /** Non-skipped first-attempt answers. */
     val answered: Int,
     val correct: Int,
     val skipped: Int,
@@ -34,13 +49,26 @@ data class SessionTotals(
     val accuracyPercent: Double = 0.0,
     val isQuiz: Boolean = false,
     val conceptStats: Map<String, ConceptStat> = emptyMap(),
+    /** Idempotency token; see file doc. Blank = legacy, not replay-safe. */
+    val sessionId: String = "",
 )
+
+private fun saturatingAdd(a: Long, b: Long): Long =
+    if (b > 0 && a > Long.MAX_VALUE - b) Long.MAX_VALUE else a + b
+
+private fun saturatingAdd(a: Int, b: Int): Int =
+    if (b > 0 && a > Int.MAX_VALUE - b) Int.MAX_VALUE else a + b
 
 /**
  * Fold a finished session into lifetime [Progress]: XP, totals, streak,
  * study-day counts, night-owl (hour < 4) / early-bird (4 ≤ hour < 7)
  * flags, quiz counters and concept stats. With [xpOnly], only XP is
  * granted — no history, streak or totals change (web `xpOnly` sessions).
+ *
+ * Empty / all-skipped sessions earn no streak, study-day, quiz or
+ * accuracy credit (only the idempotency token is recorded). Hostile
+ * totals/progress values (negative, NaN, overflowing) are sanitised
+ * instead of propagating.
  */
 fun Progress.applySession(
     totals: SessionTotals,
@@ -49,40 +77,84 @@ fun Progress.applySession(
     hourOfDay: Int,
     xpOnly: Boolean = false,
 ): Progress {
+    val token = totals.sessionId.trim()
+    if (token.isNotEmpty() && token in appliedSessionIds) return this
+    val recordedIds = if (token.isEmpty()) {
+        appliedSessionIds
+    } else {
+        (appliedSessionIds + token).takeLast(MAX_APPLIED_SESSION_IDS)
+    }
+
+    val answered = totals.answered.coerceAtLeast(0)
+    val correct = totals.correct.coerceIn(0, answered)
+    val skipped = totals.skipped.coerceAtLeast(0)
+    val xpGain = totals.xpEarned.coerceAtLeast(0).toLong()
+    val baseXp = xp.coerceAtLeast(0)
+    val baseLifetimeXp = lifetimeXp.coerceAtLeast(0)
+
     if (xpOnly) {
         return copy(
-            xp = xp + totals.xpEarned,
-            lifetimeXp = lifetimeXp + totals.xpEarned,
+            xp = saturatingAdd(baseXp, xpGain),
+            lifetimeXp = saturatingAdd(baseLifetimeXp, xpGain),
+            appliedSessionIds = recordedIds,
         )
     }
+    if (answered == 0) {
+        // No streak/quiz/accuracy credit for empty or all-skipped
+        // sessions; record only the token so a replay stays a no-op.
+        return copy(appliedSessionIds = recordedIds)
+    }
+
     val streakAfter = nextStreak(lastStudyDay, today, yesterday, streak)
     val mergedConcepts = conceptStats.toMutableMap()
     for ((concept, stat) in totals.conceptStats) {
         val previous = mergedConcepts[concept] ?: ConceptStat()
+        val statTotal = stat.total.coerceAtLeast(0)
+        val statCorrect = stat.correct.coerceIn(0, statTotal)
         mergedConcepts[concept] = ConceptStat(
-            correct = previous.correct + stat.correct,
-            total = previous.total + stat.total,
+            correct = saturatingAdd(previous.correct.coerceAtLeast(0), statCorrect),
+            total = saturatingAdd(previous.total.coerceAtLeast(0), statTotal),
         )
     }
+    val accuracy = if (totals.accuracyPercent.isFinite()) {
+        totals.accuracyPercent.coerceIn(0.0, 100.0)
+    } else {
+        0.0
+    }
+    val hour = hourOfDay.coerceIn(0, 23)
     return copy(
-        xp = xp + totals.xpEarned,
-        lifetimeXp = lifetimeXp + totals.xpEarned,
-        totalAnswered = totalAnswered + totals.answered,
-        totalCorrect = totalCorrect + totals.correct,
-        totalIncorrect = totalIncorrect + (totals.answered - totals.correct),
-        totalSkipped = totalSkipped + totals.skipped,
-        studyTimeMs = studyTimeMs + totals.durationMs,
+        xp = saturatingAdd(baseXp, xpGain),
+        lifetimeXp = saturatingAdd(baseLifetimeXp, xpGain),
+        totalAnswered = saturatingAdd(totalAnswered.coerceAtLeast(0), answered),
+        totalCorrect = saturatingAdd(totalCorrect.coerceAtLeast(0), correct),
+        totalIncorrect = saturatingAdd(
+            totalIncorrect.coerceAtLeast(0), answered - correct,
+        ),
+        totalSkipped = saturatingAdd(totalSkipped.coerceAtLeast(0), skipped),
+        studyTimeMs = saturatingAdd(
+            studyTimeMs.coerceAtLeast(0), totals.durationMs.coerceAtLeast(0),
+        ),
         streak = streakAfter,
-        longestStreak = maxOf(longestStreak, streakAfter),
+        longestStreak = maxOf(longestStreak.coerceAtLeast(0), streakAfter),
         lastStudyDay = today,
-        studyDays = studyDays + (today to ((studyDays[today] ?: 0) + totals.answered)),
-        nightOwl = nightOwl || hourOfDay < 4,
-        earlyBird = earlyBird || (hourOfDay >= 4 && hourOfDay < 7),
-        perfectQuizzes = perfectQuizzes +
-            if (totals.isQuiz && totals.answered > 0 && totals.correct == totals.answered) 1 else 0,
-        quizzesCompleted = quizzesCompleted + if (totals.isQuiz) 1 else 0,
-        bestAccuracy = maxOf(bestAccuracy, totals.accuracyPercent),
-        bestCombo = maxOf(bestCombo, totals.bestCombo),
+        studyDays = studyDays + (today to saturatingAdd(
+            (studyDays[today] ?: 0).coerceAtLeast(0), answered,
+        )),
+        nightOwl = nightOwl || hour < 4,
+        earlyBird = earlyBird || (hour >= 4 && hour < 7),
+        perfectQuizzes = saturatingAdd(
+            perfectQuizzes.coerceAtLeast(0),
+            if (totals.isQuiz && correct == answered) 1 else 0,
+        ),
+        quizzesCompleted = saturatingAdd(
+            quizzesCompleted.coerceAtLeast(0), if (totals.isQuiz) 1 else 0,
+        ),
+        bestAccuracy = maxOf(
+            if (bestAccuracy.isFinite()) bestAccuracy.coerceIn(0.0, 100.0) else 0.0,
+            accuracy,
+        ),
+        bestCombo = maxOf(bestCombo.coerceAtLeast(0), totals.bestCombo.coerceAtLeast(0)),
         conceptStats = mergedConcepts,
+        appliedSessionIds = recordedIds,
     )
 }

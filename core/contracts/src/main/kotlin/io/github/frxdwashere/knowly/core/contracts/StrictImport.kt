@@ -9,39 +9,131 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Strict structured import: deck / question-pack / module / course /
- * cheat-sheet JSON. All-or-nothing, collects every error (not fail-fast),
- * never throws. Rules frozen in P0-05: recursive null hunt, unknown and
- * cross-type fields are errors, highlightedText must be a list of exact
- * case-sensitive substrings of its own block, tutor.whyCorrect only on
- * multiple-choice/multiple-select/true-false, word-bank placeholder
- * count == blanks, checkpoint questionId resolves exactly once in its
- * own pool, duplicate ids/text are errors, caps are errors (no trim).
+ * cheat-sheet JSON. All-or-nothing, collects errors (bounded, with an
+ * explicit truncation marker), never throws. Rules frozen in P0-05:
+ * recursive null hunt, unknown and cross-type fields are errors at every
+ * nesting level (block `content` internals and `learningPath` included),
+ * highlightedText must be a list of exact case-sensitive substrings of
+ * its own block, tutor.whyCorrect only on multiple-choice /
+ * multiple-select / true-false with complete whyWrong coverage (errors,
+ * not warnings), word-bank placeholder count == blanks with >= 2
+ * distractors, checkpoint questionId resolves exactly once in its own
+ * pool, duplicate ids/text/JSON keys are errors.
+ *
+ * Caps are resource bounds, not just validation errors: collections stop
+ * being iterated/accumulated past their cap, container and total
+ * question/block budgets bound the whole file, checkpoint and highlight
+ * checks are linear-time, and error accumulation is capped. Callers
+ * should still enforce the byte cap while reading the file (see
+ * [parse] ByteArray overload) instead of materialising an unbounded
+ * String first.
  */
 object StrictImportParser {
 
-    private const val MAX_BYTES = 50 * 1024 * 1024
+    private const val MAX_BYTES = 50L * 1024 * 1024
     private const val MAX_DEPTH = 64
+    private const val MAX_NODES = 2_000_000
     private const val MAX_QUESTIONS_PER_POOL = 10_000
-    private const val MAX_BLOCKS = 2_000
+    private const val MAX_BLOCKS_PER_CONTAINER = 2_000
+    private const val MAX_TOTAL_QUESTIONS = 20_000
+    private const val MAX_TOTAL_BLOCKS = 20_000
+    private const val MAX_COURSE_MODULES = 200
+    private const val MAX_LESSONS_PER_MODULE = 200
+    private const val MAX_TOTAL_LESSONS = 1_000
+    private const val MAX_SOURCES = 200
+    private const val MAX_WHYWRONG = 50
+    private const val MAX_HIGHLIGHTS = 50
+    private const val MAX_HIGHLIGHT_CHARS = 1_000
+    private const val MAX_CONTENT_ENTRIES = 500
+    private const val MAX_CONTENT_ROWS = 500
+    private const val MAX_TABLE_CELLS = 50
+    private const val MAX_PATH_STAGES = 100
+    private const val MAX_PATH_ACTIVITIES = 100
+    private const val MAX_PATH_REFS = 50_000
+
+    /** Whole-file work budget shared across nested containers. */
+    private class Budget {
+        var questions = 0
+        var blocks = 0
+        var lessons = 0
+        var budgetErrorReported = false
+
+        /**
+         * Consume up to [count] of a total cap; returns how many may be
+         * validated (0 when exhausted, with one MAX_ITEMS error). Work
+         * therefore stops at the cap, never past it.
+         */
+        fun consume(kind: String, count: Int, path: String, bag: ErrorBag): Int {
+            val (used, cap) = when (kind) {
+                "questions" -> questions to MAX_TOTAL_QUESTIONS
+                "blocks" -> blocks to MAX_TOTAL_BLOCKS
+                else -> lessons to MAX_TOTAL_LESSONS
+            }
+            val allowed = minOf(count, cap - used).coerceAtLeast(0)
+            if (allowed < count && !budgetErrorReported) {
+                budgetErrorReported = true
+                bag.err(
+                    ContractCodes.MAX_ITEMS, path,
+                    "File exceeds the total $kind cap ($cap); refusing to validate further containers.",
+                )
+            }
+            when (kind) {
+                "questions" -> questions += allowed
+                "blocks" -> blocks += allowed
+                else -> lessons += allowed
+            }
+            return allowed
+        }
+    }
+
+    /**
+     * Byte entry point: the size cap is checked on the raw bytes before
+     * any decoding, so callers reading a file can hand over at most
+     * cap+1 bytes and never materialise an oversized String.
+     */
+    fun parse(bytes: ByteArray): StrictImportResult {
+        if (bytes.size > MAX_BYTES) {
+            val bag = ErrorBag()
+            bag.err(ContractCodes.SIZE_CAP, "$", "File exceeds the 50 MB import cap.")
+            return StrictImportResult(null, report = bag.report())
+        }
+        return parse(String(bytes, Charsets.UTF_8))
+    }
 
     fun parse(text: String): StrictImportResult {
         val bag = ErrorBag()
-        if (text.length > MAX_BYTES) {
+        // Byte-accurate cap (UTF-16 length understates multi-byte text),
+        // measured without copying the string into a byte array.
+        if (JsonSupport.utf8LengthUpTo(text, MAX_BYTES) > MAX_BYTES) {
             bag.err(ContractCodes.SIZE_CAP, "$", "File exceeds the 50 MB import cap.")
             return StrictImportResult(null, report = bag.report())
+        }
+        for ((path, key) in JsonSupport.duplicateKeys(text)) {
+            bag.err(
+                ContractCodes.DUPLICATE_KEY, JsonSupport.child(path, key),
+                "Duplicate JSON key '$key'; strict import never collapses duplicates last-wins.",
+            )
         }
         val root = JsonSupport.parseOrNull(text)
         if (root == null) {
             bag.err(ContractCodes.INVALID_JSON, "$", "File is not valid JSON.")
             return StrictImportResult(null, report = bag.report())
         }
-        if (JsonSupport.depth(root) > MAX_DEPTH) {
+        val scan = JsonSupport.scanTree(root, MAX_DEPTH, MAX_NODES)
+        if (scan.depthExceeded) {
             bag.err(ContractCodes.DEPTH_CAP, "$", "JSON nesting exceeds $MAX_DEPTH levels.")
+            return StrictImportResult(null, report = bag.report())
+        }
+        if (scan.nodeBudgetExceeded) {
+            bag.err(
+                ContractCodes.NODE_CAP, "$",
+                "File has more than $MAX_NODES JSON values; refusing to validate it.",
+            )
             return StrictImportResult(null, report = bag.report())
         }
         JsonSupport.huntNulls(root, bag)
         return try {
-            dispatch(root, bag)
+            dispatch(root, bag, Budget())
         } catch (e: Exception) {
             bag.err(ContractCodes.TYPE_MISMATCH, "$", "Import could not be validated: ${e.message}")
             StrictImportResult(null, report = bag.report())
@@ -51,9 +143,9 @@ object StrictImportParser {
         }
     }
 
-    private fun dispatch(root: JsonElement, bag: ErrorBag): StrictImportResult {
+    private fun dispatch(root: JsonElement, bag: ErrorBag, budget: Budget): StrictImportResult {
         if (root is JsonArray) {
-            val questions = validatePool(root, "$", bag, requireNonEmpty = true)
+            val questions = validatePool(root, "$", bag, budget, requireNonEmpty = true)
             val deck = DeckDto(title = "Imported Deck", questions = questions)
             return finish(ImportKind.QUESTION_PACK, bag, deck = deck)
         }
@@ -69,8 +161,8 @@ object StrictImportParser {
         )) {
             val inner = obj[key] as? JsonObject
             if (inner != null && obj.size == 1) {
-                bag.warn("WRAPPER_UNWRAPPED", "$.$key", "Unwrapped {$key: …} envelope.")
-                return dispatchKind(kind, inner, "$.$key", bag)
+                bag.warn(ContractCodes.WRAPPER_UNWRAPPED, "$.$key", "Unwrapped {$key: …} envelope.")
+                return dispatchKind(kind, inner, "$.$key", bag, budget)
             }
         }
         val kind = when {
@@ -88,16 +180,16 @@ object StrictImportParser {
             )
             return StrictImportResult(null, report = bag.report())
         }
-        return dispatchKind(kind, obj, "$", bag)
+        return dispatchKind(kind, obj, "$", bag, budget)
     }
 
     private fun dispatchKind(
-        kind: ImportKind, obj: JsonObject, path: String, bag: ErrorBag,
+        kind: ImportKind, obj: JsonObject, path: String, bag: ErrorBag, budget: Budget,
     ): StrictImportResult = when (kind) {
-        ImportKind.DECK -> finish(kind, bag, deck = validateDeck(obj, path, bag))
-        ImportKind.QUESTION_PACK -> finish(kind, bag, deck = validatePack(obj, path, bag))
-        ImportKind.MODULE -> finish(kind, bag, module = validateModule(obj, path, bag))
-        ImportKind.COURSE -> finish(kind, bag, course = validateCourse(obj, path, bag))
+        ImportKind.DECK -> finish(kind, bag, deck = validateDeck(obj, path, bag, budget))
+        ImportKind.QUESTION_PACK -> finish(kind, bag, deck = validatePack(obj, path, bag, budget))
+        ImportKind.MODULE -> finish(kind, bag, module = validateModule(obj, path, bag, budget))
+        ImportKind.COURSE -> finish(kind, bag, course = validateCourse(obj, path, bag, budget))
         ImportKind.CHEAT_SHEET -> finish(kind, bag, cheatSheet = validateCheatSheet(obj, path, bag))
     }
 
@@ -119,9 +211,15 @@ object StrictImportParser {
     private fun unknownFields(
         obj: JsonObject, allowed: Set<String>, path: String, bag: ErrorBag,
     ) {
+        var reported = 0
         for (key in obj.keys) {
             if (key !in allowed) {
-                bag.err(ContractCodes.UNKNOWN_FIELD, "$path.$key", "Unknown field '$key'.")
+                bag.err(
+                    ContractCodes.UNKNOWN_FIELD, JsonSupport.child(path, key),
+                    "Unknown field '${key.take(64)}'.",
+                )
+                // Bounded: a key flood cannot grow the report or the walk.
+                if (++reported >= 50 || bag.saturated) break
             }
         }
     }
@@ -153,6 +251,7 @@ object StrictImportParser {
 
     private fun optString(
         obj: JsonObject, key: String, path: String, bag: ErrorBag, maxLen: Int = 20_000,
+        nonBlank: Boolean = false,
     ): String? {
         val raw = obj[key] ?: return null
         val value = raw.asStringOrNull()
@@ -162,11 +261,21 @@ object StrictImportParser {
             }
             return null
         }
+        if (nonBlank && value.isBlank()) {
+            bag.err(
+                ContractCodes.REQUIRED_FIELD, "$path.$key",
+                "'$key' must not be blank; delete the key instead of emptying it.",
+            )
+        }
         if (value.length > maxLen) {
             bag.err(ContractCodes.SIZE_CAP, "$path.$key", "'$key' exceeds $maxLen characters.")
         }
         return value
     }
+
+    /** Optional id: absent is fine, present-but-blank is a generator bug. */
+    private fun optId(obj: JsonObject, path: String, bag: ErrorBag): String? =
+        optString(obj, "id", path, bag, maxLen = 500, nonBlank = true)?.takeIf { it.isNotBlank() }
 
     private fun optBool(obj: JsonObject, key: String, path: String, bag: ErrorBag): Boolean? {
         val raw = obj[key] ?: return null
@@ -196,8 +305,10 @@ object StrictImportParser {
         if (arr.size > maxItems) {
             bag.err(ContractCodes.MAX_ITEMS, "$path.$key", "'$key' has ${arr.size} entries; cap is $maxItems.")
         }
-        val out = mutableListOf<String>()
-        arr.forEachIndexed { i, el ->
+        val out = ArrayList<String>(minOf(arr.size, maxItems))
+        // Cap is a resource bound: entries past it are never iterated.
+        for (i in 0 until minOf(arr.size, maxItems)) {
+            val el = arr[i]
             val s = el.asStringOrNull()
             if (s == null) {
                 if (el !is JsonNull) {
@@ -259,7 +370,8 @@ object StrictImportParser {
     )
 
     private fun validatePool(
-        arr: JsonArray, path: String, bag: ErrorBag, requireNonEmpty: Boolean,
+        arr: JsonArray, path: String, bag: ErrorBag, budget: Budget,
+        requireNonEmpty: Boolean,
     ): List<QuestionDto> {
         if (arr.size > MAX_QUESTIONS_PER_POOL) {
             bag.err(ContractCodes.MAX_ITEMS, path, "Question pool has ${arr.size} questions; cap is $MAX_QUESTIONS_PER_POOL.")
@@ -267,8 +379,16 @@ object StrictImportParser {
         if (requireNonEmpty && arr.isEmpty()) {
             bag.err(ContractCodes.MIN_ITEMS, path, "At least one question is required.")
         }
-        val questions = mutableListOf<QuestionDto>()
-        arr.forEachIndexed { i, el ->
+        // Caps stop work: never iterate or accumulate past the pool cap or
+        // the whole-file question budget.
+        val limit = budget.consume(
+            "questions", minOf(arr.size, MAX_QUESTIONS_PER_POOL), path, bag,
+        )
+        val questions = ArrayList<QuestionDto>(limit)
+        val indices = ArrayList<Int>(limit)
+        for (i in 0 until limit) {
+            if (bag.saturated) break
+            val el = arr[i]
             val qPath = "$path[$i]"
             val obj = el as? JsonObject
             if (obj == null) {
@@ -276,18 +396,21 @@ object StrictImportParser {
                     bag.err(ContractCodes.TYPE_MISMATCH, qPath, "Question must be an object.")
                 }
             } else {
-                validateQuestion(obj, qPath, bag)?.let { questions += it }
+                validateQuestion(obj, qPath, bag)?.let {
+                    questions += it
+                    indices += i
+                }
             }
         }
         checkDuplicateIds(
-            questions.mapIndexed { i, q -> q.id to "$path[$i].id" },
+            questions.mapIndexed { n, q -> q.id to "$path[${indices[n]}].id" },
             ContractCodes.QUESTION_ID_DUPLICATE, bag, "question",
         )
         val seenText = mutableSetOf<String>()
-        questions.forEachIndexed { i, q ->
+        questions.forEachIndexed { n, q ->
             if (!seenText.add(JsonSupport.normalizeKey(q.question))) {
                 bag.err(
-                    ContractCodes.DUPLICATE_QUESTION_TEXT, "$path[$i].question",
+                    ContractCodes.DUPLICATE_QUESTION_TEXT, "$path[${indices[n]}].question",
                     "Duplicate question text in the same pool.",
                 )
             }
@@ -314,14 +437,14 @@ object StrictImportParser {
             }
         }
 
-        val id = optString(obj, "id", path, bag, maxLen = 500)
-        if (id != null && id.isBlank()) {
-            bag.err(ContractCodes.REQUIRED_FIELD, "$path.id", "Question id must not be blank.")
-        }
+        val id = optId(obj, path, bag)
         val question = reqString(obj, "question", path, bag) ?: ""
         val authoredAnswer = obj["answer"]?.asAnswerString()
         if (obj["answer"] != null && authoredAnswer == null && obj["answer"] !is JsonNull) {
             bag.err(ContractCodes.TYPE_MISMATCH, "$path.answer", "'answer' must be a string.")
+        }
+        if (authoredAnswer != null && authoredAnswer.length > 200_000) {
+            bag.err(ContractCodes.SIZE_CAP, "$path.answer", "'answer' exceeds 200000 characters.")
         }
         val difficulty = optString(obj, "difficulty", path, bag) ?: "medium"
         if (difficulty !in setOf("easy", "medium", "hard")) {
@@ -361,8 +484,9 @@ object StrictImportParser {
                     bag.err(ContractCodes.MIN_ITEMS, "$path.correctOptions", "Multiple-select needs at least 2 correct options.")
                 }
                 checkNormalizedUnique(correctOptions, "$path.correctOptions", bag, "correct option")
+                val optionSet = options.toSet()
                 correctOptions.forEachIndexed { i, c ->
-                    if (c !in options) {
+                    if (c !in optionSet) {
                         bag.err(
                             ContractCodes.ANSWER_NOT_IN_OPTIONS, "$path.correctOptions[$i]",
                             "Correct option must exactly match one option.",
@@ -385,7 +509,15 @@ object StrictImportParser {
                 } else {
                     canonical = lowered!!
                 }
-                if (options.isNotEmpty()) checkNormalizedUnique(options, "$path.options", bag, "option")
+                // Authored options, when present, must be exactly the two
+                // gradeable sides — ["yes","no"] would import as an
+                // unpassable question (grading compares "true"/"false").
+                if ("options" in obj && options.toSet() != setOf("true", "false")) {
+                    bag.err(
+                        ContractCodes.ENUM_VALUE, "$path.options",
+                        "True/false options must be exactly [\"true\", \"false\"] when present.",
+                    )
+                }
             }
             QuestionType.FILL_BLANK -> {
                 if (JsonSupport.placeholderCount(question) < 1) {
@@ -446,9 +578,9 @@ object StrictImportParser {
                         }
                     }
                     if (wordBank.size < blanks.size + 2) {
-                        bag.warn(
-                            "WORDBANK_FEW_DISTRACTORS", "$path.wordBank",
-                            "Word bank has fewer than 2 distractor words; too easy to guess.",
+                        bag.err(
+                            ContractCodes.WORDBANK_FEW_DISTRACTORS, "$path.wordBank",
+                            "Word bank needs at least 2 distractor words beyond the blanks (P0-05).",
                         )
                     }
                 }
@@ -457,39 +589,74 @@ object StrictImportParser {
             }
         }
 
-        // Tutor coverage: missing whyCorrect/whyWrong is a warning here
-        // (P0-05 R-1 error upgrade not yet ruled); wrong placement errors.
+        // Tutor coverage is an ERROR in strict import (P0-05 R-1 frozen):
+        // generated decks missing tutor explanations must not import as
+        // valid. Every incorrect option exactly once, by exact content;
+        // stale, duplicate and correct-option entries are errors too.
         if (type in setOf(
                 QuestionType.MULTIPLE_CHOICE, QuestionType.MULTIPLE_SELECT, QuestionType.TRUE_FALSE,
             )
         ) {
             if (tutor?.whyCorrect.isNullOrBlank()) {
-                bag.warn("WHYCORRECT_MISSING", "$path.tutor.whyCorrect", "No tutor.whyCorrect explanation.")
+                bag.err(
+                    ContractCodes.WHYCORRECT_MISSING, "$path.tutor.whyCorrect",
+                    "MC/MS/TF questions need a non-blank tutor.whyCorrect explanation.",
+                )
+            }
+            val correctSet = when (type) {
+                QuestionType.MULTIPLE_CHOICE -> setOfNotNull(authoredAnswer)
+                QuestionType.MULTIPLE_SELECT -> correctOptions.toSet()
+                else -> setOf(canonical)
             }
             val incorrect = when (type) {
-                QuestionType.MULTIPLE_CHOICE -> options.filter { it != authoredAnswer }
-                QuestionType.MULTIPLE_SELECT -> options.filter { it !in correctOptions }
-                else -> listOf(if (canonical == "true") "false" else "true")
+                QuestionType.TRUE_FALSE ->
+                    listOf(if (canonical == "true") "false" else "true")
+                else -> options.filter { it !in correctSet }
             }
-            val covered = tutor?.whyWrong?.map { it.option }?.toSet() ?: emptySet()
-            val uncovered = incorrect.filter { opt ->
-                covered.none { it.equals(opt, ignoreCase = type == QuestionType.TRUE_FALSE) }
+            // TF sides match case-insensitively ("False" explains "false");
+            // MC/MS options match by exact content, never by position.
+            fun keyOf(option: String): String =
+                if (type == QuestionType.TRUE_FALSE) option.trim().lowercase() else option
+            val incorrectKeys = incorrect.map { keyOf(it) }.toSet()
+            val correctKeys = correctSet.map { keyOf(it) }.toSet()
+            val coveredKeys = mutableSetOf<String>()
+            tutor?.whyWrong?.forEachIndexed { i, entry ->
+                val ePath = "$path.tutor.whyWrong[$i].option"
+                val key = keyOf(entry.option)
+                when {
+                    key in correctKeys -> bag.err(
+                        ContractCodes.WHYWRONG_CORRECT_OPTION, ePath,
+                        "whyWrong explains the correct option '${entry.option.take(64)}'; " +
+                            "it must explain an incorrect option.",
+                    )
+                    key !in incorrectKeys -> bag.err(
+                        ContractCodes.WHYWRONG_STALE, ePath,
+                        "whyWrong option '${entry.option.take(64)}' is not an incorrect option " +
+                            "of this question (stale entry).",
+                    )
+                    !coveredKeys.add(key) -> bag.err(
+                        ContractCodes.WHYWRONG_DUPLICATE, ePath,
+                        "Duplicate whyWrong entry for '${entry.option.take(64)}'.",
+                    )
+                }
             }
+            val uncovered = incorrect.filter { keyOf(it) !in coveredKeys }
             if (uncovered.isNotEmpty()) {
-                bag.warn(
-                    "WHYWRONG_INCOMPLETE", "$path.tutor.whyWrong",
-                    "Missing whyWrong for: ${uncovered.joinToString(", ")}.",
+                bag.err(
+                    ContractCodes.WHYWRONG_INCOMPLETE, "$path.tutor.whyWrong",
+                    "Missing whyWrong for: ${uncovered.joinToString(", ") { it.take(64) }}.",
                 )
             }
         }
 
         return QuestionDto(
-            id = id?.takeIf { it.isNotBlank() },
+            id = id,
             type = type,
             question = question,
             answer = canonical,
             difficulty = difficulty,
-            options = options,
+            // TF presentation order is fixed True-then-False.
+            options = if (type == QuestionType.TRUE_FALSE) listOf("true", "false") else options,
             correctOptions = correctOptions,
             explanation = optString(obj, "explanation", path, bag),
             incorrectExplanation = optString(obj, "incorrectExplanation", path, bag),
@@ -528,8 +695,9 @@ object StrictImportParser {
         if (arr.size > 500) {
             bag.err(ContractCodes.MAX_ITEMS, "$path.pairs", "Matching pairs cap is 500.")
         }
-        val out = mutableListOf<MatchPairDto>()
-        arr.forEachIndexed { i, el ->
+        val out = ArrayList<MatchPairDto>(minOf(arr.size, 500))
+        for (i in 0 until minOf(arr.size, 500)) {
+            val el = arr[i]
             val pPath = "$path.pairs[$i]"
             val pair = el as? JsonObject
             if (pair == null) {
@@ -587,7 +755,14 @@ object StrictImportParser {
                             "multiple-select and true-false questions.",
                     )
                 }
-                arr.forEachIndexed { i, el ->
+                if (arr.size > MAX_WHYWRONG) {
+                    bag.err(
+                        ContractCodes.MAX_ITEMS, "$tPath.whyWrong",
+                        "whyWrong has ${arr.size} entries; cap is $MAX_WHYWRONG.",
+                    )
+                }
+                for (i in 0 until minOf(arr.size, MAX_WHYWRONG)) {
+                    val el = arr[i]
                     val wPath = "$tPath.whyWrong[$i]"
                     val entry = el as? JsonObject
                     if (entry == null) {
@@ -607,10 +782,10 @@ object StrictImportParser {
             }
         }
         return TutorDto(
-            simple = optString(tutor, "simple", tPath, bag),
-            whyCorrect = optString(tutor, "whyCorrect", tPath, bag),
-            mnemonic = optString(tutor, "mnemonic", tPath, bag),
-            example = optString(tutor, "example", tPath, bag),
+            simple = optString(tutor, "simple", tPath, bag, nonBlank = true),
+            whyCorrect = optString(tutor, "whyCorrect", tPath, bag, nonBlank = true),
+            mnemonic = optString(tutor, "mnemonic", tPath, bag, nonBlank = true),
+            example = optString(tutor, "example", tPath, bag, nonBlank = true),
             whyWrong = whyWrong,
         )
     }
@@ -653,30 +828,50 @@ object StrictImportParser {
     )
 
     private fun validateBlocks(
-        arr: JsonArray, path: String, bag: ErrorBag, pool: List<QuestionDto>,
+        arr: JsonArray, path: String, bag: ErrorBag, budget: Budget,
+        pool: List<QuestionDto>,
     ): List<BlockDto> {
-        if (arr.size > MAX_BLOCKS) {
-            bag.err(ContractCodes.MAX_ITEMS, path, "Block count ${arr.size} exceeds cap $MAX_BLOCKS.")
+        if (arr.size > MAX_BLOCKS_PER_CONTAINER) {
+            bag.err(
+                ContractCodes.MAX_ITEMS, path,
+                "Block count ${arr.size} exceeds cap $MAX_BLOCKS_PER_CONTAINER.",
+            )
         }
-        val blocks = mutableListOf<BlockDto>()
-        arr.forEachIndexed { i, el ->
+        val limit = budget.consume(
+            "blocks", minOf(arr.size, MAX_BLOCKS_PER_CONTAINER), path, bag,
+        )
+        // Checkpoint resolution is a map lookup, never a pool scan per
+        // block (2000 blocks x 10000 questions was quadratic).
+        val poolIdCounts = HashMap<String, Int>()
+        for (question in pool) {
+            val qid = question.id ?: continue
+            poolIdCounts[qid] = (poolIdCounts[qid] ?: 0) + 1
+        }
+        val blocks = ArrayList<BlockDto>(limit)
+        val indices = ArrayList<Int>(limit)
+        for (i in 0 until limit) {
+            if (bag.saturated) break
+            val el = arr[i]
             val bPath = "$path[$i]"
             val obj = el as? JsonObject
             if (obj == null) {
                 if (el !is JsonNull) bag.err(ContractCodes.TYPE_MISMATCH, bPath, "Block must be an object.")
             } else {
-                validateBlock(obj, bPath, bag, pool)?.let { blocks += it }
+                validateBlock(obj, bPath, bag, poolIdCounts)?.let {
+                    blocks += it
+                    indices += i
+                }
             }
         }
         checkDuplicateIds(
-            blocks.mapIndexed { i, b -> b.id to "$path[$i].id" },
+            blocks.mapIndexed { n, b -> b.id to "$path[${indices[n]}].id" },
             ContractCodes.BLOCK_ID_DUPLICATE, bag, "block",
         )
         return blocks
     }
 
     private fun validateBlock(
-        obj: JsonObject, path: String, bag: ErrorBag, pool: List<QuestionDto>,
+        obj: JsonObject, path: String, bag: ErrorBag, poolIdCounts: Map<String, Int>,
     ): BlockDto? {
         val type = reqString(obj, "type", path, bag) ?: return null
         if (type !in coreBlockTypes && type !in structuredBlockTypes) {
@@ -684,22 +879,27 @@ object StrictImportParser {
             return null
         }
         val allowed = blockAllowedFields(type)
+        val knownBlockFields = setOf(
+            "id", "type", "markdown", "highlightedText", "tone", "title",
+            "url", "alt", "caption", "questionId", "deckId", "content",
+        )
+        var reportedBlockFields = 0
         for (key in obj.keys) {
             if (key !in allowed) {
                 // highlightedText gets its dedicated code below.
                 if (key == "highlightedText") continue
-                val known = setOf(
-                    "id", "type", "markdown", "highlightedText", "tone", "title",
-                    "url", "alt", "caption", "questionId", "deckId", "content",
-                )
-                if (key in known) {
+                if (key in knownBlockFields) {
                     bag.err(
-                        ContractCodes.CROSS_TYPE_FIELD, "$path.$key",
+                        ContractCodes.CROSS_TYPE_FIELD, JsonSupport.child(path, key),
                         "'$key' does not belong on a $type block; delete the key.",
                     )
                 } else {
-                    bag.err(ContractCodes.UNKNOWN_FIELD, "$path.$key", "Unknown field '$key'.")
+                    bag.err(
+                        ContractCodes.UNKNOWN_FIELD, JsonSupport.child(path, key),
+                        "Unknown field '${key.take(64)}'.",
+                    )
                 }
+                if (++reportedBlockFields >= 50 || bag.saturated) break
             }
         }
 
@@ -720,7 +920,7 @@ object StrictImportParser {
             "checkpoint" -> {
                 val qid = reqString(obj, "questionId", path, bag, maxLen = 500)
                 if (qid != null) {
-                    val matches = pool.count { it.id == qid }
+                    val matches = poolIdCounts[qid] ?: 0
                     when {
                         matches == 0 -> bag.err(
                             ContractCodes.CHECKPOINT_UNRESOLVED, "$path.questionId",
@@ -769,7 +969,7 @@ object StrictImportParser {
         val highlights = validateHighlights(obj, path, bag, type, markdown)
 
         return BlockDto(
-            id = optString(obj, "id", path, bag, maxLen = 500)?.takeIf { it.isNotBlank() },
+            id = optId(obj, path, bag),
             type = type,
             markdown = markdown,
             highlightedText = highlights,
@@ -808,26 +1008,43 @@ object StrictImportParser {
             return emptyList()
         }
         if (arr.isEmpty()) {
-            bag.warn("HIGHLIGHT_EMPTY", "$path.highlightedText", "Empty highlightedText; omit the key instead.")
+            bag.warn(ContractCodes.HIGHLIGHT_EMPTY, "$path.highlightedText", "Empty highlightedText; omit the key instead.")
             return emptyList()
         }
-        if (arr.size > 4) {
-            bag.warn("HIGHLIGHT_MANY", "$path.highlightedText", "More than 4 highlights on one block.")
+        if (arr.size > MAX_HIGHLIGHTS) {
+            bag.err(
+                ContractCodes.MAX_ITEMS, "$path.highlightedText",
+                "highlightedText has ${arr.size} entries; cap is $MAX_HIGHLIGHTS.",
+            )
+        } else if (arr.size > 4) {
+            bag.warn(ContractCodes.HIGHLIGHT_MANY, "$path.highlightedText", "More than 4 highlights on one block.")
         }
         val out = mutableListOf<String>()
+        val outIndices = mutableListOf<Int>()
         val seen = mutableSetOf<String>()
-        arr.forEachIndexed { i, el ->
+        // Cap stops work: entries past it are never iterated, and the
+        // substring check below is one linear pass over the markdown
+        // (Aho-Corasick), not a contains() scan per entry.
+        for (i in 0 until minOf(arr.size, MAX_HIGHLIGHTS)) {
+            val el = arr[i]
             val ePath = "$path.highlightedText[$i]"
             val entry = el.asStringOrNull()
             if (entry == null) {
                 if (el !is JsonNull) {
                     bag.err(ContractCodes.TYPE_MISMATCH, ePath, "Highlight entry must be a string.")
                 }
-                return@forEachIndexed
+                continue
             }
             if (entry.isBlank()) {
                 bag.err(ContractCodes.REQUIRED_FIELD, ePath, "Highlight entry must not be blank.")
-                return@forEachIndexed
+                continue
+            }
+            if (entry.length > MAX_HIGHLIGHT_CHARS) {
+                bag.err(
+                    ContractCodes.SIZE_CAP, ePath,
+                    "Highlight entry exceeds $MAX_HIGHLIGHT_CHARS characters.",
+                )
+                continue
             }
             if (!seen.add(entry)) {
                 bag.err(ContractCodes.HIGHLIGHT_DUPLICATE, ePath, "Duplicate highlight entry.")
@@ -840,33 +1057,46 @@ object StrictImportParser {
                     "Highlight must be visible text without Markdown markers or LaTeX delimiters.",
                 )
             }
-            // Exact, case-sensitive substring of its OWN block's markdown.
-            if (!markdown.contains(entry)) {
+            out += entry
+            outIndices += i
+        }
+        // Exact, case-sensitive substring of its OWN block's markdown.
+        val present = JsonSupport.patternsPresent(markdown, out)
+        out.forEachIndexed { i, _ ->
+            if (!present[i]) {
                 bag.err(
-                    ContractCodes.HIGHLIGHT_NOT_SUBSTRING, ePath,
+                    ContractCodes.HIGHLIGHT_NOT_SUBSTRING, "$path.highlightedText[${outIndices[i]}]",
                     "Highlight is not an exact substring of this block's markdown.",
                 )
             }
-            out += entry
         }
         return out
     }
 
+    /**
+     * Structured block payloads, strict at every nesting level (P0-05 §3):
+     * unknown/cross-type fields, wrong types, blank required strings,
+     * out-of-range numbers and malformed nested entries are all errors
+     * with paths — nothing is silently skipped.
+     */
     private fun validateContent(
         type: String, content: JsonObject, path: String, bag: ErrorBag,
     ) {
         val (allowed, required) = contentFields[type] ?: return
+        val knownAnywhere = contentFields.values.flatMap { it.first }.toSet()
+        var reported = 0
         for (key in content.keys) {
             if (key !in allowed) {
-                val knownAnywhere = contentFields.values.flatMap { it.first }.toSet()
-                if (key in knownAnywhere) {
-                    bag.err(
-                        ContractCodes.CROSS_TYPE_FIELD, "$path.$key",
-                        "'$key' does not belong in $type content; delete the key.",
-                    )
+                val code = if (key in knownAnywhere) {
+                    ContractCodes.CROSS_TYPE_FIELD
                 } else {
-                    bag.err(ContractCodes.UNKNOWN_FIELD, "$path.$key", "Unknown field '$key'.")
+                    ContractCodes.UNKNOWN_FIELD
                 }
+                bag.err(
+                    code, JsonSupport.child(path, key),
+                    "'${key.take(64)}' does not belong in $type content; delete the key.",
+                )
+                if (++reported >= 50 || bag.saturated) break
             }
         }
         for (key in required) {
@@ -874,140 +1104,327 @@ object StrictImportParser {
                 bag.err(ContractCodes.REQUIRED_FIELD, "$path.$key", "$type content needs '$key'.")
             }
         }
-        fun minArray(key: String, min: Int) {
-            val arr = content[key] as? JsonArray ?: return
-            if (arr.size < min) {
-                bag.err(ContractCodes.MIN_ITEMS, "$path.$key", "'$key' needs at least $min entries.")
-            }
-        }
         when (type) {
-            "timeline" -> {
-                minArray("events", 2)
-                validateObjectArray(content, "events", path, bag, setOf("date", "label", "detail"), setOf("date", "label"))
-            }
+            "timeline" -> validateObjectArray(
+                content, "events", path, bag,
+                allowed = setOf("date", "label", "detail"),
+                requiredStrings = setOf("date", "label"),
+                optionalStrings = setOf("detail"),
+                minItems = 2,
+            )
             "worked-problem" -> {
                 reqString(content, "problem", path, bag)
-                minArray("steps", 1)
-                validateObjectArray(content, "steps", path, bag, setOf("title", "body"), setOf("body"))
-            }
-            "comparison-table" -> {
-                val columns = stringList(content, "columns", path, bag, maxItems = 5, maxLen = 5_000)
-                if ("columns" in content && columns.size !in 2..5) {
-                    bag.err(ContractCodes.MIN_ITEMS, "$path.columns", "Comparison table needs 2–5 columns.")
-                }
-                minArray("rows", 1)
-                val rows = content["rows"] as? JsonArray
-                rows?.forEachIndexed { i, el ->
-                    val row = el as? JsonObject ?: return@forEachIndexed
-                    unknownFields(row, setOf("label", "cells"), "$path.rows[$i]", bag)
-                    reqString(row, "label", "$path.rows[$i]", bag, maxLen = 5_000)
-                    val cells = row["cells"] as? JsonArray
-                    if (cells != null && columns.isNotEmpty() && cells.size > columns.size) {
-                        bag.err(
-                            ContractCodes.MAX_ITEMS, "$path.rows[$i].cells",
-                            "Row has more cells than the ${columns.size} columns.",
-                        )
-                    }
-                }
-            }
-            "flowchart" -> {
-                minArray("steps", 1)
+                optString(content, "hint", path, bag, nonBlank = true)
+                optString(content, "answer", path, bag, nonBlank = true)
                 validateObjectArray(
                     content, "steps", path, bag,
-                    setOf("label", "kind", "detail", "branch"), setOf("label"),
+                    allowed = setOf("title", "body"),
+                    requiredStrings = setOf("body"),
+                    optionalStrings = setOf("title"),
+                    minItems = 1,
                 )
-                (content["steps"] as? JsonArray)?.forEachIndexed { i, el ->
-                    val kind = (el as? JsonObject)?.stringOrNull("kind")
+            }
+            "comparison-table" -> validateComparisonTable(content, path, bag)
+            "flowchart" -> {
+                val steps = validateObjectArray(
+                    content, "steps", path, bag,
+                    allowed = setOf("label", "kind", "detail", "branch"),
+                    requiredStrings = setOf("label"),
+                    optionalStrings = setOf("detail", "branch"),
+                    minItems = 1,
+                )
+                steps.forEachIndexed { i, step ->
+                    val kind = optString(step, "kind", "$path.steps[$i]", bag, nonBlank = true)
                     if (kind != null && kind !in setOf("start", "step", "decision", "end")) {
-                        bag.err(ContractCodes.ENUM_VALUE, "$path.steps[$i].kind", "Unknown flowchart step kind '$kind'.")
+                        bag.err(
+                            ContractCodes.ENUM_VALUE, "$path.steps[$i].kind",
+                            "Unknown flowchart step kind '${kind.take(64)}'.",
+                        )
+                    }
+                    if (kind == "decision" && step.stringOrNull("branch").isNullOrBlank()) {
+                        bag.warn(
+                            ContractCodes.FLOWCHART_BRANCH_MISSING, "$path.steps[$i].branch",
+                            "Decision step should say what each branch means.",
+                        )
                     }
                 }
             }
-            "chart" -> {
-                val chartType = optString(content, "chartType", path, bag)
-                if (chartType != null && chartType !in setOf("bar", "line", "pie")) {
-                    bag.err(ContractCodes.ENUM_VALUE, "$path.chartType", "chartType must be bar, line or pie.")
-                }
-                val labels = stringList(content, "labels", path, bag, maxItems = 500, maxLen = 5_000)
-                val values = content["values"] as? JsonArray
-                if (labels.size < 2 && "labels" in content) {
-                    bag.err(ContractCodes.MIN_ITEMS, "$path.labels", "Chart needs at least 2 labels.")
-                }
-                if (values != null) {
-                    if (values.size < 2) {
-                        bag.err(ContractCodes.MIN_ITEMS, "$path.values", "Chart needs at least 2 values.")
-                    }
-                    if (labels.isNotEmpty() && values.size != labels.size) {
-                        bag.err(
-                            ContractCodes.PLACEHOLDER_COUNT_MISMATCH, "$path.values",
-                            "Chart labels (${labels.size}) and values (${values.size}) must have equal length.",
-                        )
-                    }
-                    values.forEachIndexed { i, el ->
-                        val n = (el as? JsonPrimitive)?.content?.toDoubleOrNull()
-                        if (n == null || !n.isFinite()) {
-                            bag.err(ContractCodes.TYPE_MISMATCH, "$path.values[$i]", "Chart value must be a finite number.")
-                        } else if (chartType == "pie" && n < 0) {
-                            bag.err(ContractCodes.ENUM_VALUE, "$path.values[$i]", "Pie chart values must be ≥ 0.")
+            "chart" -> validateChart(content, path, bag)
+            "reading-passage" -> {
+                val passage = reqString(content, "passage", path, bag, maxLen = 200_000)
+                val lineOffset = content["lineOffset"]
+                if (lineOffset != null) {
+                    val n = lineOffset.asStrictDoubleOrNull()
+                    if (n == null || n % 1.0 != 0.0 || n < 0 || n > 1_000_000) {
+                        if (lineOffset !is JsonNull) {
+                            bag.err(
+                                ContractCodes.ENUM_VALUE, "$path.lineOffset",
+                                "lineOffset must be an integer >= 0.",
+                            )
                         }
                     }
                 }
-                validateChoiceQuestions(content, path, bag, allowLineFields = false)
-            }
-            "reading-passage" -> {
-                reqString(content, "passage", path, bag, maxLen = 200_000)
-                validateChoiceQuestions(content, path, bag, allowLineFields = true)
+                val lineCount = passage?.count { it == '\n' }?.plus(1) ?: 0
+                validateChoiceQuestions(
+                    content, path, bag, allowLineFields = true, passageLines = lineCount,
+                )
             }
             "vocabulary" -> {
-                minArray("entries", 1)
-                validateObjectArray(
+                val entries = validateObjectArray(
                     content, "entries", path, bag,
-                    setOf("word", "definition", "pronunciation", "example"),
-                    setOf("word", "definition"),
+                    allowed = setOf("word", "definition", "pronunciation", "example"),
+                    requiredStrings = setOf("word", "definition"),
+                    optionalStrings = setOf("pronunciation", "example"),
+                    minItems = 1,
                 )
+                val seenWords = mutableSetOf<String>()
+                entries.forEachIndexed { i, entry ->
+                    val word = entry.stringOrNull("word") ?: return@forEachIndexed
+                    if (!seenWords.add(JsonSupport.normalizeKey(word))) {
+                        bag.warn(
+                            ContractCodes.VOCABULARY_DUPLICATE_WORD, "$path.entries[$i].word",
+                            "Duplicate vocabulary word '${word.trim().take(64)}'.",
+                        )
+                    }
+                }
             }
             "formula" -> {
                 val latex = reqString(content, "latex", path, bag)
                 if (latex != null && latex.contains('$')) {
-                    bag.warn("FORMULA_DELIMITERS", "$path.latex", "Formula latex should omit $ delimiters.")
+                    bag.warn(ContractCodes.FORMULA_DELIMITERS, "$path.latex", "Formula latex should omit $ delimiters.")
                 }
-                validateObjectArray(content, "variables", path, bag, setOf("symbol", "meaning"), setOf("symbol", "meaning"))
+                optString(content, "example", path, bag, nonBlank = true)
+                if ("variables" in content) {
+                    validateObjectArray(
+                        content, "variables", path, bag,
+                        allowed = setOf("symbol", "meaning"),
+                        requiredStrings = setOf("symbol", "meaning"),
+                        optionalStrings = emptySet(),
+                        minItems = 0,
+                    )
+                }
             }
             "mind-map" -> {
                 reqString(content, "center", path, bag, maxLen = 5_000)
-                minArray("branches", 1)
-                validateObjectArray(content, "branches", path, bag, setOf("label", "children"), setOf("label"))
+                val branches = validateObjectArray(
+                    content, "branches", path, bag,
+                    allowed = setOf("label", "children"),
+                    requiredStrings = setOf("label"),
+                    optionalStrings = emptySet(),
+                    minItems = 1,
+                )
+                branches.forEachIndexed { i, branch ->
+                    if ("children" in branch) {
+                        val children = stringList(
+                            branch, "children", "$path.branches[$i]", bag,
+                            maxItems = 100, maxLen = 5_000,
+                        )
+                        checkNormalizedUnique(
+                            children, "$path.branches[$i].children", bag, "mind-map child",
+                        )
+                    }
+                }
             }
             "scenario" -> {
                 reqString(content, "situation", path, bag)
-                minArray("choices", 2)
-                validateObjectArray(content, "choices", path, bag, setOf("label", "outcome", "verdict"), setOf("label", "outcome"))
-                (content["choices"] as? JsonArray)?.forEachIndexed { i, el ->
-                    val verdict = (el as? JsonObject)?.stringOrNull("verdict")
+                val choices = validateObjectArray(
+                    content, "choices", path, bag,
+                    allowed = setOf("label", "outcome", "verdict"),
+                    requiredStrings = setOf("label", "outcome"),
+                    optionalStrings = emptySet(),
+                    minItems = 2,
+                )
+                var hasBest = false
+                choices.forEachIndexed { i, choice ->
+                    val verdict = optString(
+                        choice, "verdict", "$path.choices[$i]", bag, nonBlank = true,
+                    )
                     if (verdict != null && verdict !in setOf("best", "okay", "poor")) {
-                        bag.err(ContractCodes.ENUM_VALUE, "$path.choices[$i].verdict", "Verdict must be best, okay or poor.")
+                        bag.err(
+                            ContractCodes.ENUM_VALUE, "$path.choices[$i].verdict",
+                            "Verdict must be best, okay or poor.",
+                        )
                     }
+                    if (verdict == "best") hasBest = true
+                }
+                if (choices.isNotEmpty() && !hasBest) {
+                    bag.warn(
+                        ContractCodes.SCENARIO_NO_BEST, "$path.choices",
+                        "Scenario has no choice marked verdict \"best\".",
+                    )
                 }
             }
         }
     }
 
+    private fun validateComparisonTable(content: JsonObject, path: String, bag: ErrorBag) {
+        val columns = stringList(content, "columns", path, bag, maxItems = 5, maxLen = 5_000)
+        if ("columns" in content && columns.size !in 2..5) {
+            bag.err(ContractCodes.MIN_ITEMS, "$path.columns", "Comparison table needs 2–5 columns.")
+        }
+        checkNormalizedUnique(columns, "$path.columns", bag, "column heading")
+        val rawRows = content["rows"] ?: return
+        val rows = rawRows as? JsonArray
+        if (rows == null) {
+            if (rawRows !is JsonNull) {
+                bag.err(ContractCodes.TYPE_MISMATCH, "$path.rows", "'rows' must be an array.")
+            }
+            return
+        }
+        if (rows.isEmpty()) {
+            bag.err(ContractCodes.MIN_ITEMS, "$path.rows", "'rows' needs at least 1 entry.")
+        }
+        if (rows.size > MAX_CONTENT_ROWS) {
+            bag.err(
+                ContractCodes.MAX_ITEMS, "$path.rows",
+                "'rows' has ${rows.size} entries; cap is $MAX_CONTENT_ROWS.",
+            )
+        }
+        for (i in 0 until minOf(rows.size, MAX_CONTENT_ROWS)) {
+            if (bag.saturated) break
+            val el = rows[i]
+            val rPath = "$path.rows[$i]"
+            val row = el as? JsonObject
+            if (row == null) {
+                // Never a silent skip: a non-object row is an error.
+                if (el !is JsonNull) {
+                    bag.err(ContractCodes.TYPE_MISMATCH, rPath, "Comparison row must be an object {label, cells}.")
+                }
+                continue
+            }
+            unknownFields(row, setOf("label", "cells"), rPath, bag)
+            reqString(row, "label", rPath, bag, maxLen = 5_000)
+            val rawCells = row["cells"]
+            if (rawCells == null) {
+                bag.err(ContractCodes.REQUIRED_FIELD, "$rPath.cells", "Comparison row needs 'cells'.")
+                continue
+            }
+            val cells = rawCells as? JsonArray
+            if (cells == null) {
+                if (rawCells !is JsonNull) {
+                    bag.err(ContractCodes.TYPE_MISMATCH, "$rPath.cells", "'cells' must be an array of strings.")
+                }
+                continue
+            }
+            if (columns.isNotEmpty() && cells.size > columns.size) {
+                bag.err(
+                    ContractCodes.MAX_ITEMS, "$rPath.cells",
+                    "Row has ${cells.size} cells but the table has ${columns.size} columns.",
+                )
+            } else if (columns.isNotEmpty() && cells.size < columns.size) {
+                bag.warn(
+                    ContractCodes.COMPARISON_ROW_PADDED, "$rPath.cells",
+                    "Row has fewer cells than columns; missing cells render empty.",
+                )
+            }
+            for (j in 0 until minOf(cells.size, MAX_TABLE_CELLS)) {
+                val cell = cells[j]
+                val text = cell.asStringOrNull()
+                if (text == null) {
+                    if (cell !is JsonNull) {
+                        bag.err(
+                            ContractCodes.TYPE_MISMATCH, "$rPath.cells[$j]",
+                            "Comparison cell must be a string.",
+                        )
+                    }
+                } else if (text.length > 5_000) {
+                    bag.err(
+                        ContractCodes.SIZE_CAP, "$rPath.cells[$j]",
+                        "Comparison cell exceeds 5000 characters.",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun validateChart(content: JsonObject, path: String, bag: ErrorBag) {
+        val chartType = reqString(content, "chartType", path, bag)
+        if (chartType != null && chartType !in setOf("bar", "line", "pie")) {
+            bag.err(ContractCodes.ENUM_VALUE, "$path.chartType", "chartType must be bar, line or pie.")
+        }
+        optString(content, "unit", path, bag, maxLen = 500, nonBlank = true)
+        val labels = stringList(content, "labels", path, bag, maxItems = 500, maxLen = 5_000)
+        if ("labels" in content && labels.size < 2) {
+            bag.err(ContractCodes.MIN_ITEMS, "$path.labels", "Chart needs at least 2 labels.")
+        }
+        checkNormalizedUnique(labels, "$path.labels", bag, "chart label")
+        val rawValues = content["values"]
+        val values = rawValues as? JsonArray
+        if (rawValues != null && values == null && rawValues !is JsonNull) {
+            bag.err(ContractCodes.TYPE_MISMATCH, "$path.values", "'values' must be an array of numbers.")
+        }
+        if (values != null) {
+            if (values.size > 500) {
+                bag.err(
+                    ContractCodes.MAX_ITEMS, "$path.values",
+                    "'values' has ${values.size} entries; cap is 500.",
+                )
+            }
+            if (values.size < 2) {
+                bag.err(ContractCodes.MIN_ITEMS, "$path.values", "Chart needs at least 2 values.")
+            }
+            if (labels.isNotEmpty() && values.size != labels.size) {
+                bag.err(
+                    ContractCodes.PLACEHOLDER_COUNT_MISMATCH, "$path.values",
+                    "Chart labels (${labels.size}) and values (${values.size}) must have equal length.",
+                )
+            }
+            var pieTotal = 0.0
+            for (i in 0 until minOf(values.size, 500)) {
+                val el = values[i]
+                // Strict numeric type: "3" is not a chart value.
+                val n = el.asStrictDoubleOrNull()
+                if (n == null || !n.isFinite()) {
+                    if (el !is JsonNull) {
+                        bag.err(
+                            ContractCodes.TYPE_MISMATCH, "$path.values[$i]",
+                            "Chart value must be a finite number.",
+                        )
+                    }
+                } else if (chartType == "pie" && n < 0) {
+                    bag.err(ContractCodes.ENUM_VALUE, "$path.values[$i]", "Pie chart values must be ≥ 0.")
+                } else {
+                    pieTotal += n
+                }
+            }
+            if (chartType == "pie" && values.isNotEmpty() && pieTotal <= 0.0) {
+                bag.err(ContractCodes.ENUM_VALUE, "$path.values", "Pie chart values must total more than 0.")
+            }
+        }
+        validateChoiceQuestions(content, path, bag, allowLineFields = false, passageLines = 0)
+    }
+
+    /**
+     * Array of small objects with strict fields. Returns the object
+     * entries actually validated (capped), for caller-specific checks.
+     * Non-object entries are errors, never silent skips.
+     */
     private fun validateObjectArray(
         content: JsonObject, key: String, path: String, bag: ErrorBag,
         allowed: Set<String>, requiredStrings: Set<String>,
-    ) {
-        val raw = content[key] ?: return
+        optionalStrings: Set<String>, minItems: Int,
+    ): List<JsonObject> {
+        val raw = content[key] ?: return emptyList()
         val arr = raw as? JsonArray
         if (arr == null) {
             if (raw !is JsonNull) {
                 bag.err(ContractCodes.TYPE_MISMATCH, "$path.$key", "'$key' must be an array.")
             }
-            return
+            return emptyList()
         }
-        if (arr.size > 2_000) {
-            bag.err(ContractCodes.MAX_ITEMS, "$path.$key", "'$key' exceeds 2000 entries.")
+        if (arr.size < minItems) {
+            bag.err(ContractCodes.MIN_ITEMS, "$path.$key", "'$key' needs at least $minItems entries.")
         }
-        arr.forEachIndexed { i, el ->
+        if (arr.size > MAX_CONTENT_ENTRIES) {
+            bag.err(
+                ContractCodes.MAX_ITEMS, "$path.$key",
+                "'$key' has ${arr.size} entries; cap is $MAX_CONTENT_ENTRIES.",
+            )
+        }
+        val objects = ArrayList<JsonObject>(minOf(arr.size, MAX_CONTENT_ENTRIES))
+        for (i in 0 until minOf(arr.size, MAX_CONTENT_ENTRIES)) {
+            if (bag.saturated) break
+            val el = arr[i]
             val ePath = "$path.$key[$i]"
             val obj = el as? JsonObject
             if (obj == null) {
@@ -1015,12 +1432,18 @@ object StrictImportParser {
             } else {
                 unknownFields(obj, allowed, ePath, bag)
                 for (req in requiredStrings) reqString(obj, req, ePath, bag)
+                for (opt in optionalStrings) {
+                    optString(obj, opt, ePath, bag, nonBlank = true)
+                }
+                objects += obj
             }
         }
+        return objects
     }
 
     private fun validateChoiceQuestions(
-        content: JsonObject, path: String, bag: ErrorBag, allowLineFields: Boolean,
+        content: JsonObject, path: String, bag: ErrorBag,
+        allowLineFields: Boolean, passageLines: Int,
     ) {
         val raw = content["questions"] ?: return
         val arr = raw as? JsonArray
@@ -1030,18 +1453,29 @@ object StrictImportParser {
             }
             return
         }
+        if (arr.size > MAX_CONTENT_ENTRIES) {
+            bag.err(
+                ContractCodes.MAX_ITEMS, "$path.questions",
+                "'questions' has ${arr.size} entries; cap is $MAX_CONTENT_ENTRIES.",
+            )
+        }
         val allowed = if (allowLineFields) {
             setOf("question", "options", "answer", "explanation", "lineStart", "lineEnd")
         } else {
             setOf("question", "options", "answer", "explanation")
         }
-        arr.forEachIndexed { i, el ->
+        for (i in 0 until minOf(arr.size, MAX_CONTENT_ENTRIES)) {
+            if (bag.saturated) break
+            val el = arr[i]
             val qPath = "$path.questions[$i]"
             val obj = el as? JsonObject
             if (obj == null) {
-                if (el !is JsonNull) bag.err(ContractCodes.TYPE_MISMATCH, qPath, "Choice question must be an object.")
-                return@forEachIndexed
+                if (el !is JsonNull) {
+                    bag.err(ContractCodes.TYPE_MISMATCH, qPath, "Choice question must be an object.")
+                }
+                continue
             }
+            var reportedChoiceFields = 0
             for (key in obj.keys) {
                 if (key !in allowed) {
                     val code = if (key in setOf("lineStart", "lineEnd")) {
@@ -1049,18 +1483,65 @@ object StrictImportParser {
                     } else {
                         ContractCodes.UNKNOWN_FIELD
                     }
-                    bag.err(code, "$qPath.$key", "Field '$key' does not belong here.")
+                    bag.err(code, JsonSupport.child(qPath, key), "Field '${key.take(64)}' does not belong here.")
+                    if (++reportedChoiceFields >= 50 || bag.saturated) break
                 }
             }
             reqString(obj, "question", qPath, bag)
+            optString(obj, "explanation", qPath, bag, nonBlank = true)
             val options = stringList(obj, "options", qPath, bag, maxItems = 6, maxLen = 5_000, required = true)
             if (options.size !in 2..6 && "options" in obj) {
                 bag.err(ContractCodes.MIN_ITEMS, "$qPath.options", "Choice question needs 2–6 options.")
             }
             checkNormalizedUnique(options, "$qPath.options", bag, "option")
             val answer = reqString(obj, "answer", qPath, bag, maxLen = 5_000)
-            if (answer != null && options.isNotEmpty() && answer !in options) {
+            if (answer != null && options.isNotEmpty() && answer !in options.toSet()) {
                 bag.err(ContractCodes.ANSWER_NOT_IN_OPTIONS, "$qPath.answer", "Answer must exactly match one option.")
+            }
+            if (allowLineFields) {
+                validateLineRange(obj, qPath, bag, passageLines)
+            }
+        }
+    }
+
+    /** Reading-passage line references: positive ints, ordered, in range. */
+    private fun validateLineRange(
+        obj: JsonObject, qPath: String, bag: ErrorBag, passageLines: Int,
+    ) {
+        fun lineField(key: String): Int? {
+            val raw = obj[key] ?: return null
+            val n = raw.asStrictDoubleOrNull()
+            if (n == null || n % 1.0 != 0.0 || n < 1 || n > Int.MAX_VALUE) {
+                if (raw !is JsonNull) {
+                    bag.err(
+                        ContractCodes.ENUM_VALUE, "$qPath.$key",
+                        "'$key' must be a positive integer line number.",
+                    )
+                }
+                return null
+            }
+            return n.toInt()
+        }
+        val start = lineField("lineStart")
+        val end = lineField("lineEnd")
+        if (start != null && end != null && start > end) {
+            bag.err(
+                ContractCodes.ENUM_VALUE, "$qPath.lineEnd",
+                "lineEnd ($end) must not be before lineStart ($start).",
+            )
+        }
+        if (passageLines > 0) {
+            if (start != null && start > passageLines) {
+                bag.err(
+                    ContractCodes.ENUM_VALUE, "$qPath.lineStart",
+                    "lineStart ($start) is past the passage's $passageLines line(s).",
+                )
+            }
+            if (end != null && end > passageLines) {
+                bag.err(
+                    ContractCodes.ENUM_VALUE, "$qPath.lineEnd",
+                    "lineEnd ($end) is past the passage's $passageLines line(s).",
+                )
             }
         }
     }
@@ -1072,7 +1553,7 @@ object StrictImportParser {
         "needsGraphs", "questions", "learningPath", "lengthPreset",
     )
 
-    private fun validateDeck(obj: JsonObject, path: String, bag: ErrorBag): DeckDto {
+    private fun validateDeck(obj: JsonObject, path: String, bag: ErrorBag, budget: Budget): DeckDto {
         unknownFields(obj, deckFields, path, bag)
         val title = reqString(obj, "title", path, bag, maxLen = 500) ?: ""
         val rawQuestions = obj["questions"]
@@ -1085,7 +1566,10 @@ object StrictImportParser {
                 }
                 emptyList()
             }
-            else -> validatePool(arr, "$path.questions", bag, requireNonEmpty = true)
+            else -> validatePool(arr, "$path.questions", bag, budget, requireNonEmpty = true)
+        }
+        if ("learningPath" in obj) {
+            validateLearningPath(obj["learningPath"], "$path.learningPath", bag, questions)
         }
         val lengthPreset = optString(obj, "lengthPreset", path, bag)
         if (lengthPreset != null &&
@@ -1107,14 +1591,14 @@ object StrictImportParser {
         )
     }
 
-    private fun validatePack(obj: JsonObject, path: String, bag: ErrorBag): DeckDto {
+    private fun validatePack(obj: JsonObject, path: String, bag: ErrorBag, budget: Budget): DeckDto {
         unknownFields(obj, setOf("deckTitle", "questions"), path, bag)
         val arr = obj["questions"] as? JsonArray
         val questions = if (arr == null) {
             bag.err(ContractCodes.REQUIRED_FIELD, "$path.questions", "'questions' is required.")
             emptyList()
         } else {
-            validatePool(arr, "$path.questions", bag, requireNonEmpty = true)
+            validatePool(arr, "$path.questions", bag, budget, requireNonEmpty = true)
         }
         return DeckDto(
             title = optString(obj, "deckTitle", path, bag, maxLen = 500) ?: "Imported Deck",
@@ -1122,7 +1606,7 @@ object StrictImportParser {
         )
     }
 
-    private fun validateModule(obj: JsonObject, path: String, bag: ErrorBag): ModuleDto {
+    private fun validateModule(obj: JsonObject, path: String, bag: ErrorBag, budget: Budget): ModuleDto {
         unknownFields(
             obj,
             setOf(
@@ -1136,7 +1620,7 @@ object StrictImportParser {
         var difficulty = 2
         val rawDifficulty = obj["difficulty"]
         if (rawDifficulty == null) {
-            bag.warn("DIFFICULTY_DEFAULTED", "$path.difficulty", "Module difficulty absent; defaulted to 2 (Core).")
+            bag.warn(ContractCodes.DIFFICULTY_DEFAULTED, "$path.difficulty", "Module difficulty absent; defaulted to 2 (Core).")
         } else {
             val n = obj.doubleOrNull("difficulty")
             if (n == null || n % 1.0 != 0.0 || n.toInt() !in 1..3) {
@@ -1146,10 +1630,10 @@ object StrictImportParser {
             }
         }
         val estimated = positiveNumber(obj, "estimatedMinutes", path, bag)
-        val questions = poolOrEmpty(obj, path, bag)
-        val blocks = blocksOrEmpty(obj, path, bag, questions)
+        val questions = poolOrEmpty(obj, path, bag, budget)
+        val blocks = blocksOrEmpty(obj, path, bag, budget, questions)
         if (blocks.isEmpty() && questions.isEmpty()) {
-            bag.warn("EMPTY_MODULE", path, "Module has no blocks and no questions.")
+            bag.warn(ContractCodes.EMPTY_MODULE, path, "Module has no blocks and no questions.")
         }
         return ModuleDto(
             title = title,
@@ -1175,7 +1659,7 @@ object StrictImportParser {
     ): Double? {
         val raw = obj[key] ?: return null
         val n = obj.doubleOrNull(key)
-        if (n == null || !n.isFinite() || n <= 0) {
+        if (n == null || !n.isFinite() || n <= 0 || n > 1_000_000.0) {
             if (raw !is JsonNull) {
                 bag.err(ContractCodes.TYPE_MISMATCH, "$path.$key", "'$key' must be a positive number.")
             }
@@ -1184,7 +1668,7 @@ object StrictImportParser {
         return n
     }
 
-    private fun poolOrEmpty(obj: JsonObject, path: String, bag: ErrorBag): List<QuestionDto> {
+    private fun poolOrEmpty(obj: JsonObject, path: String, bag: ErrorBag, budget: Budget): List<QuestionDto> {
         val raw = obj["questions"] ?: return emptyList()
         val arr = raw as? JsonArray
         if (arr == null) {
@@ -1193,11 +1677,12 @@ object StrictImportParser {
             }
             return emptyList()
         }
-        return validatePool(arr, "$path.questions", bag, requireNonEmpty = false)
+        return validatePool(arr, "$path.questions", bag, budget, requireNonEmpty = false)
     }
 
     private fun blocksOrEmpty(
-        obj: JsonObject, path: String, bag: ErrorBag, pool: List<QuestionDto>,
+        obj: JsonObject, path: String, bag: ErrorBag, budget: Budget,
+        pool: List<QuestionDto>,
     ): List<BlockDto> {
         val raw = obj["blocks"] ?: return emptyList()
         val arr = raw as? JsonArray
@@ -1207,10 +1692,10 @@ object StrictImportParser {
             }
             return emptyList()
         }
-        return validateBlocks(arr, "$path.blocks", bag, pool)
+        return validateBlocks(arr, "$path.blocks", bag, budget, pool)
     }
 
-    private fun validateAssessment(obj: JsonObject, path: String, bag: ErrorBag): AssessmentDto {
+    private fun validateAssessment(obj: JsonObject, path: String, bag: ErrorBag, budget: Budget): AssessmentDto {
         unknownFields(
             obj,
             setOf("id", "title", "passingScore", "timeLimitMinutes", "questions"),
@@ -1227,15 +1712,15 @@ object StrictImportParser {
             }
         }
         return AssessmentDto(
-            id = optString(obj, "id", path, bag, maxLen = 500),
+            id = optId(obj, path, bag),
             title = optString(obj, "title", path, bag, maxLen = 500) ?: "Assessment",
             passingScore = passing,
             timeLimitMinutes = positiveNumber(obj, "timeLimitMinutes", path, bag),
-            questions = poolOrEmpty(obj, path, bag),
+            questions = poolOrEmpty(obj, path, bag, budget),
         )
     }
 
-    private fun validateCourse(obj: JsonObject, path: String, bag: ErrorBag): CourseDto {
+    private fun validateCourse(obj: JsonObject, path: String, bag: ErrorBag, budget: Budget): CourseDto {
         unknownFields(
             obj,
             setOf(
@@ -1247,7 +1732,15 @@ object StrictImportParser {
         )
         val title = reqString(obj, "title", path, bag, maxLen = 500) ?: ""
         val sources = mutableListOf<SourceDto>()
-        (obj["sources"] as? JsonArray)?.forEachIndexed { i, el ->
+        val sourceArr = obj["sources"] as? JsonArray
+        if (sourceArr != null && sourceArr.size > MAX_SOURCES) {
+            bag.err(
+                ContractCodes.MAX_ITEMS, "$path.sources",
+                "Course has ${sourceArr.size} sources; cap is $MAX_SOURCES.",
+            )
+        }
+        for (i in 0 until minOf(sourceArr?.size ?: 0, MAX_SOURCES)) {
+            val el = sourceArr!![i]
             val sPath = "$path.sources[$i]"
             val source = el as? JsonObject
             if (source == null) {
@@ -1255,7 +1748,7 @@ object StrictImportParser {
             } else {
                 unknownFields(source, setOf("id", "title", "content"), sPath, bag)
                 sources += SourceDto(
-                    id = optString(source, "id", sPath, bag, maxLen = 500),
+                    id = optId(source, sPath, bag),
                     title = optString(source, "title", sPath, bag, maxLen = 500) ?: "Reference",
                     content = optString(source, "content", sPath, bag, maxLen = 200_000) ?: "",
                 )
@@ -1274,13 +1767,21 @@ object StrictImportParser {
             if (moduleArr.isEmpty()) {
                 bag.err(ContractCodes.MIN_ITEMS, "$path.modules", "A course needs at least one module.")
             }
-            moduleArr.forEachIndexed { i, el ->
+            if (moduleArr.size > MAX_COURSE_MODULES) {
+                bag.err(
+                    ContractCodes.MAX_ITEMS, "$path.modules",
+                    "Course has ${moduleArr.size} modules; cap is $MAX_COURSE_MODULES.",
+                )
+            }
+            for (i in 0 until minOf(moduleArr.size, MAX_COURSE_MODULES)) {
+                if (bag.saturated) break
+                val el = moduleArr[i]
                 val mPath = "$path.modules[$i]"
                 val module = el as? JsonObject
                 if (module == null) {
                     if (el !is JsonNull) bag.err(ContractCodes.TYPE_MISMATCH, mPath, "Course module must be an object.")
                 } else {
-                    modules += validateCourseModule(module, mPath, bag)
+                    modules += validateCourseModule(module, mPath, bag, budget)
                 }
             }
         }
@@ -1290,7 +1791,7 @@ object StrictImportParser {
         )
 
         val finalExam = (obj["finalExam"] as? JsonObject)?.let {
-            validateAssessment(it, "$path.finalExam", bag)
+            validateAssessment(it, "$path.finalExam", bag, budget)
         }
         if (obj["finalExam"] != null && finalExam == null && obj["finalExam"] !is JsonNull) {
             bag.err(ContractCodes.TYPE_MISMATCH, "$path.finalExam", "'finalExam' must be an object.")
@@ -1317,7 +1818,7 @@ object StrictImportParser {
     }
 
     private fun validateCourseModule(
-        obj: JsonObject, path: String, bag: ErrorBag,
+        obj: JsonObject, path: String, bag: ErrorBag, budget: Budget,
     ): CourseModuleDto {
         unknownFields(
             obj,
@@ -1334,13 +1835,27 @@ object StrictImportParser {
             if (lessonArr.isEmpty()) {
                 bag.err(ContractCodes.MIN_ITEMS, "$path.lessons", "A course module needs at least one lesson.")
             }
-            lessonArr.forEachIndexed { i, el ->
-                val lPath = "$path.lessons[$i]"
-                val lesson = el as? JsonObject
-                if (lesson == null) {
-                    if (el !is JsonNull) bag.err(ContractCodes.TYPE_MISMATCH, lPath, "Lesson must be an object.")
-                } else {
-                    lessons += validateLesson(lesson, lPath, bag)
+            if (lessonArr.size > MAX_LESSONS_PER_MODULE) {
+                bag.err(
+                    ContractCodes.MAX_ITEMS, "$path.lessons",
+                    "Course module has ${lessonArr.size} lessons; cap is $MAX_LESSONS_PER_MODULE.",
+                )
+            }
+            val lessonLimit = budget.consume(
+                "lessons", minOf(lessonArr.size, MAX_LESSONS_PER_MODULE),
+                "$path.lessons", bag,
+            )
+            run {
+                for (i in 0 until lessonLimit) {
+                    if (bag.saturated) break
+                    val el = lessonArr[i]
+                    val lPath = "$path.lessons[$i]"
+                    val lesson = el as? JsonObject
+                    if (lesson == null) {
+                        if (el !is JsonNull) bag.err(ContractCodes.TYPE_MISMATCH, lPath, "Lesson must be an object.")
+                    } else {
+                        lessons += validateLesson(lesson, lPath, bag, budget)
+                    }
                 }
             }
         }
@@ -1348,12 +1863,12 @@ object StrictImportParser {
             lessons.mapIndexed { i, l -> l.id to "$path.lessons[$i].id" },
             ContractCodes.DUPLICATE_ID, bag, "lesson",
         )
-        val quiz = (obj["quiz"] as? JsonObject)?.let { validateAssessment(it, "$path.quiz", bag) }
+        val quiz = (obj["quiz"] as? JsonObject)?.let { validateAssessment(it, "$path.quiz", bag, budget) }
         if (obj["quiz"] != null && quiz == null && obj["quiz"] !is JsonNull) {
             bag.err(ContractCodes.TYPE_MISMATCH, "$path.quiz", "'quiz' must be an object.")
         }
         return CourseModuleDto(
-            id = optString(obj, "id", path, bag, maxLen = 500),
+            id = optId(obj, path, bag),
             title = title,
             summary = optString(obj, "summary", path, bag, maxLen = 10_000),
             objectives = stringList(obj, "objectives", path, bag, maxItems = 500, maxLen = 5_000),
@@ -1363,7 +1878,7 @@ object StrictImportParser {
         )
     }
 
-    private fun validateLesson(obj: JsonObject, path: String, bag: ErrorBag): LessonDto {
+    private fun validateLesson(obj: JsonObject, path: String, bag: ErrorBag, budget: Budget): LessonDto {
         unknownFields(
             obj,
             setOf(
@@ -1373,10 +1888,10 @@ object StrictImportParser {
             path, bag,
         )
         val title = reqString(obj, "title", path, bag, maxLen = 500) ?: ""
-        val questions = poolOrEmpty(obj, path, bag)
-        val blocks = blocksOrEmpty(obj, path, bag, questions)
+        val questions = poolOrEmpty(obj, path, bag, budget)
+        val blocks = blocksOrEmpty(obj, path, bag, budget, questions)
         return LessonDto(
-            id = optString(obj, "id", path, bag, maxLen = 500),
+            id = optId(obj, path, bag),
             title = title,
             summary = optString(obj, "summary", path, bag, maxLen = 10_000),
             objectives = stringList(obj, "objectives", path, bag, maxItems = 500, maxLen = 5_000),
@@ -1402,12 +1917,13 @@ object StrictImportParser {
             if (sectionArr.size > 20) {
                 bag.err(ContractCodes.MAX_ITEMS, "$path.sections", "Cheat-sheet cap is 20 sections; strict import never trims.")
             }
-            sectionArr.forEachIndexed { i, el ->
+            for (i in 0 until minOf(sectionArr.size, 20)) {
+                val el = sectionArr[i]
                 val sPath = "$path.sections[$i]"
                 val section = el as? JsonObject
                 if (section == null) {
                     if (el !is JsonNull) bag.err(ContractCodes.TYPE_MISMATCH, sPath, "Section must be an object.")
-                    return@forEachIndexed
+                    continue
                 }
                 unknownFields(section, setOf("id", "title", "points"), sPath, bag)
                 val points = mutableListOf<String>()
@@ -1419,12 +1935,16 @@ object StrictImportParser {
                     if (pointArr.size > 15) {
                         bag.err(ContractCodes.MAX_ITEMS, "$sPath.points", "Cheat-sheet cap is 15 points per section.")
                     }
-                    pointArr.forEachIndexed { j, point ->
+                    for (j in 0 until minOf(pointArr.size, 15)) {
+                        val point = pointArr[j]
                         val pPath = "$sPath.points[$j]"
                         val text = point.asStringOrNull()
                         if (text != null) {
                             if (text.isBlank()) {
                                 bag.err(ContractCodes.REQUIRED_FIELD, pPath, "Point must not be blank.")
+                            }
+                            if (text.length > 20_000) {
+                                bag.err(ContractCodes.SIZE_CAP, pPath, "Point exceeds 20000 characters.")
                             }
                             points += text
                         } else {
@@ -1441,7 +1961,7 @@ object StrictImportParser {
                     }
                 }
                 sections += CheatSectionDto(
-                    id = optString(section, "id", sPath, bag, maxLen = 500),
+                    id = optId(section, sPath, bag),
                     title = reqString(section, "title", sPath, bag, maxLen = 500) ?: "",
                     points = points,
                 )
@@ -1457,5 +1977,491 @@ object StrictImportParser {
             color = optString(obj, "color", path, bag, maxLen = 100),
             sections = sections,
         )
+    }
+
+    // ------------------------------------------------------- learning path
+
+    private val stagePurposes = setOf(
+        "concept-exposure", "comprehension", "active-recall", "application",
+        "reinforcement", "integration", "retention", "mastery",
+    )
+
+    // Stored ActivityType values plus the authored aliases generated decks
+    // actually emit (web coerces those silently; strict import accepts the
+    // known aliases and rejects anything else).
+    private val activityTypes = setOf(
+        "concept-introduction", "understanding-check", "active-recall",
+        "application-exercises", "reinforcement-practice",
+        "integration-challenge", "final-assessment", "review-session",
+        "practice-quiz", "scenario-based", "problem-solving",
+        "concept-mapping", "self-assessment", "mastery-check",
+        "bonus-challenge", "error-analysis",
+        // Authored aliases.
+        "quiz", "review", "mixed-review", "concept-exposure",
+        "comprehension", "application",
+    )
+
+    /**
+     * `learningPath` strict validation (H5): the authored shape
+     * ({title, stages[{title, purpose, activities[{type, questions:
+     * [1-based indices]}]}]}) and the stored shape (ids, progress,
+     * mastery, question-reference objects) form one union schema.
+     * Unknown fields, wrong types, bad enums, out-of-range numbers and
+     * dangling question references are errors — never opaque pass-through.
+     * Question references resolve against this deck's pool only.
+     */
+    private fun validateLearningPath(
+        raw: JsonElement?, path: String, bag: ErrorBag, pool: List<QuestionDto>,
+    ) {
+        val lp = raw as? JsonObject
+        if (lp == null) {
+            if (raw !is JsonNull) {
+                bag.err(ContractCodes.TYPE_MISMATCH, path, "'learningPath' must be an object.")
+            }
+            return
+        }
+        unknownFields(
+            lp,
+            setOf(
+                "id", "deckId", "title", "description", "source", "lengthPreset",
+                "stages", "createdAt", "updatedAt", "completedAt",
+                "totalMasteryPct", "conceptsCovered", "estimatedMinutes",
+                "reinforcementQuestionIds",
+            ),
+            path, bag,
+        )
+        optId(lp, path, bag)
+        optString(lp, "deckId", path, bag, maxLen = 500, nonBlank = true)
+        reqString(lp, "title", path, bag, maxLen = 500)
+        optString(lp, "description", path, bag, maxLen = 10_000, nonBlank = true)
+        val source = optString(lp, "source", path, bag, nonBlank = true)
+        if (source != null && source !in setOf("auto", "smart", "manual", "imported")) {
+            bag.err(ContractCodes.ENUM_VALUE, "$path.source", "Unknown learning-path source '${source.take(64)}'.")
+        }
+        val preset = optString(lp, "lengthPreset", path, bag, nonBlank = true)
+        if (preset != null && preset !in setOf("shorter", "short", "regular", "long", "longer")) {
+            bag.err(ContractCodes.ENUM_VALUE, "$path.lengthPreset", "Unknown length preset '${preset.take(64)}'.")
+        }
+        for (key in listOf("createdAt", "updatedAt", "completedAt")) {
+            nonNegativeInt(lp, key, path, bag)
+        }
+        percentField(lp, "totalMasteryPct", path, bag)
+        positiveNumber(lp, "estimatedMinutes", path, bag)
+        stringList(lp, "conceptsCovered", path, bag, maxItems = 500, maxLen = 500)
+        val poolIds = pool.mapNotNull { it.id }.toSet()
+        val reinforcement = stringList(
+            lp, "reinforcementQuestionIds", path, bag, maxItems = 10_000, maxLen = 500,
+        )
+        reinforcement.forEachIndexed { i, qid ->
+            if (qid !in poolIds) {
+                bag.err(
+                    ContractCodes.LEARNING_PATH_UNRESOLVED,
+                    "$path.reinforcementQuestionIds[$i]",
+                    "Reinforcement question '$qid' is not in this deck.",
+                )
+            }
+        }
+
+        val rawStages = lp["stages"]
+        val stages = rawStages as? JsonArray
+        if (stages == null) {
+            if (rawStages == null) {
+                bag.err(ContractCodes.REQUIRED_FIELD, "$path.stages", "A learning path needs 'stages'.")
+            } else if (rawStages !is JsonNull) {
+                bag.err(ContractCodes.TYPE_MISMATCH, "$path.stages", "'stages' must be an array.")
+            }
+            return
+        }
+        if (stages.isEmpty()) {
+            bag.err(ContractCodes.MIN_ITEMS, "$path.stages", "A learning path needs at least one stage.")
+        }
+        if (stages.size > MAX_PATH_STAGES) {
+            bag.err(
+                ContractCodes.MAX_ITEMS, "$path.stages",
+                "Learning path has ${stages.size} stages; cap is $MAX_PATH_STAGES.",
+            )
+        }
+        val stageIds = mutableListOf<Pair<String?, String>>()
+        val activityIds = mutableListOf<Pair<String?, String>>()
+        var totalRefs = 0
+        for (i in 0 until minOf(stages.size, MAX_PATH_STAGES)) {
+            if (bag.saturated) break
+            val el = stages[i]
+            val sPath = "$path.stages[$i]"
+            val stage = el as? JsonObject
+            if (stage == null) {
+                if (el !is JsonNull) {
+                    bag.err(ContractCodes.TYPE_MISMATCH, sPath, "Learning-path stage must be an object.")
+                }
+                continue
+            }
+            totalRefs += validateLearningStage(
+                stage, sPath, i, bag, pool, poolIds, stageIds, activityIds,
+            )
+            if (totalRefs > MAX_PATH_REFS) {
+                bag.err(
+                    ContractCodes.MAX_ITEMS, path,
+                    "Learning path references more than $MAX_PATH_REFS questions in total.",
+                )
+                break
+            }
+        }
+        checkDuplicateIds(stageIds, ContractCodes.DUPLICATE_ID, bag, "learning-path stage")
+        checkDuplicateIds(activityIds, ContractCodes.DUPLICATE_ID, bag, "learning-path activity")
+    }
+
+    /** Returns the number of question references validated in this stage. */
+    private fun validateLearningStage(
+        stage: JsonObject, sPath: String, position: Int, bag: ErrorBag,
+        pool: List<QuestionDto>, poolIds: Set<String>,
+        stageIds: MutableList<Pair<String?, String>>,
+        activityIds: MutableList<Pair<String?, String>>,
+    ): Int {
+        unknownFields(
+            stage,
+            setOf(
+                "id", "index", "title", "description", "purpose", "objectives",
+                "concepts", "prerequisiteConcepts", "difficultyTarget",
+                "progress", "activities", "masteryPct", "estimatedMinutes",
+            ),
+            sPath, bag,
+        )
+        stageIds += optId(stage, sPath, bag) to "$sPath.id"
+        val index = nonNegativeInt(stage, "index", sPath, bag)
+        if (index != null && index != position.toLong()) {
+            bag.err(
+                ContractCodes.ENUM_VALUE, "$sPath.index",
+                "Stage index $index does not match its position $position.",
+            )
+        }
+        reqString(stage, "title", sPath, bag, maxLen = 500)
+        optString(stage, "description", sPath, bag, maxLen = 10_000, nonBlank = true)
+        val purpose = reqString(stage, "purpose", sPath, bag, maxLen = 100)
+        if (purpose != null && purpose !in stagePurposes) {
+            bag.err(ContractCodes.ENUM_VALUE, "$sPath.purpose", "Unknown stage purpose '${purpose.take(64)}'.")
+        }
+        stringList(stage, "objectives", sPath, bag, maxItems = 100, maxLen = 5_000)
+        stringList(stage, "concepts", sPath, bag, maxItems = 500, maxLen = 500)
+        stringList(stage, "prerequisiteConcepts", sPath, bag, maxItems = 500, maxLen = 500)
+        val target = optString(stage, "difficultyTarget", sPath, bag, nonBlank = true)
+        if (target != null && target !in setOf("easy", "medium", "hard")) {
+            bag.err(
+                ContractCodes.ENUM_VALUE, "$sPath.difficultyTarget",
+                "difficultyTarget must be easy, medium or hard.",
+            )
+        }
+        percentField(stage, "masteryPct", sPath, bag)
+        positiveNumber(stage, "estimatedMinutes", sPath, bag)
+        validateStageProgress(stage, sPath, bag, poolIds)
+
+        val rawActivities = stage["activities"]
+        val activities = rawActivities as? JsonArray
+        if (activities == null) {
+            if (rawActivities == null) {
+                bag.err(ContractCodes.REQUIRED_FIELD, "$sPath.activities", "A stage needs 'activities'.")
+            } else if (rawActivities !is JsonNull) {
+                bag.err(ContractCodes.TYPE_MISMATCH, "$sPath.activities", "'activities' must be an array.")
+            }
+            return 0
+        }
+        if (activities.isEmpty()) {
+            bag.err(ContractCodes.MIN_ITEMS, "$sPath.activities", "A stage needs at least one activity.")
+        }
+        if (activities.size > MAX_PATH_ACTIVITIES) {
+            bag.err(
+                ContractCodes.MAX_ITEMS, "$sPath.activities",
+                "Stage has ${activities.size} activities; cap is $MAX_PATH_ACTIVITIES.",
+            )
+        }
+        var refs = 0
+        for (i in 0 until minOf(activities.size, MAX_PATH_ACTIVITIES)) {
+            if (bag.saturated) break
+            val el = activities[i]
+            val aPath = "$sPath.activities[$i]"
+            val activity = el as? JsonObject
+            if (activity == null) {
+                if (el !is JsonNull) {
+                    bag.err(ContractCodes.TYPE_MISMATCH, aPath, "Learning-path activity must be an object.")
+                }
+                continue
+            }
+            refs += validateLearningActivity(activity, aPath, bag, pool, poolIds, activityIds)
+        }
+        return refs
+    }
+
+    private fun validateStageProgress(
+        stage: JsonObject, sPath: String, bag: ErrorBag, poolIds: Set<String>,
+    ) {
+        val raw = stage["progress"] ?: return
+        val progress = raw as? JsonObject
+        if (progress == null) {
+            if (raw !is JsonNull) {
+                bag.err(ContractCodes.TYPE_MISMATCH, "$sPath.progress", "'progress' must be an object.")
+            }
+            return
+        }
+        val pPath = "$sPath.progress"
+        unknownFields(
+            progress,
+            setOf(
+                "status", "completedAt", "startedAt", "totalQuestionsAnswered",
+                "correctAnswers", "questionsRequiringReinforcement",
+            ),
+            pPath, bag,
+        )
+        val status = optString(progress, "status", pPath, bag, nonBlank = true)
+        if (status != null && status !in setOf("not-started", "in-progress", "completed")) {
+            bag.err(ContractCodes.ENUM_VALUE, "$pPath.status", "Unknown stage status '${status.take(64)}'.")
+        }
+        nonNegativeInt(progress, "completedAt", pPath, bag)
+        nonNegativeInt(progress, "startedAt", pPath, bag)
+        val total = nonNegativeInt(progress, "totalQuestionsAnswered", pPath, bag)
+        val correct = nonNegativeInt(progress, "correctAnswers", pPath, bag)
+        if (total != null && correct != null && correct > total) {
+            bag.err(
+                ContractCodes.ENUM_VALUE, "$pPath.correctAnswers",
+                "correctAnswers ($correct) exceeds totalQuestionsAnswered ($total).",
+            )
+        }
+        val reinforcement = stringList(
+            progress, "questionsRequiringReinforcement", pPath, bag,
+            maxItems = 10_000, maxLen = 500,
+        )
+        reinforcement.forEachIndexed { i, qid ->
+            if (qid !in poolIds) {
+                bag.err(
+                    ContractCodes.LEARNING_PATH_UNRESOLVED,
+                    "$pPath.questionsRequiringReinforcement[$i]",
+                    "Reinforcement question '$qid' is not in this deck.",
+                )
+            }
+        }
+    }
+
+    /** Returns the number of question references validated in this activity. */
+    private fun validateLearningActivity(
+        activity: JsonObject, aPath: String, bag: ErrorBag,
+        pool: List<QuestionDto>, poolIds: Set<String>,
+        activityIds: MutableList<Pair<String?, String>>,
+    ): Int {
+        unknownFields(
+            activity,
+            setOf(
+                "id", "type", "title", "description", "objective", "questions",
+                "questionIds", "estimatedMinutes", "masteryPct", "completed",
+                "completedAt",
+            ),
+            aPath, bag,
+        )
+        activityIds += optId(activity, aPath, bag) to "$aPath.id"
+        val type = reqString(activity, "type", aPath, bag, maxLen = 100)
+        if (type != null && type !in activityTypes) {
+            bag.err(ContractCodes.ENUM_VALUE, "$aPath.type", "Unknown activity type '${type.take(64)}'.")
+        }
+        reqString(activity, "title", aPath, bag, maxLen = 500)
+        optString(activity, "description", aPath, bag, maxLen = 10_000, nonBlank = true)
+        optString(activity, "objective", aPath, bag, maxLen = 10_000, nonBlank = true)
+        positiveNumber(activity, "estimatedMinutes", aPath, bag)
+        percentField(activity, "masteryPct", aPath, bag)
+        optBool(activity, "completed", aPath, bag)
+        nonNegativeInt(activity, "completedAt", aPath, bag)
+
+        if ("questions" !in activity && "questionIds" !in activity) {
+            bag.err(
+                ContractCodes.REQUIRED_FIELD, "$aPath.questions",
+                "An activity needs question references ('questions' or 'questionIds').",
+            )
+            return 0
+        }
+        var refs = 0
+        val seenRefs = mutableSetOf<String>()
+        val rawQuestions = activity["questions"]
+        if (rawQuestions != null) {
+            val arr = rawQuestions as? JsonArray
+            if (arr == null) {
+                if (rawQuestions !is JsonNull) {
+                    bag.err(ContractCodes.TYPE_MISMATCH, "$aPath.questions", "'questions' must be an array.")
+                }
+            } else {
+                if (arr.isEmpty()) {
+                    bag.err(ContractCodes.MIN_ITEMS, "$aPath.questions", "An activity needs at least one question.")
+                }
+                if (arr.size > MAX_QUESTIONS_PER_POOL) {
+                    bag.err(
+                        ContractCodes.MAX_ITEMS, "$aPath.questions",
+                        "Activity references ${arr.size} questions; cap is $MAX_QUESTIONS_PER_POOL.",
+                    )
+                }
+                for (i in 0 until minOf(arr.size, MAX_QUESTIONS_PER_POOL)) {
+                    if (bag.saturated) break
+                    refs++
+                    validateQuestionRef(
+                        arr[i], "$aPath.questions[$i]", bag, pool, poolIds, seenRefs,
+                    )
+                }
+            }
+        }
+        val rawIds = activity["questionIds"]
+        if (rawIds != null) {
+            val ids = stringList(activity, "questionIds", aPath, bag, maxItems = 10_000, maxLen = 500)
+            if (ids.isEmpty() && rawQuestions == null) {
+                bag.err(ContractCodes.MIN_ITEMS, "$aPath.questionIds", "An activity needs at least one question.")
+            }
+            ids.forEachIndexed { i, qid ->
+                refs++
+                if (qid !in poolIds) {
+                    bag.err(
+                        ContractCodes.LEARNING_PATH_UNRESOLVED, "$aPath.questionIds[$i]",
+                        "Activity question '$qid' is not in this deck.",
+                    )
+                } else if (!seenRefs.add("id:$qid")) {
+                    bag.err(
+                        ContractCodes.DUPLICATE_ID, "$aPath.questionIds[$i]",
+                        "Duplicate question reference '$qid' in one activity.",
+                    )
+                }
+            }
+        }
+        return refs
+    }
+
+    /**
+     * One activity question reference: 1-based index into the deck pool,
+     * a question id string, or a stored reference object. Every form must
+     * resolve; duplicates within one activity are errors (revisits across
+     * activities/stages are legitimate).
+     */
+    private fun validateQuestionRef(
+        el: JsonElement, rPath: String, bag: ErrorBag,
+        pool: List<QuestionDto>, poolIds: Set<String>, seenRefs: MutableSet<String>,
+    ) {
+        fun noteRef(key: String, label: String) {
+            if (!seenRefs.add(key)) {
+                bag.err(
+                    ContractCodes.DUPLICATE_ID, rPath,
+                    "Duplicate question reference $label in one activity.",
+                )
+            }
+        }
+        when (el) {
+            is JsonNull -> Unit // null hunt already reported it
+            is JsonPrimitive -> {
+                val asId = el.asStringOrNull()
+                if (asId != null) {
+                    if (asId !in poolIds) {
+                        bag.err(
+                            ContractCodes.LEARNING_PATH_UNRESOLVED, rPath,
+                            "Activity question '$asId' is not in this deck.",
+                        )
+                    } else {
+                        noteRef("id:$asId", "'$asId'")
+                    }
+                    return
+                }
+                val n = el.asStrictDoubleOrNull()
+                if (n == null || n % 1.0 != 0.0) {
+                    bag.err(
+                        ContractCodes.TYPE_MISMATCH, rPath,
+                        "Question reference must be a 1-based index, a question id, or a reference object.",
+                    )
+                    return
+                }
+                val index = n.toLong()
+                if (index < 1 || index > pool.size) {
+                    bag.err(
+                        ContractCodes.LEARNING_PATH_UNRESOLVED, rPath,
+                        "Question index $index is outside this deck's ${pool.size} question(s) (1-based).",
+                    )
+                } else {
+                    val qid = pool[(index - 1).toInt()].id
+                    noteRef(qid?.let { "id:$it" } ?: "index:$index", "at index $index")
+                }
+            }
+            is JsonObject -> {
+                unknownFields(
+                    el,
+                    setOf(
+                        "questionId", "id", "index", "isReinforcement", "mastered",
+                        "attempts", "correctAttempts", "lastAnsweredAt",
+                    ),
+                    rPath, bag,
+                )
+                val qid = optString(el, "questionId", rPath, bag, maxLen = 500, nonBlank = true)
+                    ?: optString(el, "id", rPath, bag, maxLen = 500, nonBlank = true)
+                val index = nonNegativeInt(el, "index", rPath, bag)
+                when {
+                    qid != null -> {
+                        if (qid !in poolIds) {
+                            bag.err(
+                                ContractCodes.LEARNING_PATH_UNRESOLVED, rPath,
+                                "Activity question '$qid' is not in this deck.",
+                            )
+                        } else {
+                            noteRef("id:$qid", "'$qid'")
+                        }
+                    }
+                    index != null -> {
+                        if (index < 1 || index > pool.size) {
+                            bag.err(
+                                ContractCodes.LEARNING_PATH_UNRESOLVED, "$rPath.index",
+                                "Question index $index is outside this deck's ${pool.size} question(s) (1-based).",
+                            )
+                        } else {
+                            val resolved = pool[(index - 1).toInt()].id
+                            noteRef(resolved?.let { "id:$it" } ?: "index:$index", "at index $index")
+                        }
+                    }
+                    else -> bag.err(
+                        ContractCodes.REQUIRED_FIELD, rPath,
+                        "Question reference object needs 'questionId' or 'index'.",
+                    )
+                }
+                optBool(el, "isReinforcement", rPath, bag)
+                optBool(el, "mastered", rPath, bag)
+                val attempts = nonNegativeInt(el, "attempts", rPath, bag)
+                val correctAttempts = nonNegativeInt(el, "correctAttempts", rPath, bag)
+                if (attempts != null && correctAttempts != null && correctAttempts > attempts) {
+                    bag.err(
+                        ContractCodes.ENUM_VALUE, "$rPath.correctAttempts",
+                        "correctAttempts ($correctAttempts) exceeds attempts ($attempts).",
+                    )
+                }
+                nonNegativeInt(el, "lastAnsweredAt", rPath, bag)
+            }
+            else -> bag.err(
+                ContractCodes.TYPE_MISMATCH, rPath,
+                "Question reference must be a 1-based index, a question id, or a reference object.",
+            )
+        }
+    }
+
+    /** Optional integer >= 0 (strict numeric type); null when absent/invalid. */
+    private fun nonNegativeInt(
+        obj: JsonObject, key: String, path: String, bag: ErrorBag,
+    ): Long? {
+        val raw = obj[key] ?: return null
+        val n = raw.asStrictDoubleOrNull()
+        if (n == null || !n.isFinite() || n % 1.0 != 0.0 || n < 0 || n > 9.0e15) {
+            if (raw !is JsonNull) {
+                bag.err(
+                    ContractCodes.ENUM_VALUE, "$path.$key",
+                    "'$key' must be an integer >= 0.",
+                )
+            }
+            return null
+        }
+        return n.toLong()
+    }
+
+    /** Optional percentage in 0..100 (strict numeric type). */
+    private fun percentField(obj: JsonObject, key: String, path: String, bag: ErrorBag) {
+        val raw = obj[key] ?: return
+        val n = raw.asStrictDoubleOrNull()
+        if (n == null || !n.isFinite() || n < 0.0 || n > 100.0) {
+            if (raw !is JsonNull) {
+                bag.err(ContractCodes.ENUM_VALUE, "$path.$key", "'$key' must be a number in 0..100.")
+            }
+        }
     }
 }

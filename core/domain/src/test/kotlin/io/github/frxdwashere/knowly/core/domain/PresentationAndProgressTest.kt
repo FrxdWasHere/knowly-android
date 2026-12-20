@@ -41,11 +41,17 @@ class PresentationAndProgressTest {
 
         val matching = question(QuestionType.MATCHING)
         val presentedMatching = present(matching, seed = 7)
-        assertEquals(listOf("H", "O", "Na"), presentedMatching.matchingLefts)
+        // Both sides shuffled independently (P0-05), each a permutation,
+        // and no row is already correctly paired.
+        assertEquals(listOf("H", "Na", "O"), presentedMatching.matchingLefts.sorted())
         assertEquals(
             listOf("Hydrogen", "Oxygen", "Sodium").sorted(),
             presentedMatching.matchingRights.sorted(),
         )
+        val correctRight = matching.pairs.associate { it.left to it.right }
+        presentedMatching.matchingLefts.forEachIndexed { i, left ->
+            assertTrue(presentedMatching.matchingRights[i] != correctRight[left])
+        }
 
         val wordBank = question(QuestionType.WORD_BANK)
         assertEquals(

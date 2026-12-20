@@ -87,11 +87,18 @@ data class LevelInfo(
 /**
  * Level curve: level 1 needs 100 XP; each following level n needs
  * `round(100 * n^1.35)` XP (L2 at 100 cumulative, L3 at 355).
+ *
+ * Hostile XP is sanitised: negative reads as 0, and the input saturates
+ * at [MAX_LEVEL_XP] so a damaged/hostile XP near Long.MAX_VALUE cannot
+ * turn this into a billions-of-iterations loop on the UI thread (the
+ * saturated loop is ~10^5 iterations; legitimate XP never nears it).
  */
+const val MAX_LEVEL_XP: Long = 1_000_000_000_000_000L
+
 fun levelFromXp(xp: Long): LevelInfo {
     var level = 1
     var required = 100L
-    var remaining = xp
+    var remaining = xp.coerceIn(0L, MAX_LEVEL_XP)
     while (remaining >= required) {
         remaining -= required
         level += 1

@@ -50,8 +50,28 @@ fun clampSrsConfig(config: SrsConfig = SrsConfig.DEFAULT): SrsConfig {
 /** Round half up (JS `Math.round` for the non-negative values used here). */
 private fun roundHalfUp(value: Double): Double = floor(value + 0.5)
 
-private fun clampEase(ease: Double): Double =
-    minOf(3.0, maxOf(1.3, roundHalfUp(ease * 100.0) / 100.0))
+private fun clampEase(ease: Double): Double {
+    val finite = if (ease.isFinite()) ease else 2.5
+    return minOf(3.0, maxOf(1.3, roundHalfUp(finite * 100.0) / 100.0))
+}
+
+/**
+ * Sanitise a stored card before scheduling/preview: NaN/infinite ease or
+ * interval (damaged backup) must not propagate into NaN intervals,
+ * due=now, stage=MATURE. Ease falls back to 2.5, interval to 0, counts
+ * clamp at 0 and cannot overflow on increment.
+ */
+private fun sanitizeCard(card: SrsCard): SrsCard = card.copy(
+    ease = clampEase(card.ease),
+    intervalDays = if (card.intervalDays.isFinite()) {
+        card.intervalDays.coerceIn(0.0, 36_500.0)
+    } else {
+        0.0
+    },
+    reps = card.reps.coerceIn(0, Int.MAX_VALUE - 1),
+    lapses = card.lapses.coerceIn(0, Int.MAX_VALUE - 1),
+    streak = card.streak.coerceIn(0, Int.MAX_VALUE - 1),
+)
 
 /**
  * Interval in days [grade] would produce for [card] (null = new card),
@@ -63,8 +83,9 @@ fun previewIntervalDays(
     config: SrsConfig = SrsConfig.DEFAULT,
 ): Double {
     val cfg = clampSrsConfig(config)
-    val c = card ?: newSrsCard(0L)
-    fun clamp(days: Double): Double = minOf(cfg.maxIntervalDays, maxOf(0.0, days))
+    val c = sanitizeCard(card ?: newSrsCard(0L))
+    fun clamp(days: Double): Double =
+        if (days.isFinite()) minOf(cfg.maxIntervalDays, maxOf(0.0, days)) else 0.0
     return when (grade) {
         SrsGrade.AGAIN -> 0.0
         SrsGrade.HARD -> clamp(
@@ -102,7 +123,7 @@ fun schedule(
     config: SrsConfig = SrsConfig.DEFAULT,
 ): SrsCard {
     val cfg = clampSrsConfig(config)
-    val c = card ?: newSrsCard(nowMs)
+    val c = sanitizeCard(card ?: newSrsCard(nowMs))
     val interval = previewIntervalDays(c, grade, cfg)
     val easeDelta = when (grade) {
         SrsGrade.AGAIN -> -0.2
@@ -110,11 +131,12 @@ fun schedule(
         SrsGrade.GOOD -> 0.0
         SrsGrade.EASY -> 0.12
     }
-    val dueMs = if (grade == SrsGrade.AGAIN) {
-        nowMs + roundHalfUp(cfg.learningStepMinutes * 60_000.0).toLong()
+    val offsetMs = if (grade == SrsGrade.AGAIN) {
+        roundHalfUp(cfg.learningStepMinutes * 60_000.0).toLong()
     } else {
-        nowMs + roundHalfUp(interval * DAY_MS.toDouble()).toLong()
+        roundHalfUp(interval * DAY_MS.toDouble()).toLong()
     }
+    val dueMs = if (nowMs > Long.MAX_VALUE - offsetMs) Long.MAX_VALUE else nowMs + offsetMs
     return SrsCard(
         ease = clampEase(c.ease + easeDelta),
         intervalDays = interval,
@@ -127,11 +149,14 @@ fun schedule(
 }
 
 /** Maturity bucket: new (no card / 0 reps), learning (<1d), young (<21d), mature (≥21d). */
-fun cardStage(card: SrsCard?): SrsStage = when {
-    card == null || card.reps == 0 -> SrsStage.NEW
-    card.intervalDays < 1.0 -> SrsStage.LEARNING
-    card.intervalDays < 21.0 -> SrsStage.YOUNG
-    else -> SrsStage.MATURE
+fun cardStage(card: SrsCard?): SrsStage {
+    if (card == null || card.reps <= 0) return SrsStage.NEW
+    val interval = if (card.intervalDays.isFinite()) card.intervalDays else 0.0
+    return when {
+        interval < 1.0 -> SrsStage.LEARNING
+        interval < 21.0 -> SrsStage.YOUNG
+        else -> SrsStage.MATURE
+    }
 }
 
 /** Due at or before [nowMs]; a missing card is always due. */
@@ -143,7 +168,9 @@ enum class AnswerOutcome { CORRECT, INCORRECT, SKIP }
 /**
  * Derive the SRS grade from an answer outcome (web `gradeFromOutcome`):
  * skip → null (do not schedule), incorrect → again, correct → easy only for
- * fast (<6000 ms), hint-free flashcard/short-answer recall, otherwise good.
+ * fast (1..5999 ms), hint-free flashcard/short-answer recall, otherwise
+ * good. Unknown answer time (null, 0 or negative — the default when a
+ * caller does not measure) is never "instant recall".
  */
 fun gradeFromOutcome(
     outcome: AnswerOutcome,
@@ -154,7 +181,7 @@ fun gradeFromOutcome(
     AnswerOutcome.SKIP -> null
     AnswerOutcome.INCORRECT -> SrsGrade.AGAIN
     AnswerOutcome.CORRECT -> {
-        val fastRecall = timeMs != null && timeMs < 6_000L && !hintUsed &&
+        val fastRecall = timeMs != null && timeMs in 1L until 6_000L && !hintUsed &&
             (type == QuestionType.FLASHCARD || type == QuestionType.SHORT_ANSWER)
         if (fastRecall) SrsGrade.EASY else SrsGrade.GOOD
     }

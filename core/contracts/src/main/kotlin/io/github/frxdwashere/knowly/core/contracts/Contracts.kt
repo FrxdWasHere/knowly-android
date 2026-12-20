@@ -52,6 +52,29 @@ object ContractCodes {
     const val CHECKPOINT_AMBIGUOUS = "CHECKPOINT_AMBIGUOUS"
     const val UNKNOWN_IMPORT_KIND = "UNKNOWN_IMPORT_KIND"
     const val UNSAFE_URL = "UNSAFE_URL"
+    const val DUPLICATE_KEY = "DUPLICATE_KEY"
+    const val NODE_CAP = "NODE_CAP"
+    const val ERRORS_TRUNCATED = "ERRORS_TRUNCATED"
+    const val WARNINGS_TRUNCATED = "WARNINGS_TRUNCATED"
+    const val WHYCORRECT_MISSING = "WHYCORRECT_MISSING"
+    const val WHYWRONG_INCOMPLETE = "WHYWRONG_INCOMPLETE"
+    const val WHYWRONG_STALE = "WHYWRONG_STALE"
+    const val WHYWRONG_DUPLICATE = "WHYWRONG_DUPLICATE"
+    const val WHYWRONG_CORRECT_OPTION = "WHYWRONG_CORRECT_OPTION"
+    const val WORDBANK_FEW_DISTRACTORS = "WORDBANK_FEW_DISTRACTORS"
+    const val LEARNING_PATH_UNRESOLVED = "LEARNING_PATH_UNRESOLVED"
+
+    // Strict-import warnings (listed repairs / authoring guidance).
+    const val WRAPPER_UNWRAPPED = "WRAPPER_UNWRAPPED"
+    const val DIFFICULTY_DEFAULTED = "DIFFICULTY_DEFAULTED"
+    const val EMPTY_MODULE = "EMPTY_MODULE"
+    const val HIGHLIGHT_EMPTY = "HIGHLIGHT_EMPTY"
+    const val HIGHLIGHT_MANY = "HIGHLIGHT_MANY"
+    const val FORMULA_DELIMITERS = "FORMULA_DELIMITERS"
+    const val COMPARISON_ROW_PADDED = "COMPARISON_ROW_PADDED"
+    const val FLOWCHART_BRANCH_MISSING = "FLOWCHART_BRANCH_MISSING"
+    const val VOCABULARY_DUPLICATE_WORD = "VOCABULARY_DUPLICATE_WORD"
+    const val SCENARIO_NO_BEST = "SCENARIO_NO_BEST"
 
     // Backup regime.
     const val NOT_A_BACKUP = "NOT_A_BACKUP"
@@ -118,7 +141,11 @@ data class DeckDto(
     val needsEquations: Boolean? = null,
     val needsGraphs: Boolean? = null,
     val questions: List<QuestionDto> = emptyList(),
-    /** Learning path is parsed tolerantly elsewhere; kept opaque here. */
+    /**
+     * Learning path, validated strictly (shape, enums, ranges and question
+     * references) by [StrictImportParser]; kept as the authored/stored JSON
+     * object for lossless payload storage.
+     */
     val learningPathRaw: JsonElement? = null,
     val lengthPreset: String? = null,
 )

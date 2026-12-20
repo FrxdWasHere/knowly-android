@@ -34,6 +34,14 @@ data class Progress(
     val bestAccuracy: Double = 0.0,
     val bestCombo: Int = 0,
     val conceptStats: Map<String, ConceptStat> = emptyMap(),
+    /**
+     * Idempotency ledger: session ids whose totals have already been
+     * folded into this progress (most recent last, bounded by the domain
+     * layer). Re-applying one of these sessions is a no-op, so a
+     * process-death replay of "finish" cannot double-grant XP/totals.
+     * Persistence must round-trip this field with the rest of Progress.
+     */
+    val appliedSessionIds: List<String> = emptyList(),
 )
 
 /**

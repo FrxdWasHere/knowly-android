@@ -23,8 +23,14 @@ import kotlinx.serialization.json.doubleOrNull
  */
 object BackupParser {
 
-    private const val MAX_BYTES = 256 * 1024 * 1024
+    private const val MAX_BYTES = 256L * 1024 * 1024
     private const val MAX_DEPTH = 512
+    private const val MAX_NODES = 8_000_000
+    private const val MAX_DECKS = 5_000
+    private const val MAX_QUESTIONS_PER_DECK = 20_000
+    private const val MAX_TOTAL_QUESTIONS = 200_000
+    private const val MAX_COLLECTION_ENTRIES = 100_000
+    private const val MAX_RESTORE_POINTS = 100
     private const val SUPPORTED_VERSION = 2
 
     private val envelopeFields = setOf(
@@ -32,9 +38,23 @@ object BackupParser {
         "avatar", "wallpaper",
     )
 
+    /**
+     * Byte entry point: size cap checked before decoding, so callers can
+     * stream at most cap+1 bytes instead of materialising the whole file.
+     */
+    fun parse(bytes: ByteArray): BackupParseResult {
+        if (bytes.size > MAX_BYTES) {
+            val bag = ErrorBag()
+            bag.err(ContractCodes.SIZE_CAP, "$", "Backup exceeds the 256 MB cap.")
+            return BackupParseResult(null, bag.report())
+        }
+        return parse(String(bytes, Charsets.UTF_8))
+    }
+
     fun parse(text: String): BackupParseResult {
         val bag = ErrorBag()
-        if (text.length > MAX_BYTES) {
+        // Byte-accurate cap without a UTF-8 copy of the whole backup.
+        if (JsonSupport.utf8LengthUpTo(text, MAX_BYTES) > MAX_BYTES) {
             bag.err(ContractCodes.SIZE_CAP, "$", "Backup exceeds the 256 MB cap.")
             return BackupParseResult(null, bag.report())
         }
@@ -43,8 +63,16 @@ object BackupParser {
             bag.err(ContractCodes.INVALID_JSON, "$", "We can't read that file — is it the right backup file?")
             return BackupParseResult(null, bag.report())
         }
-        if (JsonSupport.depth(root) > MAX_DEPTH) {
+        val scan = JsonSupport.scanTree(root, MAX_DEPTH, MAX_NODES)
+        if (scan.depthExceeded) {
             bag.err(ContractCodes.DEPTH_CAP, "$", "Backup nesting is implausibly deep; refusing it.")
+            return BackupParseResult(null, bag.report())
+        }
+        if (scan.nodeBudgetExceeded) {
+            bag.err(
+                ContractCodes.NODE_CAP, "$",
+                "Backup has more than $MAX_NODES JSON values; refusing it.",
+            )
             return BackupParseResult(null, bag.report())
         }
         val obj = root as? JsonObject
@@ -177,13 +205,34 @@ object BackupParser {
         val deckDtos = mutableListOf<BackupDeckDto>()
         val repairedDecks = mutableListOf<JsonElement>()
         val rawDecks = (stateRaw["decks"] as? JsonArray) ?: JsonArray(emptyList())
-        rawDecks.forEachIndexed { i, el ->
+        if (rawDecks.size > MAX_DECKS) {
+            bag.err(
+                ContractCodes.SIZE_CAP, "$.state.decks",
+                "Backup has ${rawDecks.size} decks; cap is $MAX_DECKS. Refusing it whole.",
+            )
+            return BackupParseResult(null, bag.report())
+        }
+        var totalQuestions = 0
+        for (i in rawDecks.indices) {
+            val el = rawDecks[i]
             val deck = el as? JsonObject
             if (deck == null) {
                 repairs.droppedDecks++
                 bag.warn(ContractCodes.ENTRY_DROPPED, "$.state.decks[$i]", "Dropped a malformed deck entry.")
-                return@forEachIndexed
+                continue
             }
+            val deckQuestionCount = (deck["questions"] as? JsonArray)?.size ?: 0
+            if (deckQuestionCount > MAX_QUESTIONS_PER_DECK ||
+                totalQuestions + deckQuestionCount > MAX_TOTAL_QUESTIONS
+            ) {
+                bag.err(
+                    ContractCodes.SIZE_CAP, "$.state.decks[$i].questions",
+                    "Backup question count exceeds the restore caps " +
+                        "($MAX_QUESTIONS_PER_DECK per deck, $MAX_TOTAL_QUESTIONS total). Refusing it whole.",
+                )
+                return BackupParseResult(null, bag.report())
+            }
+            totalQuestions += deckQuestionCount
             val (repairedDeck, questions) = repairDeck(deck, "$.state.decks[$i]", bag, repairs)
             repairedDecks += repairedDeck
             deckDtos += BackupDeckDto(
@@ -265,6 +314,13 @@ object BackupParser {
             bag.warn(ContractCodes.ENTRY_REPAIRED, "$.localContent.restorePoints", "restorePoints was not an array; treated as empty.")
             repairs.repairedEntries++
         }
+        if (rawPoints != null && rawPoints.size > MAX_RESTORE_POINTS) {
+            bag.err(
+                ContractCodes.SIZE_CAP, "$.localContent.restorePoints",
+                "Backup has ${rawPoints.size} restore points; cap is $MAX_RESTORE_POINTS. Refusing it whole.",
+            )
+            return BackupParseResult(null, bag.report())
+        }
         rawPoints?.forEachIndexed { i, el ->
             val point = el as? JsonObject
             val data = point?.get("data") as? JsonObject
@@ -342,7 +398,7 @@ object BackupParser {
             restorePoints = restorePoints.size,
             modulePrintPages = printPages.size,
         )
-        val byteSize = text.toByteArray(Charsets.UTF_8).size.toLong()
+        val byteSize = JsonSupport.utf8LengthUpTo(text, Long.MAX_VALUE)
         val owner = settings?.stringOrNull("displayName")
             ?: manifest?.stringOrNull("owner") ?: ""
 
@@ -420,7 +476,16 @@ object BackupParser {
             bag.warn(ContractCodes.ENTRY_REPAIRED, path, "Expected an array; treated as empty.")
             return emptyList<JsonElement>() to 0
         }
-        val kept = arr.filter { it is JsonObject }
+        val bounded = if (arr.size > MAX_COLLECTION_ENTRIES) {
+            bag.warn(
+                ContractCodes.SIZE_CAP, path,
+                "Collection has ${arr.size} entries; only the first $MAX_COLLECTION_ENTRIES were restored.",
+            )
+            arr.subList(0, MAX_COLLECTION_ENTRIES)
+        } else {
+            arr
+        }
+        val kept = bounded.filter { it is JsonObject }
         val dropped = arr.size - kept.size
         if (dropped > 0) {
             bag.warn(ContractCodes.ENTRY_DROPPED, path, "Dropped $dropped malformed entr${if (dropped == 1) "y" else "ies"}.")
@@ -433,7 +498,16 @@ object BackupParser {
         value: JsonElement?, path: String, bag: ErrorBag,
     ): Pair<List<JsonElement>, Int> {
         val arr = value as? JsonArray ?: return emptyList<JsonElement>() to 0
-        val kept = arr.filter { (it as? JsonObject)?.stringOrNull("id") != null }
+        val bounded = if (arr.size > MAX_COLLECTION_ENTRIES) {
+            bag.warn(
+                ContractCodes.SIZE_CAP, path,
+                "Collection has ${arr.size} entries; only the first $MAX_COLLECTION_ENTRIES were restored.",
+            )
+            arr.subList(0, MAX_COLLECTION_ENTRIES)
+        } else {
+            arr
+        }
+        val kept = bounded.filter { (it as? JsonObject)?.stringOrNull("id") != null }
         val dropped = arr.size - kept.size
         if (dropped > 0) {
             bag.warn(ContractCodes.ENTRY_DROPPED, path, "Dropped $dropped malformed entr${if (dropped == 1) "y" else "ies"}.")
@@ -576,7 +650,7 @@ object BackupParser {
         val items = tolerantStringList(q["items"])
         val blanks = tolerantStringList(q["blanks"])
         val wordBank = tolerantStringList(q["wordBank"])
-        val pairs = (q["pairs"] as? JsonArray)?.mapNotNull { el ->
+        val pairs = (q["pairs"] as? JsonArray)?.take(1_000)?.mapNotNull { el ->
             val pair = el as? JsonObject ?: return@mapNotNull null
             val left = pair.stringOrNull("left") ?: return@mapNotNull null
             val right = pair.stringOrNull("right") ?: return@mapNotNull null
@@ -610,7 +684,7 @@ object BackupParser {
                 whyCorrect = it.stringOrNull("whyCorrect"),
                 mnemonic = it.stringOrNull("mnemonic"),
                 example = it.stringOrNull("example"),
-                whyWrong = (it["whyWrong"] as? JsonArray)?.mapNotNull { el ->
+                whyWrong = (it["whyWrong"] as? JsonArray)?.take(1_000)?.mapNotNull { el ->
                     val entry = el as? JsonObject ?: return@mapNotNull null
                     val option = entry.stringOrNull("option") ?: return@mapNotNull null
                     val why = entry.stringOrNull("why") ?: entry.stringOrNull("reason")
@@ -642,6 +716,12 @@ object BackupParser {
         )
     }
 
-    private fun tolerantStringList(value: JsonElement?): List<String> =
-        (value as? JsonArray)?.mapNotNull { it.asStringOrNull() } ?: emptyList()
+    private fun tolerantStringList(value: JsonElement?): List<String> {
+        val arr = value as? JsonArray ?: return emptyList()
+        val out = ArrayList<String>(minOf(arr.size, 1_000))
+        for (i in 0 until minOf(arr.size, 1_000)) {
+            arr[i].asStringOrNull()?.let { out += it }
+        }
+        return out
+    }
 }

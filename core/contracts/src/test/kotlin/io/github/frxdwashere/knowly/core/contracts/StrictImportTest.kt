@@ -265,7 +265,9 @@ class StrictImportTest {
             {"title":"D","questions":[
               {"type":"multiple-select","question":"Alin?",
                "options":["Pula","Berde","Asul","Dilaw"],
-               "correctOptions":["Pula","Asul","Dilaw"]}]}
+               "correctOptions":["Pula","Asul","Dilaw"],
+               "tutor":{"whyCorrect":"Tatlo ang tama.",
+                        "whyWrong":[{"option":"Berde","why":"Hindi kasama."}]}}]}
             """.trimIndent(),
         )
         assertTrue(ms.report.errors.toString(), ms.isValid)
