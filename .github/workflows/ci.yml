@@ -81,12 +81,13 @@ jobs:
 
   emulator-api26:
     # API 26 is the floor. Managed devices are API 27+, so this job uses a
-    # raw emulator image; it is allowed to be flaky-slow but not silently
-    # skipped: failures are visible and block the 0.1 gate, not every PR.
-    name: API 26 emulator smoke (non-blocking for PRs)
+    # raw emulator image. It is a real gate: a startup crash fails CI.
+    # (2026-12-20: the old pidof-only check passed while the app crashed
+    # right after the loading screen on Fred's emulator, because the
+    # process check raced the crash and am start failure was masked.)
+    name: API 26 emulator smoke
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -119,6 +120,14 @@ jobs:
           script: |
             ./gradlew :app:assembleDebug
             adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb shell am start -W -n io.github.frxdwashere.knowly/.MainActivity || true
-            sleep 10
+            adb logcat -c
+            adb shell am start -W -n io.github.frxdwashere.knowly/.MainActivity
+            sleep 15
             adb shell pidof io.github.frxdwashere.knowly || (echo "::error::app process not running after launch; logcat tail:"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40; exit 1)
+            if adb logcat -d | grep -E "FATAL EXCEPTION|Process io.github.frxdwashere.knowly .* has died"; then echo "::error::app crashed after launch; logcat tail:"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40; exit 1; fi
+            adb shell dumpsys activity activities | grep -iE "resumed" | grep "io.github.frxdwashere.knowly" || (echo "::error::MainActivity is not the resumed activity"; adb shell dumpsys activity activities | grep -iE "resumed|top" | head -20; exit 1)
+            adb shell uiautomator dump /sdcard/window_dump.xml
+            adb shell cat /sdcard/window_dump.xml > /tmp/window_dump.xml
+            if grep -q "Loading Knowly" /tmp/window_dump.xml; then echo "::error::app still on loading screen after 15s (settings/shell never composed)"; cat /tmp/window_dump.xml; exit 1; fi
+            grep -q "io.github.frxdwashere.knowly" /tmp/window_dump.xml || (echo "::error::window dump does not show Knowly UI"; cat /tmp/window_dump.xml; exit 1)
+            echo "Emulator smoke OK: process alive, MainActivity resumed, past loading screen, no fatal crash in logcat."

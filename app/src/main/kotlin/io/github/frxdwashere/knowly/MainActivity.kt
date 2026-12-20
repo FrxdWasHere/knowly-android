@@ -3,6 +3,8 @@ package io.github.frxdwashere.knowly
 import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -46,10 +48,12 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
+import androidx.savedstate.compose.LocalSavedStateRegistryOwner
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
@@ -224,8 +228,23 @@ private fun KnowlyShell(
         else -> isSystemInDarkTheme()
     }
 
+    // The activity-bound owners are looked up through LocalContext, so
+    // swapping in the localized configuration context hides them and
+    // rememberLauncherForActivityResult / BackHandler crash with
+    // "No ActivityResultRegistryOwner was provided" (Fred's emulator,
+    // 2026-12-20). Capture them above the locale provider and carry
+    // them across explicitly.
+    val activityResultRegistryOwner = LocalActivityResultRegistryOwner.current
+    val onBackPressedDispatcherOwner = LocalOnBackPressedDispatcherOwner.current
+    val savedStateRegistryOwner = LocalSavedStateRegistryOwner.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
     CompositionLocalProvider(
         LocalContext provides localizedContext,
+        LocalActivityResultRegistryOwner provides activityResultRegistryOwner,
+        LocalOnBackPressedDispatcherOwner provides onBackPressedDispatcherOwner,
+        LocalSavedStateRegistryOwner provides savedStateRegistryOwner,
+        LocalLifecycleOwner provides lifecycleOwner,
         LocalConfiguration provides localizedConfiguration,
         LocalLayoutDirection provides if (
             resolvedLanguage == "ar" || resolvedLanguage == "he"
