@@ -120,7 +120,7 @@ jobs:
           script: |
             ./gradlew :app:assembleDebug
             adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb logcat -c
+            adb logcat -c || echo "logcat clear failed (API 26 emulator); continuing, fatal check still applies"
             adb shell am start -W -n io.github.frxdwashere.knowly/.MainActivity > /tmp/am_start.txt; cat /tmp/am_start.txt; grep -q "Status: ok" /tmp/am_start.txt || (echo "::error::am start did not report Status ok"; cat /tmp/am_start.txt | while IFS= read -r line; do echo "::error::$line"; done; exit 1)
             sleep 15
             adb shell pidof io.github.frxdwashere.knowly || (echo "::error::app process not running after launch; logcat tail:"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1)
