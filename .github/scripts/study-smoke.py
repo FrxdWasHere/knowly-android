@@ -81,8 +81,11 @@ def find_containing(nodes, needle):
 
 
 def swipe_up(height):
-    adb("shell", "input", "swipe", "500", str(int(height * 0.65)),
-        "500", str(int(height * 0.35)), "600")
+    # Start low: at 0.65 the gesture began inside the More search
+    # field (header now scrolls with the list), which ate the drag
+    # and the list never moved.
+    adb("shell", "input", "swipe", "500", str(int(height * 0.80)),
+        "500", str(int(height * 0.30)), "600")
     time.sleep(1)
 
 

@@ -138,7 +138,9 @@ def scroll_aligned(label, top=170, attempts=10):
         delta = bounds[1] - top
         if abs(delta) <= 40:
             return True
-        start = int(height * 0.65)
+        # Direction-aware start point, clear of the search field
+        # that sits mid-viewport at the More top and eats drags.
+        start = int(height * (0.80 if delta > 0 else 0.35))
         end = max(240, min(height - 240, start - delta))
         adb("shell", "input", "swipe", "500", str(start),
             "500", str(end), "800")
