@@ -21,10 +21,13 @@ import io.github.frxdwashere.knowly.data.library.AppProfile
 import io.github.frxdwashere.knowly.data.library.KnowlyRepository
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -39,6 +42,14 @@ import kotlinx.coroutines.launch
  * The session does not advance past a failed persist: Next is gated on
  * [PersistQueue.hasFailure] by the screen, and the answer stays in the
  * snapshot until the repository acks its stable event id.
+ *
+ * Save durability is split by change kind (see StudySnapshotSave.kt):
+ * anything that commits, pendings, acks/fails, advances, finishes, or
+ * flags an answer is encoded into [SavedStateHandle] synchronously, so
+ * process death cannot lose it. Draft-only edits are coalesced
+ * (debounced with a max delay, flushed by the screen on ON_PAUSE
+ * before saved-state capture), so typing no longer re-encodes every
+ * committed answer and card on every keystroke.
  */
 class StudySessionViewModel(
     private val savedStateHandle: SavedStateHandle,
@@ -52,9 +63,20 @@ class StudySessionViewModel(
     private val seed: Int,
     initialBookmarks: Set<QuestionId> = emptySet(),
     initialSuspended: Set<QuestionId> = emptySet(),
+    mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
 ) : ViewModel() {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(SupervisorJob() + mainDispatcher)
+
+    /** Prefix-caching encoder; question hash computed once, not per save. */
+    private val snapshotEncoder = StudySnapshotEncoder(questions)
+
+    /** Debounce schedule for draft-only saves; main-dispatcher only. */
+    private val saveCoalescer = SnapshotSaveCoalescer()
+    private var pendingSaveJob: Job? = null
+
+    /** Last encoding written to saved state, to skip identical rewrites. */
+    private var lastWrittenEncoded: String? = null
 
     var snapshot by mutableStateOf<StudyUiSnapshot>(freshSnapshot(initialBookmarks, initialSuspended))
         private set
@@ -142,9 +164,28 @@ class StudySessionViewModel(
         }
     }
 
-    private fun apply(newSnapshot: StudyUiSnapshot) {
+    /**
+     * Apply a new snapshot. With [immediate] (the default, and every
+     * caller except draft edits) the snapshot is encoded into saved
+     * state synchronously, superseding any coalesced draft save, so a
+     * committed/pending answer is process-death-safe before this
+     * returns. Draft-only changes pass `immediate = false` and are
+     * coalesced instead; see [flushPendingSnapshotSave].
+     */
+    private fun apply(newSnapshot: StudyUiSnapshot, immediate: Boolean = true) {
         snapshot = newSnapshot
-        val encoded = encodeStudySnapshot(newSnapshot)
+        if (immediate) {
+            cancelPendingSave()
+            writeSnapshot(newSnapshot)
+        } else {
+            scheduleCoalescedSave()
+        }
+    }
+
+    private fun writeSnapshot(snapshotToWrite: StudyUiSnapshot) {
+        val encoded = snapshotEncoder.encode(snapshotToWrite)
+        if (encoded == lastWrittenEncoded) return
+        lastWrittenEncoded = encoded
         if (encoded.length <= MAX_SNAPSHOT_CHARS) {
             savedStateHandle[KEY_SNAPSHOT_CHUNKS] =
                 ArrayList(splitSaveableChunks(encoded))
@@ -155,8 +196,50 @@ class StudySessionViewModel(
         }
     }
 
+    private fun scheduleCoalescedSave() {
+        val delayMs = saveCoalescer.onChange(System.currentTimeMillis())
+        pendingSaveJob?.cancel()
+        pendingSaveJob = scope.launch {
+            var waitMs = delayMs
+            while (true) {
+                delay(waitMs)
+                if (saveCoalescer.consumeIfDue(System.currentTimeMillis())) {
+                    writeSnapshot(snapshot)
+                    break
+                }
+                // Timer fired but the wall clock says not due yet
+                // (clock adjustment): wait out the remainder instead
+                // of dropping the pending save.
+                if (!saveCoalescer.hasPending) break
+                waitMs = saveCoalescer.remainingMs(System.currentTimeMillis())
+            }
+        }
+    }
+
+    private fun cancelPendingSave() {
+        pendingSaveJob?.cancel()
+        pendingSaveJob = null
+        saveCoalescer.clear()
+    }
+
+    /**
+     * Write any coalesced draft save now. The screen calls this on
+     * ON_PAUSE (which precedes saved-state capture on every API level)
+     * and when it leaves composition, so the draft restored after
+     * background process death is the latest one, not the last
+     * debounce tick. No-op when nothing is pending.
+     */
+    fun flushPendingSnapshotSave() {
+        if (!saveCoalescer.hasPending) return
+        cancelPendingSave()
+        writeSnapshot(snapshot)
+    }
+
     fun onDraftChange(draft: StudyDraft) {
-        apply(snapshot.copy(draft = draft))
+        // No-op transitions (e.g. matching right-first, re-tapping the
+        // selected option) must not recompose or schedule a save.
+        if (draft == snapshot.draft) return
+        apply(snapshot.copy(draft = draft), immediate = false)
     }
 
     /** Answer-first entry point; review (non-flashcard) waits for self-grade. */
@@ -417,6 +500,11 @@ class StudySessionViewModel(
         cleared = true
         persistQueue = PersistQueue()
         finishFailed = false
+        // A coalesced draft save must not resurrect the finished
+        // session after this clear, and the next session's first save
+        // must not be skipped as "identical" to the cleared one.
+        cancelPendingSave()
+        lastWrittenEncoded = null
         savedStateHandle.remove<ArrayList<String>>(KEY_SNAPSHOT_CHUNKS)
         snapshot = freshSnapshot(bookmarks, suspended)
     }

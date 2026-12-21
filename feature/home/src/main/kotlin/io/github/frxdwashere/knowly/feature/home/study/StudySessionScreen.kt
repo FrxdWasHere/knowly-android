@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,9 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -129,9 +133,12 @@ fun StudySessionScreen(
 ) {
     val effectiveMode = if (mode == SessionMode.REVIEW) SessionMode.REVIEW else SessionMode.STUDY
     val demo = isDemo || profile == AppProfile.DEMO
+    // Hash the question list once per list instance, not on every
+    // recomposition (this screen recomposes on every keystroke).
+    val questionHashCache = remember { QuestionListHashCache() }
     val viewModel: StudySessionViewModel = viewModel(
         key = "study:${profile.name}:${deckId ?: "mixed"}:${effectiveMode.name}:" +
-            "$seed:${questionListHash(questions)}",
+            "$seed:${questionHashCache.hashFor(questions)}",
         factory = viewModelFactory {
             initializer {
                 StudySessionViewModel(
@@ -151,6 +158,24 @@ fun StudySessionScreen(
         },
     )
     LaunchedEffect(viewModel, initialSrs) { viewModel.seedInitialSrs(initialSrs) }
+    // Draft saves are coalesced in the ViewModel; flush on ON_PAUSE,
+    // which precedes saved-state capture on every API level, so the
+    // draft restored after background process death is the latest one.
+    // Committed/pending answers never wait for this: they save
+    // synchronously in the ViewModel.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(viewModel, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                viewModel.flushPendingSnapshotSave()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.flushPendingSnapshotSave()
+        }
+    }
     val snapshot = viewModel.snapshot
 
     var showLeaveDialog by remember { mutableStateOf(false) }

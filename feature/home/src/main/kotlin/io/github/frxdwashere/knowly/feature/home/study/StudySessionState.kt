@@ -266,22 +266,32 @@ fun wordBankAvailable(pool: List<String>, filled: List<String?>): List<String> {
 // ---------------------------------------------------------------------------
 
 private const val SECTION = "|"
+
+/** Section separator, shared with the prefix-caching encoder. */
+internal const val SECTION_SEPARATOR: String = SECTION
 private const val RECORD = ";"
 private const val FIELD = ","
 private const val NULL_TOKEN = "~"
 private const val CODEC_VERSION = "w3s1"
 
-private fun esc(value: String): String = buildString {
-    for (ch in value) {
-        when (ch) {
-            '%' -> append("%25")
-            '|' -> append("%7C")
-            ';' -> append("%3B")
-            ',' -> append("%2C")
-            '~' -> append("%7E")
-            '\n' -> append("%0A")
-            '\r' -> append("%0D")
-            else -> append(ch)
+private fun esc(value: String): String {
+    // Fast path: most ids/answers contain no delimiter, so return the
+    // string itself instead of allocating a copy on every encode.
+    if (value.none { it == '%' || it == '|' || it == ';' || it == ',' || it == '~' || it == '\n' || it == '\r' }) {
+        return value
+    }
+    return buildString(value.length + 8) {
+        for (ch in value) {
+            when (ch) {
+                '%' -> append("%25")
+                '|' -> append("%7C")
+                ';' -> append("%3B")
+                ',' -> append("%2C")
+                '~' -> append("%7E")
+                '\n' -> append("%0A")
+                '\r' -> append("%0D")
+                else -> append(ch)
+            }
         }
     }
 }
@@ -459,7 +469,8 @@ private fun decodeAnswerCompact(
     )
 }
 
-private fun encodeDraft(draft: StudyDraft): String = listOf(
+/** Draft section of the encoding; the only part a draft edit changes. */
+internal fun encodeStudyDraft(draft: StudyDraft): String = listOf(
     escNullable(draft.selected),
     escList(draft.multiSelected),
     esc(draft.text),
@@ -504,8 +515,27 @@ private fun decodeDraft(draftParts: List<String>): StudyDraft? {
  * referenced by count + [questionListHash]; only SRS cards for answered
  * questions are stored. Callers chunk the result with
  * [splitSaveableChunks] before putting it in saved state.
+ * [questionHash] lets a caller that already hashed the session's
+ * question list (see [StudySnapshotEncoder]) avoid re-hashing it on
+ * every save; it must be `questionListHash(snapshot.session.questions)`.
  */
-fun encodeStudySnapshot(snapshot: StudyUiSnapshot): String {
+fun encodeStudySnapshot(
+    snapshot: StudyUiSnapshot,
+    questionHash: Long = questionListHash(snapshot.session.questions),
+): String =
+    encodeStudySnapshotPrefix(snapshot, questionHash) +
+        SECTION + encodeStudyDraft(snapshot.draft)
+
+/**
+ * Everything in the encoding except the draft section: header, question
+ * reference, committed answers, answered SRS cards, flags. Split out so
+ * [StudySnapshotEncoder] can cache it across draft-only edits, which
+ * never change any of it.
+ */
+internal fun encodeStudySnapshotPrefix(
+    snapshot: StudyUiSnapshot,
+    questionHash: Long,
+): String {
     val session = snapshot.session
     val header = listOf(
         CODEC_VERSION_V2,
@@ -532,7 +562,7 @@ fun encodeStudySnapshot(snapshot: StudyUiSnapshot): String {
     ).joinToString(FIELD)
     val questionRef = listOf(
         session.questions.size.toString(),
-        questionListHash(session.questions).toString(),
+        questionHash.toString(),
     ).joinToString(FIELD)
     val answers = session.answers.joinToString(RECORD, transform = ::encodeAnswerCompact)
     val answeredIds = session.answers.map { it.questionId }.toSet()
@@ -544,7 +574,7 @@ fun encodeStudySnapshot(snapshot: StudyUiSnapshot): String {
         escList(snapshot.suspendedIds.map { it.value }),
         escList(snapshot.unpersistedEventIds),
     ).joinToString(RECORD)
-    return listOf(header, questionRef, answers, cards, flags, encodeDraft(snapshot.draft))
+    return listOf(header, questionRef, answers, cards, flags)
         .joinToString(SECTION)
 }
 
