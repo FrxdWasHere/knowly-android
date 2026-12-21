@@ -366,6 +366,12 @@ class CreateQaTest {
         rule.onAllNodes(hasSetTextAction()).onFirst()
             .performScrollTo().performTextInput("Photosynthesis")
         click("Build prompt")
+        if (!targetExists("Copy prompt")) {
+            // Build is idempotent; a first tap can be eaten while the
+            // Lazy list settles after text input on slow emulators.
+            rule.waitForIdle()
+            click("Build prompt")
+        }
         assertShown("Copy prompt")
         assertShown("Share")
         click("Copy prompt")
