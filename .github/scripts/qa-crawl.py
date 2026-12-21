@@ -434,6 +434,14 @@ def more_search_visit(entry, dest, shot):
               flush=True)
         fail(f"entry '{entry}' not found/tappable")
         return False
+    # Keyboard can cover the filtered tile; hide it and re-dump
+    # before tapping (Print/Social taps landed on keys).
+    hide_keyboard()
+    matches = [n["bounds"] for n in dump_nodes()
+               if n["text"] == entry or n["desc"] == entry]
+    if not matches:
+        fail(f"entry '{entry}' not found/tappable")
+        return False
     bounds = max(matches, key=lambda b: b[1])
     adb("shell", "input", "tap", str((bounds[0] + bounds[2]) // 2),
         str((bounds[1] + bounds[3]) // 2))
@@ -634,6 +642,12 @@ def main():
         screenshot("more-filipino-top")
         if scroll_aligned("Gumawa at magbasa"):
             screenshot("more-tiles-filipino")
+        # tap_label only scrolls down and overshoots the language
+        # card to the list bottom; reset to top first (FIL labels
+        # break go_more's English tab tap, so swipe down directly).
+        for _ in range(6):
+            swipe_down(screen_height(dump_nodes()))
+        hide_keyboard()
         if not tap_label("English", attempts=24):
             visible = [n["text"] or n["desc"] for n in dump_nodes()
                        if n["text"] or n["desc"]]
