@@ -25,4 +25,6 @@
     <string name="w2_note_clear">Clear</string>
     <string name="w2_cancel">Cancel</string>
     <string name="w2_print_deck">Print this deck</string>
+    <string name="w2_exams">Proper Exams</string>
+    <string name="w2_exams_body">Simulated papers with sections, marks and a timer</string>
 </resources>

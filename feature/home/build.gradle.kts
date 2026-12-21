@@ -41,6 +41,8 @@ dependencies {
     // of the older version compose-ui alone asks for.
     implementation(libs.androidx.savedstate.compose)
     implementation(libs.kotlinx.coroutines.android)
+    // Bulk duplicate retitles strict deck-export JSON before re-import.
+    implementation(libs.kotlinx.serialization.json)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.material3)

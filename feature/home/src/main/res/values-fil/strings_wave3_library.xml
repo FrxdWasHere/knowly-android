@@ -63,4 +63,41 @@
     <string name="w3l_more_import_export_body">Magpasok ng deck o backup, o i-export ang aklatan mo bilang file na ikaw ang magtatago.</string>
     <string name="w3l_about_version_title">Knowly 0.1</string>
     <string name="w3l_about_version_body">Offline na pag-aaral gamit ang sarili mong mga deck. Walang account, walang network.</string>
+    <!-- Library multi-select bulk actions (web PR #97 parity). -->
+    <string name="w3l_bulk_select">Pumili ng mga deck</string>
+    <plurals name="w3l_bulk_selected_count">
+        <item quantity="one">%1$d deck ang napili</item>
+        <item quantity="other">%1$d deck ang napili</item>
+    </plurals>
+    <string name="w3l_bulk_select_all">Piliin lahat</string>
+    <string name="w3l_bulk_clear">I-clear</string>
+    <string name="w3l_bulk_done">Tapos na</string>
+    <string name="w3l_bulk_favorite">I-favorite</string>
+    <string name="w3l_bulk_unfavorite">Alisin sa favorite</string>
+    <string name="w3l_bulk_add_tag">Magdagdag ng tag</string>
+    <string name="w3l_bulk_duplicate">I-duplicate</string>
+    <string name="w3l_bulk_export">I-export</string>
+    <string name="w3l_bulk_selected">Napili</string>
+    <string name="w3l_bulk_not_selected">Hindi napili</string>
+    <string name="w3l_bulk_select_deck">Piliin ang deck</string>
+    <string name="w3l_bulk_deselect_deck">Alisin sa pili ang deck</string>
+    <string name="w3l_bulk_tag_title">Magdagdag ng tag</string>
+    <plurals name="w3l_bulk_tag_body">
+        <item quantity="one">Idadagdag ang tag sa %1$d deck. Hindi gagalawin ang mga deck na mayroon na nito.</item>
+        <item quantity="other">Idadagdag ang tag sa %1$d deck. Hindi gagalawin ang mga deck na mayroon na nito.</item>
+    </plurals>
+    <string name="w3l_bulk_tag_label">Tag</string>
+    <string name="w3l_bulk_tag_save">Idagdag ang tag</string>
+    <string name="w3l_bulk_duplicate_title">I-duplicate ang mga napiling deck?</string>
+    <plurals name="w3l_bulk_duplicate_body">
+        <item quantity="one">Magdadagdag ng kopya ng %1$d deck na may “ kopya” pagkatapos ng pamagat. Magsisimula ang mga kopya nang walang study progress at hindi favorite. Hindi maaaring i-duplicate ang deck na walang card.</item>
+        <item quantity="other">Magdadagdag ng mga kopya ng %1$d deck na may “ kopya” pagkatapos ng mga pamagat. Magsisimula ang mga kopya nang walang study progress at hindi favorite. Hindi maaaring i-duplicate ang deck na walang card.</item>
+    </plurals>
+    <string name="w3l_bulk_duplicate_confirm">I-duplicate</string>
+    <string name="w3l_bulk_copy_suffix"> kopya</string>
+    <string name="w3l_bulk_export_title">I-export ang mga napiling deck?</string>
+    <plurals name="w3l_bulk_export_body">
+        <item quantity="one">Ise-save ang %1$d deck bilang ZIP file na naglalaman ng deck JSON nito, handa nang i-import ulit. Lalaktawan ang deck na walang card.</item>
+        <item quantity="other">Ise-save ang %1$d deck bilang isang ZIP file na may tig-iisang deck JSON, handa nang i-import ulit. Lalaktawan ang deck na walang card.</item>
+    </plurals>
 </resources>

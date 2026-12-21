@@ -63,4 +63,41 @@
     <string name="w3l_more_import_export_body">Bring in a deck or backup, or export your library as a file you keep.</string>
     <string name="w3l_about_version_title">Knowly 0.1</string>
     <string name="w3l_about_version_body">Offline study with your own decks. No account, no network.</string>
+    <!-- Library multi-select bulk actions (web PR #97 parity). -->
+    <string name="w3l_bulk_select">Select decks</string>
+    <plurals name="w3l_bulk_selected_count">
+        <item quantity="one">%1$d deck selected</item>
+        <item quantity="other">%1$d decks selected</item>
+    </plurals>
+    <string name="w3l_bulk_select_all">Select all</string>
+    <string name="w3l_bulk_clear">Clear</string>
+    <string name="w3l_bulk_done">Done</string>
+    <string name="w3l_bulk_favorite">Favorite</string>
+    <string name="w3l_bulk_unfavorite">Remove favorite</string>
+    <string name="w3l_bulk_add_tag">Add tag</string>
+    <string name="w3l_bulk_duplicate">Duplicate</string>
+    <string name="w3l_bulk_export">Export</string>
+    <string name="w3l_bulk_selected">Selected</string>
+    <string name="w3l_bulk_not_selected">Not selected</string>
+    <string name="w3l_bulk_select_deck">Select deck</string>
+    <string name="w3l_bulk_deselect_deck">Deselect deck</string>
+    <string name="w3l_bulk_tag_title">Add a tag</string>
+    <plurals name="w3l_bulk_tag_body">
+        <item quantity="one">The tag is added to %1$d deck. Decks that already have it are left as they are.</item>
+        <item quantity="other">The tag is added to %1$d decks. Decks that already have it are left as they are.</item>
+    </plurals>
+    <string name="w3l_bulk_tag_label">Tag</string>
+    <string name="w3l_bulk_tag_save">Add tag</string>
+    <string name="w3l_bulk_duplicate_title">Duplicate selected decks?</string>
+    <plurals name="w3l_bulk_duplicate_body">
+        <item quantity="one">A copy of %1$d deck is added with “ copy” after its title. Copies start with fresh study progress and no favorite. A deck with no cards cannot be duplicated.</item>
+        <item quantity="other">Copies of %1$d decks are added with “ copy” after their titles. Copies start with fresh study progress and no favorite. A deck with no cards cannot be duplicated.</item>
+    </plurals>
+    <string name="w3l_bulk_duplicate_confirm">Duplicate</string>
+    <string name="w3l_bulk_copy_suffix"> copy</string>
+    <string name="w3l_bulk_export_title">Export selected decks?</string>
+    <plurals name="w3l_bulk_export_body">
+        <item quantity="one">%1$d deck is saved as a ZIP file holding its deck JSON, ready to import again. A deck with no cards is skipped.</item>
+        <item quantity="other">%1$d decks are saved as one ZIP file holding one deck JSON each, ready to import again. A deck with no cards is skipped.</item>
+    </plurals>
 </resources>

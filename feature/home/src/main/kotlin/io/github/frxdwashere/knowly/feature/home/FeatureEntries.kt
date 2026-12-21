@@ -23,9 +23,10 @@ object FeatureRoute {
     const val STUDY = "study"
     const val NOTEBOOKS = "notebooks"
     const val PRINT = "print"
+    const val EXAMS = "exams"
     const val ACCOUNT = "account"
     const val SOCIAL = "social"
-    val ALL = listOf(READER, CREATE, STUDY, NOTEBOOKS, PRINT, ACCOUNT, SOCIAL)
+    val ALL = listOf(READER, CREATE, STUDY, NOTEBOOKS, PRINT, EXAMS, ACCOUNT, SOCIAL)
 }
 
 @Composable
@@ -50,6 +51,7 @@ fun FeatureEntriesCard(
                     FeatureRoute.STUDY -> R.string.w2_study to R.string.w2_study_body
                     FeatureRoute.NOTEBOOKS -> R.string.w2_notebooks to R.string.w2_notebooks_body
                     FeatureRoute.PRINT -> R.string.w2_print to R.string.w2_print_body
+                    FeatureRoute.EXAMS -> R.string.w2_exams to R.string.w2_exams_body
                     FeatureRoute.ACCOUNT -> R.string.w2_account to R.string.w2_account_body
                     FeatureRoute.SOCIAL -> R.string.w2_social to R.string.w2_social_body
                     else -> R.string.w2_reader to R.string.w2_reader_body

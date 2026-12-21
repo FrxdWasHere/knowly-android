@@ -4,9 +4,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -14,11 +15,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -44,11 +47,15 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.QuestionId
+import io.github.frxdwashere.knowly.data.library.DeckSummary
 import io.github.frxdwashere.knowly.data.library.LibraryState
 import io.github.frxdwashere.knowly.data.library.SearchResult
+import io.github.frxdwashere.knowly.feature.home.library.LibrarySelection
+import io.github.frxdwashere.knowly.feature.home.library.bulkFavoriteTarget
 import io.github.frxdwashere.knowly.feature.home.library.deckDetailCounts
 import io.github.frxdwashere.knowly.feature.home.library.groupSearchResults
 import io.github.frxdwashere.knowly.feature.home.library.libraryDecks
+import io.github.frxdwashere.knowly.feature.home.library.normalizeBulkTag
 
 /**
  * Library: search field first (label above, coral halo focus, clear
@@ -56,6 +63,13 @@ import io.github.frxdwashere.knowly.feature.home.library.libraryDecks
  * deck hits and card hits, tapping either opens its deck — or the
  * deck list. Import/export and Explore sit below the decks, never
  * above search.
+ *
+ * Multi-select (web PR #97 parity): outside demo, the deck list offers
+ * a Select mode with select-all/clear and bulk favourite, add-tag,
+ * duplicate and export actions. The screen owns only the pick set;
+ * the caller runs the real repository work (see LibraryBulkActions)
+ * and reports failures. There is no bulk delete: the repository
+ * contract has no deck-delete API to call.
  */
 @Composable
 fun LibraryScreen(
@@ -69,9 +83,29 @@ fun LibraryScreen(
     searchFailed: Boolean = false,
     onRetrySearch: () -> Unit = {},
     onOpenFeature: (String) -> Unit = {},
+    onBulkSetFavorite: (List<String>, Boolean) -> Unit = { _, _ -> },
+    onBulkAddTag: (List<String>, String) -> Unit = { _, _ -> },
+    onBulkDuplicate: (List<String>, String) -> Unit = { _, _ -> },
+    onBulkExport: (List<String>) -> Unit = {},
 ) {
     val trimmedQuery = query.trim()
     val groups = groupSearchResults(searchResults)
+    val decks = libraryDecks(state.decks)
+    var selection by remember { mutableStateOf(LibrarySelection()) }
+    var showTagDialog by remember { mutableStateOf(false) }
+    var showDuplicateDialog by remember { mutableStateOf(false) }
+    var showExportDialog by remember { mutableStateOf(false) }
+    // Picks follow deck ids: prune vanished decks, and leave selection
+    // mode for demo/search so the toolbar never floats over a list it
+    // does not apply to.
+    LaunchedEffect(state.isDemo, trimmedQuery, decks.map { it.id.value }) {
+        selection = if (state.isDemo || trimmedQuery.isNotEmpty()) {
+            selection.exit()
+        } else {
+            selection.prune(decks.map { it.id.value })
+        }
+    }
+    val selectedDecks = decks.filter { selection.isSelected(it.id.value) }
     ScreenScaffold(
         title = stringResource(R.string.library_title),
         eyebrow = stringResource(R.string.w5_library_eyebrow),
@@ -188,12 +222,63 @@ fun LibraryScreen(
                 }
                 else -> {
                     item {
-                        BodyText(
-                            pluralStringResource(R.plurals.library_results, state.decks.size, state.decks.size),
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(
+                                KnowlySpacing.Sm,
+                            ),
+                        ) {
+                            BodyText(
+                                pluralStringResource(
+                                    R.plurals.library_results,
+                                    state.decks.size,
+                                    state.decks.size,
+                                ),
+                            )
+                            if (!state.isDemo && !selection.active) {
+                                KnowlyChip(
+                                    text = stringResource(R.string.w3l_bulk_select),
+                                    icon = KnowlyIcons.ListChecks,
+                                    onClick = { selection = selection.enter() },
+                                )
+                            }
+                        }
                     }
-                    items(libraryDecks(state.decks), key = { it.id.value }) { deck ->
-                        DeckSummaryRow(deck = deck, onClick = { onOpenDeck(deck.id.value) })
+                    if (selection.active) {
+                        item {
+                            LibrarySelectionToolbar(
+                                selection = selection,
+                                selectedDecks = selectedDecks,
+                                allDeckIds = decks.map { it.id.value },
+                                onSelectionChange = { selection = it },
+                                onFavorite = {
+                                    onBulkSetFavorite(
+                                        selection.selectedIds.toList(),
+                                        bulkFavoriteTarget(selectedDecks),
+                                    )
+                                    selection = selection.exit()
+                                },
+                                onAddTag = { showTagDialog = true },
+                                onDuplicate = { showDuplicateDialog = true },
+                                onExport = { showExportDialog = true },
+                            )
+                        }
+                    }
+                    items(decks, key = { it.id.value }) { deck ->
+                        if (selection.active) {
+                            SelectableDeckRow(
+                                deck = deck,
+                                selected = selection.isSelected(deck.id.value),
+                                onToggle = {
+                                    selection = selection.toggle(deck.id.value)
+                                },
+                            )
+                        } else {
+                            DeckSummaryRow(
+                                deck = deck,
+                                onClick = { onOpenDeck(deck.id.value) },
+                            )
+                        }
                     }
                 }
             }
@@ -212,10 +297,231 @@ fun LibraryScreen(
                     routes = listOf(
                         FeatureRoute.READER, FeatureRoute.CREATE,
                         FeatureRoute.NOTEBOOKS, FeatureRoute.PRINT,
+                        FeatureRoute.EXAMS,
                     ),
                     onOpenFeature = onOpenFeature,
                 )
             }
+        }
+    }
+    if (showTagDialog && selection.hasSelection) {
+        var draft by remember { mutableStateOf("") }
+        val normalized = normalizeBulkTag(draft)
+        AlertDialog(
+            onDismissRequest = { showTagDialog = false },
+            title = { Text(stringResource(R.string.w3l_bulk_tag_title)) },
+            text = {
+                Column {
+                    BodyText(
+                        pluralStringResource(
+                            R.plurals.w3l_bulk_tag_body,
+                            selection.count,
+                            selection.count,
+                        ),
+                    )
+                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                    KnowlyTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        label = stringResource(R.string.w3l_bulk_tag_label),
+                    )
+                }
+            },
+            confirmButton = {
+                KnowlyPrimaryButton(
+                    text = stringResource(R.string.w3l_bulk_tag_save),
+                    onClick = {
+                        if (normalized != null) {
+                            onBulkAddTag(selection.selectedIds.toList(), normalized)
+                            showTagDialog = false
+                            selection = selection.exit()
+                        }
+                    },
+                    enabled = normalized != null,
+                    fillWidth = false,
+                )
+            },
+            dismissButton = {
+                KnowlySecondaryButton(
+                    text = stringResource(R.string.w2_cancel),
+                    onClick = { showTagDialog = false },
+                    fillWidth = false,
+                )
+            },
+        )
+    }
+    if (showDuplicateDialog && selection.hasSelection) {
+        val copySuffix = stringResource(R.string.w3l_bulk_copy_suffix)
+        KnowlyConfirmDialog(
+            title = stringResource(R.string.w3l_bulk_duplicate_title),
+            body = pluralStringResource(
+                R.plurals.w3l_bulk_duplicate_body,
+                selection.count,
+                selection.count,
+            ),
+            confirmText = stringResource(R.string.w3l_bulk_duplicate_confirm),
+            dismissText = stringResource(R.string.w4_cancel),
+            onConfirm = {
+                onBulkDuplicate(selection.selectedIds.toList(), copySuffix)
+                showDuplicateDialog = false
+                selection = selection.exit()
+            },
+            onDismiss = { showDuplicateDialog = false },
+            closeContentDescription = stringResource(R.string.w5_close),
+        )
+    }
+    if (showExportDialog && selection.hasSelection) {
+        KnowlyConfirmDialog(
+            title = stringResource(R.string.w3l_bulk_export_title),
+            body = pluralStringResource(
+                R.plurals.w3l_bulk_export_body,
+                selection.count,
+                selection.count,
+            ),
+            confirmText = stringResource(R.string.w4_export_choose_place),
+            dismissText = stringResource(R.string.w4_cancel),
+            onConfirm = {
+                onBulkExport(selection.selectedIds.toList())
+                showExportDialog = false
+                selection = selection.exit()
+            },
+            onDismiss = { showExportDialog = false },
+            closeContentDescription = stringResource(R.string.w5_close),
+        )
+    }
+}
+
+/**
+ * Selection-mode toolbar: live pick count, select-all/clear/done, and
+ * the bulk actions. Actions disable with an empty pick set; the
+ * favourite action flips to "Remove favorite" when every pick is
+ * already a favourite ([bulkFavoriteTarget]).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LibrarySelectionToolbar(
+    selection: LibrarySelection,
+    selectedDecks: List<DeckSummary>,
+    allDeckIds: List<String>,
+    onSelectionChange: (LibrarySelection) -> Unit,
+    onFavorite: () -> Unit,
+    onAddTag: () -> Unit,
+    onDuplicate: () -> Unit,
+    onExport: () -> Unit,
+) {
+    KnowlyCard(contentPadding = PaddingValues(KnowlySpacing.Md)) {
+        Text(
+            text = pluralStringResource(
+                R.plurals.w3l_bulk_selected_count,
+                selection.count,
+                selection.count,
+            ),
+            style = KnowlyTextStyles.Meta,
+            color = LocalKnowlyPalette.current.mutedForeground,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        Spacer(Modifier.height(KnowlySpacing.Sm))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            KnowlyChip(
+                text = stringResource(R.string.w3l_bulk_select_all),
+                icon = KnowlyIcons.ListChecks,
+                selected = selection.allSelected(allDeckIds),
+                enabled = !selection.allSelected(allDeckIds),
+                onClick = { onSelectionChange(selection.selectAll(allDeckIds)) },
+            )
+            KnowlyChip(
+                text = stringResource(R.string.w3l_bulk_clear),
+                icon = KnowlyIcons.X,
+                enabled = selection.hasSelection,
+                onClick = { onSelectionChange(selection.clear()) },
+            )
+            KnowlyChip(
+                text = stringResource(R.string.w3l_bulk_done),
+                icon = KnowlyIcons.Check,
+                onClick = { onSelectionChange(selection.exit()) },
+            )
+        }
+        Spacer(Modifier.height(KnowlySpacing.Sm))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            KnowlyChip(
+                text = stringResource(
+                    if (bulkFavoriteTarget(selectedDecks)) {
+                        R.string.w3l_bulk_favorite
+                    } else {
+                        R.string.w3l_bulk_unfavorite
+                    },
+                ),
+                icon = KnowlyIcons.Star,
+                enabled = selection.hasSelection,
+                onClick = onFavorite,
+            )
+            KnowlyChip(
+                text = stringResource(R.string.w3l_bulk_add_tag),
+                icon = KnowlyIcons.Plus,
+                enabled = selection.hasSelection,
+                onClick = onAddTag,
+            )
+            KnowlyChip(
+                text = stringResource(R.string.w3l_bulk_duplicate),
+                icon = KnowlyIcons.Layers,
+                enabled = selection.hasSelection,
+                onClick = onDuplicate,
+            )
+            KnowlyChip(
+                text = stringResource(R.string.w3l_bulk_export),
+                icon = KnowlyIcons.Download,
+                enabled = selection.hasSelection,
+                onClick = onExport,
+            )
+        }
+    }
+}
+
+/**
+ * One deck row in selection mode: a labelled Selected/Not selected
+ * chip (never colour or icon alone) beside the usual deck row, and
+ * tapping either toggles the pick instead of opening the deck.
+ */
+@Composable
+private fun SelectableDeckRow(
+    deck: DeckSummary,
+    selected: Boolean,
+    onToggle: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+    ) {
+        KnowlyChip(
+            text = stringResource(
+                if (selected) {
+                    R.string.w3l_bulk_selected
+                } else {
+                    R.string.w3l_bulk_not_selected
+                },
+            ),
+            icon = if (selected) KnowlyIcons.SquareCheck else KnowlyIcons.Square,
+            selected = selected,
+            onClick = onToggle,
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            DeckSummaryRow(
+                deck = deck,
+                onClick = onToggle,
+                actionLabelRes = if (selected) {
+                    R.string.w3l_bulk_deselect_deck
+                } else {
+                    R.string.w3l_bulk_select_deck
+                },
+            )
         }
     }
 }

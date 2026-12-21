@@ -25,4 +25,6 @@
     <string name="w2_note_clear">Burahin</string>
     <string name="w2_cancel">Kanselahin</string>
     <string name="w2_print_deck">I-print ang deck na ito</string>
+    <string name="w2_exams">Proper Exams</string>
+    <string name="w2_exams_body">Simulated papers na may section, marka at timer</string>
 </resources>
