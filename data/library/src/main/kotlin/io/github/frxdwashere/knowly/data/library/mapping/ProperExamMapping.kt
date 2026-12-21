@@ -6,6 +6,7 @@ import io.github.frxdwashere.knowly.core.model.Exam
 import io.github.frxdwashere.knowly.core.model.ExamAttempt
 import io.github.frxdwashere.knowly.core.model.ExamAttemptItem
 import io.github.frxdwashere.knowly.core.model.examPaperFingerprint
+import io.github.frxdwashere.knowly.core.model.isExamPaperFingerprint
 import io.github.frxdwashere.knowly.data.library.db.ProperExamAttemptEntity
 import io.github.frxdwashere.knowly.data.library.db.ProperExamEntity
 import kotlinx.serialization.json.Json
@@ -50,7 +51,9 @@ fun ExamAttempt.toProperExamAttemptEntity(
     profile = profile,
     attemptId = id,
     examId = examId,
-    fingerprint = paperFingerprint,
+    // Only a well-formed stamp is stored (web PR #95 32-hex
+    // allowlist at every boundary); anything else is legacy-null.
+    fingerprint = paperFingerprint?.takeIf(::isExamPaperFingerprint),
     payloadJson = examAttemptToJson(this),
     percentage = percentage,
     passed = passed,
@@ -63,7 +66,8 @@ fun ProperExamAttemptEntity.toExamAttempt(): ExamAttempt? =
 fun examAttemptToJson(attempt: ExamAttempt): String = buildJsonObject {
     put("id", attempt.id)
     put("examId", attempt.examId)
-    attempt.paperFingerprint?.let { put("paperFingerprint", it) }
+    attempt.paperFingerprint?.takeIf(::isExamPaperFingerprint)
+        ?.let { put("paperFingerprint", it) }
     put("startedAt", attempt.startedAt)
     put("submittedAt", attempt.submittedAt)
     put("durationMs", attempt.durationMs)
@@ -97,8 +101,11 @@ fun examAttemptFromJson(text: String): ExamAttempt? {
         (root[key] as? JsonPrimitive)?.contentOrNull
     fun long(key: String): Long? =
         (root[key] as? JsonPrimitive)?.longOrNull
+    // Non-finite numbers (1e400 -> Infinity) never survive a
+    // boundary read (web PR #95 import sanitisation).
     fun double(key: String): Double? =
         (root[key] as? JsonPrimitive)?.doubleOrNull
+            ?.takeIf { it.isFinite() }
     fun bool(key: String): Boolean? =
         (root[key] as? JsonPrimitive)?.booleanOrNull
     val id = str("id")?.takeIf { it.isNotBlank() } ?: return null
@@ -109,6 +116,7 @@ fun examAttemptFromJson(text: String): ExamAttempt? {
             (obj[key] as? JsonPrimitive)?.contentOrNull
         fun iDouble(key: String): Double? =
             (obj[key] as? JsonPrimitive)?.doubleOrNull
+                ?.takeIf { it.isFinite() }
         fun iBool(key: String): Boolean =
             (obj[key] as? JsonPrimitive)?.booleanOrNull ?: false
         val questionId = iStr("questionId") ?: return@mapNotNull null
@@ -124,14 +132,17 @@ fun examAttemptFromJson(text: String): ExamAttempt? {
     return ExamAttempt(
         id = id,
         examId = examId,
-        paperFingerprint = str("paperFingerprint"),
+        // Malformed stamp = unstamped legacy attempt, never a
+        // binding to a revision that cannot exist.
+        paperFingerprint = str("paperFingerprint")
+            ?.takeIf(::isExamPaperFingerprint),
         startedAt = long("startedAt") ?: 0L,
         submittedAt = long("submittedAt") ?: 0L,
         durationMs = long("durationMs") ?: 0L,
         items = items,
         score = double("score") ?: 0.0,
         total = double("total") ?: 0.0,
-        percentage = double("percentage") ?: 0.0,
+        percentage = (double("percentage") ?: 0.0).coerceIn(0.0, 100.0),
         passed = bool("passed") ?: false,
     )
 }

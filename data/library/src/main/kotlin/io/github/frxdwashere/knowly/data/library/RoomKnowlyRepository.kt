@@ -2221,8 +2221,13 @@ class RoomKnowlyRepository(
         ) {
             return@withLock false
         }
+        val bound = if (attempt.paperFingerprint == null) {
+            attempt.copy(paperFingerprint = paper.fingerprint)
+        } else {
+            attempt
+        }
         database.properExamDao().upsertAttempt(
-            attempt.toProperExamAttemptEntity(profile.name),
+            bound.toProperExamAttemptEntity(profile.name),
         )
         true
     }

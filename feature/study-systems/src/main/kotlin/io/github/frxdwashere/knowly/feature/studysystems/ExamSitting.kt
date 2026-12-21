@@ -41,6 +41,18 @@ data class ExamSittingState(
     /** True when a self-mark was refused because the paper changed. */
     val reviewStale: Boolean = false,
 ) {
+    // Presentation shuffles are pure in (seed, question) but were
+    // recomputed on every recomposition — the 1s timer tick
+    // reshuffled every visible question each second. Memoise per
+    // sitting instance; copy() (answer/flag) starts a fresh cache,
+    // which is still one shuffle per edit, not per tick. Not a
+    // constructor property: equality/copy semantics unchanged.
+    private val presentationCache = HashMap<String, Any>()
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T : Any> presented(key: String, compute: () -> T): T =
+        presentationCache.getOrPut(key) { compute() } as T
+
     val isSubmitted: Boolean get() = submitted != null
     val answeredCount: Int get() = exam.questions.count { !answers[it.id].isNullOrBlank() }
     val unansweredCount: Int get() = exam.questions.size - answeredCount
@@ -111,69 +123,102 @@ data class ExamSittingState(
         seed * 1_000_003 + question.id.hashCode() * 31 + salt.hashCode()
 
     /** Options shuffled for this sitting (error-spotting keeps authored order). */
-    fun presentedOptions(question: ExamQuestion): List<String> = when (question.type) {
-        ExamQuestionType.TRUE_FALSE -> listOf("true", "false")
-        ExamQuestionType.ERROR_SPOTTING, ExamQuestionType.ASSERTION_REASON -> question.options
-        else -> shuffledNotAuthored(question.options, presentationSeed(question, "options"))
-    }
+    fun presentedOptions(question: ExamQuestion): List<String> =
+        presented("options:${question.id}") {
+            when (question.type) {
+                ExamQuestionType.TRUE_FALSE -> listOf("true", "false")
+                ExamQuestionType.ERROR_SPOTTING,
+                ExamQuestionType.ASSERTION_REASON -> question.options
+                else -> shuffledNotAuthored(
+                    question.options,
+                    presentationSeed(question, "options"),
+                )
+            }
+        }
 
     fun presentedTier2Options(question: ExamQuestion): List<String> =
-        shuffledNotAuthored(
-            question.tier2?.options ?: emptyList(),
-            presentationSeed(question, "tier2"),
-        )
+        presented("tier2:${question.id}") {
+            shuffledNotAuthored(
+                question.tier2?.options ?: emptyList(),
+                presentationSeed(question, "tier2"),
+            )
+        }
 
     fun presentedPartOptions(question: ExamQuestion, partIndex: Int): List<String> =
-        shuffledNotAuthored(
-            question.parts.getOrNull(partIndex)?.options ?: emptyList(),
-            presentationSeed(question, "part-$partIndex"),
-        )
+        presented("part:${question.id}:$partIndex") {
+            shuffledNotAuthored(
+                question.parts.getOrNull(partIndex)?.options ?: emptyList(),
+                presentationSeed(question, "part-$partIndex"),
+            )
+        }
 
     /** Diagram labels shuffled independently of the prompt sides. */
     fun presentedDiagramLabels(question: ExamQuestion): List<String> =
-        shuffledNotAuthored(
-            question.pairs.map { it.right },
-            presentationSeed(question, "labels"),
-        )
+        presented("labels:${question.id}") {
+            shuffledNotAuthored(
+                question.pairs.map { it.right },
+                presentationSeed(question, "labels"),
+            )
+        }
 
     /** Matching rows: lefts shuffled, rights shuffled with no aligned pair. */
-    fun presentedMatching(question: ExamQuestion): Pair<List<String>, List<String>> {
-        val lefts = shuffledNotAuthored(
-            question.pairs.map { it.left },
-            presentationSeed(question, "lefts"),
-        )
-        val correctRight = question.pairs.associate { it.left to it.right }
-        val rights = question.pairs.map { it.right }
-        if (rights.size < 2) return lefts to rights
-        val random = Mulberry32(presentationSeed(question, "rights"))
-        repeat(16) {
-            val shuffled = rights.seededShuffled(random)
-            if (shuffled.indices.none { shuffled[it] == correctRight[lefts[it]] }) {
-                return lefts to shuffled
+    fun presentedMatching(question: ExamQuestion): Pair<List<String>, List<String>> =
+        presented("matching:${question.id}") {
+            val lefts = shuffledNotAuthored(
+                question.pairs.map { it.left },
+                presentationSeed(question, "lefts"),
+            )
+            val correctRight = question.pairs.associate { it.left to it.right }
+            val rights = question.pairs.map { it.right }
+            if (rights.size < 2) {
+                lefts to rights
+            } else {
+                val random = Mulberry32(presentationSeed(question, "rights"))
+                var result: Pair<List<String>, List<String>>? = null
+                repeat(16) {
+                    if (result == null) {
+                        val shuffled = rights.seededShuffled(random)
+                        if (shuffled.indices.none {
+                                shuffled[it] == correctRight[lefts[it]]
+                            }
+                        ) {
+                            result = lefts to shuffled
+                        }
+                    }
+                }
+                result ?: (lefts to lefts.indices.map { i ->
+                    correctRight.getValue(lefts[(i + 1) % lefts.size])
+                })
             }
         }
-        val fallback = lefts.indices.map { i ->
-            correctRight.getValue(lefts[(i + 1) % lefts.size])
-        }
-        return lefts to fallback
-    }
 
     /** Ranking/ordering opens shuffled, never in the correct order. */
-    fun presentedItems(question: ExamQuestion): List<String> {
-        val items = question.items
-        if (items.size < 2) return items
-        val random = Mulberry32(presentationSeed(question, "items"))
-        repeat(16) {
-            val shuffled = items.seededShuffled(random)
-            if (shuffled.indices.none { shuffled[it] == items[it] }) return shuffled
+    fun presentedItems(question: ExamQuestion): List<String> =
+        presented("items:${question.id}") {
+            val items = question.items
+            if (items.size < 2) {
+                items
+            } else {
+                val random = Mulberry32(presentationSeed(question, "items"))
+                var result: List<String>? = null
+                repeat(16) {
+                    if (result == null) {
+                        val shuffled = items.seededShuffled(random)
+                        if (shuffled.indices.none { shuffled[it] == items[it] }) {
+                            result = shuffled
+                        }
+                    }
+                }
+                result ?: (items.drop(1) + items.first())
+            }
         }
-        return items.drop(1) + items.first()
-    }
 
-    fun presentedWordBank(question: ExamQuestion): List<String> {
-        val pool = question.blanks + question.wordBank.filter { it !in question.blanks }
-        return shuffledNotAuthored(pool, presentationSeed(question, "wordbank"))
-    }
+    fun presentedWordBank(question: ExamQuestion): List<String> =
+        presented("wordbank:${question.id}") {
+            val pool = question.blanks +
+                question.wordBank.filter { it !in question.blanks }
+            shuffledNotAuthored(pool, presentationSeed(question, "wordbank"))
+        }
 
     private fun shuffledNotAuthored(values: List<String>, seed: Int): List<String> {
         if (values.size < 2) return values

@@ -6,6 +6,7 @@ import io.github.frxdwashere.knowly.core.model.ExamQuestionType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -71,6 +72,8 @@ class ExamSittingTest {
         assertNotEquals(mc.options, presented)
         // Deterministic per seed.
         assertEquals(presented, ExamSittingState(exam, 99, 0).presentedOptions(mc))
+        // Memoised per sitting: the 1s timer tick must not reshuffle.
+        assertSame(presented, state.presentedOptions(mc))
 
         val ranking = exam.questions.first { it.type == ExamQuestionType.RANKING }
         val items = state.presentedItems(ranking)
@@ -81,6 +84,7 @@ class ExamSittingTest {
         val (lefts, rights) = state.presentedMatching(matching)
         val correct = matching.pairs.associate { it.left to it.right }
         assertTrue(lefts.indices.none { rights[it] == correct[lefts[it]] })
+        assertSame(lefts, state.presentedMatching(matching).first)
     }
 
     @Test
