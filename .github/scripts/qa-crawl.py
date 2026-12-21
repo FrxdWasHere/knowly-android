@@ -267,7 +267,9 @@ def go_more():
     leave_until(tab_root=True)
     tap_label("More", attempts=3)
     hide_keyboard()
-    for _ in range(3):
+    for _ in range(10):
+        if find(dump_nodes(), "Search quick access") is not None:
+            break
         swipe_down(screen_height(dump_nodes()))
     hide_keyboard()
     time.sleep(1)
