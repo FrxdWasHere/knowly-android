@@ -205,6 +205,9 @@ object ForgeAnalyzer {
             ImportKind.COURSE -> DetectedKind.COURSE
             ImportKind.CHEAT_SHEET -> DetectedKind.CHEAT_SHEET
             ImportKind.EXAM -> DetectedKind.EXAM
+            // Forge return is a single artifact; selection envelopes
+            // belong to the library importer, not the Forge paste box.
+            ImportKind.SELECTION -> DetectedKind.UNKNOWN
             null -> DetectedKind.UNKNOWN
         }
         val deck = result.deck

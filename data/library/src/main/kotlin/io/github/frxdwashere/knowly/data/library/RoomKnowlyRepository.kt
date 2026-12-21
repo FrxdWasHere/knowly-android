@@ -57,6 +57,7 @@ import io.github.frxdwashere.knowly.data.library.generation.ProfileKind
 import io.github.frxdwashere.knowly.data.library.importing.ImportApplier
 import io.github.frxdwashere.knowly.data.library.importing.ImportApplyResult
 import io.github.frxdwashere.knowly.data.library.importing.ExistingDeckState
+import io.github.frxdwashere.knowly.data.library.importing.StagedDeck
 import io.github.frxdwashere.knowly.data.library.importing.StagedImport
 import io.github.frxdwashere.knowly.data.library.importing.StagedImportRegistry
 import io.github.frxdwashere.knowly.data.library.importing.StagedOpaqueBlob
@@ -693,6 +694,118 @@ class RoomKnowlyRepository(
                         kind = ImportSourceKind.DECK_JSON,
                         staged = staged,
                         title = exam.title,
+                        report = strict.report,
+                        repairs = null,
+                        replacesLibrary = false,
+                    )
+                }
+            }
+            ImportKind.SELECTION -> {
+                // Web multi-select bulk export (PR #97): every entry
+                // validated all-or-nothing by the parser; stage them
+                // as one merged import so preview/apply stay atomic.
+                if (!strict.report.isValid || strict.items.isEmpty()) {
+                    ImportPreview(
+                        id = newPreviewId(),
+                        kind = ImportSourceKind.DECK_JSON,
+                        title = fileName,
+                        report = strict.report,
+                    )
+                } else {
+                    val now = clock()
+                    var decks = emptyList<StagedDeck>()
+                    var questions = emptyList<StagedQuestion>()
+                    var structured = StagedStructuredContent()
+                    var exams = emptyList<Exam>()
+                    var dropped = 0
+                    for ((index, item) in strict.items.withIndex()) {
+                        when {
+                            item.deck != null -> {
+                                val stagedDeck = deckDtoToStagedImport(
+                                    item.deck, profile.profileId, now,
+                                )
+                                decks = decks + stagedDeck.decks
+                                questions = questions + stagedDeck.questions
+                            }
+                            item.module != null ||
+                                item.course != null ||
+                                item.cheatSheet != null -> {
+                                val imported = when {
+                                    item.module != null ->
+                                        moduleDtoToStructuredImport(
+                                            item.module, now, index,
+                                        )
+                                    item.course != null ->
+                                        courseDtoToStructuredImport(
+                                            item.course, now, index,
+                                        )
+                                    else ->
+                                        cheatSheetDtoToStructuredImport(
+                                            item.cheatSheet!!, now, index,
+                                        )
+                                }
+                                questions = questions + imported.questions
+                                dropped += imported.droppedEntries
+                                val add = imported.structured
+                                structured = StagedStructuredContent(
+                                    courses = structured.courses + add.courses,
+                                    courseSources = structured.courseSources +
+                                        add.courseSources,
+                                    courseModules = structured.courseModules +
+                                        add.courseModules,
+                                    lessons = structured.lessons + add.lessons,
+                                    assessments = structured.assessments +
+                                        add.assessments,
+                                    modules = structured.modules + add.modules,
+                                    blocks = structured.blocks + add.blocks,
+                                    cheatSheets = structured.cheatSheets +
+                                        add.cheatSheets,
+                                    cheatSections = structured.cheatSections +
+                                        add.cheatSections,
+                                    cheatPoints = structured.cheatPoints +
+                                        add.cheatPoints,
+                                    courseProgress = structured.courseProgress +
+                                        add.courseProgress,
+                                    lessonProgress = structured.lessonProgress +
+                                        add.lessonProgress,
+                                    moduleProgress = structured.moduleProgress +
+                                        add.moduleProgress,
+                                    questionStats = structured.questionStats +
+                                        add.questionStats,
+                                    assessmentResults =
+                                        structured.assessmentResults +
+                                            add.assessmentResults,
+                                    checkpointSrs = structured.checkpointSrs +
+                                        add.checkpointSrs,
+                                )
+                            }
+                            item.exam != null -> exams = exams + item.exam
+                        }
+                    }
+                    val staged = StagedImport(
+                        profileId = profile.profileId,
+                        profileKind = ProfileKind.LOCAL,
+                        source = io.github.frxdwashere.knowly.data.library
+                            .generation.GenerationSource.DECK_IMPORT,
+                        decks = decks,
+                        questions = questions,
+                        structured = structured,
+                        structuredDroppedEntries = dropped,
+                        properExams = exams,
+                    )
+                    val label = when (strict.selectionKind) {
+                        "deck" -> "decks"
+                        "course" -> "courses"
+                        "module" -> "modules"
+                        "cheat-sheet" -> "cheat sheets"
+                        "exam" -> "exams"
+                        else -> "items"
+                    }
+                    stagePreview(
+                        profile = profile,
+                        kind = ImportSourceKind.DECK_JSON,
+                        staged = staged,
+                        title = "${strict.items.size} $label",
                         report = strict.report,
                         repairs = null,
                         replacesLibrary = false,

@@ -50,6 +50,7 @@ object StrictImportParser {
     private const val MAX_PATH_STAGES = 100
     private const val MAX_PATH_ACTIVITIES = 100
     private const val MAX_PATH_REFS = 50_000
+    private const val MAX_SELECTION_ITEMS = 500
 
     /** Whole-file work budget shared across nested containers. */
     private class Budget(val lenientTutor: Boolean = false) {
@@ -165,6 +166,13 @@ object StrictImportParser {
             bag.err(ContractCodes.UNKNOWN_IMPORT_KIND, "$", "Expected a deck, pack, module, course or cheat-sheet object.")
             return StrictImportResult(null, report = bag.report())
         }
+        // Web multi-select bulk export (PR #97):
+        // {"format":"knowly-selection-export","kind":"deck","items":[…]}.
+        // Web exports it but its own import-detect does not recognise
+        // it yet; Android imports it all-or-nothing like any file.
+        if (obj.stringOrNull("format") == "knowly-selection-export") {
+            return dispatchSelection(obj, bag, budget)
+        }
         // Listed wrapper repair: {"module": {...}} etc., one level.
         for ((key, kind) in listOf(
             "module" to ImportKind.MODULE, "course" to ImportKind.COURSE,
@@ -209,6 +217,146 @@ object StrictImportParser {
         ImportKind.EXAM -> finish(
             kind, bag, exam = ExamImportParser.parseRoot(obj, path, bag),
         )
+        // Selection entries never nest: dispatchSelection validates
+        // each entry through its declared single-item kind.
+        ImportKind.SELECTION -> {
+            bag.err(
+                ContractCodes.UNKNOWN_IMPORT_KIND, path,
+                "A selection export cannot contain another selection export.",
+            )
+            StrictImportResult(kind, report = bag.report())
+        }
+    }
+
+    /**
+     * Web selection decks are stored-shape (exportableDeck): they
+     * carry identity/progress/private fields the authored-deck
+     * validator rightly rejects. Drop exactly those known keys —
+     * progress and notes never import — and warn; anything else
+     * unknown still errors in validateDeck.
+     */
+    private fun stripStoredDeckFields(
+        obj: JsonObject, path: String, bag: ErrorBag,
+    ): JsonObject {
+        val storedOnly = setOf(
+            "id", "color", "labelIds", "createdAt", "lastStudiedAt",
+            "favorite", "masteredIds", "bookmarks", "notes", "srs",
+            "suspended", "linkedModuleIds", "archived",
+        )
+        val present = obj.keys intersect storedOnly
+        if (present.isEmpty()) return obj
+        bag.warn(
+            ContractCodes.ENTRY_DROPPED, path,
+            "Stored deck fields not imported: " +
+                present.sorted().joinToString(", ") + ".",
+        )
+        return JsonObject(obj.filterKeys { it !in storedOnly })
+    }
+
+    private fun dispatchSelection(
+        obj: JsonObject, bag: ErrorBag, budget: Budget,
+    ): StrictImportResult {
+        unknownFields(obj, setOf("format", "kind", "items"), "$", bag)
+        val kindName = obj.stringOrNull("kind")
+        val kind = when (kindName) {
+            "deck" -> ImportKind.DECK
+            "course" -> ImportKind.COURSE
+            "module" -> ImportKind.MODULE
+            "cheat-sheet" -> ImportKind.CHEAT_SHEET
+            "exam" -> ImportKind.EXAM
+            "notebook" -> {
+                bag.err(
+                    ContractCodes.UNKNOWN_IMPORT_KIND, "$.kind",
+                    "Notebook selection exports import from Notes, " +
+                        "not the library importer.",
+                )
+                null
+            }
+            else -> {
+                bag.err(
+                    ContractCodes.UNKNOWN_IMPORT_KIND, "$.kind",
+                    "Selection export kind must be deck, course, " +
+                        "module, cheat-sheet or exam.",
+                )
+                null
+            }
+        }
+        val items = obj["items"] as? JsonArray
+        if (items == null || items.isEmpty()) {
+            bag.err(
+                ContractCodes.REQUIRED_FIELD, "$.items",
+                "Selection export needs a non-empty items list.",
+            )
+        } else if (items.size > MAX_SELECTION_ITEMS) {
+            bag.err(
+                ContractCodes.MAX_ITEMS, "$.items",
+                "Selection export has more than $MAX_SELECTION_ITEMS items.",
+            )
+        }
+        if (kind == null || items == null || items.isEmpty() ||
+            items.size > MAX_SELECTION_ITEMS
+        ) {
+            return StrictImportResult(
+                ImportKind.SELECTION, selectionKind = kindName,
+                report = bag.report(),
+            )
+        }
+        val results = ArrayList<StrictImportResult>(items.size)
+        for ((index, item) in items.withIndex()) {
+            val path = "$.items[$index]"
+            val itemObj = item as? JsonObject
+            if (itemObj == null) {
+                bag.err(
+                    ContractCodes.TYPE_MISMATCH, path,
+                    "Selection item must be an object.",
+                )
+                continue
+            }
+            // Validate directly into DTO slots: the shared bag makes
+            // the whole file all-or-nothing, so per-item finish()
+            // validity (which reads the shared bag) must not drop
+            // later items' DTOs or mask earlier errors.
+            results += when (kind) {
+                ImportKind.DECK -> StrictImportResult(
+                    kind,
+                    deck = validateDeck(
+                        stripStoredDeckFields(itemObj, path, bag),
+                        path, bag, budget,
+                    ),
+                    report = ValidationReport(),
+                )
+                ImportKind.MODULE -> StrictImportResult(
+                    kind, module = validateModule(itemObj, path, bag, budget),
+                    report = ValidationReport(),
+                )
+                ImportKind.COURSE -> StrictImportResult(
+                    kind, course = validateCourse(itemObj, path, bag, budget),
+                    report = ValidationReport(),
+                )
+                ImportKind.CHEAT_SHEET -> StrictImportResult(
+                    kind, cheatSheet = validateCheatSheet(itemObj, path, bag),
+                    report = ValidationReport(),
+                )
+                ImportKind.EXAM -> StrictImportResult(
+                    kind, exam = ExamImportParser.parseRoot(itemObj, path, bag),
+                    report = ValidationReport(),
+                )
+                else -> StrictImportResult(kind, report = ValidationReport())
+            }
+            if (bag.saturated) break
+        }
+        val report = bag.report()
+        return if (report.isValid) {
+            StrictImportResult(
+                ImportKind.SELECTION, items = results,
+                selectionKind = kindName, report = report,
+            )
+        } else {
+            StrictImportResult(
+                ImportKind.SELECTION, selectionKind = kindName,
+                report = report,
+            )
+        }
     }
 
     private fun finish(

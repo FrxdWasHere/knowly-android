@@ -283,12 +283,15 @@ data class CheatSheetDto(
     val updatedAt: Long? = null,
 )
 
-enum class ImportKind { DECK, QUESTION_PACK, MODULE, COURSE, CHEAT_SHEET, EXAM }
+enum class ImportKind { DECK, QUESTION_PACK, MODULE, COURSE, CHEAT_SHEET, EXAM, SELECTION }
 
 /**
  * Strict-import outcome. Exactly one DTO slot is populated on success
  * (question packs land in [deck]); all slots are null when
  * [report] carries errors — import is all-or-nothing per file.
+ * [ImportKind.SELECTION] (web `knowly-selection-export` envelope,
+ * PR #97) instead carries one validated result per entry in [items],
+ * all of the single [selectionKind]; still all-or-nothing.
  */
 data class StrictImportResult(
     val kind: ImportKind?,
@@ -298,6 +301,10 @@ data class StrictImportResult(
     val cheatSheet: CheatSheetDto? = null,
     /** Proper Exam paper (web PR #94); fresh id minted at parse. */
     val exam: Exam? = null,
+    /** Selection-envelope entries (kind SELECTION only). */
+    val items: List<StrictImportResult> = emptyList(),
+    /** Web envelope kind string, e.g. "deck" (SELECTION only). */
+    val selectionKind: String? = null,
     val report: ValidationReport,
 ) {
     val isValid: Boolean get() = report.isValid && kind != null
