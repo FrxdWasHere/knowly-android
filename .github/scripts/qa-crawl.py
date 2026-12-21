@@ -90,8 +90,20 @@ def dump_nodes():
     return nodes
 
 
+_display_height = [None]
+
+
 def screen_height(nodes):
-    return max((n["bounds"][3] for n in nodes), default=1920)
+    # Bound by the real display: offscreen composed items report
+    # bounds below the fold, and tapping there misses (login demo
+    # CTA, 39b9b7c smoke; same fix as study-smoke.py).
+    if _display_height[0] is None:
+        match = re.search(r"(\d+)x(\d+)", adb("shell", "wm", "size").stdout)
+        _display_height[0] = int(match.group(2)) if match else 1920
+    return min(
+        max((n["bounds"][3] for n in nodes), default=1920),
+        _display_height[0],
+    )
 
 
 def find(nodes, label):
