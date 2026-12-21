@@ -137,6 +137,8 @@ def tap_label(label, attempts=16):
             # translucent nav bar at the very bottom edge; a centre
             # tap there is eaten by the system bar (15ef391 smoke).
             if 0 <= bounds[1] and bounds[3] <= height - 160:
+                print(f"study smoke: tap {label!r} at {cx},{cy} "
+                      f"bounds={bounds} height={height}")
                 adb("shell", "input", "tap", str(cx), str(cy))
                 time.sleep(2)
                 return True
@@ -199,6 +201,7 @@ def main():
             if not tap_label("Explore the demo"):
                 fail("login demo CTA not tappable", dump_nodes())
             time.sleep(2)
+            screenshot("00-login-after-demo-tap")
             if find_containing(dump_nodes(), "Keep the flame") is None:
                 break
         else:
