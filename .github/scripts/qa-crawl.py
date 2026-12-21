@@ -404,6 +404,10 @@ def more_search_visit(entry, dest, shot):
     grid unpredictably (Print/Account/Social failures); filtering
     leaves exactly one tile under the search field. Assumes the
     More top is showing (call go_more() first)."""
+    # Clear any stale query first: appended queries match no tiles.
+    if find_containing(dump_nodes(), "Clear search") is not None:
+        tap_containing("Clear search", attempts=2)
+        time.sleep(1)
     nodes = dump_nodes()
     label = find(nodes, "Search quick access")
     if label is None:
@@ -415,12 +419,19 @@ def more_search_visit(entry, dest, shot):
         tap_label("DENY", attempts=2)
         adb("shell", "input", "tap", "500", str(label[3] + 90))
         time.sleep(2)
-    adb("shell", "input", "text", entry.replace(" ", "%s"))
+    # First word only: shell-special characters in full titles
+    # (Account & sync, Import / export) break `input text`.
+    adb("shell", "input", "text", entry.split()[0])
     time.sleep(2)
     # Lowest exact-match node: the query text itself also matches.
-    matches = [n["bounds"] for n in dump_nodes()
+    nodes = dump_nodes()
+    matches = [n["bounds"] for n in nodes
                if n["text"] == entry or n["desc"] == entry]
     if not matches:
+        visible = [n["text"] or n["desc"] for n in nodes
+                   if n["text"] or n["desc"]]
+        print(f"qa crawl: search '{entry}' visible: {visible[:40]}",
+              flush=True)
         fail(f"entry '{entry}' not found/tappable")
         return False
     bounds = max(matches, key=lambda b: b[1])
@@ -624,6 +635,10 @@ def main():
         if scroll_aligned("Gumawa at magbasa"):
             screenshot("more-tiles-filipino")
         if not tap_label("English", attempts=24):
+            visible = [n["text"] or n["desc"] for n in dump_nodes()
+                       if n["text"] or n["desc"]]
+            print(f"qa crawl: English switch visible: {visible[:40]}",
+                  flush=True)
             fail("could not switch language back to English")
         time.sleep(2)
     else:
