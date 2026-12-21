@@ -217,8 +217,14 @@ def main():
         if wait_for("What are you studying for") is None:
             fail("onboarding questionnaire did not compose", dump_nodes())
         screenshot("00-onboarding-questionnaire")
-        tap_label("Exams")
-        for _ in range(6):
+        # Continue is disabled until each step has an answer:
+        # goal, subjects, level, minutes, mode.
+        for answer in ("Exams", "Science", "Some basics",
+                       "15 min", "Review cards"):
+            if not tap_label(answer):
+                fail(f"onboarding answer {answer!r} not tappable",
+                     dump_nodes())
+            time.sleep(1)
             if not tap_label("Continue"):
                 fail("onboarding Continue not tappable", dump_nodes())
             time.sleep(1)
