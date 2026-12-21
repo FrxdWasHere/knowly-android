@@ -1,6 +1,7 @@
 package io.github.frxdwashere.knowly.feature.social
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
@@ -84,6 +85,11 @@ class LoginScreensTest {
                     hasAnyAncestor(hasTestTag("login_account_cta"))),
         ).onFirst().assertIsNotEnabled()
         captureNonBlank()
+        // CTAs fully displayed, not clipped at the sheet/nav edge.
+        rule.onNodeWithTag("login_local_cta").performScrollTo()
+            .assertIsDisplayed()
+        rule.onNodeWithTag("login_demo_cta").performScrollTo()
+            .assertIsDisplayed()
         // The real paths today.
         clickTag("login_local_cta")
         clickTag("login_demo_cta")

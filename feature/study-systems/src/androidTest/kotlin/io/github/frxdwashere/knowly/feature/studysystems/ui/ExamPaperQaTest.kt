@@ -7,6 +7,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -51,6 +53,11 @@ class ExamPaperQaTest {
             }
         }
         rule.onNodeWithText("Sample Proper Exam — Science & Maths").assertExists()
+        // Flag chip stays pinned inside the card (not pushed off by
+        // a long type label) and toggles.
+        rule.onAllNodesWithText("Flag").onFirst()
+            .performScrollTo().assertIsDisplayed().performClick()
+        rule.onAllNodesWithText("Flagged").onFirst().assertIsDisplayed()
         rule.onNodeWithText("Mitochondrion").performScrollTo().performClick()
         // Submit is below the fold: lazy items are not composed
         // until scrolled to, so scroll the list to the node.
