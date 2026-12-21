@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +58,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySwitch
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextField
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.designsystem.PaperSurface
 import io.github.frxdwashere.knowly.feature.print.R
@@ -68,8 +70,10 @@ import io.github.frxdwashere.knowly.feature.print.export.writeExportToUri
 import io.github.frxdwashere.knowly.feature.print.layout.PlacedAlign
 import io.github.frxdwashere.knowly.feature.print.layout.PrintPage
 import io.github.frxdwashere.knowly.feature.print.layout.PrintPaginator
+import io.github.frxdwashere.knowly.feature.print.model.HeaderAlign
 import io.github.frxdwashere.knowly.feature.print.model.NumberStyle
 import io.github.frxdwashere.knowly.feature.print.model.OptionCase
+import io.github.frxdwashere.knowly.feature.print.model.PaperBreaks
 import io.github.frxdwashere.knowly.feature.print.model.PaperFontScale
 import io.github.frxdwashere.knowly.feature.print.model.PaperOrientation
 import io.github.frxdwashere.knowly.feature.print.model.PaperSizeId
@@ -79,6 +83,8 @@ import io.github.frxdwashere.knowly.feature.print.model.PrintMarginsMm
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
 import io.github.frxdwashere.knowly.feature.print.model.PaperFooterStyle
 import io.github.frxdwashere.knowly.feature.print.model.PrintStyle
+import io.github.frxdwashere.knowly.feature.print.settings.FilePrintSettingsStore
+import io.github.frxdwashere.knowly.feature.print.settings.PrintSettingsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -89,24 +95,44 @@ import kotlinx.coroutines.withContext
  * inside [PaperSurface] so the sheet is always light. [rebuildDocument]
  * lets the host regenerate the document when options that affect content
  * (answer key, TOC, columns of questions) change.
+ *
+ * Base settings are shared (#96): with no explicit [initialOptions],
+ * the studio starts from the device-wide stored settings
+ * ([settingsStore], defaulting to one file in app-private storage)
+ * and persists every change back, so deck/module/course/cheat-sheet/
+ * exam/notebook printing all share one base. Passing
+ * [initialOptions] makes the session caller-owned and non-persisting
+ * (previews, tests, one-off documents).
  */
 @Composable
 fun PrintStudioScreen(
     document: PrintDocument,
-    initialOptions: PrintOptions = PrintOptions(),
+    initialOptions: PrintOptions? = null,
     onBack: (() -> Unit)? = null,
     rebuildDocument: (PrintOptions) -> PrintDocument = { document },
     fileProviderAuthority: String? = null,
     modifier: Modifier = Modifier,
+    settingsStore: PrintSettingsStore? = null,
 ) {
-    var options by remember(document.title) { mutableStateOf(initialOptions) }
+    val context = LocalContext.current
+    val store = remember(settingsStore, context) {
+        settingsStore ?: FilePrintSettingsStore.inFilesDir(context.filesDir)
+    }
+    val sharedSettings = initialOptions == null
+    var options by remember(document.title, store, initialOptions) {
+        mutableStateOf(initialOptions ?: store.load() ?: PrintOptions())
+    }
+    LaunchedEffect(options, sharedSettings, store) {
+        if (sharedSettings) {
+            withContext(Dispatchers.IO) { store.save(options) }
+        }
+    }
     val currentDocument = remember(options, document) { rebuildDocument(options) }
     val pages = remember(currentDocument, options) {
         PrintPaginator.paginate(currentDocument, options)
     }
     var pageIndex by remember(pages.size) { mutableIntStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val savedText = stringResource(R.string.pr_saved)
     val failedText = stringResource(R.string.pr_failed)
@@ -258,6 +284,13 @@ fun PrintStudioScreen(
             Text(it, style = MaterialTheme.typography.bodyMedium)
         }
         Spacer(Modifier.height(KnowlySpacing.Md))
+        if (sharedSettings) {
+            Text(
+                text = stringResource(R.string.pr_shared_settings),
+                style = MaterialTheme.typography.bodyMedium,
+                color = LocalKnowlyPalette.current.mutedForeground,
+            )
+        }
 
         // Options.
         OptionLabel(stringResource(R.string.pr_paper))
@@ -277,6 +310,12 @@ fun PrintStudioScreen(
                     onClick = { options = options.copy(paper = size) },
                 )
             }
+        }
+        if (options.paper == PaperSizeId.CUSTOM) {
+            CustomPaperFields(
+                options = options,
+                onOptionsChange = { options = it },
+            )
         }
         OptionLabel(stringResource(R.string.pr_orientation))
         ChipRow {
@@ -308,20 +347,40 @@ fun PrintStudioScreen(
         ChipRow {
             KnowlyChip(
                 text = stringResource(R.string.pr_small),
-                selected = options.fontScale == PaperFontScale.SMALL,
+                selected = options.fontSizePt == null &&
+                        options.fontScale == PaperFontScale.SMALL,
                 onClick = { options = options.copy(fontScale = PaperFontScale.SMALL, fontSizePt = null) },
             )
             KnowlyChip(
                 text = stringResource(R.string.pr_normal),
-                selected = options.fontScale == PaperFontScale.NORMAL,
+                selected = options.fontSizePt == null &&
+                        options.fontScale == PaperFontScale.NORMAL,
                 onClick = { options = options.copy(fontScale = PaperFontScale.NORMAL, fontSizePt = null) },
             )
             KnowlyChip(
                 text = stringResource(R.string.pr_large),
-                selected = options.fontScale == PaperFontScale.LARGE,
+                selected = options.fontSizePt == null &&
+                        options.fontScale == PaperFontScale.LARGE,
                 onClick = { options = options.copy(fontScale = PaperFontScale.LARGE, fontSizePt = null) },
             )
         }
+        OptionLabel(
+            stringResource(R.string.pr_font_size_exact) +
+                " · ${formatPt(options.bodyPt)} pt",
+        )
+        val exactFontDescription = stringResource(R.string.pr_font_size_exact)
+        Slider(
+            value = options.bodyPt.toFloat().coerceIn(8f, 16f),
+            onValueChange = { value ->
+                val stepped = (value * 2).toInt() / 2.0
+                options = options.copy(fontSizePt = stepped.coerceIn(8.0, 16.0))
+            },
+            valueRange = 8f..16f,
+            steps = 15,
+            modifier = Modifier.semantics {
+                contentDescription = exactFontDescription
+            },
+        )
         OptionLabel(stringResource(R.string.pr_typeface))
         ChipRow {
             listOf(
@@ -446,10 +505,61 @@ fun PrintStudioScreen(
                 contentDescription = answerLinesDescription
             },
         )
+        OptionLabel(stringResource(R.string.pr_breaks))
+        ChipRow {
+            listOf(
+                PaperBreaks.FLOW to R.string.pr_breaks_flow,
+                PaperBreaks.MODULES to R.string.pr_breaks_modules,
+                PaperBreaks.LESSONS to R.string.pr_breaks_lessons,
+            ).forEach { (breaks, labelRes) ->
+                KnowlyChip(
+                    text = stringResource(labelRes),
+                    selected = options.breaks == breaks,
+                    onClick = { options = options.copy(breaks = breaks) },
+                )
+            }
+        }
+        OptionLabel(stringResource(R.string.pr_header_align))
+        ChipRow {
+            KnowlyChip(
+                text = stringResource(R.string.pr_header_left),
+                selected = options.headerAlign == HeaderAlign.LEFT,
+                onClick = { options = options.copy(headerAlign = HeaderAlign.LEFT) },
+            )
+            KnowlyChip(
+                text = stringResource(R.string.pr_header_center),
+                selected = options.headerAlign == HeaderAlign.CENTER,
+                onClick = {
+                    options = options.copy(headerAlign = HeaderAlign.CENTER)
+                },
+            )
+        }
+        OptionLabel(stringResource(R.string.pr_accent))
+        ChipRow {
+            listOf(
+                "#c1282e" to R.string.pr_accent_red,
+                "#2563eb" to R.string.pr_accent_blue,
+                "#127a4a" to R.string.pr_accent_green,
+                "#7c3aed" to R.string.pr_accent_purple,
+                "#a05e0a" to R.string.pr_accent_amber,
+                "#1f2937" to R.string.pr_accent_ink,
+            ).forEach { (hex, labelRes) ->
+                KnowlyChip(
+                    text = stringResource(labelRes),
+                    selected = options.accentHex.equals(hex, ignoreCase = true),
+                    onClick = { options = options.copy(accentHex = hex) },
+                )
+            }
+        }
         SwitchRow(
             label = stringResource(R.string.pr_cover),
             checked = options.includeCover,
             onCheckedChange = { options = options.copy(includeCover = it) },
+        )
+        SwitchRow(
+            label = stringResource(R.string.pr_cover_as_page),
+            checked = options.coverAsPage,
+            onCheckedChange = { options = options.copy(coverAsPage = it) },
         )
         SwitchRow(
             label = stringResource(R.string.pr_toc),
@@ -471,7 +581,106 @@ fun PrintStudioScreen(
             checked = options.runningHeader,
             onCheckedChange = { options = options.copy(runningHeader = it) },
         )
+        Spacer(Modifier.height(KnowlySpacing.Md))
+        KnowlySecondaryButton(
+            text = stringResource(R.string.pr_reset_settings),
+            onClick = { options = PrintOptions() },
+        )
         Spacer(Modifier.height(KnowlySpacing.Xl))
+    }
+}
+
+private fun formatPt(pt: Double): String =
+    if (pt == pt.toInt().toDouble()) pt.toInt().toString() else pt.toString()
+
+/**
+ * Custom sheet dimensions with mm/inch unit. Text state is local so
+ * partial input ("2", "") never snaps back; only a parseable
+ * positive number reaches [PrintOptions]. Switching unit converts
+ * the numbers so the physical sheet stays the same.
+ */
+@Composable
+private fun CustomPaperFields(
+    options: PrintOptions,
+    onOptionsChange: (PrintOptions) -> Unit,
+) {
+    val custom = options.customPaper
+    var widthText by remember(custom.unitInches) {
+        mutableStateOf(formatPt(custom.width))
+    }
+    var heightText by remember(custom.unitInches) {
+        mutableStateOf(formatPt(custom.height))
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+        KnowlyTextField(
+            value = widthText,
+            onValueChange = { text ->
+                widthText = text
+                text.toDoubleOrNull()?.takeIf { it > 0.0 && it.isFinite() }
+                    ?.let { width ->
+                        onOptionsChange(
+                            options.copy(
+                                customPaper = custom.copy(width = width),
+                            ),
+                        )
+                    }
+            },
+            label = stringResource(R.string.pr_custom_width),
+            modifier = Modifier.weight(1f),
+        )
+        KnowlyTextField(
+            value = heightText,
+            onValueChange = { text ->
+                heightText = text
+                text.toDoubleOrNull()?.takeIf { it > 0.0 && it.isFinite() }
+                    ?.let { height ->
+                        onOptionsChange(
+                            options.copy(
+                                customPaper = custom.copy(height = height),
+                            ),
+                        )
+                    }
+            },
+            label = stringResource(R.string.pr_custom_height),
+            modifier = Modifier.weight(1f),
+        )
+    }
+    OptionLabel(stringResource(R.string.pr_custom_unit))
+    ChipRow {
+        KnowlyChip(
+            text = stringResource(R.string.pr_unit_mm),
+            selected = !custom.unitInches,
+            onClick = {
+                if (custom.unitInches) {
+                    onOptionsChange(
+                        options.copy(
+                            customPaper = custom.copy(
+                                width = custom.width * 25.4,
+                                height = custom.height * 25.4,
+                                unitInches = false,
+                            ),
+                        ),
+                    )
+                }
+            },
+        )
+        KnowlyChip(
+            text = stringResource(R.string.pr_unit_inches),
+            selected = custom.unitInches,
+            onClick = {
+                if (!custom.unitInches) {
+                    onOptionsChange(
+                        options.copy(
+                            customPaper = custom.copy(
+                                width = custom.width / 25.4,
+                                height = custom.height / 25.4,
+                                unitInches = true,
+                            ),
+                        ),
+                    )
+                }
+            },
+        )
     }
 }
 

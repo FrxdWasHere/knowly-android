@@ -160,7 +160,7 @@ class PrintQaTest {
     fun studio_everyOptionChipSwitchAndSlider() {
         rule.setContent {
             KnowlyTheme {
-                PrintStudioScreen(document(), onBack = {})
+                PrintStudioScreen(document(), initialOptions = PrintOptions(), onBack = {})
             }
         }
         assertShown("Print studio")
@@ -216,7 +216,7 @@ class PrintQaTest {
         rule.setContent {
             KnowlyTheme {
                 // fileProviderAuthority = null: share must fail in-app.
-                PrintStudioScreen(document(), onBack = {})
+                PrintStudioScreen(document(), initialOptions = PrintOptions(), onBack = {})
             }
         }
         // Gated system surfaces: present, never tapped here.
@@ -282,7 +282,7 @@ class PrintQaTest {
                 LocalDensity provides Density(density.density, fontScale = 2f),
             ) {
                 KnowlyTheme(darkTheme = true, potato = true, reducedMotion = true) {
-                    PrintStudioScreen(document(), onBack = {})
+                    PrintStudioScreen(document(), initialOptions = PrintOptions(), onBack = {})
                 }
             }
         }

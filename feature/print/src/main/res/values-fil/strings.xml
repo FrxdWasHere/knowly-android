@@ -58,4 +58,27 @@
     <string name="pr_paper_custom">Pasadya</string>
     <string name="pr_paper_letter">Letter</string>
     <string name="pr_paper_legal">Legal</string>
+    <string name="pr_accent">Kulay ng accent</string>
+    <string name="pr_breaks">Mga page break</string>
+    <string name="pr_breaks_flow">Tuloy-tuloy</string>
+    <string name="pr_breaks_lessons">Bagong pahina bawat aralin</string>
+    <string name="pr_breaks_modules">Bagong pahina bawat module</string>
+    <string name="pr_cover_as_page">Pabalat sa sariling pahina</string>
+    <string name="pr_custom_height">Pasadyang taas</string>
+    <string name="pr_custom_unit">Yunit ng pasadyang laki</string>
+    <string name="pr_custom_width">Pasadyang lapad</string>
+    <string name="pr_font_size_exact">Eksaktong laki ng font</string>
+    <string name="pr_header_align">Pagkakaayos ng header</string>
+    <string name="pr_header_center">Gitna</string>
+    <string name="pr_header_left">Kaliwa</string>
+    <string name="pr_reset_settings">I-reset ang print settings</string>
+    <string name="pr_shared_settings">Ibinabahagi ang mga setting na ito sa bawat print document at naka-save sa device na ito.</string>
+    <string name="pr_unit_inches">Pulgada</string>
+    <string name="pr_unit_mm">Milimetro</string>
+    <string name="pr_accent_amber">Amber</string>
+    <string name="pr_accent_blue">Asul</string>
+    <string name="pr_accent_green">Berde</string>
+    <string name="pr_accent_ink">Tinta</string>
+    <string name="pr_accent_purple">Lila</string>
+    <string name="pr_accent_red">Pula</string>
 </resources>

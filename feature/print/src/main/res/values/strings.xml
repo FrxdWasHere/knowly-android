@@ -58,4 +58,27 @@
     <string name="pr_paper_custom">Custom</string>
     <string name="pr_paper_letter">Letter</string>
     <string name="pr_paper_legal">Legal</string>
+    <string name="pr_accent">Accent colour</string>
+    <string name="pr_breaks">Page breaks</string>
+    <string name="pr_breaks_flow">Continuous</string>
+    <string name="pr_breaks_lessons">New page per lesson</string>
+    <string name="pr_breaks_modules">New page per module</string>
+    <string name="pr_cover_as_page">Cover on its own page</string>
+    <string name="pr_custom_height">Custom height</string>
+    <string name="pr_custom_unit">Custom size unit</string>
+    <string name="pr_custom_width">Custom width</string>
+    <string name="pr_font_size_exact">Exact font size</string>
+    <string name="pr_header_align">Header alignment</string>
+    <string name="pr_header_center">Centered</string>
+    <string name="pr_header_left">Left</string>
+    <string name="pr_reset_settings">Reset print settings</string>
+    <string name="pr_shared_settings">These settings are shared by every print document and saved on this device.</string>
+    <string name="pr_unit_inches">Inches</string>
+    <string name="pr_unit_mm">Millimetres</string>
+    <string name="pr_accent_amber">Amber</string>
+    <string name="pr_accent_blue">Blue</string>
+    <string name="pr_accent_green">Green</string>
+    <string name="pr_accent_ink">Ink</string>
+    <string name="pr_accent_purple">Purple</string>
+    <string name="pr_accent_red">Red</string>
 </resources>
