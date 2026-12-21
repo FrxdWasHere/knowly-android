@@ -367,7 +367,10 @@ object StrictImportParser {
     ): StrictImportResult {
         val report = bag.report()
         return if (report.isValid) {
-            StrictImportResult(kind, deck, module, course, cheatSheet, exam, report)
+            StrictImportResult(
+                kind, deck, module, course, cheatSheet, exam,
+                report = report,
+            )
         } else {
             StrictImportResult(kind, report = report)
         }
