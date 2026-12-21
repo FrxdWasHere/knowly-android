@@ -298,7 +298,6 @@ object KnowlyRadius {
     val Field = 10.dp
     val IconTile = 14.dp
     val Toast = 20.dp
-    val NavBar = 18.dp
 }
 
 /** Border widths: hairline sheets, dashed empty, focus ring + offset. */

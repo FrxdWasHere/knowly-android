@@ -64,3 +64,11 @@ data object AccountKey : NavKey
 
 @Serializable
 data object SocialKey : NavKey
+
+/** Proper Exams list (web `/exams`). */
+@Serializable
+data object ExamsKey : NavKey
+
+/** One Proper Exam paper sitting (web `/exams/$examId`). */
+@Serializable
+data class ExamPaperKey(val examId: String) : NavKey

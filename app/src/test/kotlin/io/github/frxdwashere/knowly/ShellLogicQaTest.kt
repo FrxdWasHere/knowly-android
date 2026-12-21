@@ -15,28 +15,28 @@ import org.junit.Test
 
 /**
  * QA control proof (CONTROL-QA-MATRIX §2, SH-01..SH-04): exhaustive
- * destination table for the shell decisions behind the bottom bar.
+ * destination table for the shell decisions behind the sidebar.
  * Complements ShellLogicTest's spot checks with every key × decision.
- * The bar's rendering/tapping itself is still UI-untested.
+ * The sidebar's rendering/tapping itself is still UI-untested.
  */
 class ShellLogicQaTest {
 
-    private val roots: List<NavKey> = listOf(HomeKey, ReviewKey, LibraryKey, MoreKey)
+    private val roots: List<NavKey> =
+        listOf(HomeKey, ReviewKey, LibraryKey, ImportExportKey, MoreKey)
     private val pushed: List<NavKey> = listOf(
         DeckDetailKey("deck-1"),
         StudyKey("deck-1", "study"),
         StudyKey("mixed", "review"),
-        ImportExportKey,
     )
 
-    @Test fun bottomBarVisibleExactlyOnTheFourRoots() {
-        roots.forEach { assertTrue("bar on $it", bottomBarVisible(it)) }
-        pushed.forEach { assertFalse("no bar on $it", bottomBarVisible(it)) }
-        assertFalse(bottomBarVisible(null))
-        // bottomBarVisible is defined as isTabRoot; pin that they agree
+    @Test fun sidebarVisibleExactlyOnTheFiveRoots() {
+        roots.forEach { assertTrue("sidebar on $it", sidebarVisible(it)) }
+        pushed.forEach { assertFalse("no sidebar on $it", sidebarVisible(it)) }
+        assertFalse(sidebarVisible(null))
+        // sidebarVisible is defined as isTabRoot; pin that they agree
         // for every destination so the two can never drift apart.
         (roots + pushed + listOf(null)).forEach {
-            assertEquals("agree on $it", isTabRoot(it), bottomBarVisible(it))
+            assertEquals("agree on $it", isTabRoot(it), sidebarVisible(it))
         }
     }
 
@@ -44,12 +44,13 @@ class ShellLogicQaTest {
         assertEquals(HomeKey, selectedTabFor(HomeKey))
         assertEquals(ReviewKey, selectedTabFor(ReviewKey))
         assertEquals(LibraryKey, selectedTabFor(LibraryKey))
+        assertEquals(ImportExportKey, selectedTabFor(ImportExportKey))
         assertEquals(MoreKey, selectedTabFor(MoreKey))
         // Pushed screens highlight their owning tab.
         assertEquals(LibraryKey, selectedTabFor(DeckDetailKey("any")))
         assertEquals(ReviewKey, selectedTabFor(StudyKey("any", "study")))
         assertEquals(ReviewKey, selectedTabFor(StudyKey("mixed", "review")))
-        assertEquals(MoreKey, selectedTabFor(ImportExportKey))
+        assertEquals(ImportExportKey, selectedTabFor(ImportExportKey))
         // Unknown/empty stack falls back to Home, never crashes.
         assertEquals(HomeKey, selectedTabFor(null))
     }
@@ -70,7 +71,7 @@ class ShellLogicQaTest {
                 )
             }
         }
-        // From a pushed screen a tab tap is never a no-op (the bar is
+        // From a pushed screen a tab tap is never a no-op (the sidebar is
         // hidden there, but the decision must stay safe if reached).
         for (current in pushed) {
             for (tapped in roots) {

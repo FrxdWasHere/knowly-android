@@ -1,11 +1,13 @@
 package io.github.frxdwashere.knowly.core.designsystem
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -168,16 +170,40 @@ fun KnowlyDesignSystemGallery(modifier: Modifier = Modifier) {
             onAction = {},
         )
         KnowlySkeletonCard()
-        KnowlyNavBar(
-            items = listOf(
-                KnowlyNavItem("Home", KnowlyIcons.Home),
-                KnowlyNavItem("Review", KnowlyIcons.RotateCcw, badgeCount = 24, badgeContentDescription = "24 due"),
-                KnowlyNavItem("Library", KnowlyIcons.Library),
-                KnowlyNavItem("More", KnowlyIcons.Ellipsis),
-            ),
-            selectedIndex = 0,
-            onSelect = {},
+        // Adaptive sidebar in both modes: icon rail + expanded sheet.
+        // Bounded height: the sidebar fills its container vertically.
+        val sidebarItems = listOf(
+            KnowlyNavItem("Home", KnowlyIcons.Home),
+            KnowlyNavItem("Review", KnowlyIcons.RotateCcw, badgeCount = 24, badgeContentDescription = "24 due"),
+            KnowlyNavItem("Library", KnowlyIcons.Library),
+            KnowlyNavItem("Import", KnowlyIcons.Download),
+            KnowlyNavItem("More", KnowlyIcons.Ellipsis),
         )
+        Box(modifier = Modifier.height(480.dp)) {
+            Row {
+                KnowlySidebar(
+                    items = sidebarItems,
+                    selectedIndex = 0,
+                    onSelect = {},
+                    expanded = false,
+                    onToggleExpanded = {},
+                    brandLabel = "Knowly",
+                    expandLabel = "Expand sidebar",
+                    collapseLabel = "Collapse sidebar",
+                )
+                Spacer(Modifier.width(KnowlySpacing.Md))
+                KnowlySidebar(
+                    items = sidebarItems,
+                    selectedIndex = 3,
+                    onSelect = {},
+                    expanded = true,
+                    onToggleExpanded = {},
+                    brandLabel = "Knowly",
+                    expandLabel = "Expand sidebar",
+                    collapseLabel = "Collapse sidebar",
+                )
+            }
+        }
         PaperSurface(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(KnowlySpacing.Lg)) {
                 Text(text = "Paper sheet", style = KnowlyTextStyles.CardTitle)

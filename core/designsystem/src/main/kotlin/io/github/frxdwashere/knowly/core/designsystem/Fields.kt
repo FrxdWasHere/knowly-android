@@ -64,6 +64,12 @@ fun KnowlyTextField(
     readOnly: Boolean = false,
     singleLine: Boolean = true,
     minLines: Int = 1,
+    /**
+     * Caps the field's height; longer text scrolls inside the field
+     * instead of expanding it (and the page) without bound. Set equal
+     * to [minLines] for a fixed-height box, e.g. a JSON paste field.
+     */
+    maxLines: Int = Int.MAX_VALUE,
     leadingIcon: ImageVector? = null,
     trailingIcon: ImageVector? = null,
     trailingContentDescription: String? = null,
@@ -142,6 +148,7 @@ fun KnowlyTextField(
                     readOnly = readOnly,
                     singleLine = singleLine,
                     minLines = minLines,
+                    maxLines = if (singleLine) 1 else maxLines,
                     textStyle = KnowlyTextStyles.Stem.copy(color = palette.foreground),
                     cursorBrush = SolidColor(palette.primary),
                     keyboardOptions = keyboardOptions,

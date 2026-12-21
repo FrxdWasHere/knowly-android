@@ -6,6 +6,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import io.github.frxdwashere.knowly.auth.AccountAuthGateway
 import io.github.frxdwashere.knowly.backup.NotebooksBackupParticipant
 import io.github.frxdwashere.knowly.backup.ProductivityBackupParticipant
 import io.github.frxdwashere.knowly.data.library.DeviceSettingsStore
@@ -17,11 +18,13 @@ import io.github.frxdwashere.knowly.data.library.settings.DataStoreDeviceSetting
 import javax.inject.Singleton
 
 /**
- * App wiring (Wave 3 slice A): the Room database, the repository the
- * shell consumes, and the device-local settings store. Everything is
- * local — constructing this graph builds no network client (there is
- * none in 0.1), which is what makes the demo profile's zero-network
- * boundary structural.
+ * App wiring: the Room database, the repository the shell consumes,
+ * the device-local settings store, and the optional account-login
+ * gateway. Constructing this graph makes no network request: the
+ * gateway is fail-closed unless a valid Supabase public client config
+ * was compiled in (docs/SUPABASE-AUTH.md), and demo/local study never
+ * touches it, which keeps the demo profile's zero-network boundary
+ * structural.
  */
 @Module
 @InstallIn(SingletonComponent::class)
@@ -49,6 +52,12 @@ object AppModule {
             NotebooksBackupParticipant(context.filesDir),
         ),
     )
+
+    @Provides
+    @Singleton
+    fun provideAccountAuthGateway(
+        @ApplicationContext context: Context,
+    ): AccountAuthGateway = AccountAuthGateway.create(context)
 
     @Provides
     @Singleton

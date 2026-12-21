@@ -7,11 +7,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -19,11 +18,13 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -37,6 +38,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,18 +46,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyControlSize
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcon
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
-import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyRadius
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextField
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
@@ -63,12 +72,18 @@ import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.data.library.DeviceSettings
 
 /**
- * First-run onboarding: three full-bleed intro panels (coral / grape /
- * paper, abstract book-flame-card pattern drawn in Canvas — no copied
- * artwork, no animation, so Potato/reduced-motion are inherent), then a
- * six-step personalization questionnaire with segmented coral progress,
- * then a plan summary. Everything is skippable; answers are stored
- * device-locally and editable later from Settings.
+ * Onboarding after a new-account or local-account choice on the login
+ * page (Fred's entry ruling): three full-bleed intro panels, then a
+ * six-step personalization questionnaire, then a plan summary, then
+ * the dashboard. Structure follows Fred's inspo only — huge abstract
+ * art over a saturated panel with Skip/Next pinned low; question
+ * screens with a curved hero band, centered question, full-width
+ * pill option rows and a pinned Continue; segmented "Step X of 6"
+ * progress — while Paper & Ink wins: Knowly block colors, ink
+ * outlines, original book/flame/card motifs, no copied artwork,
+ * data, or values. Static canvas, no animation, so Potato and
+ * reduced-motion are inherent. Everything is skippable; answers are
+ * stored device-locally and editable later from Settings.
  */
 data class OnboardingAnswers(
     val goal: String,
@@ -87,14 +102,21 @@ fun OnboardingScreen(
     onFinish: (OnboardingAnswers) -> Unit,
 ) {
     val palette = LocalKnowlyPalette.current
-    var step by remember { mutableStateOf(0) } // 0-2 intro, 3-8 questionnaire, 9 summary
-    var goal by remember { mutableStateOf(initial.studyGoal) }
-    var subjects by remember { mutableStateOf(initial.subjects.split(",").filter { it.isNotBlank() }.toSet()) }
-    var level by remember { mutableStateOf(initial.studyLevel) }
-    var minutes by remember { mutableStateOf(initial.dailyMinutes) }
-    var examDate by remember { mutableStateOf(initial.examDate) }
-    var mode by remember { mutableStateOf(initial.preferredMode) }
-    var notifications by remember { mutableStateOf(initial.notificationsWanted) }
+    // Saveable so rotation/process death mid-questionnaire keeps the
+    // step and every answer, not just the shell around it.
+    var step by rememberSaveable { mutableStateOf(0) } // 0-2 intro, 3-8 questionnaire, 9 summary
+    var goal by rememberSaveable { mutableStateOf(initial.studyGoal) }
+    var subjectsCsv by rememberSaveable { mutableStateOf(initial.subjects) }
+    val subjects = remember(subjectsCsv) {
+        subjectsCsv.split(",").filter { it.isNotBlank() }.toSet()
+    }
+    var level by rememberSaveable { mutableStateOf(initial.studyLevel) }
+    var minutes by rememberSaveable { mutableStateOf(initial.dailyMinutes) }
+    var examDate by rememberSaveable { mutableStateOf(initial.examDate) }
+    var mode by rememberSaveable { mutableStateOf(initial.preferredMode) }
+    var notifications by rememberSaveable {
+        mutableStateOf(initial.notificationsWanted)
+    }
 
     // Full-bleed panels run under the status/navigation bars. The intro
     // colors are light in both themes, so their bars need dark icons
@@ -160,6 +182,30 @@ fun OnboardingScreen(
         stringResource(R.string.ob_intro2_body),
         stringResource(R.string.ob_intro3_body),
     )
+    val goalOptions = listOf(
+        "exams" to stringResource(R.string.ob_goal_exams),
+        "daily" to stringResource(R.string.ob_goal_daily),
+        "courses" to stringResource(R.string.ob_goal_courses),
+        "creating" to stringResource(R.string.ob_goal_creating),
+        "focus" to stringResource(R.string.ob_goal_focus),
+    )
+    val modeOptions = listOf(
+        "review" to stringResource(R.string.ob_mode_review),
+        "courses" to stringResource(R.string.ob_mode_courses),
+        "create" to stringResource(R.string.ob_mode_create),
+        "focus" to stringResource(R.string.ob_mode_focus),
+    )
+
+    // Continue stays disabled until the step has an answer (the inspo
+    // pattern); Skip is always there, so nobody is trapped by it.
+    val canContinue = when (step) {
+        3 -> goal.isNotBlank()
+        4 -> subjects.isNotEmpty()
+        5 -> level.isNotBlank()
+        6 -> minutes > 0
+        7 -> mode.isNotBlank()
+        else -> true
+    }
 
     // The panel color bleeds edge to edge (under the punch-hole and
     // gesture bar); only the content column is inset-safe. The shell
@@ -186,218 +232,255 @@ fun OnboardingScreen(
                     vertical = KnowlySpacing.Md,
                 ),
         ) {
-            // Content scrolls in the space above the pinned footer, so
-            // Skip/Next stay in the thumb zone on tall phones instead
-            // of stranding dead space below them, and small screens /
-            // large fonts can still reach every option.
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-            ) {
-            if (step in 3..8) {
-                SegmentedProgress(step = step - 2, total = 6)
-                Spacer(Modifier.height(KnowlySpacing.Md))
-            }
-            when (step) {
-                0, 1, 2 -> {
-                    IntroArt(step = step)
-                    Spacer(Modifier.height(KnowlySpacing.Lg))
-                    Text(introTitles[step], style = KnowlyTextStyles.PageTitle, color = palette.ink)
-                    Spacer(Modifier.height(KnowlySpacing.Sm))
-                    Text(introBodies[step], style = KnowlyTextStyles.Description, color = palette.ink)
-                    Spacer(Modifier.height(KnowlySpacing.Lg))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        repeat(3) { index ->
-                            Box(
-                                Modifier
-                                    .size(if (index == step) 10.dp else 7.dp)
-                                    .clip(CircleShape)
-                                    .background(if (index == step) palette.ink else palette.ink.copy(alpha = 0.35f)),
-                            )
-                        }
+            if (step < 3) {
+                // Intro: art owns the top two-thirds, headline sits
+                // low, Skip/Next pinned in the thumb zone.
+                IntroArt(step = step, modifier = Modifier.weight(1f).fillMaxWidth())
+                Spacer(Modifier.height(KnowlySpacing.Lg))
+                Text(
+                    introTitles[step],
+                    style = KnowlyTextStyles.PageTitle,
+                    color = palette.ink,
+                )
+                Spacer(Modifier.height(KnowlySpacing.Sm))
+                Text(
+                    introBodies[step],
+                    style = KnowlyTextStyles.Description,
+                    color = palette.ink,
+                )
+                Spacer(Modifier.height(KnowlySpacing.Lg))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    repeat(3) { index ->
+                        Box(
+                            Modifier
+                                .size(if (index == step) 10.dp else 7.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (index == step) {
+                                        palette.ink
+                                    } else {
+                                        palette.ink.copy(alpha = 0.35f)
+                                    },
+                                ),
+                        )
+                        if (index < 2) Spacer(Modifier.width(6.dp))
                     }
                 }
-                3 -> Question(
-                    title = stringResource(R.string.ob_goal_title),
-                    body = stringResource(R.string.ob_goal_body),
+                Spacer(Modifier.height(KnowlySpacing.Md))
+                Row(
+                    modifier = Modifier.fillMaxWidth().testTag("ob_footer"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    PillOptions(
-                        options = listOf(
-                            "exams" to stringResource(R.string.ob_goal_exams),
-                            "daily" to stringResource(R.string.ob_goal_daily),
-                            "courses" to stringResource(R.string.ob_goal_courses),
-                            "creating" to stringResource(R.string.ob_goal_creating),
-                            "focus" to stringResource(R.string.ob_goal_focus),
-                        ),
-                        selected = setOf(goal),
-                        onToggle = { goal = it },
+                    KnowlyButton(
+                        text = stringResource(R.string.ob_skip),
+                        onClick = onSkip,
+                        variant = KnowlyButtonVariant.Ghost,
+                        fillWidth = false,
+                        modifier = Modifier.testTag("ob_secondary"),
+                    )
+                    KnowlyPrimaryButton(
+                        text = stringResource(R.string.ob_next),
+                        onClick = { step += 1 },
+                        fillWidth = false,
+                        size = KnowlyControlSize.Large,
+                        modifier = Modifier
+                            .widthIn(min = 168.dp)
+                            .testTag("ob_primary"),
                     )
                 }
-                4 -> Question(
-                    title = stringResource(R.string.ob_subjects_title),
-                    body = stringResource(R.string.ob_subjects_body),
+            } else {
+                // Questionnaire + summary scroll above the pinned
+                // footer, so Continue stays in the thumb zone and
+                // small screens / large fonts reach every option.
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
                 ) {
-                    PillOptions(
-                        options = listOf(
-                            "math" to stringResource(R.string.ob_subject_math),
-                            "science" to stringResource(R.string.ob_subject_science),
-                            "english" to stringResource(R.string.ob_subject_english),
-                            "filipino" to stringResource(R.string.ob_subject_filipino),
-                            "history" to stringResource(R.string.ob_subject_history),
-                            "other" to stringResource(R.string.ob_subject_other),
-                        ),
-                        selected = subjects,
-                        onToggle = { subjects = if (it in subjects) subjects - it else subjects + it },
-                    )
-                }
-                5 -> Question(
-                    title = stringResource(R.string.ob_level_title),
-                    body = stringResource(R.string.ob_level_body),
-                ) {
-                    PillOptions(
-                        options = listOf(
-                            "beginner" to stringResource(R.string.ob_level_beginner),
-                            "some" to stringResource(R.string.ob_level_some),
-                            "confident" to stringResource(R.string.ob_level_confident),
-                            "advanced" to stringResource(R.string.ob_level_advanced),
-                        ),
-                        selected = setOf(level),
-                        onToggle = { level = it },
-                    )
-                }
-                6 -> Question(
-                    title = stringResource(R.string.ob_minutes_title),
-                    body = stringResource(R.string.ob_minutes_body),
-                ) {
-                    PillOptions(
-                        options = listOf(5, 10, 15, 30, 60).map {
-                            it.toString() to stringResource(R.string.ob_minutes_value, it)
-                        },
-                        selected = setOf(minutes.toString()),
-                        onToggle = { minutes = it.toInt() },
-                    )
-                    Spacer(Modifier.height(KnowlySpacing.Md))
-                    KnowlyTextField(
-                        value = examDate,
-                        onValueChange = { examDate = it },
-                        label = stringResource(R.string.ob_exam_date),
-                        placeholder = stringResource(R.string.ob_exam_date_hint),
-                        modifier = Modifier.fillMaxWidth().testTag("ob_exam_date"),
-                    )
-                }
-                7 -> Question(
-                    title = stringResource(R.string.ob_mode_title),
-                    body = stringResource(R.string.ob_mode_body),
-                ) {
-                    PillOptions(
-                        options = listOf(
-                            "review" to stringResource(R.string.ob_mode_review),
-                            "courses" to stringResource(R.string.ob_mode_courses),
-                            "create" to stringResource(R.string.ob_mode_create),
-                            "focus" to stringResource(R.string.ob_mode_focus),
-                        ),
-                        selected = setOf(mode),
-                        onToggle = { mode = it },
-                    )
-                }
-                8 -> Question(
-                    title = stringResource(R.string.ob_last_title),
-                    body = stringResource(R.string.ob_last_body),
-                ) {
-                    PillOptions(
-                        options = listOf(
-                            "yes" to stringResource(R.string.ob_notifications_yes),
-                            "no" to stringResource(R.string.ob_notifications_no),
-                        ),
-                        selected = setOf(if (notifications) "yes" else "no"),
-                        onToggle = { notifications = it == "yes" },
-                    )
-                    Spacer(Modifier.height(KnowlySpacing.Sm))
-                    Text(
-                        stringResource(R.string.ob_notifications_note),
-                        style = KnowlyTextStyles.Meta,
-                        color = palette.mutedForeground,
-                    )
-                }
-                else -> {
-                    KnowlyIcon(icon = KnowlyIcons.Flame, size = 56.dp, tint = palette.primary)
-                    Spacer(Modifier.height(KnowlySpacing.Md))
-                    Text(stringResource(R.string.ob_summary_title), style = KnowlyTextStyles.PageTitle, color = palette.foreground)
-                    Spacer(Modifier.height(KnowlySpacing.Sm))
-                    Text(
-                        stringResource(
-                            R.string.ob_summary_body,
-                            goal.ifBlank { stringResource(R.string.ob_summary_any) },
-                            if (minutes > 0) minutes.toString() else stringResource(R.string.ob_summary_any),
-                            mode.ifBlank { stringResource(R.string.ob_summary_any) },
-                        ),
-                        style = KnowlyTextStyles.Description,
-                        color = palette.mutedForeground,
-                    )
-                    if (examDate.isNotBlank()) {
-                        Spacer(Modifier.height(KnowlySpacing.Sm))
-                        Text(
-                            stringResource(R.string.ob_summary_exam, examDate),
-                            style = KnowlyTextStyles.Description,
-                            color = palette.mutedForeground,
+                    if (step in 3..8) {
+                        SegmentedProgress(step = step - 2, total = 6)
+                        Spacer(Modifier.height(KnowlySpacing.Md))
+                    }
+                    when (step) {
+                        3 -> Question(
+                            step = step,
+                            title = stringResource(R.string.ob_goal_title),
+                            body = stringResource(R.string.ob_goal_body),
+                        ) {
+                            OptionRows(
+                                options = goalOptions,
+                                selected = setOf(goal),
+                                multi = false,
+                                onToggle = { goal = it },
+                            )
+                        }
+                        4 -> Question(
+                            step = step,
+                            title = stringResource(R.string.ob_subjects_title),
+                            body = stringResource(R.string.ob_subjects_body),
+                        ) {
+                            OptionRows(
+                                options = listOf(
+                                    "math" to stringResource(R.string.ob_subject_math),
+                                    "science" to stringResource(R.string.ob_subject_science),
+                                    "english" to stringResource(R.string.ob_subject_english),
+                                    "filipino" to stringResource(R.string.ob_subject_filipino),
+                                    "history" to stringResource(R.string.ob_subject_history),
+                                    "other" to stringResource(R.string.ob_subject_other),
+                                ),
+                                selected = subjects,
+                                multi = true,
+                                onToggle = { value ->
+                                    val next =
+                                        if (value in subjects) subjects - value
+                                        else subjects + value
+                                    subjectsCsv = next.joinToString(",")
+                                },
+                            )
+                        }
+                        5 -> Question(
+                            step = step,
+                            title = stringResource(R.string.ob_level_title),
+                            body = stringResource(R.string.ob_level_body),
+                        ) {
+                            OptionRows(
+                                options = listOf(
+                                    "beginner" to stringResource(R.string.ob_level_beginner),
+                                    "some" to stringResource(R.string.ob_level_some),
+                                    "confident" to stringResource(R.string.ob_level_confident),
+                                    "advanced" to stringResource(R.string.ob_level_advanced),
+                                ),
+                                selected = setOf(level),
+                                multi = false,
+                                onToggle = { level = it },
+                            )
+                        }
+                        6 -> Question(
+                            step = step,
+                            title = stringResource(R.string.ob_minutes_title),
+                            body = stringResource(R.string.ob_minutes_body),
+                        ) {
+                            OptionRows(
+                                options = listOf(5, 10, 15, 30, 60).map {
+                                    it.toString() to
+                                        stringResource(R.string.ob_minutes_value, it)
+                                },
+                                selected = setOf(minutes.toString()),
+                                multi = false,
+                                onToggle = { minutes = it.toInt() },
+                            )
+                            Spacer(Modifier.height(KnowlySpacing.Md))
+                            KnowlyTextField(
+                                value = examDate,
+                                onValueChange = { examDate = it },
+                                label = stringResource(R.string.ob_exam_date),
+                                placeholder = stringResource(R.string.ob_exam_date_hint),
+                                modifier = Modifier.fillMaxWidth()
+                                    .testTag("ob_exam_date"),
+                            )
+                        }
+                        7 -> Question(
+                            step = step,
+                            title = stringResource(R.string.ob_mode_title),
+                            body = stringResource(R.string.ob_mode_body),
+                        ) {
+                            OptionRows(
+                                options = modeOptions,
+                                selected = setOf(mode),
+                                multi = false,
+                                onToggle = { mode = it },
+                            )
+                        }
+                        8 -> Question(
+                            step = step,
+                            title = stringResource(R.string.ob_last_title),
+                            body = stringResource(R.string.ob_last_body),
+                        ) {
+                            OptionRows(
+                                options = listOf(
+                                    "yes" to stringResource(R.string.ob_notifications_yes),
+                                    "no" to stringResource(R.string.ob_notifications_no),
+                                ),
+                                selected = setOf(if (notifications) "yes" else "no"),
+                                multi = false,
+                                onToggle = { notifications = it == "yes" },
+                            )
+                            Spacer(Modifier.height(KnowlySpacing.Sm))
+                            Text(
+                                stringResource(R.string.ob_notifications_note),
+                                style = KnowlyTextStyles.Meta,
+                                color = palette.mutedForeground,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        else -> Summary(
+                            goalLabel = goalOptions.firstOrNull { it.first == goal }
+                                ?.second,
+                            minutes = minutes,
+                            modeLabel = modeOptions.firstOrNull { it.first == mode }
+                                ?.second,
+                            examDate = examDate.trim(),
                         )
                     }
-                    Spacer(Modifier.height(KnowlySpacing.Sm))
-                    Text(
-                        stringResource(R.string.ob_summary_editable),
-                        style = KnowlyTextStyles.Meta,
-                        color = palette.mutedForeground,
-                    )
                 }
-            }
-            }
-            Spacer(Modifier.height(KnowlySpacing.Md))
-            Row(
-                modifier = Modifier.fillMaxWidth().testTag("ob_footer"),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                KnowlySecondaryButton(
-                    text = if (step in 3..9) stringResource(R.string.ob_back) else stringResource(R.string.ob_skip),
-                    onClick = { if (step in 3..9) step -= 1 else onSkip() },
-                    modifier = Modifier.weight(1f).testTag("ob_secondary"),
-                )
-                Spacer(Modifier.size(KnowlySpacing.Sm))
-                KnowlyPrimaryButton(
-                    text = when {
-                        step < 3 -> stringResource(R.string.ob_next)
-                        step < 9 -> stringResource(R.string.ob_continue)
-                        else -> stringResource(R.string.ob_start)
-                    },
-                    modifier = Modifier.weight(1f).testTag("ob_primary"),
-                    onClick = {
-                        if (step < 9) {
-                            step += 1
+                Spacer(Modifier.height(KnowlySpacing.Md))
+                Column(
+                    modifier = Modifier.fillMaxWidth().testTag("ob_footer"),
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                ) {
+                    KnowlyPrimaryButton(
+                        text = if (step < 9) {
+                            stringResource(R.string.ob_continue)
                         } else {
-                            onFinish(
-                                OnboardingAnswers(
-                                    goal = goal,
-                                    subjects = subjects.joinToString(","),
-                                    level = level,
-                                    dailyMinutes = minutes,
-                                    examDate = examDate.trim(),
-                                    preferredMode = mode,
-                                    notificationsWanted = notifications,
-                                ),
-                            )
-                        }
-                    },
-                )
-            }
-            if (step in 3..9) {
-                Spacer(Modifier.height(KnowlySpacing.Sm))
-                KnowlySecondaryButton(
-                    text = stringResource(R.string.ob_skip),
-                    onClick = onSkip,
-                    modifier = Modifier.testTag("ob_skip"),
-                )
+                            stringResource(R.string.ob_start)
+                        },
+                        enabled = canContinue,
+                        size = KnowlyControlSize.Large,
+                        modifier = Modifier.testTag("ob_primary"),
+                        onClick = {
+                            if (step < 9) {
+                                step += 1
+                            } else {
+                                onFinish(
+                                    OnboardingAnswers(
+                                        goal = goal,
+                                        subjects = subjects.joinToString(","),
+                                        level = level,
+                                        dailyMinutes = minutes,
+                                        examDate = examDate.trim(),
+                                        preferredMode = mode,
+                                        notificationsWanted = notifications,
+                                    ),
+                                )
+                            }
+                        },
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        KnowlyButton(
+                            text = stringResource(R.string.ob_back),
+                            onClick = { step -= 1 },
+                            variant = KnowlyButtonVariant.Ghost,
+                            fillWidth = false,
+                            modifier = Modifier.testTag("ob_secondary"),
+                        )
+                        KnowlyButton(
+                            text = stringResource(R.string.ob_skip),
+                            onClick = onSkip,
+                            variant = KnowlyButtonVariant.Ghost,
+                            fillWidth = false,
+                            modifier = Modifier.testTag("ob_skip"),
+                        )
+                    }
+                }
             }
         }
     }
@@ -407,7 +490,7 @@ fun OnboardingScreen(
 private fun SegmentedProgress(step: Int, total: Int) {
     val palette = LocalKnowlyPalette.current
     val percent = step * 100 / total
-    Column {
+    Column(modifier = Modifier.testTag("ob_progress")) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -427,7 +510,10 @@ private fun SegmentedProgress(step: Int, total: Int) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .semantics { contentDescription = "Step $step of $total, $percent percent complete" },
+                .semantics {
+                    contentDescription =
+                        "Step $step of $total, $percent percent complete"
+                },
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             repeat(total) { index ->
@@ -436,143 +522,385 @@ private fun SegmentedProgress(step: Int, total: Int) {
                         .weight(1f)
                         .height(5.dp)
                         .clip(RoundedCornerShape(percent = 50))
-                        .background(if (index < step) palette.primary else palette.border),
+                        .background(
+                            if (index < step) palette.primary else palette.border,
+                        ),
                 )
             }
         }
     }
 }
 
+/**
+ * Question scaffold: curved hero band with the flame motif, centered
+ * question + reassuring sub, then the options. Hero color rotates
+ * through the block palette so each step feels like its own panel.
+ */
 @Composable
-private fun Question(title: String, body: String, content: @Composable () -> Unit) {
+private fun Question(
+    step: Int,
+    title: String,
+    body: String,
+    content: @Composable () -> Unit,
+) {
     val palette = LocalKnowlyPalette.current
-    // Warm hero band: coral wash with the flame motif, original pattern.
+    val heroColors = listOf(
+        palette.blockCoral, palette.blockGrape, palette.blockLemon,
+        palette.blockMint, palette.blockSky, palette.blockPink,
+    )
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(96.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(palette.blockCoral),
+            .height(152.dp)
+            .clip(
+                RoundedCornerShape(
+                    topStart = KnowlyRadius.Card,
+                    topEnd = KnowlyRadius.Card,
+                    bottomStart = 48.dp,
+                    bottomEnd = 48.dp,
+                ),
+            )
+            .background(heroColors[(step - 3).mod(heroColors.size)])
+            .testTag("ob_hero"),
         contentAlignment = Alignment.Center,
     ) {
-        KnowlyIcon(icon = KnowlyIcons.Flame, size = 52.dp, tint = palette.ink)
+        Canvas(Modifier.fillMaxSize()) {
+            // Concentric rings behind the motif, original pattern.
+            val center = Offset(size.width / 2f, size.height * 0.62f)
+            listOf(0.95f, 0.72f, 0.5f).forEach { scale ->
+                drawCircle(
+                    color = palette.surface.copy(alpha = 0.22f),
+                    radius = size.width * 0.42f * scale,
+                    center = center,
+                    style = Stroke(width = 26f),
+                )
+            }
+        }
+        KnowlyIcon(icon = KnowlyIcons.Flame, size = 64.dp, tint = palette.ink)
     }
-    Spacer(Modifier.height(KnowlySpacing.Md))
-    Text(title, style = KnowlyTextStyles.SectionTitle, color = palette.foreground)
+    Spacer(Modifier.height(KnowlySpacing.Lg))
+    Text(
+        title,
+        style = KnowlyTextStyles.SectionTitle,
+        color = palette.foreground,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+    )
     Spacer(Modifier.height(KnowlySpacing.Xs))
-    Text(body, style = KnowlyTextStyles.Description, color = palette.mutedForeground)
-    Spacer(Modifier.height(KnowlySpacing.Md))
+    Text(
+        body,
+        style = KnowlyTextStyles.Description,
+        color = palette.mutedForeground,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(KnowlySpacing.Lg))
     content()
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Full-width pill option rows: unselected is a paper row with a
+ * hairline, selected fills ink with paper text and a check — the
+ * choice is readable at a glance, not a tint to squint at.
+ */
 @Composable
-private fun PillOptions(
+private fun OptionRows(
     options: List<Pair<String, String>>,
     selected: Set<String>,
+    multi: Boolean,
     onToggle: (String) -> Unit,
 ) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
-        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
-    ) {
+    val palette = LocalKnowlyPalette.current
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
         options.forEach { (value, label) ->
-            KnowlyChip(
-                text = label,
-                selected = value in selected,
-                onClick = { onToggle(value) },
+            val isSelected = value in selected
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(if (isSelected) palette.ink else palette.surface)
+                    .border(
+                        1.dp,
+                        if (isSelected) palette.ink else palette.border,
+                        RoundedCornerShape(percent = 50),
+                    )
+                    .clickable(
+                        role = if (multi) Role.Checkbox else Role.RadioButton,
+                    ) { onToggle(value) }
+                    .semantics { contentDescription = label }
+                    .padding(
+                        horizontal = KnowlySpacing.Lg,
+                        vertical = KnowlySpacing.Sm,
+                    )
+                    .testTag("ob_option_$value"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = label,
+                    style = KnowlyTextStyles.Stem,
+                    color = if (isSelected) palette.background else palette.foreground,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f),
+                )
+                if (isSelected) {
+                    KnowlyIcon(
+                        icon = KnowlyIcons.Check,
+                        size = 20.dp,
+                        tint = palette.background,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Summary(
+    goalLabel: String?,
+    minutes: Int,
+    modeLabel: String?,
+    examDate: String,
+) {
+    val palette = LocalKnowlyPalette.current
+    val any = stringResource(R.string.ob_summary_any)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(152.dp)
+            .clip(
+                RoundedCornerShape(
+                    topStart = KnowlyRadius.Card,
+                    topEnd = KnowlyRadius.Card,
+                    bottomStart = 48.dp,
+                    bottomEnd = 48.dp,
+                ),
+            )
+            .background(palette.blockLemon)
+            .testTag("ob_hero"),
+        contentAlignment = Alignment.Center,
+    ) {
+        KnowlyIcon(icon = KnowlyIcons.Flame, size = 64.dp, tint = palette.ink)
+    }
+    Spacer(Modifier.height(KnowlySpacing.Lg))
+    Text(
+        stringResource(R.string.ob_summary_title),
+        style = KnowlyTextStyles.SectionTitle,
+        color = palette.foreground,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(KnowlySpacing.Lg))
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+        SummaryRow(
+            icon = KnowlyIcons.Target,
+            tile = palette.blockCoral,
+            label = stringResource(R.string.ob_summary_goal_label),
+            value = goalLabel ?: any,
+        )
+        SummaryRow(
+            icon = KnowlyIcons.Clock,
+            tile = palette.blockSky,
+            label = stringResource(R.string.ob_summary_minutes_label),
+            value = if (minutes > 0) {
+                stringResource(R.string.ob_summary_minutes_value, minutes)
+            } else {
+                any
+            },
+        )
+        SummaryRow(
+            icon = KnowlyIcons.BookOpen,
+            tile = palette.blockMint,
+            label = stringResource(R.string.ob_summary_mode_label),
+            value = modeLabel ?: any,
+        )
+        if (examDate.isNotBlank()) {
+            SummaryRow(
+                icon = KnowlyIcons.Bell,
+                tile = palette.blockPink,
+                label = stringResource(R.string.ob_summary_exam_label),
+                value = examDate,
+            )
+        }
+    }
+    Spacer(Modifier.height(KnowlySpacing.Md))
+    Text(
+        stringResource(R.string.ob_summary_editable),
+        style = KnowlyTextStyles.Meta,
+        color = palette.mutedForeground,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun SummaryRow(icon: ImageVector, tile: Color, label: String, value: String) {
+    val palette = LocalKnowlyPalette.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(KnowlyRadius.Card))
+            .background(palette.surface)
+            .border(1.dp, palette.border, RoundedCornerShape(KnowlyRadius.Card))
+            .padding(KnowlySpacing.Md),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(tile),
+            contentAlignment = Alignment.Center,
+        ) {
+            KnowlyIcon(icon = icon, size = 24.dp, tint = palette.ink)
+        }
+        Column {
+            Text(
+                label,
+                style = KnowlyTextStyles.Meta,
+                color = palette.mutedForeground,
+            )
+            Text(
+                value,
+                style = KnowlyTextStyles.CardTitle,
+                color = palette.foreground,
             )
         }
     }
 }
 
-/** Abstract book / flame / card pattern per intro panel. Static canvas. */
+/**
+ * Abstract book / flame / card art per intro panel, drawn large and
+ * directly on the panel color with ink outlines (Paper & Ink) — no
+ * boxed card, no copied artwork. Static canvas.
+ */
 @Composable
-private fun IntroArt(step: Int) {
+private fun IntroArt(step: Int, modifier: Modifier = Modifier) {
     val palette = LocalKnowlyPalette.current
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(228.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .border(2.dp, palette.ink, RoundedCornerShape(24.dp))
-            .background(palette.surface),
-        contentAlignment = Alignment.Center,
-    ) {
+    Box(modifier = modifier.testTag("ob_intro_art"), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
+            val inkStroke = Stroke(width = 6f)
             // Dot grid.
             var x = 28f
             while (x < w) {
                 var y = 28f
                 while (y < h) {
-                    drawCircle(palette.ink.copy(alpha = 0.14f), radius = 3f, center = Offset(x, y))
+                    drawCircle(
+                        palette.ink.copy(alpha = 0.14f),
+                        radius = 3f,
+                        center = Offset(x, y),
+                    )
                     y += 42f
                 }
                 x += 42f
             }
+            // Sparkles: four-point stars.
+            listOf(0.14f to 0.16f, 0.86f to 0.12f, 0.78f to 0.78f, 0.18f to 0.84f)
+                .forEach { (fx, fy) ->
+                    val cx = w * fx
+                    val cy = h * fy
+                    val r = 16f
+                    val sparkle = Path().apply {
+                        moveTo(cx, cy - r)
+                        quadraticTo(cx, cy, cx + r, cy)
+                        quadraticTo(cx, cy, cx, cy + r)
+                        quadraticTo(cx, cy, cx - r, cy)
+                        quadraticTo(cx, cy, cx, cy - r)
+                        close()
+                    }
+                    drawPath(sparkle, palette.surface.copy(alpha = 0.9f))
+                }
             when (step) {
                 0 -> {
-                    // Open book: two page shapes + spine.
+                    // Open book: two page shapes + spine, ink-outlined.
                     val left = Path().apply {
-                        moveTo(w * 0.5f, h * 0.32f)
-                        cubicTo(w * 0.36f, h * 0.24f, w * 0.22f, h * 0.26f, w * 0.14f, h * 0.3f)
-                        lineTo(w * 0.14f, h * 0.72f)
-                        cubicTo(w * 0.24f, h * 0.66f, w * 0.38f, h * 0.64f, w * 0.5f, h * 0.72f)
+                        moveTo(w * 0.5f, h * 0.30f)
+                        cubicTo(w * 0.36f, h * 0.20f, w * 0.20f, h * 0.22f, w * 0.10f, h * 0.27f)
+                        lineTo(w * 0.10f, h * 0.74f)
+                        cubicTo(w * 0.22f, h * 0.67f, w * 0.38f, h * 0.65f, w * 0.5f, h * 0.74f)
                         close()
                     }
                     val right = Path().apply {
-                        moveTo(w * 0.5f, h * 0.32f)
-                        cubicTo(w * 0.64f, h * 0.24f, w * 0.78f, h * 0.26f, w * 0.86f, h * 0.3f)
-                        lineTo(w * 0.86f, h * 0.72f)
-                        cubicTo(w * 0.76f, h * 0.66f, w * 0.62f, h * 0.64f, w * 0.5f, h * 0.72f)
+                        moveTo(w * 0.5f, h * 0.30f)
+                        cubicTo(w * 0.64f, h * 0.20f, w * 0.80f, h * 0.22f, w * 0.90f, h * 0.27f)
+                        lineTo(w * 0.90f, h * 0.74f)
+                        cubicTo(w * 0.78f, h * 0.67f, w * 0.62f, h * 0.65f, w * 0.5f, h * 0.74f)
                         close()
                     }
                     drawPath(left, palette.blockSky)
+                    drawPath(left, palette.ink, style = inkStroke)
                     drawPath(right, palette.blockMint)
+                    drawPath(right, palette.ink, style = inkStroke)
                 }
                 1 -> {
-                    // Stacked review cards.
-                    drawRoundRect(
-                        palette.blockPink,
-                        topLeft = Offset(w * 0.2f, h * 0.2f),
-                        size = Size(w * 0.6f, h * 0.34f),
-                        cornerRadius = CornerRadius(28f, 28f),
-                    )
-                    drawRoundRect(
-                        palette.blockLemon,
-                        topLeft = Offset(w * 0.16f, h * 0.34f),
-                        size = Size(w * 0.6f, h * 0.34f),
-                        cornerRadius = CornerRadius(28f, 28f),
-                    )
-                    drawRoundRect(
-                        palette.surface,
-                        topLeft = Offset(w * 0.24f, h * 0.48f),
-                        size = Size(w * 0.6f, h * 0.34f),
-                        cornerRadius = CornerRadius(28f, 28f),
-                    )
+                    // Stacked review cards, ink-outlined.
+                    listOf(
+                        Triple(palette.blockPink, 0.20f, 0.16f),
+                        Triple(palette.blockLemon, 0.14f, 0.32f),
+                        Triple(palette.surface, 0.24f, 0.48f),
+                    ).forEach { (color, fx, fy) ->
+                        drawRoundRect(
+                            color,
+                            topLeft = Offset(w * fx, h * fy),
+                            size = Size(w * 0.62f, h * 0.34f),
+                            cornerRadius = CornerRadius(36f, 36f),
+                        )
+                        drawRoundRect(
+                            palette.ink,
+                            topLeft = Offset(w * fx, h * fy),
+                            size = Size(w * 0.62f, h * 0.34f),
+                            cornerRadius = CornerRadius(36f, 36f),
+                            style = inkStroke,
+                        )
+                    }
                 }
                 else -> {
-                    // Forge blocks.
-                    drawCircle(palette.blockGrape, radius = w * 0.2f, center = Offset(w * 0.34f, h * 0.42f))
+                    // Forge blocks, ink-outlined.
+                    drawCircle(
+                        palette.blockGrape,
+                        radius = w * 0.22f,
+                        center = Offset(w * 0.32f, h * 0.40f),
+                    )
+                    drawCircle(
+                        palette.ink,
+                        radius = w * 0.22f,
+                        center = Offset(w * 0.32f, h * 0.40f),
+                        style = inkStroke,
+                    )
                     drawRoundRect(
                         palette.blockCoral,
-                        topLeft = Offset(w * 0.5f, h * 0.24f),
-                        size = Size(w * 0.34f, h * 0.34f),
-                        cornerRadius = CornerRadius(24f, 24f),
+                        topLeft = Offset(w * 0.52f, h * 0.20f),
+                        size = Size(w * 0.36f, h * 0.36f),
+                        cornerRadius = CornerRadius(32f, 32f),
+                    )
+                    drawRoundRect(
+                        palette.ink,
+                        topLeft = Offset(w * 0.52f, h * 0.20f),
+                        size = Size(w * 0.36f, h * 0.36f),
+                        cornerRadius = CornerRadius(32f, 32f),
+                        style = inkStroke,
                     )
                     drawRoundRect(
                         palette.blockSky,
-                        topLeft = Offset(w * 0.3f, h * 0.58f),
-                        size = Size(w * 0.44f, h * 0.2f),
-                        cornerRadius = CornerRadius(24f, 24f),
+                        topLeft = Offset(w * 0.28f, h * 0.60f),
+                        size = Size(w * 0.48f, h * 0.20f),
+                        cornerRadius = CornerRadius(32f, 32f),
+                    )
+                    drawRoundRect(
+                        palette.ink,
+                        topLeft = Offset(w * 0.28f, h * 0.60f),
+                        size = Size(w * 0.48f, h * 0.20f),
+                        cornerRadius = CornerRadius(32f, 32f),
+                        style = inkStroke,
                     )
                 }
             }
         }
         if (step == 1) {
-            KnowlyIcon(icon = KnowlyIcons.Flame, size = 72.dp, tint = palette.primary)
+            KnowlyIcon(icon = KnowlyIcons.Flame, size = 88.dp, tint = palette.primary)
         }
     }
 }

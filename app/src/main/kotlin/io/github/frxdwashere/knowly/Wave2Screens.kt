@@ -65,6 +65,7 @@ import io.github.frxdwashere.knowly.feature.print.ui.PrintStudioScreen
 import io.github.frxdwashere.knowly.feature.social.AccountScreen
 import io.github.frxdwashere.knowly.feature.social.AccountCallbacks
 import io.github.frxdwashere.knowly.feature.social.AccountUiState
+import io.github.frxdwashere.knowly.feature.social.LoginScreen
 import io.github.frxdwashere.knowly.feature.social.SocialScreen
 import io.github.frxdwashere.knowly.feature.social.SocialUiState
 import io.github.frxdwashere.knowly.feature.studysystems.ExamAttemptRecord
@@ -956,23 +957,86 @@ internal fun PrintRoute(
 
 // ------------------------------------------------------------ gated cloud
 
+/**
+ * Auth surface state the shell owns (gateway + entry routing) and
+ * hands to the login/account routes. [gateOpen] is true only when a
+ * valid Supabase public config was compiled in; otherwise the
+ * account form stays disabled and honest, local/demo still work.
+ */
+internal data class AuthSurfaceState(
+    val gateOpen: Boolean = false,
+    val signedInEmail: String? = null,
+    val busy: Boolean = false,
+    val error: String? = null,
+    val awaitingConfirmationEmail: String? = null,
+)
+
+private fun AppProfile.kind(): ProfileKind =
+    if (this == AppProfile.DEMO) ProfileKind.DEMO else ProfileKind.LOCAL
+
+/**
+ * The login page as the shell's entry gate (Fred's ruling: login
+ * first; new/local -> onboarding -> dashboard, existing ->
+ * dashboard). The shell runs real auth through AccountAuthGateway
+ * and only routes on a proved session.
+ */
 @Composable
-internal fun AccountRoute(profile: AppProfile, onBack: () -> Unit, onToggleDemo: () -> Unit = {}) {
-    // Fail-closed: gates closed, no config, no transport constructed.
-    val gates = remember { FeatureGates.closed() }
-    @Suppress("UNUSED_EXPRESSION") gates
+internal fun EntryLoginRoute(
+    profile: AppProfile,
+    auth: AuthSurfaceState,
+    onLocalAccount: () -> Unit,
+    onExploreDemo: () -> Unit,
+    onCreateAccount: (String, String, String) -> Unit,
+    onSignInExisting: (String, String) -> Unit,
+) {
+    LoginScreen(
+        state = AccountUiState(
+            profileKind = profile.kind(),
+            gateOpen = auth.gateOpen,
+            authBusy = auth.busy,
+            authError = auth.error,
+            awaitingConfirmationEmail = auth.awaitingConfirmationEmail,
+        ),
+        callbacks = AccountCallbacks(
+            onLocalAccount = onLocalAccount,
+            onExploreDemo = onExploreDemo,
+            onCreateAccount = onCreateAccount,
+            onSignInExisting = onSignInExisting,
+        ),
+    )
+}
+
+@Composable
+internal fun AccountRoute(
+    profile: AppProfile,
+    auth: AuthSurfaceState,
+    onBack: () -> Unit,
+    onChooseProfile: (AppProfile) -> Unit = {},
+    onCreateAccount: (String, String, String) -> Unit = { _, _, _ -> },
+    onSignInExisting: (String, String) -> Unit = { _, _ -> },
+    onSignOut: () -> Unit = {},
+) {
     Column(modifier = Modifier.fillMaxSize()) {
         Wave2BackBar(onBack)
         AccountScreen(
             state = AccountUiState(
-                profileKind = if (profile == AppProfile.DEMO) {
-                    ProfileKind.DEMO
-                } else {
-                    ProfileKind.LOCAL
-                },
-                gateOpen = false,
+                profileKind = profile.kind(),
+                gateOpen = auth.gateOpen,
+                signedInEmail = auth.signedInEmail,
+                authBusy = auth.busy,
+                authError = auth.error,
+                awaitingConfirmationEmail = auth.awaitingConfirmationEmail,
             ),
-            callbacks = AccountCallbacks(onToggleDemo = onToggleDemo),
+            callbacks = AccountCallbacks(
+                // Explicit profile choice, never a blind toggle:
+                // tapping "local" while already local stays local.
+                onLocalAccount = { onChooseProfile(AppProfile.LOCAL) },
+                onExploreDemo = { onChooseProfile(AppProfile.DEMO) },
+                onCreateAccount = onCreateAccount,
+                onSignInExisting = onSignInExisting,
+                onSignOut = onSignOut,
+                onSignOutEverywhere = onSignOut,
+            ),
         )
     }
 }

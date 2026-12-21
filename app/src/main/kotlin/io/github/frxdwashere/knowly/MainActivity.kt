@@ -1,10 +1,12 @@
 package io.github.frxdwashere.knowly
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.provider.Settings
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -12,9 +14,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,9 +41,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -71,9 +78,8 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyBanner
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyLoadingSpinner
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyLogo
-import io.github.frxdwashere.knowly.core.designsystem.KnowlyNavBar
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyNavItem
-import io.github.frxdwashere.knowly.core.designsystem.KnowlyNavRail
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySidebar
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySkeletonCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
@@ -91,6 +97,8 @@ import io.github.frxdwashere.knowly.core.model.SrsCard
 import io.github.frxdwashere.knowly.core.navigation.AccountKey
 import io.github.frxdwashere.knowly.core.navigation.CreateKey
 import io.github.frxdwashere.knowly.core.navigation.DeckDetailKey
+import io.github.frxdwashere.knowly.core.navigation.ExamPaperKey
+import io.github.frxdwashere.knowly.core.navigation.ExamsKey
 import io.github.frxdwashere.knowly.core.navigation.HomeKey
 import io.github.frxdwashere.knowly.core.navigation.ImportExportKey
 import io.github.frxdwashere.knowly.core.navigation.LibraryKey
@@ -103,6 +111,14 @@ import io.github.frxdwashere.knowly.core.navigation.SocialKey
 import io.github.frxdwashere.knowly.core.navigation.StudySystemsKey
 import io.github.frxdwashere.knowly.core.navigation.ReviewKey
 import io.github.frxdwashere.knowly.core.navigation.StudyKey
+import io.github.frxdwashere.knowly.auth.AccountAuthGateway
+import io.github.frxdwashere.knowly.core.identity.AuthException
+import io.github.frxdwashere.knowly.core.identity.AuthFailure
+import io.github.frxdwashere.knowly.core.identity.AuthFlow
+import io.github.frxdwashere.knowly.core.identity.AuthState
+import io.github.frxdwashere.knowly.core.identity.CallbackResult
+import io.github.frxdwashere.knowly.core.identity.ProfileKind
+import io.github.frxdwashere.knowly.core.identity.SignOutScope
 import io.github.frxdwashere.knowly.data.library.AppProfile
 import io.github.frxdwashere.knowly.data.library.DeviceSettings
 import io.github.frxdwashere.knowly.data.library.DeviceSettingsStore
@@ -112,9 +128,16 @@ import io.github.frxdwashere.knowly.data.library.LibraryState
 import io.github.frxdwashere.knowly.data.library.SearchResult
 import io.github.frxdwashere.knowly.data.library.db.KnowlyDatabase
 import io.github.frxdwashere.knowly.feature.create.FileDraftStore
+import io.github.frxdwashere.knowly.feature.create.ForgeNotebookSources
+import io.github.frxdwashere.knowly.feature.create.ForgeSourceKind
+import io.github.frxdwashere.knowly.feature.create.ForgeSourceMaterial
+import io.github.frxdwashere.knowly.feature.create.ForgeSourceOption
+import io.github.frxdwashere.knowly.feature.create.forgeNotebookMaterial
 import io.github.frxdwashere.knowly.feature.create.FileProductivityStore
 import io.github.frxdwashere.knowly.feature.create.ui.CreateRoute
 import io.github.frxdwashere.knowly.feature.home.FeatureRoute
+import io.github.frxdwashere.knowly.feature.notebooks.data.FileNotebookStore
+import io.github.frxdwashere.knowly.feature.notebooks.model.textFromPage
 import io.github.frxdwashere.knowly.feature.reader.ReaderLibraryKey
 import io.github.frxdwashere.knowly.feature.reader.ReaderRoot
 import java.io.File
@@ -125,6 +148,12 @@ import io.github.frxdwashere.knowly.feature.home.MoreScreen
 import io.github.frxdwashere.knowly.feature.home.ReviewScreen
 import io.github.frxdwashere.knowly.feature.home.ThemeChoice
 import io.github.frxdwashere.knowly.feature.home.importexport.ImportExportScreen
+import io.github.frxdwashere.knowly.feature.home.library.bulkAddTag
+import io.github.frxdwashere.knowly.feature.home.library.bulkDuplicate
+import io.github.frxdwashere.knowly.feature.home.library.bulkExportFileName
+import io.github.frxdwashere.knowly.feature.home.library.bulkExportZip
+import io.github.frxdwashere.knowly.feature.home.library.bulkSetFavorite
+import io.github.frxdwashere.knowly.feature.home.library.collectBulkExport
 import io.github.frxdwashere.knowly.feature.home.resolveLanguageTag
 import io.github.frxdwashere.knowly.feature.home.study.StudySessionScreen
 import java.util.Locale
@@ -136,10 +165,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 0.1 shell (Wave 3, Wave 4 H9/H10/H13; Bound Edition reskin): four
- * floating-navigation surfaces (solid coral active pill, due badge,
- * rail on expanded windows, floating sheet toast instead of the stock
- * Snackbar)
+ * 0.1 shell (Wave 3, Wave 4 H9/H10/H13; Bound Edition reskin): an
+ * adaptive sidebar instead of a bottom bar — icon rail on phones,
+ * expanded labelled sheet on wide windows, overlay sheet when a phone
+ * user expands it (solid coral active pill, due badge, floating sheet
+ * toast instead of the stock Snackbar)
  * over the Room repository. Local and demo profiles are isolated
  * generations; device settings (theme/language/Potato/active profile)
  * persist in DataStore. No network anywhere in this graph.
@@ -149,19 +179,40 @@ import kotlinx.coroutines.withContext
  * the library have actually loaded, and every load/write failure is
  * surfaced with a retry instead of a crash, infinite spinner, or wrong
  * profile/theme/language flash. All user-facing strings resolve inside
- * the locale provider. The bottom bar exists only on tab roots, so it
- * cannot destroy a study session or staged import (M14).
+ * the locale provider. The sidebar exists only on the five tab roots
+ * (Home/Review/Library/Import/More), so it cannot destroy a study
+ * session (M14).
  */
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     @Inject lateinit var repository: KnowlyRepository
     @Inject lateinit var settingsStore: DeviceSettingsStore
     @Inject lateinit var database: KnowlyDatabase
+    @Inject lateinit var authGateway: AccountAuthGateway
+
+    // Auth email-link deep link awaiting the shell; consumed once.
+    private val pendingDeepLink = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { KnowlyShell(repository, settingsStore, database) }
+        pendingDeepLink.value = intent?.dataString
+        setContent {
+            KnowlyShell(
+                repository = repository,
+                settingsStore = settingsStore,
+                database = database,
+                authGateway = authGateway,
+                deepLink = pendingDeepLink.value,
+                onDeepLinkConsumed = { pendingDeepLink.value = null },
+            )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingDeepLink.value = intent.dataString
     }
 }
 
@@ -255,6 +306,9 @@ private fun KnowlyShell(
     repository: KnowlyRepository,
     settingsStore: DeviceSettingsStore,
     database: KnowlyDatabase,
+    authGateway: AccountAuthGateway,
+    deepLink: String?,
+    onDeepLinkConsumed: () -> Unit,
 ) {
     var settings by remember { mutableStateOf<DeviceSettings?>(null) }
     var settingsFailed by remember { mutableStateOf(false) }
@@ -382,6 +436,9 @@ private fun KnowlyShell(
                 repository = repository,
                 settingsStore = settingsStore,
                 database = database,
+                authGateway = authGateway,
+                deepLink = deepLink,
+                onDeepLinkConsumed = onDeepLinkConsumed,
                 resolvedLanguage = resolvedLanguage,
                 settings = loadedSettings,
             )
@@ -394,6 +451,9 @@ private fun KnowlyShellContent(
     repository: KnowlyRepository,
     settingsStore: DeviceSettingsStore,
     database: KnowlyDatabase,
+    authGateway: AccountAuthGateway,
+    deepLink: String?,
+    onDeepLinkConsumed: () -> Unit,
     resolvedLanguage: String,
     settings: DeviceSettings,
 ) {
@@ -503,6 +563,60 @@ private fun KnowlyShellContent(
         }
     }
 
+    // Library bulk export: a ZIP of strict per-deck JSON files (a
+    // combined multi-deck JSON would not re-import). Picked deck ids
+    // survive recreation like the single-deck flow above; payloads are
+    // re-collected if the picker result arrives after recreation, so a
+    // created file is never left empty by a no-op. Ids are joined with
+    // a unit separator, which generated/authored deck ids do not carry.
+    var pendingBulkExportIds by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingBulkExportBytes by remember { mutableStateOf<ByteArray?>(null) }
+    val createBulkExportDocument = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri ->
+        val deckIds = pendingBulkExportIds
+            ?.split('\u001F')
+            ?.filter { it.isNotEmpty() }
+            .orEmpty()
+        pendingBulkExportIds = null
+        if (uri == null || deckIds.isEmpty()) {
+            pendingBulkExportBytes = null
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            val bytes = pendingBulkExportBytes ?: try {
+                val collected = collectBulkExport(repository, profile, deckIds)
+                if (collected.payloads.isEmpty()) {
+                    null
+                } else {
+                    bulkExportZip(collected.payloads)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            pendingBulkExportBytes = null
+            if (bytes == null) {
+                pendingMessage = ShellMessage.EXPORT_FAILED
+                return@launch
+            }
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                        out.write(bytes)
+                        out.flush()
+                    } ?: error("no output stream")
+                }.isSuccess
+            }
+            pendingMessage = if (ok) {
+                ShellMessage.EXPORT_SAVED
+            } else {
+                ShellMessage.EXPORT_FAILED
+            }
+        }
+    }
+
     val backStack = rememberNavBackStack(HomeKey)
     val current: NavKey? = backStack.lastOrNull()
     val selectedTab: NavKey = selectedTabFor(current)
@@ -528,6 +642,7 @@ private fun KnowlyShellContent(
                 FeatureRoute.STUDY -> StudySystemsKey()
                 FeatureRoute.NOTEBOOKS -> NotebooksKey
                 FeatureRoute.PRINT -> PrintKey()
+                FeatureRoute.EXAMS -> ExamsKey
                 FeatureRoute.ACCOUNT -> AccountKey
                 FeatureRoute.SOCIAL -> SocialKey
                 else -> ReaderLibraryKey
@@ -584,11 +699,241 @@ private fun KnowlyShellContent(
         }
     }
 
+    // Fred's entry ruling, committed from the login page: new/local/
+    // demo choices route to onboarding then dashboard, an existing
+    // account straight to dashboard (plan marked done — it was
+    // onboarded elsewhere). Bootstrap the target profile first, then
+    // persist choice + profile atomically, so a failure leaves the
+    // user on the login page instead of half-entered (H13 pattern).
+    fun chooseEntry(choice: EntryChoice, target: AppProfile) {
+        if (switchingTo != null) return
+        switchingTo = target
+        scope.launch {
+            try {
+                repository.cancelAllImports()
+                repository.ensureProfile(
+                    target,
+                    demoSeedJson = if (target == AppProfile.DEMO) {
+                        DemoData.loadText(context)
+                    } else {
+                        null
+                    },
+                )
+                ensuredProfile = target
+                settingsStore.setEntryChoice(
+                    choice = choice.stored,
+                    profile = target,
+                    // Existing account skips onboarding; every other
+                    // login-page choice runs it (even on a device that
+                    // onboarded before a sign-out).
+                    onboardingDone = choice == EntryChoice.EXISTING_ACCOUNT,
+                )
+                // Dashboard root underneath login/onboarding, so
+                // finishing either lands on Home — never back on the
+                // account page the choice was made from.
+                goToTab(HomeKey)
+                // Same-profile choice: settings may not change the
+                // profile, so the switching effect never fires.
+                if (target == profile) switchingTo = null
+            } catch (e: CancellationException) {
+                switchingTo = null
+                throw e
+            } catch (e: Exception) {
+                switchingTo = null
+                ensuredProfile = profile
+                pendingMessage = ShellMessage.PROFILE_SWITCH_FAILED
+            }
+        }
+    }
+
+    // ---- Account auth (optional Supabase login; fail-closed when
+    // unconfigured). Only a proved session routes: new account ->
+    // onboarding, existing -> dashboard. Awaiting-confirmation stays
+    // on the login page with the reason shown; the email link comes
+    // back as a deep link and finishes the pending choice.
+    val authState by authGateway.state.collectAsState()
+    var authBusy by remember { mutableStateOf(false) }
+    var authError by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingAuthChoice by rememberSaveable { mutableStateOf<String?>(null) }
+    val authErrorText = authError?.let { failure ->
+        stringResource(
+            when (failure) {
+                AuthFailure.INVALID_CREDENTIALS_OR_UNCONFIRMED.name ->
+                    R.string.auth_error_invalid
+                AuthFailure.WEAK_PASSWORD.name -> R.string.auth_error_weak
+                AuthFailure.CONFIRMATION_MISMATCH.name ->
+                    R.string.auth_error_mismatch
+                AuthFailure.RATE_LIMITED.name -> R.string.auth_error_rate
+                AuthFailure.NETWORK.name -> R.string.auth_error_network
+                AuthFailure.GATE_CLOSED.name -> R.string.auth_error_gate
+                "DEMO_REFUSED" -> R.string.auth_error_demo
+                "LINK_REJECTED" -> R.string.auth_error_link
+                else -> R.string.auth_error_unknown
+            },
+        )
+    }
+    val authSurface = AuthSurfaceState(
+        gateOpen = authGateway.isConfigured,
+        signedInEmail = (authState as? AuthState.SignedIn)?.session?.email,
+        busy = authBusy,
+        error = authErrorText,
+        awaitingConfirmationEmail =
+            (authState as? AuthState.AwaitingConfirmation)?.email,
+    )
+
+    fun beginAuthFlow(): Boolean {
+        // On the login page no profile has been chosen yet, so the
+        // user is leaving a local context even though the stored
+        // default profile is demo. From inside the demo, sign-in is
+        // refused (gateway + repository both enforce it).
+        val from = if (
+            EntryChoice.fromStored(settings.entryChoice) == EntryChoice.NONE ||
+            EntryChoice.fromStored(settings.entryChoice) ==
+            EntryChoice.SIGNED_OUT ||
+            profile == AppProfile.LOCAL
+        ) {
+            ProfileKind.LOCAL
+        } else {
+            ProfileKind.DEMO
+        }
+        if (!authGateway.isConfigured) {
+            authError = AuthFailure.GATE_CLOSED.name
+            return false
+        }
+        if (!authGateway.beginAccountFlow(from)) {
+            authError = "DEMO_REFUSED"
+            return false
+        }
+        return true
+    }
+
+    fun runAuth(choice: EntryChoice, block: suspend () -> Unit) {
+        if (authBusy || !beginAuthFlow()) return
+        authBusy = true
+        authError = null
+        scope.launch {
+            try {
+                block()
+                when (authGateway.state.value) {
+                    is AuthState.SignedIn -> {
+                        pendingAuthChoice = null
+                        chooseEntry(choice, AppProfile.LOCAL)
+                    }
+                    is AuthState.AwaitingConfirmation ->
+                        pendingAuthChoice = choice.stored
+                    else -> authError = AuthFailure.UNKNOWN.name
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AuthException) {
+                authError = e.failure.name
+            } catch (e: Exception) {
+                authError = AuthFailure.UNKNOWN.name
+            } finally {
+                authBusy = false
+            }
+        }
+    }
+
+    fun signInExisting(email: String, password: String) =
+        runAuth(EntryChoice.EXISTING_ACCOUNT) {
+            authGateway.signIn(email, password)
+        }
+
+    fun createAccount(email: String, password: String, confirm: String) =
+        runAuth(EntryChoice.NEW_ACCOUNT) {
+            authGateway.signUp(email, password, confirm)
+        }
+
+    fun signOutAccount(everywhere: Boolean) {
+        scope.launch {
+            try {
+                authGateway.signOut(
+                    if (everywhere) SignOutScope.GLOBAL else SignOutScope.LOCAL,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Local tokens die in the gateway's finally path even
+                // when the network call fails; still leave the account.
+                pendingMessage = ShellMessage.ACTION_FAILED
+            }
+            pendingAuthChoice = null
+            // Back to login-first; local library stays on device.
+            chooseEntry(EntryChoice.SIGNED_OUT, AppProfile.LOCAL)
+        }
+    }
+
+    // Returning signed-in user with no entry choice stored (e.g.
+    // session restored after reinstall of settings): existing
+    // account, straight to dashboard. No network.
+    var restoreChecked by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(settings.entryChoice) {
+        if (restoreChecked) return@LaunchedEffect
+        restoreChecked = true
+        if (
+            authGateway.isConfigured &&
+            settings.entryChoice.isBlank() &&
+            authGateway.beginAccountFlow(ProfileKind.LOCAL)
+        ) {
+            authGateway.restore()
+            if (authGateway.state.value is AuthState.SignedIn) {
+                chooseEntry(EntryChoice.EXISTING_ACCOUNT, AppProfile.LOCAL)
+            }
+        }
+    }
+
+    // Email confirmation / reset deep link. A rejected link changes
+    // nothing and never replaces an existing session.
+    LaunchedEffect(deepLink) {
+        val link = deepLink ?: return@LaunchedEffect
+        try {
+            if (!beginAuthFlow()) return@LaunchedEffect
+            authBusy = true
+            when (val result = authGateway.handleDeepLink(link)) {
+                is CallbackResult.Accepted -> {
+                    authError = null
+                    if (result.callback.flow == AuthFlow.CALLBACK) {
+                        val choice = pendingAuthChoice
+                            ?.let { EntryChoice.fromStored(it) }
+                            ?.takeIf { it != EntryChoice.NONE }
+                            ?: EntryChoice.NEW_ACCOUNT
+                        pendingAuthChoice = null
+                        chooseEntry(choice, AppProfile.LOCAL)
+                    }
+                }
+                is CallbackResult.Rejected -> authError = "LINK_REJECTED"
+                null -> Unit // Not an auth link; route elsewhere.
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: AuthException) {
+            authError = e.failure.name
+        } catch (e: Exception) {
+            authError = AuthFailure.UNKNOWN.name
+        } finally {
+            authBusy = false
+            onDeepLinkConsumed()
+        }
+    }
+
     val loadedLibrary = library
     val palette = LocalKnowlyPalette.current
-    val navVisible = bottomBarVisible(current) && loadedLibrary != null && settings.onboardingDone && !editingPlan
+    val destination = entryDestination(
+        choice = EntryChoice.fromStored(settings.entryChoice),
+        onboardingDone = settings.onboardingDone,
+        editingPlan = editingPlan,
+    )
+    val navVisible = sidebarVisible(current) && loadedLibrary != null &&
+        destination == EntryDestination.DASHBOARD
+    // Sidebar expand/collapse choice: -1 = follow window width,
+    // 0 = rail, 1 = expanded. Saveable so rotation/process death keep
+    // the user's form; the width default re-applies only if untouched.
+    var sidebarOverride by rememberSaveable { mutableIntStateOf(-1) }
     val dueCount = loadedLibrary?.dueCount?.coerceAtLeast(0) ?: 0
-    val tabKeys = listOf(HomeKey, ReviewKey, LibraryKey, MoreKey)
+    val tabKeys = listOf(
+        HomeKey, ReviewKey, LibraryKey, ImportExportKey, MoreKey,
+    )
     val navItems = listOf(
         KnowlyNavItem(
             label = stringResource(R.string.tab_home),
@@ -609,65 +954,134 @@ private fun KnowlyShellContent(
             icon = KnowlyIcons.Library,
         ),
         KnowlyNavItem(
+            label = stringResource(R.string.tab_import),
+            icon = KnowlyIcons.Download,
+        ),
+        KnowlyNavItem(
             label = stringResource(R.string.tab_more),
             icon = KnowlyIcons.Ellipsis,
         ),
     )
     val selectedIndex = tabKeys.indexOf(selectedTab).coerceAtLeast(0)
-    // Onboarding owns the whole window (full-bleed panel color, its own
-    // inset-safe content and pinned footer): the shell must not wrap it
-    // in the paper pattern, status-bar padding, demo strip, or bottom
-    // spacer. The back stack still sits on HomeKey underneath it, which
-    // is how the demo strip used to leak in below the panel.
-    val onboardingActive = onboardingFullBleed(
+    val collapseSidebarDescription =
+        stringResource(R.string.sidebar_collapse)
+    // Login and onboarding own the whole window (full-bleed panel
+    // color, their own inset-safe content): the shell must not wrap
+    // them in the paper pattern, status-bar padding, demo strip, or
+    // bottom spacer. The back stack still sits on HomeKey underneath
+    // them, which is how the demo strip used to leak in below the
+    // onboarding panel.
+    val entryActive = entryFullBleed(
+        destination = destination,
         libraryLoaded = loadedLibrary != null,
         profileEnsured = ensuredProfile == profile,
-        onboardingDone = settings.onboardingDone,
-        editingPlan = editingPlan,
     )
     val bottomInset = WindowInsets.navigationBars.asPaddingValues()
         .calculateBottomPadding()
+    val topInset = WindowInsets.statusBars
+        .union(WindowInsets.displayCutout)
+        .asPaddingValues()
+        .calculateTopPadding()
     BoxWithConstraints(
         modifier = Modifier.fillMaxSize().background(palette.background)
-            .then(if (onboardingActive) Modifier else Modifier.knowlyPaperBackground()),
+            .then(if (entryActive) Modifier else Modifier.knowlyPaperBackground()),
     ) {
-        // Expanded windows get the rail variant of the same anatomy;
-        // compact/medium get the floating sheet bar (web mobile shell).
-        val expanded = maxWidth >= 840.dp
+        // Adaptive sidebar: expanded sheet on wide windows, icon rail
+        // on phones/medium; the user's toggle overrides the width
+        // default. An expanded sidebar on a compact window overlays
+        // the content with a scrim instead of taking layout space.
+        val sidebarForm = sidebarMode(
+            widthDp = maxWidth.value.toInt(),
+            userExpanded = when (sidebarOverride) {
+                1 -> true
+                0 -> false
+                else -> null
+            },
+        )
+        val sidebarExpanded = sidebarForm == SidebarMode.EXPANDED
+        val sidebarOverlay = sidebarOverlaysContent(
+            widthDp = maxWidth.value.toInt(),
+            mode = sidebarForm,
+        )
+        // Back closes an overlay sidebar before it navigates.
+        BackHandler(enabled = navVisible && sidebarOverlay) {
+            sidebarOverride = 0
+        }
         // Edge-to-edge shell insets (Fred's Infinix punch-hole): the
-        // background bleeds under the status bar/cutout, but every
-        // destination's text and controls start below/beside them.
-        // statusBars ∪ displayCutout, top + horizontal only; the
-        // bottom is owned by the nav bar / bottom spacer below, and
-        // windowInsetsPadding consumes these insets so destinations
-        // must not re-apply them (no double padding).
+        // background and the sidebar sheet bleed under the status
+        // bar/cutout, but every destination's text and controls start
+        // below/beside them. The Row takes only the horizontal cutout
+        // inset; the top inset is applied to the sidebar's content
+        // and the content column separately so the sheet itself can
+        // run to the top edge, and the bottom is owned by the spacer
+        // below the content. windowInsetsPadding consumes these
+        // insets so destinations must not re-apply them.
         Row(
             modifier = Modifier.fillMaxSize().then(
-                if (onboardingActive) {
+                if (entryActive) {
                     Modifier
                 } else {
                     Modifier.windowInsetsPadding(
                         WindowInsets.statusBars.union(WindowInsets.displayCutout)
-                            .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                            .only(WindowInsetsSides.Horizontal),
                     )
                 },
             ),
         ) {
-            if (expanded && navVisible) {
-                KnowlyNavRail(
+            if (navVisible && !sidebarOverlay) {
+                KnowlySidebar(
                     items = navItems,
                     selectedIndex = selectedIndex,
                     onSelect = { goToTab(tabKeys[it]) },
-                    header = {
-                        KnowlyLogo(
-                            contentDescription = stringResource(R.string.w5_brand),
-                        )
+                    expanded = sidebarExpanded,
+                    onToggleExpanded = {
+                        sidebarOverride = if (sidebarExpanded) 0 else 1
                     },
+                    brandLabel = stringResource(R.string.w5_brand),
+                    expandLabel = stringResource(R.string.sidebar_expand),
+                    collapseLabel = stringResource(R.string.sidebar_collapse),
+                    // The sheet bleeds to the top/bottom edges; only
+                    // its content is inset from status bar/gesture bar.
+                    contentPadding = PaddingValues(
+                        top = topInset,
+                        bottom = bottomInset,
+                    ),
                 )
             }
-            Column(modifier = Modifier.weight(1f).fillMaxSize()) {
+            Column(
+                modifier = Modifier.weight(1f).fillMaxSize().then(
+                    if (entryActive) {
+                        Modifier
+                    } else {
+                        Modifier.windowInsetsPadding(
+                            WindowInsets.statusBars
+                                .union(WindowInsets.displayCutout)
+                                .only(WindowInsetsSides.Top),
+                        )
+                    },
+                ),
+            ) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when {
+                // Login page first (Fred's entry ruling): it shows as
+                // soon as settings load, while the library keeps
+                // loading behind it. Choosing local/demo/new routes
+                // to onboarding; existing goes straight to dashboard.
+                destination == EntryDestination.LOGIN -> {
+                    EntryLoginRoute(
+                        profile = profile,
+                        auth = authSurface,
+                        onLocalAccount = {
+                            chooseEntry(EntryChoice.LOCAL, AppProfile.LOCAL)
+                        },
+                        onExploreDemo = {
+                            chooseEntry(EntryChoice.DEMO, AppProfile.DEMO)
+                        },
+                        onCreateAccount = ::createAccount,
+                        onSignInExisting = ::signInExisting,
+                    )
+                }
+
                 loadFailed && loadedLibrary == null -> {
                     ShellError(
                         title = stringResource(R.string.shell_load_error_title),
@@ -681,7 +1095,7 @@ private fun KnowlyShellContent(
                     ShellLoading(stringResource(R.string.shell_loading))
                 }
 
-                !settings.onboardingDone || editingPlan -> {
+                destination == EntryDestination.ONBOARDING -> {
                     OnboardingScreen(
                         initial = settings,
                         onSkip = {
@@ -778,6 +1192,115 @@ private fun KnowlyShellContent(
                                     searchFailed = searchFailed,
                                     onRetrySearch = { searchRetry++ },
                                     onOpenFeature = ::openFeature,
+                                    // Multi-select bulk actions: real
+                                    // repository work lives in
+                                    // LibraryBulkActions; any per-deck
+                                    // failure surfaces as ACTION_FAILED.
+                                    onBulkSetFavorite = { deckIds, favorite ->
+                                        if (isDemo) {
+                                            pendingMessage =
+                                                ShellMessage.ACTION_FAILED
+                                        } else {
+                                            scope.launch {
+                                                val result = bulkSetFavorite(
+                                                    repository,
+                                                    profile,
+                                                    deckIds,
+                                                    favorite,
+                                                )
+                                                if (result.hasFailures) {
+                                                    pendingMessage =
+                                                        ShellMessage.ACTION_FAILED
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onBulkAddTag = { deckIds, tag ->
+                                        if (isDemo) {
+                                            pendingMessage =
+                                                ShellMessage.ACTION_FAILED
+                                        } else {
+                                            scope.launch {
+                                                val result = bulkAddTag(
+                                                    repository,
+                                                    profile,
+                                                    deckIds,
+                                                    tag,
+                                                )
+                                                if (result.hasFailures) {
+                                                    pendingMessage =
+                                                        ShellMessage.ACTION_FAILED
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onBulkDuplicate = { deckIds, copySuffix ->
+                                        if (isDemo) {
+                                            pendingMessage =
+                                                ShellMessage.ACTION_FAILED
+                                        } else {
+                                            scope.launch {
+                                                val result = bulkDuplicate(
+                                                    repository,
+                                                    profile,
+                                                    deckIds,
+                                                    copySuffix,
+                                                )
+                                                if (result.hasFailures) {
+                                                    pendingMessage =
+                                                        ShellMessage.ACTION_FAILED
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onBulkExport = { deckIds ->
+                                        if (isDemo) {
+                                            pendingMessage =
+                                                ShellMessage.EXPORT_UNAVAILABLE
+                                        } else {
+                                            scope.launch {
+                                                val collected = try {
+                                                    collectBulkExport(
+                                                        repository,
+                                                        profile,
+                                                        deckIds,
+                                                    )
+                                                } catch (
+                                                    e: CancellationException
+                                                ) {
+                                                    throw e
+                                                } catch (e: Exception) {
+                                                    null
+                                                }
+                                                if (collected == null ||
+                                                    collected.payloads.isEmpty()
+                                                ) {
+                                                    pendingMessage =
+                                                        ShellMessage.EXPORT_FAILED
+                                                } else {
+                                                    // Decks with no cards
+                                                    // are skipped, as the
+                                                    // confirm dialog says.
+                                                    pendingBulkExportIds =
+                                                        deckIds.joinToString(
+                                                            "\u001F",
+                                                        )
+                                                    pendingBulkExportBytes =
+                                                        bulkExportZip(
+                                                            collected.payloads,
+                                                        )
+                                                    createBulkExportDocument
+                                                        .launch(
+                                                            bulkExportFileName(
+                                                                collected
+                                                                    .payloads
+                                                                    .size,
+                                                            ),
+                                                        )
+                                                }
+                                            }
+                                        }
+                                    },
                                 )
                             }
                             entry<MoreKey> {
@@ -816,7 +1339,17 @@ private fun KnowlyShellContent(
                                     repository = repository,
                                     profile = profile,
                                     isDemo = isDemo,
-                                    onBack = { goBack() },
+                                    // Import is a sidebar root: pushed
+                                    // entries pop back to their pusher,
+                                    // the root itself returns Home
+                                    // instead of dead-ending.
+                                    onBack = {
+                                        if (backStack.size > 1) {
+                                            goBack()
+                                        } else {
+                                            goToTab(HomeKey)
+                                        }
+                                    },
                                     onImported = { goToTab(LibraryKey) },
                                     existingDeckTitles = loadedLibrary.decks.associate {
                                         it.id.value to it.title
@@ -1114,6 +1647,49 @@ private fun KnowlyShellContent(
                                         )
                                     },
                                     onBack = { goBack() },
+                                    // Forge source picker (#98): notebooks
+                                    // live in the file store Wave2Screens
+                                    // uses (filesDir/notebooks-<profile>).
+                                    notebookSources = remember(filesDir, profile) {
+                                        val store = FileNotebookStore(
+                                            File(
+                                                filesDir,
+                                                "notebooks-" +
+                                                    profile.name.lowercase(),
+                                            ),
+                                        )
+                                        object : ForgeNotebookSources {
+                                            override suspend fun options():
+                                                List<ForgeSourceOption> =
+                                                store.list().map { meta ->
+                                                    ForgeSourceOption(
+                                                        kind =
+                                                            ForgeSourceKind.NOTEBOOK,
+                                                        id = meta.id,
+                                                        title = meta.title,
+                                                        subject = meta.subject,
+                                                        itemCount =
+                                                            meta.pageIds.size,
+                                                    )
+                                                }
+
+                                            override suspend fun load(
+                                                option: ForgeSourceOption,
+                                            ): ForgeSourceMaterial? {
+                                                val notebook =
+                                                    store.load(option.id)
+                                                        ?: return null
+                                                return forgeNotebookMaterial(
+                                                    title = notebook.meta.title,
+                                                    subject =
+                                                        notebook.meta.subject,
+                                                    pageTexts = notebook
+                                                        .orderedPages()
+                                                        .map { textFromPage(it) },
+                                                )
+                                            }
+                                        }
+                                    },
                                 )
                             }
                             entry<StudySystemsKey> { key ->
@@ -1155,20 +1731,46 @@ private fun KnowlyShellContent(
                             entry<AccountKey> {
                                 AccountRoute(
                                     profile = profile,
+                                    auth = authSurface,
                                     onBack = { goBack() },
-                                    onToggleDemo = {
-                                        switchProfile(
-                                            if (isDemo) {
-                                                AppProfile.LOCAL
-                                            } else {
-                                                AppProfile.DEMO
-                                            },
-                                        )
-                                    },
+                                    onChooseProfile = { switchProfile(it) },
+                                    onCreateAccount = ::createAccount,
+                                    onSignInExisting = ::signInExisting,
+                                    onSignOut = { signOutAccount(false) },
                                 )
                             }
                             entry<SocialKey> {
                                 SocialRoute(profile = profile, onBack = { goBack() })
+                            }
+                            entry<ExamsKey> {
+                                ExamsListScreen(
+                                    repository = repository,
+                                    profile = profile,
+                                    isDemo = isDemo,
+                                    onOpenExam = { push(ExamPaperKey(it)) },
+                                    onImport = { push(ImportExportKey) },
+                                    onMessage = { ok ->
+                                        if (!ok) {
+                                            pendingMessage =
+                                                ShellMessage.ACTION_FAILED
+                                        }
+                                    },
+                                )
+                            }
+                            entry<ExamPaperKey> { key ->
+                                ExamPaperHostScreen(
+                                    repository = repository,
+                                    profile = profile,
+                                    examId = key.examId,
+                                    languageTag = resolvedLanguage,
+                                    onDone = { goBack() },
+                                    onMessage = { ok ->
+                                        if (!ok) {
+                                            pendingMessage =
+                                                ShellMessage.ACTION_FAILED
+                                        }
+                                    },
+                                )
                             }
                         },
                     )
@@ -1187,8 +1789,7 @@ private fun KnowlyShellContent(
                     demoBannerVisible(
                         isDemo = isDemo,
                         current = current,
-                        onboardingDone = settings.onboardingDone,
-                        editingPlan = editingPlan,
+                        destination = destination,
                         libraryLoaded = loadedLibrary != null,
                         switchingProfile = switchingTo != null,
                     )
@@ -1205,25 +1806,60 @@ private fun KnowlyShellContent(
                             .semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
-                if (!expanded && navVisible) {
-                    KnowlyNavBar(
-                        items = navItems,
-                        selectedIndex = selectedIndex,
-                        onSelect = { goToTab(tabKeys[it]) },
-                        modifier = Modifier.padding(
-                            start = KnowlySpacing.Sm,
-                            end = KnowlySpacing.Sm,
-                            top = KnowlySpacing.Xs,
-                            bottom = bottomInset + KnowlySpacing.Sm,
-                        ),
-                    )
-                } else if (!onboardingActive) {
-                    // Onboarding insets its own footer above the gesture
-                    // bar; a shell spacer would double-pad it and break
-                    // the full-bleed panel.
+                if (!entryActive) {
+                    // No bottom bar: the spacer alone keeps content
+                    // above the gesture bar. Login/onboarding inset
+                    // their own footers; a shell spacer would
+                    // double-pad them and break the full-bleed panel.
                     Spacer(Modifier.height(bottomInset))
                 }
             }
+        }
+        // Compact-window expanded sidebar: overlay sheet + scrim over
+        // the content. Selecting, the toggle, the scrim, or Back all
+        // return to the rail. The sheet bleeds to the start/top/bottom
+        // edges; its content is inset from status bar, cutout, and
+        // gesture bar here (the Row's insets do not reach it).
+        if (navVisible && sidebarOverlay) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(palette.scrim)
+                    .clickable(
+                        interactionSource = remember {
+                            MutableInteractionSource()
+                        },
+                        indication = null,
+                        onClick = { sidebarOverride = 0 },
+                    )
+                    .semantics {
+                        contentDescription = collapseSidebarDescription
+                    },
+            )
+            KnowlySidebar(
+                items = navItems,
+                selectedIndex = selectedIndex,
+                onSelect = {
+                    sidebarOverride = 0
+                    goToTab(tabKeys[it])
+                },
+                expanded = true,
+                onToggleExpanded = { sidebarOverride = 0 },
+                brandLabel = stringResource(R.string.w5_brand),
+                expandLabel = stringResource(R.string.sidebar_expand),
+                collapseLabel = stringResource(R.string.sidebar_collapse),
+                overlay = true,
+                modifier = Modifier.align(Alignment.CenterStart),
+                contentPadding = WindowInsets.statusBars
+                    .union(WindowInsets.displayCutout)
+                    .union(WindowInsets.navigationBars)
+                    .only(
+                        WindowInsetsSides.Top +
+                            WindowInsetsSides.Bottom +
+                            WindowInsetsSides.Start,
+                    )
+                    .asPaddingValues(),
+            )
         }
         KnowlyToastHost(
             // Toast lives outside the inset-padded Row; keep it clear
@@ -1232,11 +1868,7 @@ private fun KnowlyShellContent(
                 WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal),
             ),
             toast = toast,
-            bottomPadding = if (navVisible && !expanded) {
-                bottomInset + 112.dp
-            } else {
-                bottomInset + KnowlySpacing.Xl
-            },
+            bottomPadding = bottomInset + KnowlySpacing.Xl,
             closeContentDescription = stringResource(R.string.w5_close),
             onDismiss = { pendingMessage = null },
         )

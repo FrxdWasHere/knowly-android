@@ -41,6 +41,34 @@ val hasReleaseSigning = listOf(
     releaseKeyPassword,
 ).all { it != null }
 
+// Supabase public client config for optional account login
+// (docs/SUPABASE-AUTH.md). Only the project URL + publishable/anon key
+// belong here: they ship in every client and authorization is the
+// server's job (RLS). A secret/service-role key must NEVER be supplied
+// — CloudConfig rejects one at runtime and the app boots local-only.
+// Nothing is hardcoded or committed; values come from, in order:
+//   1. environment variables SUPABASE_URL / SUPABASE_PUBLISHABLE_KEY
+//      (CI passes GitHub Actions *variables* of the same names);
+//   2. gradle properties knowly.supabaseUrl /
+//      knowly.supabasePublishableKey (e.g. in ~/.gradle/gradle.properties
+//      or -P flags — never in the repo's gradle.properties).
+// Absent/blank values compile in as empty strings and login stays
+// fail-closed. Values are never printed by the build.
+fun supabaseValue(envName: String, propName: String): String =
+    System.getenv(envName)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: providers.gradleProperty(propName).orNull?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        ?: providers.gradleProperty(envName).orNull?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        ?: ""
+
+fun javaStringLiteral(value: String): String =
+    "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
+val supabaseUrl = supabaseValue("SUPABASE_URL", "knowly.supabaseUrl")
+val supabasePublishableKey =
+    supabaseValue("SUPABASE_PUBLISHABLE_KEY", "knowly.supabasePublishableKey")
+
 android {
     namespace = "io.github.frxdwashere.knowly"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
@@ -53,6 +81,13 @@ android {
         versionCode = providers.gradleProperty("knowly.versionCode")
             .get().toInt()
         versionName = providers.gradleProperty("knowly.versionName").get()
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "SUPABASE_URL", javaStringLiteral(supabaseUrl))
+        buildConfigField(
+            "String",
+            "SUPABASE_PUBLISHABLE_KEY",
+            javaStringLiteral(supabasePublishableKey),
+        )
     }
 
     signingConfigs {
@@ -101,7 +136,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -152,4 +190,9 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

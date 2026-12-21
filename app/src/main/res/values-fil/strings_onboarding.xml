@@ -55,6 +55,11 @@
     <string name="ob_summary_any">pinili mo</string>
     <string name="ob_summary_exam">Petsa ng exam: %1$s</string>
     <string name="ob_summary_editable">Maaari mong baguhin ang planong ito anumang oras sa Settings.</string>
+    <string name="ob_summary_goal_label">Pinag-aaralan para sa</string>
+    <string name="ob_summary_minutes_label">Araw-araw na target</string>
+    <string name="ob_summary_minutes_value">%1$d minuto bawat araw</string>
+    <string name="ob_summary_mode_label">Una sa Home</string>
+    <string name="ob_summary_exam_label">Petsa ng exam</string>
     <string name="ob_edit_plan">Study plan</string>
     <string name="ob_edit_plan_body">Layunin, subjects, araw-araw na minuto at gustong mode.</string>
 </resources>
