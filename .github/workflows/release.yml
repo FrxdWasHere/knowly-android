@@ -21,6 +21,10 @@ jobs:
     name: Signed release APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # Supabase public client config (Actions variables; see ci.yml).
+    env:
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

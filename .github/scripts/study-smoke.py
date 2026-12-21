@@ -402,6 +402,10 @@ def main():
             time.sleep(2)
             screenshot("05-deck-detail")
             back(1)
+    # Import is its own sidebar item, reachable from any root.
+    if tap_label("Import"):
+        wait_for("Import and export", attempts=4)
+        screenshot("06-import-sidebar")
     if tap_label("Home"):
         time.sleep(2)
         screenshot("01-home-final")

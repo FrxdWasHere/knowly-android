@@ -209,8 +209,13 @@ def back(times=1):
 
 
 def at_tab_root(nodes=None):
+    # The adaptive sidebar is visible exactly on the five roots; on
+    # the phone emulator it is an icon rail whose items carry their
+    # labels as content-desc (Home/Review/Library/Import/More).
     nodes = nodes if nodes is not None else dump_nodes()
-    return find(nodes, "Home") is not None and find(nodes, "More") is not None
+    return (find(nodes, "Home") is not None
+            and find(nodes, "Import") is not None
+            and find(nodes, "More") is not None)
 
 
 def leave_until(needle=None, tab_root=False, attempts=6, exact=False, also=None):
@@ -466,6 +471,17 @@ def main():
     record_screen("home")
     screenshot("home-light")
 
+    # Sidebar expand/collapse: rail -> expanded overlay -> rail.
+    if tap_label("Expand sidebar", attempts=3):
+        time.sleep(1)
+        record_screen("sidebar-expanded")
+        screenshot("sidebar-expanded-light")
+        if not tap_label("Collapse sidebar", attempts=3):
+            fail("expanded sidebar has no collapse toggle")
+            back(1)
+    else:
+        fail("sidebar expand toggle not tappable on Home")
+
     visit("Review", "Daily Review", "review-light", backs=0)
     visit("Library", "Library", "library-light", backs=0)
     # Deck detail via the first demo deck row.
@@ -575,8 +591,10 @@ def main():
     # Search-driven tile visits: scroll-hunting overshoots.
     more_search_visit("Print studio", "Print studio", "print-light")
     go_more()
-    more_search_visit("Import / export", "Import",
-                      "import-export-demo-gate")
+    # Import is its own sidebar item: visit it from the rail, prove
+    # the destination, then return via the sidebar's More item.
+    visit("Import", "Import and export", "import-export-demo-gate",
+          backs=0)
     go_more()
     more_search_visit("Account & sync", "Account", "account-gated-light")
     go_more()

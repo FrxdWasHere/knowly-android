@@ -16,8 +16,12 @@ is the data-rollback path in every release.
 
 ## Security posture (0.1)
 
-- Offline, no account, no network permission by design in 0.1. Demo profile
-  is network-isolated by construction.
+- Local-first: local/demo study is network-isolated by construction.
+  The INTERNET permission exists only for optional Supabase account
+  login (docs/SUPABASE-AUTH.md): fail-closed without the public client
+  config compiled in, HTTPS-only with system trust anchors, PKCE +
+  state-bound deep links, Keystore-encrypted session storage, and no
+  secret/service-role key ever in the client (rejected at runtime).
 - Imported files are hostile until proven otherwise: bounded, sniffed,
   strictly validated, previewed, and applied transactionally. A failed
   import leaves the existing library byte-intact.

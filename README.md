@@ -8,8 +8,9 @@ app, no ads, no analytics, no subscriptions.
 > (import → library → study → Review/SRS → export), reader, create/Forge,
 > study systems, notebooks, and print surfaces are built and covered by
 > unit tests, lint, an R8 release assemble, and an API 26 emulator smoke
-> in CI. Account/sync/social surfaces are gated until live-backend
-> evidence exists. Nothing here is a signed release yet; see
+> in CI. Account login is wired fail-closed behind build-time
+> Supabase public config (docs/SUPABASE-AUTH.md); sync/social surfaces
+> stay gated until live-backend evidence exists. Nothing here is a signed release yet; see
 > `docs/RELEASING.md`.
 
 ## Principles
