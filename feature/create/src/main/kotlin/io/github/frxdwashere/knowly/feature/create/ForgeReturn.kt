@@ -211,6 +211,7 @@ object ForgeAnalyzer {
         val module = result.module
         val course = result.course
         val cheatSheet = result.cheatSheet
+        val exam = result.exam
         return when {
             deck != null -> ForgePreview(
                 detected = detected,
@@ -244,13 +245,13 @@ object ForgeAnalyzer {
                         .groupingBy { it.type.wireName }.eachCount(),
                 )
             }
-            result.exam != null -> ForgePreview(
+            exam != null -> ForgePreview(
                 detected = detected,
-                title = result.exam.title,
-                questionCount = result.exam.questions.size,
-                questionTypes = result.exam.questions
+                title = exam.title,
+                questionCount = exam.questions.size,
+                questionTypes = exam.questions
                     .groupingBy { it.type.wireName }.eachCount(),
-                sectionCount = result.exam.sections.size,
+                sectionCount = exam.sections.size,
             )
             cheatSheet != null -> ForgePreview(
                 detected = detected,
