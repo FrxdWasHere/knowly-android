@@ -430,7 +430,8 @@ def main():
 
     more_visit("Notebooks", "Notebooks", "12-notebooks")
     more_visit("Print studio", "Print studio", "13-print")
-    more_visit("Account & sync", "Account", "14-account-gated")
+    more_visit("Account & sync", "Keep the flame going",
+               "14-account-gated")
     more_visit("Social", "Friends & study together", "15-social-gated")
 
     # Shell tabs + deck detail.

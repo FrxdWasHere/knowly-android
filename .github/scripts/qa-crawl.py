@@ -634,7 +634,8 @@ def main():
     visit("Import", "Import and export", "import-export-demo-gate",
           backs=0)
     go_more()
-    more_search_visit("Account & sync", "Account", "account-gated-light")
+    more_search_visit("Account & sync", "Keep the flame going",
+                      "account-gated-light")
     go_more()
     more_search_visit("Social", "Friends & study together",
                       "social-gated-light")
