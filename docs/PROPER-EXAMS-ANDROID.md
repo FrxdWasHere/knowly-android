@@ -66,7 +66,12 @@ Persistence, import dispatch, and shell routing were wired in the
 1. **Backup/sync carriage**: exams + attempts are not yet in the
    backup envelope or cloud sync; a backup restore does not delete
    stored papers. Keep-both divergent-paper copying (web PR #95 sync
-   behaviour) lands with sync carriage.
+   behaviour, plus open PR #105's no-undo-transfer rule once merged)
+   lands with sync carriage. What is done: the 32-hex fingerprint
+   allowlist is enforced at every Android boundary (malformed stamps
+   read/write as legacy-null, non-finite marks sanitise), and
+   recording an unstamped attempt stamps it with the stored paper's
+   fingerprint.
 2. **Across-app types**: web made the 20 types work in decks, courses,
    checkpoints, quiz engine, editors and print. Android deck
    `QuestionType` is still the original nine; unifying `Question`

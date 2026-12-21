@@ -6,6 +6,17 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 
 ## [Unreleased]
 
+### Changed
+- Web parity re-pinned to knowly main `285405b` (6.0.0); open web
+  PRs #101–#105 tracked in `docs/WEB-PARITY.md`, none assumed merged.
+- 6.0 compact density tokens (web PR #99): gutters 16/20/24, card
+  padding 16/20, PageHeader 32/28, tighter section/dialog spacing.
+- Login CTA shadow no longer clips at the sheet edge; login hero is
+  one brand mark; exam Flag chip stays pinned inside its card.
+- Exam attempts: fingerprint allowlist at every boundary, unstamped
+  attempts stamped on record; presentation shuffles memoised so the
+  timer tick does not reshuffle visible questions.
+
 ### Added
 - Release readiness: versioning single-sourced in `gradle.properties`,
   secret-free signing config (environment / gitignored
