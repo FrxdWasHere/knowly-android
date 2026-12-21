@@ -138,16 +138,13 @@ def tap_label(label, attempts=16):
             cy = (bounds[1] + bounds[3]) // 2
             # Fully on screen, not clipped by the bottom edge:
             # a centre tap on a half-visible button can miss.
-            # 160px margin: the login demo CTA sits under the
-            # translucent nav bar at the very bottom edge; a centre
-            # tap there is eaten by the system bar (15ef391 smoke).
-            if 0 <= bounds[1] and bounds[3] <= height - 160:
+            if 0 <= bounds[1] and bounds[3] <= height - 40:
                 print(f"study smoke: tap {label!r} at {cx},{cy} "
                       f"bounds={bounds} height={height}")
                 adb("shell", "input", "tap", str(cx), str(cy))
                 time.sleep(2)
                 return True
-            if bounds[3] > height - 160:
+            if bounds[3] > height - 40:
                 excess = bounds[3] - (height - 240)
                 start = int(height * 0.70)
                 adb("shell", "input", "swipe", "500", str(start),
