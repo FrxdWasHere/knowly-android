@@ -85,14 +85,17 @@ def screen_height(nodes):
 
 
 def find(nodes, label):
-    for text, desc, bounds in nodes:
-        # Skip zero-area semantics nodes: merged button semantics
-        # can carry the label with bounds (0,0,0,0), and tapping
-        # that point misses the real button (login demo CTA).
-        if (text == label or desc == label) and \
-                bounds[2] > bounds[0] and bounds[3] > bounds[1]:
-            return bounds
-    return None
+    # Smallest-area match: skip zero-area merged semantics and
+    # full-screen scrims carrying the same label (login demo CTA,
+    # Collapse sidebar); tapping either misses the real control.
+    matches = [
+        bounds for text, desc, bounds in nodes
+        if (text == label or desc == label)
+        and bounds[2] > bounds[0] and bounds[3] > bounds[1]
+    ]
+    if not matches:
+        return None
+    return min(matches, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
 
 
 def find_containing(nodes, needle):

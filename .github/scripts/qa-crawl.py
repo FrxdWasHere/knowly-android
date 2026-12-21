@@ -107,14 +107,18 @@ def screen_height(nodes):
 
 
 def find(nodes, label):
-    for n in nodes:
-        b = n["bounds"]
-        # Skip zero-area semantics nodes (merged button label with
-        # bounds (0,0,0,0)); tapping that point misses.
-        if (n["text"] == label or n["desc"] == label) and \
-                b[2] > b[0] and b[3] > b[1]:
-            return b
-    return None
+    # Smallest-area match: a full-screen scrim can carry the same
+    # description as the real toggle (Collapse sidebar), and
+    # zero-area merged semantics carry labels too; both miss.
+    matches = [
+        n["bounds"] for n in nodes
+        if (n["text"] == label or n["desc"] == label)
+        and n["bounds"][2] > n["bounds"][0]
+        and n["bounds"][3] > n["bounds"][1]
+    ]
+    if not matches:
+        return None
+    return min(matches, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
 
 
 def find_containing(nodes, needle):
@@ -520,7 +524,9 @@ def main():
             record_screen("exams")
             screenshot("exams-light")
             if tap_label("Sit exam", attempts=3):
-                if wait_for("Submit exam") is not None:
+                # Submit sits below the fold in the paper list;
+                # the answered counter in the header proves it.
+                if wait_for("answered") is not None:
                     record_screen("exam-paper")
                     screenshot("exam-paper-light")
                 else:
