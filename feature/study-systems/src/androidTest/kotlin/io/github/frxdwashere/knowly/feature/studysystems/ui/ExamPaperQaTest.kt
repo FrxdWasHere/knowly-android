@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -56,7 +57,8 @@ class ExamPaperQaTest {
         // Flag chip stays pinned inside the card (not pushed off by
         // a long type label) and toggles.
         rule.onAllNodesWithText("Flag").onFirst()
-            .performScrollTo().assertIsDisplayed().performClick()
+            .performScrollTo().assertIsDisplayed()
+        rule.onAllNodesWithText("Flag").onFirst().performClick()
         rule.onAllNodesWithText("Flagged").onFirst().assertIsDisplayed()
         rule.onNodeWithText("Mitochondrion").performScrollTo().performClick()
         // Submit is below the fold: lazy items are not composed
