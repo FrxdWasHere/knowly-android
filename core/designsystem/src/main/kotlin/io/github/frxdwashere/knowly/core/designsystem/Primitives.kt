@@ -657,7 +657,7 @@ fun KnowlyPageHeader(
     Column(modifier = modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
-                .size(width = 24.dp, height = 3.dp)
+                .size(width = 40.dp, height = 4.dp)
                 .clip(RoundedCornerShape(percent = 50))
                 .background(palette.primary)
                 .clearAndSetSemantics { },
@@ -665,7 +665,7 @@ fun KnowlyPageHeader(
         Spacer(Modifier.height(KnowlySpacing.Sm))
         if (eyebrow != null) {
             KnowlyEyebrow(text = eyebrow)
-            Spacer(Modifier.height(KnowlySpacing.Xxs))
+            Spacer(Modifier.height(KnowlySpacing.Xs))
         }
         Text(
             text = title,
@@ -686,7 +686,7 @@ fun KnowlyPageHeader(
             )
         }
         if (actions != null) {
-            Spacer(Modifier.height(KnowlySpacing.Md))
+            Spacer(Modifier.height(KnowlySpacing.Sm))
             actions()
         }
     }

@@ -189,12 +189,23 @@ class TokensTest {
     }
 
     @Test fun spacingShapeElevationTokens() {
-        assertEquals(20.dp, KnowlySpacing.GutterCompact)
-        assertEquals(24.dp, KnowlySpacing.GutterMedium)
-        assertEquals(32.dp, KnowlySpacing.GutterExpanded)
-        assertEquals(20.dp, KnowlySpacing.gutterForWidth(390.dp))
-        assertEquals(24.dp, KnowlySpacing.gutterForWidth(700.dp))
-        assertEquals(32.dp, KnowlySpacing.gutterForWidth(1000.dp))
+        // Web 6.0 compact density (PR #99): p-4/sm:p-5/lg:p-6 shell,
+        // card p-4/sm:p-5.
+        assertEquals(16.dp, KnowlySpacing.GutterCompact)
+        assertEquals(20.dp, KnowlySpacing.GutterMedium)
+        assertEquals(24.dp, KnowlySpacing.GutterExpanded)
+        assertEquals(16.dp, KnowlySpacing.gutterForWidth(390.dp))
+        assertEquals(20.dp, KnowlySpacing.gutterForWidth(700.dp))
+        assertEquals(24.dp, KnowlySpacing.gutterForWidth(1000.dp))
+        assertEquals(16.dp, KnowlySpacing.CardPadding)
+        assertEquals(20.dp, KnowlySpacing.CardPaddingRoomy)
+        assertEquals(24.dp, KnowlySpacing.SectionGap)
+        // Radius scale is monotonic (web #99 radius derivation).
+        assertTrue(KnowlyRadius.Sm < KnowlyRadius.Md)
+        assertTrue(KnowlyRadius.Md < KnowlyRadius.Lg)
+        assertTrue(KnowlyRadius.Lg < KnowlyRadius.Card)
+        assertTrue(KnowlyRadius.Card < KnowlyRadius.Xl)
+        assertTrue(KnowlyRadius.Xl < KnowlyRadius.Sheet)
         assertEquals(18.dp, KnowlyRadius.Card)
         assertEquals(18.dp, KnowlyRadius.Dialog)
         assertEquals(28.dp, KnowlyRadius.Sheet)
@@ -239,8 +250,10 @@ class TokensTest {
     }
 
     @Test fun typographyHierarchy() {
-        assertEquals(36f, KnowlyTextStyles.PageTitle.fontSize.value)
-        assertEquals(30f, KnowlyTextStyles.PageTitleCompact.fontSize.value)
+        // Web 6.0 PageHeader: 28px phone, 32px from sm up (PR #99).
+        assertEquals(32f, KnowlyTextStyles.PageTitle.fontSize.value)
+        assertEquals(28f, KnowlyTextStyles.PageTitleCompact.fontSize.value)
+        assertEquals(24f, KnowlyTextStyles.Description.lineHeight.value)
         assertEquals(22f, KnowlyTextStyles.SectionTitle.fontSize.value)
         assertEquals(18f, KnowlyTextStyles.CardTitle.fontSize.value)
         assertEquals(KnowlyFontFamilies.Display, KnowlyTextStyles.CardTitle.fontFamily)

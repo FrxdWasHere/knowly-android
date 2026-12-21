@@ -141,15 +141,16 @@ private fun bodyStyle(size: Int, lineHeight: Int, weight: FontWeight = FontWeigh
     )
 
 /**
- * Knowly type hierarchy on the M3 slots (audit §12.1): page title is
- * displayLarge (36 bold, −0.03em), section 22, card title 18 display
+ * Knowly type hierarchy on the M3 slots (audit §12.1, web 6.0 PR #99
+ * density): page title is displayLarge (32 bold, −0.02em; phone step
+ * 28), section 22, card title 18 display
  * semibold, body 15/25 (web 15/1.7), dense 14, meta 13. Stems that need
  * the deliberate +1 step use [KnowlyTextStyles.Stem] (16/27).
  */
 val KnowlyTypography = Typography(
-    displayLarge = displayStyle(36, 38, FontWeight.Bold, trackingEm = -0.03f),
-    displayMedium = displayStyle(30, 33, FontWeight.Bold, trackingEm = -0.03f),
-    displaySmall = displayStyle(28, 31, FontWeight.Bold),
+    displayLarge = displayStyle(32, 35, FontWeight.Bold),
+    displayMedium = displayStyle(28, 31, FontWeight.Bold),
+    displaySmall = displayStyle(26, 30, FontWeight.Bold),
     headlineLarge = displayStyle(24, 28, FontWeight.SemiBold),
     headlineMedium = displayStyle(22, 26, FontWeight.SemiBold),
     headlineSmall = displayStyle(20, 24, FontWeight.SemiBold),
@@ -179,7 +180,7 @@ object KnowlyTextStyles {
         letterSpacing = 0.12.sp,
     )
 
-    /** Page title 36 bold −0.03em; [PageTitleCompact] is the phone step. */
+    /** Page title 32 bold (web 6.0 sm:text-[32px]); compact = phone 28. */
     val PageTitle = KnowlyTypography.displayLarge
     val PageTitleCompact = KnowlyTypography.displayMedium
     val SectionTitle = KnowlyTypography.headlineMedium
@@ -191,8 +192,8 @@ object KnowlyTextStyles {
     val KpiLabel = bodyStyle(12, 16, FontWeight.SemiBold)
         .copy(letterSpacing = 0.12.sp)
 
-    /** Calm 15/28 muted description under a title. */
-    val Description = bodyStyle(15, 28)
+    /** Calm 15/24 muted description under a title (web 6.0 leading-6). */
+    val Description = bodyStyle(15, 24)
 
     /** Study stem: deliberate +1 over body for reading surfaces. */
     val Stem = bodyStyle(16, 27)
