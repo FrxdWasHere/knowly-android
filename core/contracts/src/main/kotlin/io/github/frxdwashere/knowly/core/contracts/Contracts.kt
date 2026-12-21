@@ -1,5 +1,6 @@
 package io.github.frxdwashere.knowly.core.contracts
 
+import io.github.frxdwashere.knowly.core.model.Exam
 import io.github.frxdwashere.knowly.core.model.QuestionType
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -282,7 +283,7 @@ data class CheatSheetDto(
     val updatedAt: Long? = null,
 )
 
-enum class ImportKind { DECK, QUESTION_PACK, MODULE, COURSE, CHEAT_SHEET }
+enum class ImportKind { DECK, QUESTION_PACK, MODULE, COURSE, CHEAT_SHEET, EXAM }
 
 /**
  * Strict-import outcome. Exactly one DTO slot is populated on success
@@ -295,6 +296,8 @@ data class StrictImportResult(
     val module: ModuleDto? = null,
     val course: CourseDto? = null,
     val cheatSheet: CheatSheetDto? = null,
+    /** Proper Exam paper (web PR #94); fresh id minted at parse. */
+    val exam: Exam? = null,
     val report: ValidationReport,
 ) {
     val isValid: Boolean get() = report.isValid && kind != null

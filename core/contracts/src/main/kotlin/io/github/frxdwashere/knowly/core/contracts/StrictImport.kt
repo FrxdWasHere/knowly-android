@@ -169,6 +169,7 @@ object StrictImportParser {
         for ((key, kind) in listOf(
             "module" to ImportKind.MODULE, "course" to ImportKind.COURSE,
             "cheatSheet" to ImportKind.CHEAT_SHEET, "deck" to ImportKind.DECK,
+            "exam" to ImportKind.EXAM,
         )) {
             val inner = obj[key] as? JsonObject
             if (inner != null && obj.size == 1) {
@@ -179,6 +180,9 @@ object StrictImportParser {
         val kind = when {
             obj["modules"] is JsonArray -> ImportKind.COURSE
             obj["blocks"] is JsonArray -> ImportKind.MODULE
+            // Proper Exams before cheat sheets: both carry sections[],
+            // but exam sections hold questions[] (web PR #94).
+            ExamImportParser.looksLikeExam(obj) -> ImportKind.EXAM
             obj["sections"] is JsonArray -> ImportKind.CHEAT_SHEET
             obj["questions"] is JsonArray && obj.stringOrNull("title") != null -> ImportKind.DECK
             obj["questions"] is JsonArray -> ImportKind.QUESTION_PACK
@@ -202,16 +206,20 @@ object StrictImportParser {
         ImportKind.MODULE -> finish(kind, bag, module = validateModule(obj, path, bag, budget))
         ImportKind.COURSE -> finish(kind, bag, course = validateCourse(obj, path, bag, budget))
         ImportKind.CHEAT_SHEET -> finish(kind, bag, cheatSheet = validateCheatSheet(obj, path, bag))
+        ImportKind.EXAM -> finish(
+            kind, bag, exam = ExamImportParser.parseRoot(obj, path, bag),
+        )
     }
 
     private fun finish(
         kind: ImportKind, bag: ErrorBag,
         deck: DeckDto? = null, module: ModuleDto? = null,
         course: CourseDto? = null, cheatSheet: CheatSheetDto? = null,
+        exam: io.github.frxdwashere.knowly.core.model.Exam? = null,
     ): StrictImportResult {
         val report = bag.report()
         return if (report.isValid) {
-            StrictImportResult(kind, deck, module, course, cheatSheet, report)
+            StrictImportResult(kind, deck, module, course, cheatSheet, exam, report)
         } else {
             StrictImportResult(kind, report = report)
         }
