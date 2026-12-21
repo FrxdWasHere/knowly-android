@@ -62,8 +62,26 @@ def dump_nodes():
     return nodes
 
 
+_display_height = [None]
+
+
+def display_height():
+    # Real display height: UIAutomator bounds for composed-but-
+    # offscreen items exceed it, and using the max node bottom as
+    # the screen height let tap_label tap below the fold (login
+    # demo CTA, 39b9b7c smoke).
+    if _display_height[0] is None:
+        result = adb("shell", "wm", "size")
+        match = re.search(r"(\d+)x(\d+)", result.stdout)
+        _display_height[0] = int(match.group(2)) if match else 1920
+    return _display_height[0]
+
+
 def screen_height(nodes):
-    return max((b[3] for _, _, b in nodes), default=1920)
+    return min(
+        max((b[3] for _, _, b in nodes), default=1920),
+        display_height(),
+    )
 
 
 def find(nodes, label):
