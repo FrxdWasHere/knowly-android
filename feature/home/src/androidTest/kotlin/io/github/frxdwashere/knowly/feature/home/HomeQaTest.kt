@@ -570,6 +570,15 @@ class HomeQaTest {
         click("System language")
         assertEquals(listOf("en", "fil", "system"), languages)
         click("Exit demo")
+        if (exits == 0) {
+            // Same lazy-viewport-edge touch miss as above.
+            rule.onAllNodes(
+                hasText("Exit demo") and hasClickAction(),
+            ).onFirst().performSemanticsAction(
+                androidx.compose.ui.semantics.SemanticsActions.OnClick,
+            )
+            rule.waitForIdle()
+        }
         assertEquals(1, exits)
         // Import/export entry is present; in demo it explains the gate.
         assertShown("Import / export")
