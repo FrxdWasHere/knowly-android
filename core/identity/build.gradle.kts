@@ -1,9 +1,8 @@
-// Wave 2 account/identity slice. Android library because session keys
-// live in the Android Keystore; all policy/domain code is plain Kotlin
-// and unit-tested on the JVM. No INTERNET permission is declared here
-// or in the app manifest: live paths stay gated (see CloudGate.kt and
-// feature/social/INTEGRATION.md). INTEGRATION: settings.gradle.kts must
-// add include(":core:identity") — deliberately not edited by this slice.
+// Account/identity slice. Android library because session keys live
+// in the Android Keystore; all policy/domain code is plain Kotlin and
+// unit-tested on the JVM. INTERNET is declared in the app manifest for
+// optional account login only (docs/SUPABASE-AUTH.md); every data
+// feature stays gated (see CloudGate.kt and feature/social/INTEGRATION.md).
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.serialization)

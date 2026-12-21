@@ -105,7 +105,18 @@
     <string name="login_connect">Kumonekta</string>
     <string name="login_gated_note">Hindi pa naka-on ang sign-in, kaya naka-disable ang mga field na ito — walang ipinapadala kahit saan.</string>
     <string name="login_terms">Sa pag-sign in kapag bukas na ang mga account, sumasang-ayon ka sa Terms of Use. Tingnan ang Privacy policy kung paano hinahawakan ang iyong data.</string>
-    <string name="login_demo_cta">Subukan muna ang demo</string>
-    <string name="login_local_cta">Gamitin ang aking aklatan</string>
+    <string name="login_demo_cta">Subukan ang demo</string>
+    <string name="login_local_cta">Magpatuloy gamit ang local account</string>
     <string name="login_no_social">Walang Google o Facebook sign-in — ang iniaalok lang ng Knowly ay sign-in na tunay nitong sinusuportahan.</string>
+    <string name="login_brand">Knowly</string>
+    <string name="login_mode_existing">May account na ako</string>
+    <string name="login_mode_new">Gumawa ng account</string>
+    <string name="login_create_cta">Gumawa ng account</string>
+    <string name="login_confirm_label">Kumpirmahin ang password</string>
+    <string name="login_confirm_placeholder">Ulitin ang password mo</string>
+    <string name="login_or">o</string>
+    <string name="login_local_note">Hindi kailangan ng account — nananatili ang aklatan mo sa device na ito at gumagana offline.</string>
+    <string name="login_awaiting_title">Tingnan ang email mo</string>
+    <string name="login_awaiting_body">Nagpadala kami ng confirmation link sa %1$s. Buksan ito sa device na ito para tapusin ang paggawa ng account mo, tapos i-set up ang study plan mo.</string>
+    <string name="login_error_title">Hindi ka ma-sign in</string>
 </resources>

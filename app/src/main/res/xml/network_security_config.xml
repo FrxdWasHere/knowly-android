@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Account login talks HTTPS to Supabase Auth only. Cleartext is
+     refused everywhere and only system trust anchors are honoured
+     (no user-installed CA), in debug and release alike. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

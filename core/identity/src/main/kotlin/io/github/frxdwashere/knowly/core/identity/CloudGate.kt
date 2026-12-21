@@ -103,6 +103,27 @@ data class CloudConfig(
     override fun toString(): String =
         "CloudConfig(projectUrl=$projectUrl, publishableKey=<redacted>)"
 
+    companion object {
+        /**
+         * Build-time entry point (BuildConfig fields fed from
+         * gradle properties / environment / CI variables). Fail
+         * closed: a missing, blank, half, or invalid pair — including
+         * a secret/service-role key wired in by mistake — yields null,
+         * and null config means no live transport is constructable
+         * and the app boots local-only. Values are trimmed; nothing
+         * here logs or echoes either value.
+         */
+        fun fromPublicClientValues(
+            projectUrl: String?,
+            publishableKey: String?,
+        ): CloudConfig? {
+            val url = projectUrl?.trim().orEmpty()
+            val key = publishableKey?.trim().orEmpty()
+            if (url.isEmpty() || key.isEmpty()) return null
+            return CloudConfig(url, key).takeIf { it.isValid }
+        }
+    }
+
     private fun isJwtWithRole(key: String, role: String): Boolean {
         val parts = key.split('.')
         if (parts.size != 3) return false

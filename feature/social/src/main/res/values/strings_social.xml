@@ -105,7 +105,18 @@
     <string name="login_connect">Connect</string>
     <string name="login_gated_note">Sign-in is not switched on yet, so these fields stay disabled — nothing is sent anywhere.</string>
     <string name="login_terms">By signing in when accounts open, you agree to the Terms of Use. See the Privacy policy for how your data is handled.</string>
-    <string name="login_demo_cta">Explore the demo instead</string>
-    <string name="login_local_cta">Use my library instead</string>
+    <string name="login_demo_cta">Explore the demo</string>
+    <string name="login_local_cta">Continue with a local account</string>
     <string name="login_no_social">No Google or Facebook sign-in — Knowly only offers sign-in it actually supports.</string>
+    <string name="login_brand">Knowly</string>
+    <string name="login_mode_existing">I have an account</string>
+    <string name="login_mode_new">Create account</string>
+    <string name="login_create_cta">Create account</string>
+    <string name="login_confirm_label">Confirm password</string>
+    <string name="login_confirm_placeholder">Repeat your password</string>
+    <string name="login_or">or</string>
+    <string name="login_local_note">No account needed — your library stays on this device and works offline.</string>
+    <string name="login_awaiting_title">Check your email</string>
+    <string name="login_awaiting_body">We sent a confirmation link to %1$s. Open it on this device to finish creating your account, then set up your study plan.</string>
+    <string name="login_error_title">Could not sign you in</string>
 </resources>

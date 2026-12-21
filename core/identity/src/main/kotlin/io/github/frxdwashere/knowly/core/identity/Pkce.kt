@@ -167,7 +167,7 @@ object AuthCallbackParser {
         )
     }
 
-    private fun routeFlow(uri: URI): AuthFlow? {
+    internal fun routeFlow(uri: URI): AuthFlow? {
         val path = uri.path.orEmpty().trimEnd('/')
         return when {
             uri.scheme == "knowly" && uri.host == "auth" ->
@@ -198,5 +198,20 @@ object AuthRedirects {
     fun forFlow(flow: AuthFlow): String = when (flow) {
         AuthFlow.CALLBACK -> CALLBACK
         AuthFlow.RESET_PASSWORD -> RESET_PASSWORD
+    }
+}
+
+/**
+ * Route-only deep-link classification for the Activity layer: which
+ * auth flow (if any) an incoming `knowly://auth/...` link belongs to,
+ * without extracting or logging the one-time code. The Activity hands
+ * the full link to `IdentityRepository.handleAuthLink(link, flow)`;
+ * state + PKCE validation happens there, never in routing.
+ */
+object AuthDeepLinkRouter {
+    fun flowFor(link: String?): AuthFlow? {
+        if (link.isNullOrBlank()) return null
+        val uri = runCatching { URI(link.trim()) }.getOrNull() ?: return null
+        return AuthCallbackParser.routeFlow(uri)
     }
 }

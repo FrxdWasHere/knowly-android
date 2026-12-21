@@ -45,9 +45,8 @@ interface HttpExecutor {
  * HttpURLConnection implementation. Redirects are NOT followed
  * automatically (an auth endpoint must never bounce a token-bearing
  * request to another origin), cleartext is refused, and timeouts are
- * bounded so a hung network cannot wedge sync. The app manifest has
- * no INTERNET permission until the 0.4 gate change, so even a
- * constructed transport cannot reach the network in current builds.
+ * bounded so a hung network cannot wedge sync. The manifest's network
+ * security config refuses cleartext and user CAs as a second layer.
  */
 class UrlConnectionHttpExecutor(
     private val connectTimeoutMs: Int = 15_000,

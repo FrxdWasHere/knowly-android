@@ -2,16 +2,28 @@ package io.github.frxdwashere.knowly.feature.social
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -21,53 +33,86 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyBanner
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyControlSize
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcon
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyLogo
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyRadius
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
-import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyStatus
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySwitch
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextField
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
+import io.github.frxdwashere.knowly.core.identity.CredentialPolicy
 import io.github.frxdwashere.knowly.core.identity.ProfileKind
 import io.github.frxdwashere.knowly.core.sync.ConflictChoice
 
 /**
- * Account, sync-status, conflict-resolution, and account-deletion UI.
- * Gated by default: when the ACCOUNT/SYNC gates are closed the screen
- * says so plainly and offers no sign-in form that would fake a live
- * path. Deletion copy never claims success the server did not prove.
+ * Login page, account, sync-status, conflict-resolution, and
+ * account-deletion UI. Fred's entry ruling: login is the first page;
+ * a new account or a local account chosen there goes through
+ * onboarding to the dashboard, an existing account goes straight to
+ * the dashboard. Gated by default: when the ACCOUNT/SYNC gates are
+ * closed the account form says so plainly and stays disabled — no
+ * fake live path — while the local/demo paths are real. Deletion
+ * copy never claims success the server did not prove.
  */
 data class AccountUiState(
     val profileKind: ProfileKind = ProfileKind.LOCAL,
+    /** Account login configured + gate open: the form is live. */
     val gateOpen: Boolean = false,
     val signedInEmail: String? = null,
+    /** Sign-in/sign-up in flight: CTA shows progress, form locks. */
+    val authBusy: Boolean = false,
+    /** Localized auth failure to show; null when none. */
+    val authError: String? = null,
+    /** Sign-up accepted, mailbox confirmation outstanding for this email. */
+    val awaitingConfirmationEmail: String? = null,
     val deletionUnproven: Boolean = false,
     val deletionNeedsReauth: Boolean = false,
     val deleting: Boolean = false,
 )
 
 data class AccountCallbacks(
-    /** Demo/local switch from the gated login hero. */
-    val onToggleDemo: () -> Unit = {},
+    /** Local account chosen on the login page: onboarding next. */
+    val onLocalAccount: () -> Unit = {},
+    /** Demo chosen on the login page: onboarding next, demo profile. */
+    val onExploreDemo: () -> Unit = {},
+    /**
+     * Create-account submit. The shell runs real auth; only a proved
+     * session routes to onboarding. Never fired while gated.
+     * Passwords pass through once and are never stored in state.
+     */
+    val onCreateAccount: (email: String, password: String, confirm: String) -> Unit =
+        { _, _, _ -> },
+    /**
+     * Existing-account sign-in submit. The shell runs real auth; only
+     * a proved session routes straight to the dashboard. Never fired
+     * while gated.
+     */
+    val onSignInExisting: (email: String, password: String) -> Unit = { _, _ -> },
     val onSignOut: () -> Unit = {},
     val onSignOutEverywhere: () -> Unit = {},
     /** Password is re-proved by the repository; never stored in state. */
@@ -80,6 +125,14 @@ fun AccountScreen(
     callbacks: AccountCallbacks = AccountCallbacks(),
     modifier: Modifier = Modifier,
 ) {
+    // Not signed in: the account page is the login page — the same
+    // surface the shell opens with — not a settings page with a form
+    // buried in it. The form itself is live only when the gate is
+    // open; gated, it says so and stays disabled.
+    if (state.signedInEmail == null) {
+        LoginScreen(state = state, callbacks = callbacks, modifier = modifier)
+        return
+    }
     var showDeletion by remember { mutableStateOf(false) }
     Column(
         modifier = modifier
@@ -94,87 +147,7 @@ fun AccountScreen(
             eyebrow = stringResource(R.string.account_eyebrow),
         )
 
-        if (!state.gateOpen) {
-            LoginHero()
-            Text(
-                text = stringResource(R.string.login_headline),
-                style = KnowlyTextStyles.PageTitleCompact,
-                color = LocalKnowlyPalette.current.foreground,
-            )
-            Text(
-                text = stringResource(R.string.login_sub),
-                style = KnowlyTextStyles.Description,
-                color = LocalKnowlyPalette.current.mutedForeground,
-            )
-            // Honest gated form: fields visible but disabled, Connect
-            // disabled, no social buttons we cannot honour.
-            KnowlyTextField(
-                value = "",
-                onValueChange = {},
-                label = stringResource(R.string.login_email_label),
-                placeholder = stringResource(R.string.login_email_placeholder),
-                enabled = false,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                modifier = Modifier.testTag("login_email_field"),
-            )
-            KnowlyTextField(
-                value = "",
-                onValueChange = {},
-                label = stringResource(R.string.login_password_label),
-                placeholder = stringResource(R.string.login_password_placeholder),
-                enabled = false,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.testTag("login_password_field"),
-            )
-            KnowlyPrimaryButton(
-                text = stringResource(R.string.login_connect),
-                onClick = {},
-                enabled = false,
-            )
-            Text(
-                text = stringResource(R.string.login_gated_note),
-                style = KnowlyTextStyles.Description,
-                color = LocalKnowlyPalette.current.mutedForeground,
-            )
-            KnowlyPrimaryButton(
-                text = stringResource(
-                    if (state.profileKind == ProfileKind.DEMO) {
-                        R.string.login_local_cta
-                    } else {
-                        R.string.login_demo_cta
-                    },
-                ),
-                onClick = callbacks.onToggleDemo,
-                leadingIcon = KnowlyIcons.FlaskConical,
-            )
-            Text(
-                text = stringResource(R.string.login_terms),
-                style = KnowlyTextStyles.Meta,
-                color = LocalKnowlyPalette.current.mutedForeground,
-            )
-            Text(
-                text = stringResource(R.string.login_no_social),
-                style = KnowlyTextStyles.Meta,
-                color = LocalKnowlyPalette.current.mutedForeground,
-            )
-            KnowlyBanner(
-                title = stringResource(R.string.account_gated_title),
-                body = stringResource(R.string.account_gated_body),
-                status = KnowlyStatus.Info,
-                icon = KnowlyIcons.ShieldCheck,
-                modifier = Modifier.testTag("account_gated_banner"),
-            )
-            KnowlySectionHeader(text = stringResource(R.string.sync_status_title))
-            Text(
-                text = stringResource(R.string.sync_status_off_body),
-                style = KnowlyTextStyles.Description,
-                color = LocalKnowlyPalette.current.mutedForeground,
-            )
-            return@Column
-        }
-
-        state.signedInEmail?.let { email ->
+        state.signedInEmail.let { email ->
             KnowlyCard(modifier = Modifier.testTag("account_signed_in_card")) {
                 Text(
                     text = stringResource(R.string.account_signed_in_as, email),
@@ -375,9 +348,292 @@ fun SyncConflictScreen(
 }
 
 /**
- * Bold coral/grape login hero (Fred's inspo, original motif): canvas
- * clouds + sparkles over a coral block, Knowly flame logo and book
- * glyph. Static canvas — no animation cost, Potato-safe.
+ * The login page — the first page of the app (Fred's entry ruling).
+ * Structure follows his inspo only: a bold full-bleed hero band with
+ * an original clouds/sparkles motif, then a paper sheet with a big
+ * headline, the account form, an "or" divider, and outlined
+ * alternatives. Paper & Ink wins over the inspo: Knowly coral/ink,
+ * bound-edition sheet radius, no copied artwork, data, or values,
+ * and no social sign-in buttons Knowly cannot honour.
+ *
+ * Three real paths: existing account (straight to dashboard) and
+ * new account (onboarding first) fire only when the gate is open and
+ * the form validates — while gated they stay disabled with the
+ * reason on screen. The local account (onboarding first) and demo
+ * paths always work, so the page is never a dead end.
+ */
+@Composable
+fun LoginScreen(
+    state: AccountUiState,
+    callbacks: AccountCallbacks = AccountCallbacks(),
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalKnowlyPalette.current
+    var createAccount by rememberSaveable { mutableStateOf(false) }
+    var email by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var confirm by rememberSaveable { mutableStateOf("") }
+    val formValid = state.gateOpen && !state.authBusy &&
+        CredentialPolicy.isEmailShapeValid(email) &&
+        CredentialPolicy.passwordProblem(password) == null &&
+        (!createAccount || password == confirm)
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(palette.background)
+            .verticalScroll(rememberScrollState())
+            .testTag("login_screen"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        LoginHero()
+        // Paper sheet pulled up over the hero's bottom edge.
+        Column(
+            modifier = Modifier
+                .offset(y = (-KnowlySpacing.Xl))
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .clip(
+                    RoundedCornerShape(
+                        topStart = KnowlyRadius.Sheet,
+                        topEnd = KnowlyRadius.Sheet,
+                    ),
+                )
+                .background(palette.background)
+                .windowInsetsPadding(
+                    WindowInsets.navigationBars
+                        .union(WindowInsets.displayCutout),
+                )
+                .padding(
+                    horizontal = KnowlySpacing.GutterCompact,
+                    vertical = KnowlySpacing.Lg,
+                )
+                .testTag("login_sheet"),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+        ) {
+            Text(
+                text = stringResource(R.string.login_headline),
+                style = KnowlyTextStyles.PageTitle,
+                color = palette.foreground,
+            )
+            Text(
+                text = stringResource(R.string.login_sub),
+                style = KnowlyTextStyles.Description,
+                color = palette.mutedForeground,
+            )
+
+            // Existing vs new account: the two account paths of the
+            // entry ruling, one tap apart.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(palette.surface2)
+                    .border(
+                        1.dp,
+                        palette.border,
+                        RoundedCornerShape(percent = 50),
+                    )
+                    .padding(4.dp)
+                    .testTag("login_mode_toggle"),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                LoginModePill(
+                    text = stringResource(R.string.login_mode_existing),
+                    selected = !createAccount,
+                    onClick = { createAccount = false },
+                    modifier = Modifier.weight(1f).testTag("login_mode_existing"),
+                )
+                LoginModePill(
+                    text = stringResource(R.string.login_mode_new),
+                    selected = createAccount,
+                    onClick = { createAccount = true },
+                    modifier = Modifier.weight(1f).testTag("login_mode_new"),
+                )
+            }
+
+            // Honest gated form: fields visible but disabled while
+            // accounts are not switched on; nothing is sent anywhere.
+            KnowlyTextField(
+                value = email,
+                onValueChange = { email = it },
+                label = stringResource(R.string.login_email_label),
+                placeholder = stringResource(R.string.login_email_placeholder),
+                enabled = state.gateOpen && !state.authBusy,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                modifier = Modifier.fillMaxWidth().testTag("login_email_field"),
+            )
+            KnowlyTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = stringResource(R.string.login_password_label),
+                placeholder = stringResource(R.string.login_password_placeholder),
+                enabled = state.gateOpen && !state.authBusy,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth().testTag("login_password_field"),
+            )
+            if (createAccount) {
+                KnowlyTextField(
+                    value = confirm,
+                    onValueChange = { confirm = it },
+                    label = stringResource(R.string.login_confirm_label),
+                    placeholder = stringResource(R.string.login_confirm_placeholder),
+                    enabled = state.gateOpen && !state.authBusy,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                    ),
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                        .testTag("login_confirm_field"),
+                )
+            }
+            KnowlyPrimaryButton(
+                text = stringResource(
+                    if (createAccount) {
+                        R.string.login_create_cta
+                    } else {
+                        R.string.login_connect
+                    },
+                ),
+                onClick = {
+                    if (createAccount) {
+                        callbacks.onCreateAccount(email.trim(), password, confirm)
+                    } else {
+                        callbacks.onSignInExisting(email.trim(), password)
+                    }
+                },
+                enabled = formValid,
+                loading = state.authBusy,
+                size = KnowlyControlSize.Large,
+                modifier = Modifier.testTag("login_account_cta"),
+            )
+            if (!state.gateOpen) {
+                KnowlyBanner(
+                    title = stringResource(R.string.account_gated_title),
+                    body = stringResource(R.string.login_gated_note),
+                    status = KnowlyStatus.Info,
+                    icon = KnowlyIcons.ShieldCheck,
+                    modifier = Modifier.testTag("account_gated_banner"),
+                )
+            }
+            state.awaitingConfirmationEmail?.let { pendingEmail ->
+                KnowlyBanner(
+                    title = stringResource(R.string.login_awaiting_title),
+                    body = stringResource(
+                        R.string.login_awaiting_body,
+                        pendingEmail,
+                    ),
+                    status = KnowlyStatus.Info,
+                    icon = KnowlyIcons.ShieldCheck,
+                    modifier = Modifier.testTag("login_awaiting_confirmation"),
+                )
+            }
+            state.authError?.let { error ->
+                KnowlyBanner(
+                    title = stringResource(R.string.login_error_title),
+                    body = error,
+                    status = KnowlyStatus.Destructive,
+                    icon = KnowlyIcons.TriangleAlert,
+                    modifier = Modifier.testTag("login_auth_error"),
+                )
+            }
+
+            LoginDivider()
+
+            // The working path today, so it carries the strong fill:
+            // local account -> onboarding -> dashboard.
+            KnowlyPrimaryButton(
+                text = stringResource(R.string.login_local_cta),
+                onClick = callbacks.onLocalAccount,
+                leadingIcon = KnowlyIcons.BookOpen,
+                size = KnowlyControlSize.Large,
+                modifier = Modifier.testTag("login_local_cta"),
+            )
+            Text(
+                text = stringResource(R.string.login_local_note),
+                style = KnowlyTextStyles.Meta,
+                color = palette.mutedForeground,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            KnowlyButton(
+                text = stringResource(R.string.login_demo_cta),
+                onClick = callbacks.onExploreDemo,
+                variant = KnowlyButtonVariant.Outline,
+                leadingIcon = KnowlyIcons.FlaskConical,
+                fillWidth = true,
+                modifier = Modifier.testTag("login_demo_cta"),
+            )
+            Text(
+                text = stringResource(R.string.login_terms),
+                style = KnowlyTextStyles.Meta,
+                color = palette.mutedForeground,
+            )
+            Text(
+                text = stringResource(R.string.login_no_social),
+                style = KnowlyTextStyles.Meta,
+                color = palette.mutedForeground,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LoginModePill(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalKnowlyPalette.current
+    Box(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(percent = 50))
+            .background(if (selected) palette.ink else Color.Transparent)
+            .clickable(role = Role.Tab, onClick = onClick)
+            .semantics { contentDescription = text }
+            .padding(horizontal = KnowlySpacing.Sm, vertical = KnowlySpacing.Sm),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = KnowlyTextStyles.CardTitle,
+            color = if (selected) palette.background else palette.mutedForeground,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun LoginDivider() {
+    val palette = LocalKnowlyPalette.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+    ) {
+        Box(
+            Modifier.weight(1f).height(1.dp).background(palette.border),
+        )
+        Text(
+            text = stringResource(R.string.login_or),
+            style = KnowlyTextStyles.Meta,
+            color = palette.mutedForeground,
+        )
+        Box(
+            Modifier.weight(1f).height(1.dp).background(palette.border),
+        )
+    }
+}
+
+/**
+ * Bold coral login hero (Fred's inspo structure, original motif):
+ * canvas clouds + sparkles + a grape arc over a coral block, Knowly
+ * flame logo and wordmark. Static canvas — no animation cost,
+ * Potato-safe. Bleeds under the status bar/cutout; only the logo
+ * block is inset-safe.
  */
 @Composable
 private fun LoginHero() {
@@ -385,20 +641,20 @@ private fun LoginHero() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(190.dp)
-            .clip(RoundedCornerShape(KnowlyRadius.Card))
-            .background(palette.blockCoral),
+            .height(320.dp)
+            .background(palette.blockCoral)
+            .testTag("login_hero"),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val cloud = palette.blockPink.copy(alpha = 0.55f)
+            val cloud = palette.blockPink.copy(alpha = 0.45f)
             val grape = palette.blockGrape.copy(alpha = 0.35f)
             // Clouds: overlapping circles along the top edge.
             listOf(
-                Triple(0.12f, 0.10f, 0.20f),
-                Triple(0.30f, 0.04f, 0.26f),
-                Triple(0.78f, 0.08f, 0.24f),
-                Triple(0.95f, 0.16f, 0.18f),
+                Triple(0.10f, 0.10f, 0.20f),
+                Triple(0.30f, 0.03f, 0.26f),
+                Triple(0.78f, 0.07f, 0.24f),
+                Triple(0.97f, 0.16f, 0.18f),
             ).forEach { (fx, fy, fr) ->
                 drawCircle(
                     color = cloud,
@@ -414,35 +670,41 @@ private fun LoginHero() {
                 radius = size.width * 0.30f,
                 center = androidx.compose.ui.geometry.Offset(
                     size.width * 1.02f,
-                    size.height * 1.05f,
+                    size.height * 1.02f,
                 ),
             )
             // Sparkles: four-point stars.
             val sparkle = palette.surface.copy(alpha = 0.9f)
-            listOf(0.16f to 0.42f, 0.84f to 0.36f, 0.68f to 0.62f).forEach { (fx, fy) ->
-                val cx = size.width * fx
-                val cy = size.height * fy
-                val r = 12f
-                val path = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(cx, cy - r)
-                    quadraticTo(cx, cy, cx + r, cy)
-                    quadraticTo(cx, cy, cx, cy + r)
-                    quadraticTo(cx, cy, cx - r, cy)
-                    quadraticTo(cx, cy, cx, cy - r)
-                    close()
+            listOf(0.16f to 0.42f, 0.84f to 0.36f, 0.68f to 0.62f, 0.26f to 0.70f)
+                .forEach { (fx, fy) ->
+                    val cx = size.width * fx
+                    val cy = size.height * fy
+                    val r = 12f
+                    val path = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(cx, cy - r)
+                        quadraticTo(cx, cy, cx + r, cy)
+                        quadraticTo(cx, cy, cx, cy + r)
+                        quadraticTo(cx, cy, cx - r, cy)
+                        quadraticTo(cx, cy, cx, cy - r)
+                        close()
+                    }
+                    drawPath(path, sparkle)
                 }
-                drawPath(path, sparkle)
-            }
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            KnowlyLogo(size = 72.dp)
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.windowInsetsPadding(
+                WindowInsets.statusBars.union(WindowInsets.displayCutout),
+            ),
+        ) {
+            KnowlyLogo(size = 88.dp)
             Spacer(Modifier.height(KnowlySpacing.Sm))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 KnowlyIcon(icon = KnowlyIcons.BookOpen, tint = palette.ink)
                 Spacer(Modifier.size(KnowlySpacing.Xs))
                 Text(
-                    text = stringResource(R.string.account_title),
-                    style = KnowlyTextStyles.CardTitle,
+                    text = stringResource(R.string.login_brand),
+                    style = KnowlyTextStyles.PageTitleCompact,
                     color = palette.ink,
                 )
             }

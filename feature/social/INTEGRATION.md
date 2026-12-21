@@ -23,8 +23,10 @@ Modules added by this slice (nothing else was edited):
 
 Every live path is off by default and unconstructable:
 
-1. No `INTERNET` permission, no Supabase SDK dependency, no account
-   UI wired into the app by this slice.
+1. No Supabase SDK dependency. (Update 2026-12-22: `INTERNET` +
+   build-time public config + deep links are wired for ACCOUNT login
+   only — see docs/SUPABASE-AUTH.md. Every data feature below stays
+   gated exactly as described.)
 2. `FeatureGates.closed()` is the only default. A feature opens only
    with flag + recorded `GateEvidence` (harness run id, environment,
    timestamp) + valid public `CloudConfig` + account profile +
@@ -73,20 +75,20 @@ it with a live transport.
 
 ## The 0.4 gate change (separate, reviewed as a security change)
 
-Only when Fred's blockers close (B1 dashboard evidence, B3 redirect
-allowlist + domain, B4 rulings) and the harness passes:
+ACCOUNT login shipped ahead of the data features (2026-12-22, B3
+redirect allowlist confirmed): `INTERNET` + Network Security Config
+(cleartext off, system trust anchors only), publishable key + project
+URL injected via CI variables (missing/half config boots local-only),
+and `knowly://auth/callback` + `knowly://auth/reset-password` deep
+links with route allowlist + PKCE/state binding. See
+docs/SUPABASE-AUTH.md.
 
-- Add `INTERNET` + Network Security Config (cleartext off, system
-  trust store, no user CA in release) in the same change as network
-  wiring.
-- Inject publishable key + project URL via CI variables Fred enters
-  (SY-03); missing/half config boots local-only.
+Still required before any data feature opens:
+
 - Record `GateEvidence` per feature from the harness report
   (`HarnessReport.evidenceFor(...)` refuses partial/failing runs).
-- Deep links: verified HTTPS App Links primary
-  (`assetlinks.json`), `knowly://auth/callback` +
-  `knowly://auth/reset-password` fallback, exported components with
-  route allowlist + hostile-intent tests (AND-03).
+- Verified HTTPS App Links (`assetlinks.json`) as the primary route
+  once a domain exists; the custom scheme remains the fallback.
 - Social (0.5) additionally needs B2 realtime sequence and B5
   moderation ownership + MOD drill; unstaffed = no public social.
 

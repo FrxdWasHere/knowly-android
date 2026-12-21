@@ -1,0 +1,158 @@
+package io.github.frxdwashere.knowly.auth
+
+import io.github.frxdwashere.knowly.core.identity.AesGcmSessionCodec
+import io.github.frxdwashere.knowly.core.identity.AuthException
+import io.github.frxdwashere.knowly.core.identity.AuthFailure
+import io.github.frxdwashere.knowly.core.identity.AuthProbeResult
+import io.github.frxdwashere.knowly.core.identity.AuthState
+import io.github.frxdwashere.knowly.core.identity.CallbackResult
+import io.github.frxdwashere.knowly.core.identity.CloudConfig
+import io.github.frxdwashere.knowly.core.identity.CloudFeature
+import io.github.frxdwashere.knowly.core.identity.FakeAuthTransport
+import io.github.frxdwashere.knowly.core.identity.HttpExecutor
+import io.github.frxdwashere.knowly.core.identity.HttpRequest
+import io.github.frxdwashere.knowly.core.identity.HttpResponse
+import io.github.frxdwashere.knowly.core.identity.InMemoryPendingAuthStore
+import io.github.frxdwashere.knowly.core.identity.InMemorySessionStore
+import io.github.frxdwashere.knowly.core.identity.ProfileKind
+import io.github.frxdwashere.knowly.core.identity.SessionKeyProvider
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+class AccountAuthGatewayTest {
+
+    private class TestKeyProvider : SessionKeyProvider {
+        private val key: SecretKey =
+            KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        override fun key(): SecretKey = key
+        override fun destroy() = Unit
+    }
+
+    private class RecordingHttp : HttpExecutor {
+        val requests = mutableListOf<HttpRequest>()
+        override suspend fun execute(request: HttpRequest): HttpResponse {
+            requests += request
+            return HttpResponse(status = 200, body = "{}")
+        }
+    }
+
+    private val config = CloudConfig(
+        projectUrl = "https://example.supabase.co",
+        publishableKey = "sb_publishable_testkey",
+    )
+
+    private fun gateway(
+        config: CloudConfig?,
+        fake: FakeAuthTransport?,
+        http: RecordingHttp = RecordingHttp(),
+    ) = AccountAuthGateway.forTest(
+        config = config,
+        transport = fake,
+        sessionStore = InMemorySessionStore(AesGcmSessionCodec(TestKeyProvider())),
+        pendingAuthStore = InMemoryPendingAuthStore(),
+        http = http,
+    )
+
+    @Test
+    fun `absent config is fail-closed with zero requests`() = runBlocking {
+        val http = RecordingHttp()
+        val gateway = gateway(config = null, fake = null, http = http)
+        assertFalse(gateway.isConfigured)
+        assertEquals(AuthState.SignedOut, gateway.state.value)
+        assertFalse(gateway.beginAccountFlow(ProfileKind.LOCAL))
+        assertEquals(AuthProbeResult.NotConfigured, gateway.probeAuthEndpoint())
+        try {
+            gateway.signIn("learner@example.com", "password-123")
+            fail("unconfigured sign-in must be gated")
+        } catch (expected: AuthException) {
+            assertEquals(AuthFailure.GATE_CLOSED, expected.failure)
+        }
+        assertTrue(http.requests.isEmpty())
+    }
+
+    @Test
+    fun `account gate opens only for ACCOUNT and only with config`() {
+        val open = AccountAuthGateway.accountLoginGates(config)
+        assertTrue(open.isOpen(CloudFeature.ACCOUNT))
+        for (feature in CloudFeature.entries - CloudFeature.ACCOUNT) {
+            assertFalse("$feature must stay gated", open.isOpen(feature))
+        }
+        val closed = AccountAuthGateway.accountLoginGates(null)
+        for (feature in CloudFeature.entries) {
+            assertFalse("$feature must stay gated", closed.isOpen(feature))
+        }
+    }
+
+    @Test
+    fun `demo can never begin the account flow`() = runBlocking {
+        val fake = FakeAuthTransport()
+        val gateway = gateway(config, fake)
+        assertTrue(gateway.isConfigured)
+        assertFalse(gateway.beginAccountFlow(ProfileKind.DEMO))
+        try {
+            gateway.signIn("learner@example.com", "password-123")
+            fail("demo sign-in must be gated")
+        } catch (expected: Exception) {
+            // GateClosedException from the repository policy.
+            assertTrue(expected.javaClass.simpleName.contains("GateClosed"))
+        }
+        assertEquals(0, fake.requestCount)
+    }
+
+    @Test
+    fun `local user can sign in through the gateway`() = runBlocking {
+        val fake = FakeAuthTransport(confirmationRequired = false)
+        val gateway = gateway(config, fake)
+        assertTrue(gateway.beginAccountFlow(ProfileKind.LOCAL))
+        gateway.signUp("learner@example.com", "password-123", "password-123")
+        assertTrue(gateway.state.value is AuthState.SignedIn)
+        gateway.signOut()
+        assertEquals(AuthState.SignedOut, gateway.state.value)
+        gateway.beginAccountFlow(ProfileKind.LOCAL)
+        gateway.signIn("learner@example.com", "password-123")
+        assertTrue(gateway.state.value is AuthState.SignedIn)
+        assertEquals("learner@example.com", gateway.currentSession?.email)
+    }
+
+    @Test
+    fun `deep links route by flow and hostile links change nothing`() = runBlocking {
+        val fake = FakeAuthTransport()
+        val gateway = gateway(config, fake)
+        // Non-auth links are not ours.
+        assertNull(gateway.handleDeepLink("knowly://deck/123"))
+        assertNull(gateway.handleDeepLink(null))
+        // Auth link before beginAccountFlow is refused, zero requests.
+        try {
+            gateway.handleDeepLink("knowly://auth/callback?code=x&state=y")
+            fail("auth link without account flow must be gated")
+        } catch (expected: AuthException) {
+            assertEquals(AuthFailure.GATE_CLOSED, expected.failure)
+        }
+        assertEquals(0, fake.requestCount)
+        // Inside the flow, a hostile state is rejected without a session.
+        gateway.beginAccountFlow(ProfileKind.LOCAL)
+        val rejected = gateway.handleDeepLink(
+            "knowly://auth/reset-password?code=x&state=guessed",
+        )
+        assertTrue(rejected is CallbackResult.Rejected)
+        assertEquals(AuthState.SignedOut, gateway.state.value)
+    }
+
+    @Test
+    fun `probe through gateway is anonymous`() = runBlocking {
+        val http = RecordingHttp()
+        val gateway = gateway(config, FakeAuthTransport(), http)
+        assertEquals(AuthProbeResult.Reachable(200), gateway.probeAuthEndpoint())
+        assertEquals(
+            "https://example.supabase.co/auth/v1/health",
+            http.requests.single().url,
+        )
+    }
+}
