@@ -45,3 +45,38 @@ internal fun tabTapIsNoOp(current: NavKey?, tapped: NavKey): Boolean =
 
 /** Guard against duplicate pushes of the same destination. */
 internal fun shouldPush(current: NavKey?, next: NavKey): Boolean = current != next
+
+/**
+ * The shell demo strip belongs to Home only — and only once Home is
+ * actually on screen. The back stack still sits on HomeKey underneath
+ * first-run onboarding / plan editing, the loading and error surfaces,
+ * and a profile switch, so keying the strip off the back stack alone
+ * leaked it below the onboarding panel. Login (AccountKey) and every
+ * other pushed destination carry their own demo affordance, never the
+ * shell strip.
+ */
+internal fun demoBannerVisible(
+    isDemo: Boolean,
+    current: NavKey?,
+    onboardingDone: Boolean,
+    editingPlan: Boolean,
+    libraryLoaded: Boolean,
+    switchingProfile: Boolean,
+): Boolean = isDemo && current == HomeKey && onboardingDone && !editingPlan &&
+    libraryLoaded && !switchingProfile
+
+/**
+ * Onboarding is a full-bleed surface: when it is the visible branch the
+ * shell must not wrap it in the paper pattern, the status-bar/cutout
+ * inset padding, the demo strip, or the bottom spacer — the panel
+ * color bleeds to every edge and OnboardingScreen insets its own
+ * content. Mirrors the branch order in the shell: loading/error win
+ * over onboarding, so it is only active once the library is loaded for
+ * the ensured profile.
+ */
+internal fun onboardingFullBleed(
+    libraryLoaded: Boolean,
+    profileEnsured: Boolean,
+    onboardingDone: Boolean,
+    editingPlan: Boolean,
+): Boolean = libraryLoaded && profileEnsured && (!onboardingDone || editingPlan)

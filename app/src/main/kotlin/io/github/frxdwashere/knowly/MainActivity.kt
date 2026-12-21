@@ -614,10 +614,22 @@ private fun KnowlyShellContent(
         ),
     )
     val selectedIndex = tabKeys.indexOf(selectedTab).coerceAtLeast(0)
+    // Onboarding owns the whole window (full-bleed panel color, its own
+    // inset-safe content and pinned footer): the shell must not wrap it
+    // in the paper pattern, status-bar padding, demo strip, or bottom
+    // spacer. The back stack still sits on HomeKey underneath it, which
+    // is how the demo strip used to leak in below the panel.
+    val onboardingActive = onboardingFullBleed(
+        libraryLoaded = loadedLibrary != null,
+        profileEnsured = ensuredProfile == profile,
+        onboardingDone = settings.onboardingDone,
+        editingPlan = editingPlan,
+    )
     val bottomInset = WindowInsets.navigationBars.asPaddingValues()
         .calculateBottomPadding()
     BoxWithConstraints(
-        modifier = Modifier.fillMaxSize().background(palette.background).knowlyPaperBackground(),
+        modifier = Modifier.fillMaxSize().background(palette.background)
+            .then(if (onboardingActive) Modifier else Modifier.knowlyPaperBackground()),
     ) {
         // Expanded windows get the rail variant of the same anatomy;
         // compact/medium get the floating sheet bar (web mobile shell).
@@ -630,9 +642,15 @@ private fun KnowlyShellContent(
         // windowInsetsPadding consumes these insets so destinations
         // must not re-apply them (no double padding).
         Row(
-            modifier = Modifier.fillMaxSize().windowInsetsPadding(
-                WindowInsets.statusBars.union(WindowInsets.displayCutout)
-                    .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+            modifier = Modifier.fillMaxSize().then(
+                if (onboardingActive) {
+                    Modifier
+                } else {
+                    Modifier.windowInsetsPadding(
+                        WindowInsets.statusBars.union(WindowInsets.displayCutout)
+                            .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                    )
+                },
             ),
         ) {
             if (expanded && navVisible) {
@@ -1161,10 +1179,20 @@ private fun KnowlyShellContent(
                 ShellLoading(stringResource(R.string.shell_profile_switching))
             }
                 }
-                // Demo banner in the shell only on Home: every other
-                // demo surface carries its own in-content banner (H9),
-                // so the shell strip never duplicates it.
-                if (isDemo && current == HomeKey) {
+                // Demo banner in the shell only on Home itself: every
+                // other demo surface carries its own in-content banner
+                // (H9), and onboarding/login/loading — where the back
+                // stack may still read HomeKey — never show the strip.
+                if (
+                    demoBannerVisible(
+                        isDemo = isDemo,
+                        current = current,
+                        onboardingDone = settings.onboardingDone,
+                        editingPlan = editingPlan,
+                        libraryLoaded = loadedLibrary != null,
+                        switchingProfile = switchingTo != null,
+                    )
+                ) {
                     KnowlyBanner(
                         title = stringResource(R.string.shell_demo_strip),
                         status = KnowlyStatus.Info,
@@ -1189,7 +1217,10 @@ private fun KnowlyShellContent(
                             bottom = bottomInset + KnowlySpacing.Sm,
                         ),
                     )
-                } else {
+                } else if (!onboardingActive) {
+                    // Onboarding insets its own footer above the gesture
+                    // bar; a shell spacer would double-pad it and break
+                    // the full-bleed panel.
                     Spacer(Modifier.height(bottomInset))
                 }
             }

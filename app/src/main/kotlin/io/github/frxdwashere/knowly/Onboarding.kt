@@ -1,5 +1,9 @@
 package io.github.frxdwashere.knowly
 
+import android.content.ContextWrapper
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,17 +14,26 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +45,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -82,6 +96,59 @@ fun OnboardingScreen(
     var mode by remember { mutableStateOf(initial.preferredMode) }
     var notifications by remember { mutableStateOf(initial.notificationsWanted) }
 
+    // Full-bleed panels run under the status/navigation bars. The intro
+    // colors are light in both themes, so their bars need dark icons
+    // even when the app theme is dark; the questionnaire/summary follow
+    // the theme background. Restore the theme style on the way out so
+    // Home never inherits onboarding's bars.
+    // LocalContext here is the shell's localized configuration context,
+    // so unwrap to the hosting activity instead of casting directly.
+    val localContext = LocalContext.current
+    val activity = generateSequence(localContext) {
+        (it as? ContextWrapper)?.baseContext
+    }.filterIsInstance<ComponentActivity>().firstOrNull()
+    val darkBackground = palette.isDark
+    SideEffect {
+        activity?.enableEdgeToEdge(
+            statusBarStyle = if (step < 3) {
+                SystemBarStyle.light(
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.TRANSPARENT,
+                )
+            } else {
+                SystemBarStyle.auto(
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.TRANSPARENT,
+                ) { darkBackground }
+            },
+            navigationBarStyle = if (step < 3) {
+                SystemBarStyle.light(
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.TRANSPARENT,
+                )
+            } else {
+                SystemBarStyle.auto(
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.TRANSPARENT,
+                ) { darkBackground }
+            },
+        )
+    }
+    DisposableEffect(activity, darkBackground) {
+        onDispose {
+            activity?.enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.auto(
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.TRANSPARENT,
+                ) { darkBackground },
+                navigationBarStyle = SystemBarStyle.auto(
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.TRANSPARENT,
+                ) { darkBackground },
+            )
+        }
+    }
+
     val introColors = listOf(palette.blockCoral, palette.blockGrape, palette.blockLemon)
     val introTitles = listOf(
         stringResource(R.string.ob_intro1_title),
@@ -94,26 +161,49 @@ fun OnboardingScreen(
         stringResource(R.string.ob_intro3_body),
     )
 
+    // The panel color bleeds edge to edge (under the punch-hole and
+    // gesture bar); only the content column is inset-safe. The shell
+    // hands this screen the whole window — no paper pattern strip, no
+    // demo banner, no bottom spacer around it.
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(if (step < 3) introColors[step] else palette.background)
             .testTag("onboarding"),
+        contentAlignment = Alignment.TopCenter,
     ) {
         Column(
             modifier = Modifier
+                .widthIn(max = 560.dp)
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(KnowlySpacing.Lg),
+                .windowInsetsPadding(
+                    WindowInsets.statusBars
+                        .union(WindowInsets.displayCutout)
+                        .union(WindowInsets.navigationBars),
+                )
+                .padding(
+                    horizontal = KnowlySpacing.Lg,
+                    vertical = KnowlySpacing.Md,
+                ),
         ) {
+            // Content scrolls in the space above the pinned footer, so
+            // Skip/Next stay in the thumb zone on tall phones instead
+            // of stranding dead space below them, and small screens /
+            // large fonts can still reach every option.
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+            ) {
             if (step in 3..8) {
                 SegmentedProgress(step = step - 2, total = 6)
-                Spacer(Modifier.height(KnowlySpacing.Lg))
+                Spacer(Modifier.height(KnowlySpacing.Md))
             }
             when (step) {
                 0, 1, 2 -> {
                     IntroArt(step = step)
-                    Spacer(Modifier.height(KnowlySpacing.Xl))
+                    Spacer(Modifier.height(KnowlySpacing.Lg))
                     Text(introTitles[step], style = KnowlyTextStyles.PageTitle, color = palette.ink)
                     Spacer(Modifier.height(KnowlySpacing.Sm))
                     Text(introBodies[step], style = KnowlyTextStyles.Description, color = palette.ink)
@@ -262,16 +352,17 @@ fun OnboardingScreen(
                     )
                 }
             }
-            Spacer(Modifier.height(KnowlySpacing.Xl))
+            }
+            Spacer(Modifier.height(KnowlySpacing.Md))
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("ob_footer"),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 KnowlySecondaryButton(
                     text = if (step in 3..9) stringResource(R.string.ob_back) else stringResource(R.string.ob_skip),
                     onClick = { if (step in 3..9) step -= 1 else onSkip() },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).testTag("ob_secondary"),
                 )
                 Spacer(Modifier.size(KnowlySpacing.Sm))
                 KnowlyPrimaryButton(
@@ -280,7 +371,7 @@ fun OnboardingScreen(
                         step < 9 -> stringResource(R.string.ob_continue)
                         else -> stringResource(R.string.ob_start)
                     },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).testTag("ob_primary"),
                     onClick = {
                         if (step < 9) {
                             step += 1
@@ -302,7 +393,11 @@ fun OnboardingScreen(
             }
             if (step in 3..9) {
                 Spacer(Modifier.height(KnowlySpacing.Sm))
-                KnowlySecondaryButton(text = stringResource(R.string.ob_skip), onClick = onSkip)
+                KnowlySecondaryButton(
+                    text = stringResource(R.string.ob_skip),
+                    onClick = onSkip,
+                    modifier = Modifier.testTag("ob_skip"),
+                )
             }
         }
     }
@@ -355,14 +450,14 @@ private fun Question(title: String, body: String, content: @Composable () -> Uni
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(120.dp)
+            .height(96.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(palette.blockCoral),
         contentAlignment = Alignment.Center,
     ) {
-        KnowlyIcon(icon = KnowlyIcons.Flame, size = 64.dp, tint = palette.ink)
+        KnowlyIcon(icon = KnowlyIcons.Flame, size = 52.dp, tint = palette.ink)
     }
-    Spacer(Modifier.height(KnowlySpacing.Lg))
+    Spacer(Modifier.height(KnowlySpacing.Md))
     Text(title, style = KnowlyTextStyles.SectionTitle, color = palette.foreground)
     Spacer(Modifier.height(KnowlySpacing.Xs))
     Text(body, style = KnowlyTextStyles.Description, color = palette.mutedForeground)
@@ -398,7 +493,7 @@ private fun IntroArt(step: Int) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(260.dp)
+            .height(228.dp)
             .clip(RoundedCornerShape(24.dp))
             .border(2.dp, palette.ink, RoundedCornerShape(24.dp))
             .background(palette.surface),
