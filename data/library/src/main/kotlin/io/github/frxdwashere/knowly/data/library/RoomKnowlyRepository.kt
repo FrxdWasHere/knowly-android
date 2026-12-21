@@ -722,7 +722,7 @@ class RoomKnowlyRepository(
                         when {
                             item.deck != null -> {
                                 val stagedDeck = deckDtoToStagedImport(
-                                    item.deck, profile.profileId, now,
+                                    item.deck!!, profile.profileId, now,
                                 )
                                 decks = decks + stagedDeck.decks
                                 questions = questions + stagedDeck.questions
@@ -733,11 +733,11 @@ class RoomKnowlyRepository(
                                 val imported = when {
                                     item.module != null ->
                                         moduleDtoToStructuredImport(
-                                            item.module, now, index,
+                                            item.module!!, now, index,
                                         )
                                     item.course != null ->
                                         courseDtoToStructuredImport(
-                                            item.course, now, index,
+                                            item.course!!, now, index,
                                         )
                                     else ->
                                         cheatSheetDtoToStructuredImport(
@@ -779,7 +779,7 @@ class RoomKnowlyRepository(
                                         add.checkpointSrs,
                                 )
                             }
-                            item.exam != null -> exams = exams + item.exam
+                            item.exam != null -> exams = exams + item.exam!!
                         }
                     }
                     val staged = StagedImport(
