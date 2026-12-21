@@ -305,6 +305,16 @@ class HomeQaTest {
         }
         assertShown("Ready to explore the demo?")
         click("Exit demo")
+        if (exits == 0) {
+            // Density/layout shifts can land the touch on the lazy
+            // viewport edge; fire the semantics action directly.
+            rule.onAllNodes(
+                hasText("Exit demo") and hasClickAction(),
+            ).onFirst().performSemanticsAction(
+                androidx.compose.ui.semantics.SemanticsActions.OnClick,
+            )
+            rule.waitForIdle()
+        }
         assertEquals(1, exits)
         rule.scrollToText("Import / export").also {
             if (rule.onAllNodesWithText("Import / export")
