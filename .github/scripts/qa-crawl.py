@@ -108,15 +108,21 @@ def screen_height(nodes):
 
 def find(nodes, label):
     for n in nodes:
-        if n["text"] == label or n["desc"] == label:
-            return n["bounds"]
+        b = n["bounds"]
+        # Skip zero-area semantics nodes (merged button label with
+        # bounds (0,0,0,0)); tapping that point misses.
+        if (n["text"] == label or n["desc"] == label) and \
+                b[2] > b[0] and b[3] > b[1]:
+            return b
     return None
 
 
 def find_containing(nodes, needle):
     for n in nodes:
-        if needle in n["text"] or needle in n["desc"]:
-            return n["bounds"]
+        b = n["bounds"]
+        if (needle in n["text"] or needle in n["desc"]) and \
+                b[2] > b[0] and b[3] > b[1]:
+            return b
     return None
 
 
