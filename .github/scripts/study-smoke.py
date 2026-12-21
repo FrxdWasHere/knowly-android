@@ -220,7 +220,7 @@ def main():
         # Continue is disabled until each step has an answer:
         # goal, subjects, level, minutes, mode.
         for answer in ("Exams", "Science", "Some basics",
-                       "15 min", "Review cards"):
+                       "15 min", "Review cards", "No thanks"):
             if not tap_label(answer):
                 fail(f"onboarding answer {answer!r} not tappable",
                      dump_nodes())
