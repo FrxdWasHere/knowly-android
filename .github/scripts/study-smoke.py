@@ -170,7 +170,13 @@ def fail(message, nodes=None):
 
 
 def main():
-    # First run: onboarding intro + questionnaire + summary, then Home.
+    # First run is login-first: screenshot the login page, explore
+    # the demo, then onboarding intro + questionnaire + summary.
+    if wait_for("Keep the flame going", attempts=5) is not None:
+        screenshot("00-login")
+        if not tap_label("Explore the demo"):
+            fail("login demo CTA not tappable", dump_nodes())
+        time.sleep(2)
     if wait_for("Study anything", attempts=5) is not None:
         screenshot("00-onboarding-intro")
         for _ in range(3):

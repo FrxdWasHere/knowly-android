@@ -496,6 +496,26 @@ def main():
         fail("no demo deck row tappable in Library")
     go_library()
 
+    # Proper Exams: list (demo sample seeded) + simulated paper.
+    if tap_label("Proper Exams", attempts=6):
+        if wait_for("Sit exam") is not None:
+            record_screen("exams")
+            screenshot("exams-light")
+            if tap_label("Sit exam", attempts=3):
+                if wait_for("Submit exam") is not None:
+                    record_screen("exam-paper")
+                    screenshot("exam-paper-light")
+                else:
+                    fail("exam paper never composed")
+                back(1)
+            else:
+                fail("sit exam not tappable")
+        else:
+            fail("exams list never composed")
+        go_library()
+    else:
+        fail("proper exams entry not tappable")
+
     # Reader: hub + its three tabs.
     if tap_label("Courses & modules"):
         wait_for("Read")

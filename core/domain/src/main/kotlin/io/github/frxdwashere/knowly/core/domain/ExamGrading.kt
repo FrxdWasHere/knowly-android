@@ -330,10 +330,11 @@ fun checkExamAnswer(question: ExamQuestion, given: String): Boolean {
                 normInteractive(question.answer)
         ExamQuestionType.TWO_TIER -> {
             val parts = decodeCompoundAnswer(given)
+            val tier2 = question.tier2
             return normInteractive(parts.getOrNull(0) ?: "") == normInteractive(question.answer) &&
-                (question.tier2 == null ||
+                (tier2 == null ||
                     normInteractive(parts.getOrNull(1) ?: "") ==
-                    normInteractive(question.tier2.answer))
+                    normInteractive(tier2.answer))
         }
         ExamQuestionType.MULTIPLE_SELECT -> {
             val correct = question.correctOptions.map(::normInteractive)
@@ -403,6 +404,8 @@ fun checkExamAnswer(question: ExamQuestion, given: String): Boolean {
             val value = parseNumericAnswer(given)
             value.isFinite() && abs(value - numeric.value) <= (numeric.tolerance ?: 0.0)
         }
+        // Structured types returned above; never auto-pass here.
+        else -> false
     }
 }
 
