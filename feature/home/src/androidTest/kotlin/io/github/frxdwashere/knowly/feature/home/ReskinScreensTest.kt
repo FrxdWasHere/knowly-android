@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
@@ -73,6 +74,23 @@ private fun ComposeContentTestRule.scrollToText(
     } else {
         onNodeWithText(text, substring = substring)
     }
+}
+
+private fun ComposeContentTestRule.scrollToContentDescription(
+    description: String,
+): androidx.compose.ui.test.SemanticsNodeInteraction {
+    val scrollables = onAllNodes(hasScrollAction())
+    for (index in scrollables.fetchSemanticsNodes().indices) {
+        runCatching {
+            scrollables[index].performScrollToNode(
+                hasContentDescription(description),
+            )
+        }
+        if (onAllNodes(hasContentDescription(description))
+                .fetchSemanticsNodes().isNotEmpty()
+        ) break
+    }
+    return onNodeWithContentDescription(description)
 }
 
 class ReskinScreensTest {
@@ -295,12 +313,12 @@ class ReskinScreensTest {
         // Quick Access tiles at 200% dark/Potato: one wide tile per
         // row, full title + subtitle in the merged description and
         // actually displayed (no line-cap truncation, dab15c9).
-        rule.onNodeWithContentDescription(
+        rule.scrollToContentDescription(
             "Print studio. Preview, print, PDF, DOCX",
-        ).performScrollTo().assertIsDisplayed()
-        rule.onNodeWithContentDescription(
+        ).assertIsDisplayed()
+        rule.scrollToContentDescription(
             "Import / export. Decks and backups as files",
-        ).performScrollTo().assertIsDisplayed()
+        ).assertIsDisplayed()
         // Large text swaps the segmented theme picker for option rows.
         rule.scrollToText("Dark").assertIsDisplayed()
     }
