@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.onRoot
@@ -387,12 +388,8 @@ class CreateQaTest {
         // the Lazy list and de-composes the request item, shifting
         // field indices so an index selector points at a node no
         // longer in the tree during performTextInput's focus click.
-        val replyField = rule.onNode(
-            hasSetTextAction() and
-                androidx.compose.ui.test.SemanticsMatcher(
-                    "tall reply field",
-                ) { it.boundsInRoot.height > 300f },
-        )
+        val replyField = rule.onNodeWithTag("forge_reply_field")
+        replyField.performScrollTo()
         replyField.performTextInput("not json at all")
         rule.waitForIdle()
         click("Check JSON")
@@ -407,20 +404,18 @@ class CreateQaTest {
         assertShown("Pick file")
         // The reply field is the tall (6-line) field; see the invalid
         // JSON test for why it is selected by height, not index.
-        val matcher = hasSetTextAction() and
-            androidx.compose.ui.test.SemanticsMatcher(
-                "tall reply field",
-            ) { it.boundsInRoot.height > 300f }
-        val before = rule.onNode(matcher)
+        val replyField = rule.onNodeWithTag("forge_reply_field")
+        replyField.performScrollTo()
+        val before = replyField
             .fetchSemanticsNode().boundsInRoot.height
         // Regression: imported/pasted JSON used to expand this box by
         // thousands of lines, pushing every action off screen. The
         // box is fixed at 6 lines and scrolls internally instead.
-        rule.onNode(matcher).performTextInput(
+        replyField.performTextInput(
             (1..200).joinToString("\n") { "{\"q\": $it}" },
         )
         rule.waitForIdle()
-        val after = rule.onNode(matcher)
+        val after = replyField
             .fetchSemanticsNode().boundsInRoot.height
         assertTrue(
             "reply box grew from $before to $after",

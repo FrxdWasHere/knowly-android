@@ -101,7 +101,8 @@ class LoginScreensTest {
         clickTag("login_mode_new")
         rule.onNodeWithTag("login_confirm_field").performScrollTo()
             .assertExists()
-        rule.onNodeWithText("Create account").assertExists()
+        // Mode pill and CTA share the label; the CTA is the tag.
+        rule.onNodeWithTag("login_account_cta").assertExists()
         captureNonBlank()
         clickTag("login_mode_existing")
         rule.onNodeWithTag("login_confirm_field").assertDoesNotExist()
