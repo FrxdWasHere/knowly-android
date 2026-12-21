@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -143,12 +144,19 @@ internal fun questionTypeLabelRes(type: QuestionType): Int = when (type) {
  */
 @Composable
 internal fun DemoBanner(modifier: Modifier = Modifier) {
+    val title = stringResource(R.string.w4_demo_label)
+    val body = stringResource(R.string.w4_demo_banner_body)
+    // One-line visual strip: the label itself says "sample decks
+    // only", and the full separation/import-export explanation stays
+    // in the spoken description instead of pushing the screen's
+    // primary action below the fold on every demo surface.
     KnowlyBanner(
-        title = stringResource(R.string.w4_demo_label),
-        body = stringResource(R.string.w4_demo_banner_body),
+        title = title,
         status = KnowlyStatus.Info,
         icon = KnowlyIcons.FlaskConical,
-        modifier = modifier,
+        modifier = modifier.clearAndSetSemantics {
+            contentDescription = "$title. $body"
+        },
     )
 }
 

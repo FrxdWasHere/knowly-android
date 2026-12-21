@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,10 +25,11 @@ import io.github.frxdwashere.knowly.feature.home.library.decksWithWork
 import io.github.frxdwashere.knowly.feature.home.library.reviewSummary
 
 /**
- * Review: the Daily Review summary (due cards uncapped, new cards capped
- * per day — explained in plain words), KPI figures, the mixed-review
- * start, and a per-deck review list for decks that actually have work
- * waiting. Caught-up is a dashed empty state, not a content card.
+ * Review: due/new/total KPI figures and the mixed-review start first
+ * (never below the demo strip or Explore), the plain-words cap
+ * explanation under the button, then a per-deck review list for decks
+ * that actually have work waiting, Explore last. Caught-up is a
+ * dashed empty state, not a content card.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -45,15 +47,12 @@ fun ReviewScreen(
         eyebrow = stringResource(R.string.w5_review_eyebrow),
         description = stringResource(R.string.review_body),
     ) {
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+            contentPadding = PaddingValues(bottom = KnowlySpacing.Xl),
+        ) {
             if (state.isDemo) {
                 item { DemoBanner() }
-            }
-            item {
-                FeatureEntriesCard(
-                    routes = listOf(FeatureRoute.STUDY, FeatureRoute.READER),
-                    onOpenFeature = onOpenFeature,
-                )
             }
             if (!summary.hasWork) {
                 item {
@@ -71,15 +70,15 @@ fun ReviewScreen(
                 }
             } else {
                 item {
-                    KnowlyCard {
+                    KnowlyCard(contentPadding = PaddingValues(KnowlySpacing.Md)) {
                         KnowlySectionHeader(
                             stringResource(R.string.w3l_review_summary_title),
                             eyebrow = stringResource(R.string.w5_review_eyebrow),
                         )
-                        Spacer(Modifier.height(KnowlySpacing.Md))
+                        Spacer(Modifier.height(KnowlySpacing.Xs))
                         FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xl),
-                            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+                            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Lg),
+                            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             KnowlyKpi(
@@ -99,7 +98,13 @@ fun ReviewScreen(
                                 icon = KnowlyIcons.ListChecks,
                             )
                         }
-                        Spacer(Modifier.height(KnowlySpacing.Md))
+                        Spacer(Modifier.height(KnowlySpacing.Sm))
+                        KnowlyPrimaryButton(
+                            text = stringResource(R.string.home_start_review),
+                            onClick = onStartReview,
+                            leadingIcon = KnowlyIcons.Play,
+                        )
+                        Spacer(Modifier.height(KnowlySpacing.Sm))
                         BodyText(
                             stringResource(
                                 R.string.w3l_review_due_uncapped,
@@ -127,19 +132,13 @@ fun ReviewScreen(
                         BodyText(
                             stringResource(R.string.w3l_review_total, summary.total),
                         )
-                        Spacer(Modifier.height(KnowlySpacing.Md))
-                        KnowlyPrimaryButton(
-                            text = stringResource(R.string.home_start_review),
-                            onClick = onStartReview,
-                            leadingIcon = KnowlyIcons.Play,
-                        )
                     }
                 }
                 if (workDecks.isNotEmpty()) {
                     item {
                         KnowlySectionHeader(
                             stringResource(R.string.review_by_deck),
-                            modifier = Modifier.padding(top = KnowlySpacing.Md),
+                            modifier = Modifier.padding(top = KnowlySpacing.Xs),
                         )
                     }
                     items(workDecks, key = { it.id.value }) { deck ->
@@ -151,7 +150,12 @@ fun ReviewScreen(
                     }
                 }
             }
-            item { Spacer(Modifier.height(KnowlySpacing.Xl)) }
+            item {
+                FeatureEntriesCard(
+                    routes = listOf(FeatureRoute.STUDY, FeatureRoute.READER),
+                    onOpenFeature = onOpenFeature,
+                )
+            }
         }
     }
 }

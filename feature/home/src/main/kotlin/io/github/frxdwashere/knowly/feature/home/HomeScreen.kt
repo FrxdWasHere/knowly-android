@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
@@ -106,11 +107,11 @@ internal fun ScreenScaffold(
                 .align(Alignment.TopCenter)
                 .widthIn(max = 840.dp)
                 .fillMaxSize()
-                .padding(horizontal = gutter, vertical = KnowlySpacing.Md),
+                .padding(horizontal = gutter, vertical = KnowlySpacing.Sm),
         ) {
             if (topContent != null) {
                 topContent()
-                Spacer(Modifier.height(KnowlySpacing.Md))
+                Spacer(Modifier.height(KnowlySpacing.Sm))
             }
             if (backLabel != null && onBack != null) {
                 KnowlyButton(
@@ -142,7 +143,7 @@ internal fun ScreenScaffold(
                     actions = headerActions,
                 )
             }
-            Spacer(Modifier.height(KnowlySpacing.Md))
+            Spacer(Modifier.height(KnowlySpacing.Sm))
             // Bound the content height: a LazyColumn inside a
             // wrap-height Column never scrolls (found by the API 26
             // smoke: Start Daily Review below the fold, unreachable).
@@ -155,12 +156,12 @@ internal fun ScreenScaffold(
 
 /**
  * Home dashboard, fed only by repository [LibraryState] (real data —
- * no invented stats): compact hero, colourful stat tiles
- * (streak/accuracy/level), Daily Review with today's plan, a 7-day
- * activity chart from `progress.studyDays`, a horizontal
- * continue-studying rail of strong deck cards, quick actions, and
- * library counts. Bound Edition Paper & Ink: block colours with ink
- * text, coral/grape accents, no copied inspo assets.
+ * no invented stats): Daily Review with today's plan first (the
+ * primary action is never below stats or chrome), then quiet paper
+ * stat tiles (streak/accuracy/level), a continue-studying rail, a
+ * 7-day activity chart from `progress.studyDays`, quick actions, and
+ * library counts. Bound Edition Paper & Ink: paper surfaces, ink
+ * text, coral/grape accents only, no copied inspo assets.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -227,37 +228,11 @@ fun HomeScreen(
     ) {
         LazyColumn(
             verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+            // Last card always scrolls clear of the shell's floating
+            // nav (and the demo strip above it) instead of resting
+            // clipped against them.
+            contentPadding = PaddingValues(bottom = KnowlySpacing.Xl),
         ) {
-            // Colourful stat tiles: streak / accuracy / level.
-            item(key = "tiles", contentType = "tiles") {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    StatTile(
-                        value = progress.streak.toString(),
-                        label = stringResource(R.string.w5_streak_label),
-                        icon = KnowlyIcons.Flame,
-                        container = palette.blockLemon,
-                        modifier = Modifier.weight(1f),
-                    )
-                    StatTile(
-                        value = accuracyPct?.let { "$it%" }
-                            ?: stringResource(R.string.w6_no_answers_yet),
-                        label = stringResource(R.string.w5_accuracy_label),
-                        icon = KnowlyIcons.Target,
-                        container = palette.blockMint,
-                        modifier = Modifier.weight(1f),
-                    )
-                    StatTile(
-                        value = level.level.toString(),
-                        label = stringResource(R.string.w5_level_label),
-                        icon = KnowlyIcons.Trophy,
-                        container = palette.blockPink,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
             if (state.isEmpty) {
                 item(key = "empty", contentType = "empty") {
                     if (state.isDemo) {
@@ -279,12 +254,12 @@ fun HomeScreen(
             } else {
                 // Progress today + Daily Review + today's plan.
                 item(key = "today", contentType = "today") {
-                    KnowlyCard {
+                    KnowlyCard(contentPadding = PaddingValues(KnowlySpacing.Md)) {
                         KnowlySectionHeader(
                             stringResource(R.string.w6_progress_today),
                             eyebrow = stringResource(R.string.w5_review_eyebrow),
                         )
-                        Spacer(Modifier.height(KnowlySpacing.Sm))
+                        Spacer(Modifier.height(KnowlySpacing.Xs))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             ProgressRing(
                                 fraction = (level.pct / 100.0).toFloat()
@@ -296,7 +271,7 @@ fun HomeScreen(
                                     level.needed,
                                 ),
                             )
-                            Spacer(Modifier.width(KnowlySpacing.Md))
+                            Spacer(Modifier.width(KnowlySpacing.Sm))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = stringResource(
@@ -325,9 +300,9 @@ fun HomeScreen(
                                 }
                             }
                         }
-                        Spacer(Modifier.height(KnowlySpacing.Sm))
+                        Spacer(Modifier.height(KnowlySpacing.Xs))
                         FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xl),
+                            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Lg),
                             verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -391,6 +366,36 @@ fun HomeScreen(
                     }
                 }
             }
+            // Quiet paper stat tiles, below the primary review card.
+            item(key = "tiles", contentType = "tiles") {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    StatTile(
+                        value = progress.streak.toString(),
+                        label = stringResource(R.string.w5_streak_label),
+                        icon = KnowlyIcons.Flame,
+                        accent = palette.primary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    StatTile(
+                        value = accuracyPct?.let { "$it%" }
+                            ?: stringResource(R.string.w6_no_answers_yet),
+                        label = stringResource(R.string.w5_accuracy_label),
+                        icon = KnowlyIcons.Target,
+                        accent = palette.accent,
+                        modifier = Modifier.weight(1f),
+                    )
+                    StatTile(
+                        value = level.level.toString(),
+                        label = stringResource(R.string.w5_level_label),
+                        icon = KnowlyIcons.Trophy,
+                        accent = palette.primary,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
             // 7-day activity chart (real studyDays) + library counts.
             item(key = "activity", contentType = "activity") {
                 KnowlyCard {
@@ -432,10 +437,10 @@ fun HomeScreen(
                                     "create" -> KnowlyIcons.Sparkles
                                     else -> KnowlyIcons.Brain
                                 },
-                                container = when (modeKey) {
-                                    "courses" -> palette.blockSky
-                                    "create" -> palette.blockCoral
-                                    else -> palette.blockGrape
+                                accent = when (modeKey) {
+                                    "courses" -> palette.accent
+                                    "create" -> palette.primary
+                                    else -> palette.accent
                                 },
                                 onClick = { onOpenFeature(route) },
                                 modifier = Modifier.weight(1f),
@@ -488,47 +493,49 @@ fun HomeScreen(
                         )
                     }
                 }
-                Spacer(Modifier.height(KnowlySpacing.Md))
             }
         }
     }
 }
 
-/** Colourful stat tile: block colour, ink text (both modes). */
+/** Quiet paper stat tile: surface + hairline, coral/grape icon only. */
 @Composable
 private fun StatTile(
     value: String,
     label: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
-    container: androidx.compose.ui.graphics.Color,
+    accent: androidx.compose.ui.graphics.Color,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalKnowlyPalette.current
-    Column(
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .background(container, RoundedCornerShape(KnowlyRadius.Card))
+            .background(palette.surface, RoundedCornerShape(KnowlyRadius.Card))
             .border(
                 KnowlyBorder.Hairline,
                 palette.border,
                 RoundedCornerShape(KnowlyRadius.Card),
             )
-            .padding(KnowlySpacing.Sm)
+            .padding(horizontal = KnowlySpacing.Sm, vertical = KnowlySpacing.Sm)
             .semantics(mergeDescendants = true) {},
     ) {
-        KnowlyIcon(icon = icon, tint = palette.ink)
-        Spacer(Modifier.height(KnowlySpacing.Xs))
-        Text(
-            text = value,
-            style = KnowlyTextStyles.CardTitle,
-            color = palette.ink,
-            maxLines = 1,
-        )
-        Text(
-            text = label,
-            style = KnowlyTextStyles.Description,
-            color = palette.ink,
-            maxLines = 2,
-        )
+        KnowlyIcon(icon = icon, tint = accent)
+        Spacer(Modifier.width(KnowlySpacing.Xs))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = value,
+                style = KnowlyTextStyles.CardTitle,
+                color = palette.foreground,
+                maxLines = 1,
+            )
+            Text(
+                text = label,
+                style = KnowlyTextStyles.Description,
+                color = palette.mutedForeground,
+                maxLines = 2,
+            )
+        }
     }
 }
 
@@ -543,13 +550,13 @@ private fun ProgressRing(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(84.dp)
+            .size(72.dp)
             .semantics(mergeDescendants = true) {
                 this.contentDescription = contentDescription
             },
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val stroke = 10.dp.toPx()
+            val stroke = 8.dp.toPx()
             val inset = stroke / 2
             val arcSize = androidx.compose.ui.geometry.Size(
                 size.width - stroke,
@@ -613,7 +620,7 @@ private fun DeckRailCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp)
+                .height(48.dp)
                 .background(
                     cover,
                     RoundedCornerShape(
@@ -722,19 +729,19 @@ private fun ActivityChart(studyDays: Map<String, Int>) {
     }
 }
 
-/** Compact quick-action tile into a feature surface. */
+/** Compact quick-action tile: paper surface, coral/grape icon only. */
 @Composable
 private fun QuickAction(
     label: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
-    container: androidx.compose.ui.graphics.Color,
+    accent: androidx.compose.ui.graphics.Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalKnowlyPalette.current
     Column(
         modifier = modifier
-            .background(container, RoundedCornerShape(KnowlyRadius.Card))
+            .background(palette.surface, RoundedCornerShape(KnowlyRadius.Card))
             .border(
                 KnowlyBorder.Hairline,
                 palette.border,
@@ -744,12 +751,12 @@ private fun QuickAction(
             .padding(KnowlySpacing.Sm)
             .semantics(mergeDescendants = true) {},
     ) {
-        KnowlyIcon(icon = icon, tint = palette.ink)
+        KnowlyIcon(icon = icon, tint = accent)
         Spacer(Modifier.height(KnowlySpacing.Xs))
         Text(
             text = label,
             style = KnowlyTextStyles.Description,
-            color = palette.ink,
+            color = palette.foreground,
             maxLines = 2,
         )
     }

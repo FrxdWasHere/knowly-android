@@ -1,10 +1,13 @@
 package io.github.frxdwashere.knowly.feature.home
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -24,6 +27,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyDesignSystemGallery
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
 import io.github.frxdwashere.knowly.core.model.Deck
@@ -136,6 +140,83 @@ class ReskinScreensTest {
         rule.onNodeWithText("Ready to study?").assertIsDisplayed()
         rule.onNodeWithText("Your study desk").assertIsDisplayed()
         rule.scrollToText("Cell Biology").assertIsDisplayed()
+    }
+
+    // Density regression (9be7307 screenshots): in a phone-sized
+    // viewport the primary action must be on screen at rest — no
+    // scrolling past demo/Explore/stat tiles to reach it.
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun density_demoHomeReviewLibrary_primaryActionVisibleAtRest() {
+        val demo = populatedState().copy(
+            profile = AppProfile.DEMO,
+            isDemo = true,
+        )
+        rule.setContent {
+            KnowlyTheme {
+                Box(Modifier.size(width = 360.dp, height = 720.dp)) {
+                    HomeScreen(
+                        state = demo,
+                        onStartReview = {},
+                        onOpenDeck = {},
+                        onImportExport = {},
+                        onExitDemo = {},
+                        onReenterDemo = {},
+                    )
+                }
+            }
+        }
+        rule.onNodeWithText("Start Daily Review").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Due: 12").assertIsDisplayed()
+        val image = rule.onRoot().captureToImage()
+        assertTrue(image.width > 0 && image.height > 0)
+    }
+
+    @Test
+    fun density_demoReview_startAndCountsVisibleAtRest() {
+        val demo = populatedState().copy(
+            profile = AppProfile.DEMO,
+            isDemo = true,
+        )
+        rule.setContent {
+            KnowlyTheme {
+                Box(Modifier.size(width = 360.dp, height = 720.dp)) {
+                    ReviewScreen(
+                        state = demo,
+                        onStartReview = {},
+                        onStartDeck = {},
+                    )
+                }
+            }
+        }
+        rule.onNodeWithText("Start Daily Review").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Due: 12").assertIsDisplayed()
+        rule.onNodeWithContentDescription("New: 5").assertIsDisplayed()
+    }
+
+    @Test
+    fun density_demoLibrary_searchAndDeckVisibleAtRest() {
+        val demo = populatedState().copy(
+            profile = AppProfile.DEMO,
+            isDemo = true,
+        )
+        rule.setContent {
+            KnowlyTheme {
+                Box(Modifier.size(width = 360.dp, height = 720.dp)) {
+                    LibraryScreen(
+                        state = demo,
+                        query = "",
+                        onQueryChange = {},
+                        searchResults = emptyList(),
+                        searching = false,
+                        onOpenDeck = {},
+                        onImportExport = {},
+                    )
+                }
+            }
+        }
+        rule.onNodeWithText("Search decks and cards").assertIsDisplayed()
+        rule.onNodeWithText("Cell Biology").assertIsDisplayed()
     }
 
     @Test

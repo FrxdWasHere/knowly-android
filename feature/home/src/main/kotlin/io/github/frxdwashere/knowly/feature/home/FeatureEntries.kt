@@ -2,6 +2,7 @@ package io.github.frxdwashere.knowly.feature.home
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
@@ -9,7 +10,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 
@@ -31,12 +34,16 @@ fun FeatureEntriesCard(
     onOpenFeature: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    KnowlyCard(modifier = modifier) {
+    // Secondary navigation, kept deliberately slim (one quiet row
+    // per route, explanation in the spoken description): Explore
+    // must never bury Review/Library's primary action again.
+    KnowlyCard(
+        modifier = modifier,
+        contentPadding = PaddingValues(KnowlySpacing.Md),
+    ) {
         KnowlySectionHeader(stringResource(R.string.w2_explore_title))
-        Spacer(Modifier.height(KnowlySpacing.Xs))
-        BodyText(stringResource(R.string.w2_explore_body))
-        Spacer(Modifier.height(KnowlySpacing.Md))
-        Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+        Spacer(Modifier.height(KnowlySpacing.Sm))
+        Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
             routes.forEach { route ->
                 val (titleRes, bodyRes) = when (route) {
                     FeatureRoute.CREATE -> R.string.w2_create to R.string.w2_create_body
@@ -48,13 +55,28 @@ fun FeatureEntriesCard(
                     else -> R.string.w2_reader to R.string.w2_reader_body
                 }
                 val title = stringResource(titleRes)
+                val body = stringResource(bodyRes)
                 KnowlyCard(
                     onClick = { onOpenFeature(route) },
-                    contentDescription = title,
+                    contentDescription = "$title. $body",
+                    variant = KnowlyCardVariant.Quiet,
+                    contentPadding = PaddingValues(
+                        horizontal = KnowlySpacing.Md,
+                        vertical = KnowlySpacing.Sm,
+                    ),
                 ) {
-                    Text(title, style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(KnowlySpacing.Xxs))
-                    BodyText(stringResource(bodyRes))
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        body,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
