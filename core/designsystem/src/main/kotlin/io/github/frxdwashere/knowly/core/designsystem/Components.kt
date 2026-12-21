@@ -268,6 +268,7 @@ fun KnowlyButton(
             }
             Text(
                 text = text,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 style = when (size) {
                     KnowlyControlSize.Small -> MaterialTheme.typography.labelMedium
                     KnowlyControlSize.Default -> MaterialTheme.typography.labelLarge
@@ -278,7 +279,14 @@ fun KnowlyButton(
         }
     }
     if (offsetShadow) {
-        Box(modifier = modifier.semantics(mergeDescendants = true) {}.then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)) {
+        // Reserve the 3dp offset inside the layout bounds: drawn past
+        // the edge it clipped against scroll/sheet bounds (login CTA).
+        Box(
+            modifier = modifier
+                .semantics(mergeDescendants = true) {}
+                .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+                .padding(end = 3.dp, bottom = 3.dp),
+        ) {
             Box(
                 modifier = Modifier
                     .matchParentSize()

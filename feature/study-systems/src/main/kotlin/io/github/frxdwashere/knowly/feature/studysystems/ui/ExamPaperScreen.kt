@@ -258,10 +258,16 @@ fun ExamPaperScreen(
                 val itemNumber = numbers[question.id] ?: 0
                 val attemptItem = submitted?.items?.firstOrNull { it.questionId == question.id }
                 KnowlyCard {
-                    Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                    Row(
+                        horizontalArrangement =
+                            Arrangement.spacedBy(KnowlySpacing.Xs),
+                        verticalAlignment =
+                            androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
                         KnowlyEyebrow(
                             "$itemNumber. ${question.type.label} · " +
                                 strings.marks.format(formatMarks(question.points)),
+                            modifier = Modifier.weight(1f),
                         )
                         if (submitted == null) {
                             KnowlyChip(

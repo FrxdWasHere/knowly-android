@@ -53,7 +53,6 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyControlSize
-import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcon
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyLogo
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
@@ -405,15 +404,17 @@ fun LoginScreen(
                         .union(WindowInsets.displayCutout),
                 )
                 .padding(
-                    horizontal = KnowlySpacing.GutterCompact,
-                    vertical = KnowlySpacing.Lg,
+                    start = KnowlySpacing.GutterCompact,
+                    end = KnowlySpacing.GutterCompact,
+                    top = KnowlySpacing.Lg,
+                    bottom = KnowlySpacing.Xl,
                 )
                 .testTag("login_sheet"),
             verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
         ) {
             Text(
                 text = stringResource(R.string.login_headline),
-                style = KnowlyTextStyles.PageTitle,
+                style = KnowlyTextStyles.PageTitleCompact,
                 color = palette.foreground,
             )
             Text(
@@ -699,15 +700,11 @@ private fun LoginHero() {
         ) {
             KnowlyLogo(size = 88.dp)
             Spacer(Modifier.height(KnowlySpacing.Sm))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                KnowlyIcon(icon = KnowlyIcons.BookOpen, tint = palette.ink)
-                Spacer(Modifier.size(KnowlySpacing.Xs))
-                Text(
-                    text = stringResource(R.string.login_brand),
-                    style = KnowlyTextStyles.PageTitleCompact,
-                    color = palette.ink,
-                )
-            }
+            Text(
+                text = stringResource(R.string.login_brand),
+                style = KnowlyTextStyles.PageTitleCompact,
+                color = palette.ink,
+            )
         }
     }
 }
