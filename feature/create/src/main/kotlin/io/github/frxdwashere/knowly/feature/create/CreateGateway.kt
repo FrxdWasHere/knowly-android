@@ -76,6 +76,20 @@ interface CreateGateway {
 
     suspend fun cancelForgeImport(previewId: String)
 
+    /**
+     * Forge source picker (#98): deck/module/course/cheat-sheet rows
+     * from summaries. Default empty so test doubles stay honest;
+     * notebooks arrive via [ForgeNotebookSources] instead.
+     */
+    suspend fun forgeSources(profile: AppProfile): List<ForgeSourceOption> =
+        emptyList()
+
+    /** Extract one picked source's text; null when it no longer exists. */
+    suspend fun loadForgeSource(
+        profile: AppProfile,
+        option: ForgeSourceOption,
+    ): ForgeSourceMaterial? = null
+
     /** Decks where every question is mastered (achievement input). */
     suspend fun masteredDeckCount(profile: AppProfile, library: LibraryState): Int
 }
@@ -252,6 +266,66 @@ class RepositoryCreateGateway(
 
     override suspend fun cancelForgeImport(previewId: String) {
         repository.cancelImport(previewId)
+    }
+
+    override suspend fun forgeSources(
+        profile: AppProfile,
+    ): List<ForgeSourceOption> {
+        val library = library(profile)
+        val structured = structuredLibrary(profile)
+        return library.decks.map { deck ->
+            ForgeSourceOption(
+                kind = ForgeSourceKind.DECK,
+                id = deck.id.value,
+                title = deck.title,
+                subject = deck.subject,
+                itemCount = deck.cardCount,
+            )
+        } + structured.modules.map { module ->
+            ForgeSourceOption(
+                kind = ForgeSourceKind.MODULE,
+                id = module.id.value,
+                title = module.title,
+                subject = module.subject,
+                itemCount = module.blockCount,
+            )
+        } + structured.courses.map { course ->
+            ForgeSourceOption(
+                kind = ForgeSourceKind.COURSE,
+                id = course.id.value,
+                title = course.title,
+                subject = course.subject,
+                itemCount = course.lessonCount,
+            )
+        } + structured.cheatSheets.map { sheet ->
+            ForgeSourceOption(
+                kind = ForgeSourceKind.CHEAT_SHEET,
+                id = sheet.id.value,
+                title = sheet.title,
+                subject = sheet.subject,
+                itemCount = sheet.pointCount,
+            )
+        }
+    }
+
+    override suspend fun loadForgeSource(
+        profile: AppProfile,
+        option: ForgeSourceOption,
+    ): ForgeSourceMaterial? = when (option.kind) {
+        ForgeSourceKind.DECK ->
+            repository.deck(profile, option.id)?.toForgeMaterial()
+        ForgeSourceKind.MODULE ->
+            repository.studyModule(profile, ModuleId(option.id))
+                ?.toForgeMaterial()
+        ForgeSourceKind.COURSE ->
+            repository.course(profile, CourseId(option.id))
+                ?.toForgeMaterial()
+        ForgeSourceKind.CHEAT_SHEET ->
+            repository.cheatSheet(profile, CheatSheetId(option.id))
+                ?.toForgeMaterial()
+        // Notebooks are not repository content; the composition
+        // root's ForgeNotebookSources port owns them.
+        ForgeSourceKind.NOTEBOOK -> null
     }
 
     override suspend fun masteredDeckCount(

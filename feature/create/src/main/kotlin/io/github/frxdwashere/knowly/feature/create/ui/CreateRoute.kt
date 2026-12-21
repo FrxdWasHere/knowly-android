@@ -38,6 +38,7 @@ import io.github.frxdwashere.knowly.feature.create.CreateGateway
 import io.github.frxdwashere.knowly.feature.create.DeckDraft
 import io.github.frxdwashere.knowly.feature.create.DraftEnvelope
 import io.github.frxdwashere.knowly.feature.create.DraftStore
+import io.github.frxdwashere.knowly.feature.create.ForgeNotebookSources
 import io.github.frxdwashere.knowly.feature.create.ModuleDraft
 import io.github.frxdwashere.knowly.feature.create.ProductivityStore
 import io.github.frxdwashere.knowly.feature.create.R
@@ -74,6 +75,8 @@ fun CreateRoute(
     productivityStore: ProductivityStore,
     onBack: () -> Unit,
     onImported: () -> Unit = {},
+    /** Notebook rows for the Forge source picker; null = none offered. */
+    notebookSources: ForgeNotebookSources? = null,
 ) {
     val gateway = remember(repository) { RepositoryCreateGateway(repository) }
     CreateRouteContent(
@@ -84,6 +87,7 @@ fun CreateRoute(
         productivityStore = productivityStore,
         onBack = onBack,
         onImported = onImported,
+        notebookSources = notebookSources,
     )
 }
 
@@ -109,6 +113,7 @@ internal fun CreateRouteContent(
     productivityStore: ProductivityStore,
     onBack: () -> Unit,
     onImported: () -> Unit,
+    notebookSources: ForgeNotebookSources? = null,
 ) {
     var destination by remember { mutableStateOf<Destination>(Destination.Hub) }
     var refreshToken by remember { mutableStateOf(0) }
@@ -152,6 +157,7 @@ internal fun CreateRouteContent(
                 onImported()
                 destination = Destination.Hub
             },
+            notebookSources = notebookSources,
         )
         Destination.Productivity -> {
             var library by remember { mutableStateOf<LibraryState?>(null) }

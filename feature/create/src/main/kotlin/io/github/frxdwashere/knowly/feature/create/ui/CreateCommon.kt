@@ -107,6 +107,8 @@ internal fun Field(
     errorText: String? = null,
     singleLine: Boolean = true,
     minLines: Int = 1,
+    /** Height cap; longer text scrolls inside the field. */
+    maxLines: Int = Int.MAX_VALUE,
     enabled: Boolean = true,
 ) {
     KnowlyTextField(
@@ -119,6 +121,7 @@ internal fun Field(
         errorText = errorText,
         singleLine = singleLine,
         minLines = minLines,
+        maxLines = maxLines,
         enabled = enabled,
     )
 }

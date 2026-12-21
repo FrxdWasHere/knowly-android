@@ -96,7 +96,15 @@ evaluation is display-only (stored ∪ live-earned).
 as a verbatim-substring list, cheat-sheet caps, MC answer-position
 spread, checkpoint resolution) for all four artifact kinds, EN/FIL
 content, optional source material (fenced as data, not
-instructions). `ForgeAnalyzer` extracts JSON from fences/prose,
+instructions), and a source picker (#98): up to 5 existing decks /
+modules / courses / cheat sheets (via `CreateGateway.forgeSources` /
+`loadForgeSource`) plus notebooks (via the composition root's
+`ForgeNotebookSources` port, wired in `MainActivity` over the
+file-backed notebook store) can be picked, searched and filtered;
+their extracted text (capped per source, truncation disclosed,
+image/data URLs excluded) is embedded fenced in the prompt, and a
+picked source that fails to load blocks the build instead of being
+silently dropped. `ForgeAnalyzer` extracts JSON from fences/prose,
 detects kind (incl. whole-library backup), validates STRICT
 (generator contract) and LENIENT (what import accepts) separately,
 previews counts, then hands off to the repository staged

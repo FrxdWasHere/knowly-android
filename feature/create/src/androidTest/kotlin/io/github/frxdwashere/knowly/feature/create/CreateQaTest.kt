@@ -401,6 +401,36 @@ class CreateQaTest {
     }
 
     @Test
+    fun forge_replyBoxStaysFixedHeightWithManyLines() {
+        setRoute()
+        click("Prompt Forge")
+        assertShown("Pick file")
+        // The reply field is the tall (6-line) field; see the invalid
+        // JSON test for why it is selected by height, not index.
+        val matcher = hasSetTextAction() and
+            androidx.compose.ui.test.SemanticsMatcher(
+                "tall reply field",
+            ) { it.boundsInRoot.height > 300f }
+        val before = rule.onNode(matcher)
+            .fetchSemanticsNode().boundsInRoot.height
+        // Regression: imported/pasted JSON used to expand this box by
+        // thousands of lines, pushing every action off screen. The
+        // box is fixed at 6 lines and scrolls internally instead.
+        rule.onNode(matcher).performTextInput(
+            (1..200).joinToString("\n") { "{\"q\": $it}" },
+        )
+        rule.waitForIdle()
+        val after = rule.onNode(matcher)
+            .fetchSemanticsNode().boundsInRoot.height
+        assertTrue(
+            "reply box grew from $before to $after",
+            after <= before + 2f,
+        )
+        assertShown("Check JSON")
+        backToHub()
+    }
+
+    @Test
     fun productivity_goalControlsJournalCreateEditDeleteDialog() {
         setRoute()
         click("Goals & journal")

@@ -409,6 +409,9 @@ data class ForgeRequest(
     val questionTypes: List<String> = emptyList(),
     /** Pasted lesson/source material the artifact must be built from. */
     val sourceMaterial: String = "",
+    /** Existing library content picked as source material (#98).
+     * Extracted text, embedded fenced alongside [sourceMaterial]. */
+    val sources: List<ForgeSourceMaterial> = emptyList(),
     /** Free-form extra instructions from the user. */
     val instructions: String = "",
     val includeLearningPath: Boolean = false,

@@ -117,7 +117,7 @@ object ForgeReturnParser {
     }
 }
 
-enum class DetectedKind { DECK, QUESTION_PACK, MODULE, COURSE, CHEAT_SHEET, BACKUP, UNKNOWN }
+enum class DetectedKind { DECK, QUESTION_PACK, MODULE, COURSE, CHEAT_SHEET, EXAM, BACKUP, UNKNOWN }
 
 data class ForgePreview(
     val detected: DetectedKind,
@@ -204,6 +204,7 @@ object ForgeAnalyzer {
             ImportKind.MODULE -> DetectedKind.MODULE
             ImportKind.COURSE -> DetectedKind.COURSE
             ImportKind.CHEAT_SHEET -> DetectedKind.CHEAT_SHEET
+            ImportKind.EXAM -> DetectedKind.EXAM
             null -> DetectedKind.UNKNOWN
         }
         val deck = result.deck
@@ -243,6 +244,14 @@ object ForgeAnalyzer {
                         .groupingBy { it.type.wireName }.eachCount(),
                 )
             }
+            result.exam != null -> ForgePreview(
+                detected = detected,
+                title = result.exam.title,
+                questionCount = result.exam.questions.size,
+                questionTypes = result.exam.questions
+                    .groupingBy { it.type.wireName }.eachCount(),
+                sectionCount = result.exam.sections.size,
+            )
             cheatSheet != null -> ForgePreview(
                 detected = detected,
                 title = cheatSheet.title,

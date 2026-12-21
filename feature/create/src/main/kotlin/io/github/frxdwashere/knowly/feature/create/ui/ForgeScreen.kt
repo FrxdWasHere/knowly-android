@@ -13,6 +13,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,10 +24,12 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyControlSize
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyOptionRow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyStatus
@@ -38,10 +41,18 @@ import io.github.frxdwashere.knowly.feature.create.CreateGateway
 import io.github.frxdwashere.knowly.feature.create.DetectedKind
 import io.github.frxdwashere.knowly.feature.create.ForgeAnalysis
 import io.github.frxdwashere.knowly.feature.create.ForgeAnalyzer
+import io.github.frxdwashere.knowly.feature.create.ForgeNotebookSources
+import io.github.frxdwashere.knowly.feature.create.ForgePickedContent
 import io.github.frxdwashere.knowly.feature.create.ForgePromptBuilder
 import io.github.frxdwashere.knowly.feature.create.ForgeRequest
+import io.github.frxdwashere.knowly.feature.create.ForgeSourceKind
+import io.github.frxdwashere.knowly.feature.create.ForgeSourceLimits
+import io.github.frxdwashere.knowly.feature.create.ForgeSourceOption
 import io.github.frxdwashere.knowly.feature.create.R
 import io.github.frxdwashere.knowly.feature.create.authoredFileName
+import io.github.frxdwashere.knowly.feature.create.forgeContentNeedsSummary
+import io.github.frxdwashere.knowly.feature.create.formatByteSize
+import io.github.frxdwashere.knowly.feature.create.truncatedTextPreview
 import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -65,6 +76,7 @@ internal fun ForgeScreen(
     isDemo: Boolean,
     onBack: () -> Unit,
     onImported: () -> Unit,
+    notebookSources: ForgeNotebookSources? = null,
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -77,18 +89,60 @@ internal fun ForgeScreen(
     var staged by remember { mutableStateOf<ImportPreview?>(null) }
     var replaceSameTitle by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf<String?>(null) }
+    // Picked-file / oversized-paste content, held OUTSIDE the paste
+    // box: the box never receives the full JSON (see
+    // ForgePickedContent). Null while the reply is typed/pasted inline.
+    var pickedContent by remember { mutableStateOf<ForgePickedContent?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    // Source picker (#98): null options = still loading.
+    var sourceOptions by remember { mutableStateOf<List<ForgeSourceOption>?>(null) }
+    var selectedSourceKeys by remember { mutableStateOf<List<String>>(emptyList()) }
+    var sourceQuery by remember { mutableStateOf("") }
+    var sourceFilter by remember { mutableStateOf("ALL") }
+    var building by remember { mutableStateOf(false) }
+    var buildError by remember { mutableStateOf<String?>(null) }
+    val sourceLoadFailed = stringResource(R.string.cr_forge_source_load_failed)
+
+    LaunchedEffect(gateway, profile, notebookSources) {
+        // Each source family fails independently: a broken notebook
+        // store must not hide decks, and vice versa.
+        val fromLibrary = runCatching { gateway.forgeSources(profile) }
+            .getOrDefault(emptyList())
+        val fromNotebooks = notebookSources?.let { port ->
+            runCatching { port.options() }.getOrDefault(emptyList())
+        } ?: emptyList()
+        sourceOptions = (fromLibrary + fromNotebooks).sortedWith(
+            compareBy<ForgeSourceOption> { it.kind.ordinal }
+                .thenBy { it.title.lowercase() },
+        )
+    }
     val shareTitle = stringResource(R.string.cr_forge_share_title)
     val unknownFile = stringResource(R.string.cr_forge_unknown_file)
     val tooLarge = stringResource(R.string.cr_forge_file_too_large)
     val readFailed = stringResource(R.string.cr_forge_file_read_failed)
+    val pastedContentName = stringResource(R.string.cr_forge_pasted_content)
 
     fun analyze(text: String) {
         analysis = ForgeAnalyzer.analyze(text)
         staged = null
         replaceSameTitle = false
-        status = null
+        error = null
+    }
+
+    /** New inline text supersedes any picked file and stale result. */
+    fun onReplyEdited(text: String) {
+        reply = text
+        if (pickedContent != null) pickedContent = null
+        if (analysis != null) analysis = null
+        staged = null
+        replaceSameTitle = false
+    }
+
+    fun clearPickedContent() {
+        pickedContent = null
+        analysis = null
+        staged = null
+        replaceSameTitle = false
         error = null
     }
 
@@ -98,18 +152,26 @@ internal fun ForgeScreen(
             error = null
             try {
                 val read = withContext(Dispatchers.IO) {
-                    val name = queryDisplayName(context, uri)
+                    val (name, sizeBytes) = queryDisplayNameAndSize(context, uri)
                     val text = context.contentResolver.openInputStream(uri)
                         ?.use { readTextCapped(it, MAX_FORGE_FILE_BYTES) }
-                    name to text
+                    Triple(name, sizeBytes, text)
                 }
+                val text = read.third
                 when {
-                    read.second == null -> error = readFailed
-                    read.second!!.isEmpty() -> error = tooLarge
+                    text == null -> error = readFailed
+                    text.isEmpty() -> error = tooLarge
                     else -> {
-                        reply = read.second!!
-                        analyze(reply)
-                        status = read.first ?: unknownFile
+                        // Summary card only — never dump the file into
+                        // the paste box. Any typed reply is superseded.
+                        reply = ""
+                        pickedContent = ForgePickedContent(
+                            name = read.first ?: unknownFile,
+                            sizeBytes = read.second
+                                ?: text.toByteArray(Charsets.UTF_8).size.toLong(),
+                            text = text,
+                        )
+                        analyze(text)
                     }
                 }
             } catch (e: Exception) {
@@ -272,6 +334,7 @@ internal fun ForgeScreen(
                     ),
                     singleLine = false,
                     minLines = 4,
+                    maxLines = 8,
                 )
                 Field(
                     value = request.instructions,
@@ -281,13 +344,83 @@ internal fun ForgeScreen(
                     label = stringResource(R.string.cr_forge_instructions),
                     singleLine = false,
                     minLines = 2,
+                    maxLines = 4,
                 )
+                ForgeSourcePicker(
+                    options = sourceOptions,
+                    selectedKeys = selectedSourceKeys,
+                    query = sourceQuery,
+                    onQueryChange = { sourceQuery = it },
+                    filter = sourceFilter,
+                    onFilterChange = { sourceFilter = it },
+                    onToggle = { option ->
+                        selectedSourceKeys = if (option.key in selectedSourceKeys) {
+                            selectedSourceKeys - option.key
+                        } else if (
+                            selectedSourceKeys.size < ForgeSourceLimits.MAX_SELECTED
+                        ) {
+                            selectedSourceKeys + option.key
+                        } else {
+                            selectedSourceKeys
+                        }
+                    },
+                    onClear = { selectedSourceKeys = emptyList() },
+                )
+                if (buildError != null) {
+                    StatusMessage(
+                        title = stringResource(R.string.cr_forge_error_title),
+                        body = buildError,
+                        status = KnowlyStatus.Destructive,
+                    )
+                }
                 KnowlyPrimaryButton(
                     text = stringResource(R.string.cr_forge_build_prompt),
                     onClick = {
-                        prompt = ForgePromptBuilder.build(request)
-                        copied = false
+                        buildError = null
+                        val picked = selectedSourceKeys.mapNotNull { key ->
+                            sourceOptions?.firstOrNull { it.key == key }
+                        }
+                        if (picked.isEmpty()) {
+                            prompt = ForgePromptBuilder.build(request)
+                            copied = false
+                        } else {
+                            // Load picked content only now, so opening
+                            // Forge never reads whole courses/decks.
+                            scope.launch {
+                                building = true
+                                try {
+                                    val materials = picked.map { option ->
+                                        if (option.kind == ForgeSourceKind.NOTEBOOK) {
+                                            notebookSources?.load(option)
+                                        } else {
+                                            gateway.loadForgeSource(profile, option)
+                                        }
+                                    }
+                                    if (materials.any {
+                                            it == null || it.text.isBlank()
+                                        }
+                                    ) {
+                                        // Never silently drop a picked
+                                        // source from the prompt.
+                                        buildError = sourceLoadFailed
+                                    } else {
+                                        prompt = ForgePromptBuilder.build(
+                                            request.copy(
+                                                sources = materials.filterNotNull(),
+                                            ),
+                                        )
+                                        copied = false
+                                    }
+                                } catch (e: Exception) {
+                                    buildError = e.message ?: sourceLoadFailed
+                                } finally {
+                                    building = false
+                                }
+                            }
+                        }
                     },
+                    enabled = !building,
+                    loading = building,
                 )
             }
         }
@@ -336,32 +469,51 @@ internal fun ForgeScreen(
                     KnowlyCard {
                         SelectionContainer {
                             Text(
-                                text = prompt,
+                                text = truncatedTextPreview(
+                                    prompt, maxChars = 1_200, maxLines = 12,
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = LocalKnowlyPalette.current.foreground,
+                                maxLines = 13,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
+                    }
+                    if (prompt.length > 1_200) {
+                        Text(
+                            text = stringResource(
+                                R.string.cr_forge_prompt_preview_truncated,
+                                prompt.length,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LocalKnowlyPalette.current.mutedForeground,
+                        )
                     }
                 }
             }
         }
         item(key = "return") {
             SectionCard(title = stringResource(R.string.cr_forge_step3)) {
+                // Fixed height: min == max lines, longer replies
+                // scroll inside the box instead of expanding it (and
+                // pushing Check/Pick/Paste off screen).
                 Field(
                     value = reply,
-                    onValueChange = { reply = it },
+                    onValueChange = ::onReplyEdited,
                     label = stringResource(R.string.cr_forge_reply),
                     supportingText = stringResource(R.string.cr_forge_reply_supporting),
                     singleLine = false,
                     minLines = 6,
+                    maxLines = 6,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
                     KnowlyButton(
                         text = stringResource(R.string.cr_forge_check),
-                        onClick = { analyze(reply) },
+                        onClick = { analyze(pickedContent?.text ?: reply) },
                         variant = KnowlyButtonVariant.Primary,
                         size = KnowlyControlSize.Small,
-                        enabled = reply.isNotBlank() && !busy,
+                        enabled = (reply.isNotBlank() || pickedContent != null) &&
+                            !busy,
                         loading = busy,
                     )
                     KnowlyButton(
@@ -385,7 +537,22 @@ internal fun ForgeScreen(
                         text = stringResource(R.string.cr_forge_paste),
                         onClick = {
                             clipboard.getText()?.text?.let { text ->
-                                reply = text
+                                if (forgeContentNeedsSummary(text)) {
+                                    // Too large for the editable box:
+                                    // summary + truncated preview, like
+                                    // a picked file.
+                                    reply = ""
+                                    pickedContent = ForgePickedContent(
+                                        name = pastedContentName,
+                                        sizeBytes = text
+                                            .toByteArray(Charsets.UTF_8)
+                                            .size.toLong(),
+                                        text = text,
+                                    )
+                                } else {
+                                    pickedContent = null
+                                    reply = text
+                                }
                                 analyze(text)
                             }
                         },
@@ -394,11 +561,12 @@ internal fun ForgeScreen(
                         enabled = !busy,
                     )
                 }
-                if (status != null) {
-                    Text(
-                        text = status!!,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = LocalKnowlyPalette.current.mutedForeground,
+                pickedContent?.let { picked ->
+                    PickedContentCard(
+                        picked = picked,
+                        detected = analysis?.preview?.detected,
+                        enabled = !busy,
+                        onRemove = ::clearPickedContent,
                     )
                 }
                 if (error != null) {
@@ -458,7 +626,7 @@ internal fun ForgeScreen(
                                     staged = null
                                     analysis = null
                                     reply = ""
-                                    status = null
+                                    pickedContent = null
                                     onImported()
                                 } else {
                                     error = outcome.problems.joinToString("\n")
@@ -494,6 +662,76 @@ private fun countOptions(kind: ArtifactKind): List<Pair<String, String>> {
         ArtifactKind.CHEAT_SHEET -> listOf(4, 6, 8, 10, 12)
     }
     return counts.map { it.toString() to it.toString() }
+}
+
+/**
+ * Summary for picked-file / oversized-paste content: name, size,
+ * line/character counts, detected kind, and a truncated preview.
+ * The full JSON stays in state for analysis/import and is never
+ * rendered into (or above) the paste box.
+ */
+@Composable
+private fun PickedContentCard(
+    picked: ForgePickedContent,
+    detected: DetectedKind?,
+    enabled: Boolean,
+    onRemove: () -> Unit,
+) {
+    KnowlyCard {
+        Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+            Text(
+                text = picked.name,
+                style = MaterialTheme.typography.titleMedium,
+                color = LocalKnowlyPalette.current.foreground,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = stringResource(
+                    R.string.cr_forge_file_summary,
+                    formatByteSize(picked.sizeBytes),
+                    picked.lineCount,
+                    picked.charCount,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = LocalKnowlyPalette.current.mutedForeground,
+            )
+            if (detected != null) {
+                Text(
+                    text = stringResource(
+                        R.string.cr_forge_detected_kind,
+                        detectedLabel(detected),
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LocalKnowlyPalette.current.mutedForeground,
+                )
+            }
+            SelectionContainer {
+                Text(
+                    text = picked.preview,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LocalKnowlyPalette.current.foreground,
+                    // 8 preview lines + ellipsis line, hard-capped.
+                    maxLines = 9,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (picked.previewIsTruncated) {
+                Text(
+                    text = stringResource(R.string.cr_forge_preview_truncated),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LocalKnowlyPalette.current.mutedForeground,
+                )
+            }
+            KnowlyButton(
+                text = stringResource(R.string.cr_forge_remove_file),
+                onClick = onRemove,
+                variant = KnowlyButtonVariant.Secondary,
+                size = KnowlyControlSize.Small,
+                enabled = enabled,
+            )
+        }
+    }
 }
 
 @Composable
@@ -801,21 +1039,30 @@ private fun detectedLabel(kind: DetectedKind): String = stringResource(
         DetectedKind.MODULE -> R.string.cr_kind_module
         DetectedKind.COURSE -> R.string.cr_kind_course
         DetectedKind.CHEAT_SHEET -> R.string.cr_kind_cheat_sheet
+        DetectedKind.EXAM -> R.string.cr_kind_exam
         DetectedKind.BACKUP -> R.string.cr_kind_backup
         DetectedKind.UNKNOWN -> R.string.cr_kind_unknown
     },
 )
 
-private fun queryDisplayName(
+private fun queryDisplayNameAndSize(
     context: android.content.Context,
     uri: Uri,
-): String? = runCatching {
+): Pair<String?, Long?> = runCatching {
     context.contentResolver.query(
-        uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null,
+        uri,
+        arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+        null, null, null,
     )?.use { cursor ->
-        if (cursor.moveToFirst()) cursor.getString(0) else null
-    }
-}.getOrNull()
+        if (cursor.moveToFirst()) {
+            val name = cursor.getString(0)
+            val size = if (cursor.isNull(1)) null else cursor.getLong(1)
+            name to size?.takeIf { it >= 0 }
+        } else {
+            null to null
+        }
+    } ?: (null to null)
+}.getOrDefault(null to null)
 
 /** Capped read; empty string signals "too large" to the caller. */
 private fun readTextCapped(input: InputStream, maxBytes: Long): String {
@@ -830,4 +1077,158 @@ private fun readTextCapped(input: InputStream, maxBytes: Long): String {
         out.write(buffer, 0, read)
     }
     return out.toString(Charsets.UTF_8.name())
+}
+
+/** Cap rendered rows; search/filter narrows beyond this. */
+private const val MAX_SOURCE_ROWS: Int = 30
+
+@Composable
+private fun ForgeSourcePicker(
+    options: List<ForgeSourceOption>?,
+    selectedKeys: List<String>,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    filter: String,
+    onFilterChange: (String) -> Unit,
+    onToggle: (ForgeSourceOption) -> Unit,
+    onClear: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+        Text(
+            text = stringResource(R.string.cr_forge_source_picker),
+            style = MaterialTheme.typography.titleSmall,
+            color = LocalKnowlyPalette.current.foreground,
+        )
+        Text(
+            text = stringResource(R.string.cr_forge_source_picker_body) +
+                " " + stringResource(
+                    R.string.cr_forge_source_max,
+                    ForgeSourceLimits.MAX_SELECTED,
+                ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = LocalKnowlyPalette.current.mutedForeground,
+        )
+        if (options == null) {
+            Text(
+                text = stringResource(R.string.cr_forge_source_loading),
+                style = MaterialTheme.typography.bodyMedium,
+                color = LocalKnowlyPalette.current.mutedForeground,
+            )
+            return@Column
+        }
+        ChipRow(
+            options = listOf(
+                "ALL" to stringResource(R.string.cr_forge_source_filter_all),
+                ForgeSourceKind.DECK.name to
+                    stringResource(R.string.cr_forge_source_filter_decks),
+                ForgeSourceKind.MODULE.name to
+                    stringResource(R.string.cr_forge_source_filter_modules),
+                ForgeSourceKind.COURSE.name to
+                    stringResource(R.string.cr_forge_source_filter_courses),
+                ForgeSourceKind.CHEAT_SHEET.name to
+                    stringResource(R.string.cr_forge_source_filter_cheat_sheets),
+                ForgeSourceKind.NOTEBOOK.name to
+                    stringResource(R.string.cr_forge_source_filter_notebooks),
+            ),
+            selected = filter,
+            onSelect = onFilterChange,
+        )
+        Field(
+            value = query,
+            onValueChange = onQueryChange,
+            label = stringResource(R.string.cr_forge_source_search),
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+        ) {
+            Text(
+                text = stringResource(
+                    R.string.cr_forge_source_selected,
+                    selectedKeys.size,
+                    ForgeSourceLimits.MAX_SELECTED,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = LocalKnowlyPalette.current.mutedForeground,
+                modifier = Modifier.weight(1f),
+            )
+            if (selectedKeys.isNotEmpty()) {
+                KnowlyButton(
+                    text = stringResource(R.string.cr_forge_source_clear),
+                    onClick = onClear,
+                    variant = KnowlyButtonVariant.Secondary,
+                    size = KnowlyControlSize.Small,
+                )
+            }
+        }
+        val needle = query.trim().lowercase()
+        val visible = options.filter { option ->
+            (filter == "ALL" || option.kind.name == filter) &&
+                (needle.isEmpty() ||
+                    option.title.lowercase().contains(needle) ||
+                    option.subject.lowercase().contains(needle))
+        }
+        if (visible.isEmpty()) {
+            Text(
+                text = stringResource(R.string.cr_forge_source_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = LocalKnowlyPalette.current.mutedForeground,
+            )
+        }
+        visible.take(MAX_SOURCE_ROWS).forEach { option ->
+            val selected = option.key in selectedKeys
+            KnowlyOptionRow(
+                text = option.title.ifBlank {
+                    stringResource(R.string.cr_untitled)
+                },
+                selected = selected,
+                onClick = { onToggle(option) },
+                checkbox = true,
+                enabled = selected ||
+                    selectedKeys.size < ForgeSourceLimits.MAX_SELECTED,
+                stateDescription = sourceDetail(option),
+            )
+            Text(
+                text = sourceDetail(option),
+                style = MaterialTheme.typography.bodySmall,
+                color = LocalKnowlyPalette.current.mutedForeground,
+            )
+        }
+        if (visible.size > MAX_SOURCE_ROWS) {
+            Text(
+                text = stringResource(
+                    R.string.cr_forge_source_showing,
+                    MAX_SOURCE_ROWS,
+                    visible.size,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = LocalKnowlyPalette.current.mutedForeground,
+            )
+        }
+    }
+}
+
+@Composable
+private fun sourceDetail(option: ForgeSourceOption): String {
+    val kind = stringResource(
+        when (option.kind) {
+            ForgeSourceKind.DECK -> R.string.cr_kind_deck
+            ForgeSourceKind.MODULE -> R.string.cr_kind_module
+            ForgeSourceKind.COURSE -> R.string.cr_kind_course
+            ForgeSourceKind.CHEAT_SHEET -> R.string.cr_kind_cheat_sheet
+            ForgeSourceKind.NOTEBOOK -> R.string.cr_kind_notebook
+        },
+    )
+    val count = stringResource(
+        when (option.kind) {
+            ForgeSourceKind.DECK -> R.string.cr_count_questions
+            ForgeSourceKind.MODULE -> R.string.cr_count_blocks
+            ForgeSourceKind.COURSE -> R.string.cr_count_lessons
+            ForgeSourceKind.CHEAT_SHEET -> R.string.cr_count_points
+            ForgeSourceKind.NOTEBOOK -> R.string.cr_count_pages
+        },
+        option.itemCount,
+    )
+    return listOf(kind, option.subject, count)
+        .filter { it.isNotBlank() }
+        .joinToString(" · ")
 }
