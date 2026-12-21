@@ -13,6 +13,7 @@ import io.github.frxdwashere.knowly.data.library.AppProfile
 import io.github.frxdwashere.knowly.data.library.DeviceSettings
 import io.github.frxdwashere.knowly.data.library.DeviceSettingsStore
 import io.github.frxdwashere.knowly.data.library.mapping.deviceSettingsFrom
+import io.github.frxdwashere.knowly.data.library.mapping.validEntryChoices
 import io.github.frxdwashere.knowly.data.library.mapping.validLanguageTags
 import io.github.frxdwashere.knowly.data.library.mapping.validThemes
 import java.io.IOException
@@ -38,6 +39,7 @@ private object DeviceSettingsKeys {
     val LANGUAGE_TAG = stringPreferencesKey("language_tag")
     val POTATO_MODE = booleanPreferencesKey("potato_mode")
     val ACTIVE_PROFILE = stringPreferencesKey("active_profile")
+    val ENTRY_CHOICE = stringPreferencesKey("entry_choice")
     val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
     val STUDY_GOAL = stringPreferencesKey("study_goal")
     val SUBJECTS = stringPreferencesKey("subjects")
@@ -64,6 +66,7 @@ class DataStoreDeviceSettingsStore(
                 languageTag = preferences[DeviceSettingsKeys.LANGUAGE_TAG],
                 potatoMode = preferences[DeviceSettingsKeys.POTATO_MODE],
                 activeProfile = preferences[DeviceSettingsKeys.ACTIVE_PROFILE],
+                entryChoice = preferences[DeviceSettingsKeys.ENTRY_CHOICE],
                 onboardingDone = preferences[DeviceSettingsKeys.ONBOARDING_DONE],
                 studyGoal = preferences[DeviceSettingsKeys.STUDY_GOAL],
                 subjects = preferences[DeviceSettingsKeys.SUBJECTS],
@@ -108,5 +111,22 @@ class DataStoreDeviceSettingsStore(
 
     override suspend fun setOnboardingDone(done: Boolean) {
         dataStore.edit { it[DeviceSettingsKeys.ONBOARDING_DONE] = done }
+    }
+
+    override suspend fun setEntryChoice(
+        choice: String,
+        profile: AppProfile,
+        onboardingDone: Boolean?,
+    ) {
+        if (choice !in validEntryChoices) return
+        // One edit: choice + profile (+ plan-done for existing
+        // accounts) land together, never one without the other.
+        dataStore.edit {
+            it[DeviceSettingsKeys.ENTRY_CHOICE] = choice
+            it[DeviceSettingsKeys.ACTIVE_PROFILE] = profile.name
+            if (onboardingDone != null) {
+                it[DeviceSettingsKeys.ONBOARDING_DONE] = onboardingDone
+            }
+        }
     }
 }

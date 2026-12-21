@@ -72,6 +72,8 @@ internal class ImportExportViewModel(
         get() = savedStateHandle[KEY_PREVIEW_ID]
     val savedFileName: String?
         get() = savedStateHandle[KEY_FILE_NAME]
+    val savedFileSizeBytes: Long?
+        get() = savedStateHandle[KEY_FILE_SIZE]
     val savedOutcome: OutcomeSummary?
         get() = decodeOutcomeSummary(savedStateHandle[KEY_OUTCOME])
 
@@ -88,7 +90,11 @@ internal class ImportExportViewModel(
         busy = Busy.NONE
     }
 
-    fun onPreviewStaged(staged: ImportPreview, fileName: String) {
+    fun onPreviewStaged(
+        staged: ImportPreview,
+        fileName: String,
+        fileSizeBytes: Long? = null,
+    ) {
         preview = staged
         previewInterrupted = false
         acknowledgements = ImportAcknowledgements()
@@ -96,6 +102,11 @@ internal class ImportExportViewModel(
         replaceSameTitle = false
         savedStateHandle[KEY_PREVIEW_ID] = staged.id
         savedStateHandle[KEY_FILE_NAME] = fileName
+        if (fileSizeBytes != null) {
+            savedStateHandle[KEY_FILE_SIZE] = fileSizeBytes
+        } else {
+            savedStateHandle.remove<Long>(KEY_FILE_SIZE)
+        }
     }
 
     fun clearPreview() {
@@ -107,6 +118,7 @@ internal class ImportExportViewModel(
         showReplaceDialog = false
         savedStateHandle.remove<String>(KEY_PREVIEW_ID)
         savedStateHandle.remove<String>(KEY_FILE_NAME)
+        savedStateHandle.remove<Long>(KEY_FILE_SIZE)
     }
 
     fun onOutcome(summary: OutcomeSummary) {
@@ -149,6 +161,7 @@ internal class ImportExportViewModel(
     companion object {
         private const val KEY_PREVIEW_ID = "importPreviewId"
         private const val KEY_FILE_NAME = "importFileName"
+        private const val KEY_FILE_SIZE = "importFileSizeBytes"
         private const val KEY_OUTCOME = "importOutcome"
         private const val KEY_EXPORT_WRITE_PENDING = "exportWritePending"
     }

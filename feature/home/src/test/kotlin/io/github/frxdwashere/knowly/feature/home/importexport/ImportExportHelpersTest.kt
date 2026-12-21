@@ -22,6 +22,13 @@ class ImportExportHelpersTest {
         assertTrue(exceedsImportCap(MAX_IMPORT_BYTES + 1))
     }
 
+    @Test fun byteSizeFormatsForPreviewSummary() {
+        assertEquals("512 B", formatImportByteSize(512))
+        assertEquals("1 KB", formatImportByteSize(1024))
+        assertEquals("12.4 KB", formatImportByteSize(12_700))
+        assertEquals("64 MB", formatImportByteSize(MAX_IMPORT_BYTES))
+    }
+
     @Test fun readTextCappedReadsUtf8() {
         val bytes = "{\"title\":\"Kumusta, mundo\"}".toByteArray(Charsets.UTF_8)
         val result = readTextCapped(ByteArrayInputStream(bytes))

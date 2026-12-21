@@ -12,6 +12,8 @@ import io.github.frxdwashere.knowly.data.library.DeviceSettings
 
 val validThemes: Set<String> = setOf("system", "light", "dark")
 val validLanguageTags: Set<String> = setOf("system", "en", "fil")
+val validEntryChoices: Set<String> =
+    setOf("new_account", "existing_account", "local", "demo", "signed_out")
 
 /**
  * Pure validation/defaulting for stored values, unit-tested without
@@ -23,6 +25,7 @@ fun deviceSettingsFrom(
     languageTag: String?,
     potatoMode: Boolean?,
     activeProfile: String?,
+    entryChoice: String? = null,
     onboardingDone: Boolean? = null,
     studyGoal: String? = null,
     subjects: String? = null,
@@ -38,6 +41,9 @@ fun deviceSettingsFrom(
     activeProfile = activeProfile
         ?.let { runCatching { AppProfile.valueOf(it) }.getOrNull() }
         ?: AppProfile.DEMO,
+    // Unknown/corrupt choice = no choice: the login page shows first
+    // rather than guessing a route into the app.
+    entryChoice = entryChoice?.takeIf { it in validEntryChoices } ?: "",
     onboardingDone = onboardingDone ?: false,
     studyGoal = studyGoal ?: "",
     subjects = subjects ?: "",

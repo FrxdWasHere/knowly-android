@@ -193,7 +193,7 @@ fun ImportExportScreen(
                         // The new file supersedes any previously staged one.
                         cancelStagedQuietly(vm.preview?.id ?: vm.savedPreviewId)
                         val staged = repository.previewImport(profile, fileName, read.text)
-                        vm.onPreviewStaged(staged, fileName)
+                        vm.onPreviewStaged(staged, fileName, read.byteCount)
                         vm.busy = Busy.NONE
                     }
                 }
@@ -766,6 +766,17 @@ fun ImportExportScreen(
                                     ),
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
+                                vm.savedFileSizeBytes?.let { sizeBytes ->
+                                    Text(
+                                        text = stringResource(
+                                            R.string.w3i_file_size_label,
+                                            formatImportByteSize(sizeBytes),
+                                        ),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = LocalKnowlyPalette.current
+                                            .mutedForeground,
+                                    )
+                                }
                                 if (summary.title.isNotBlank()) {
                                     Text(
                                         text = stringResource(
@@ -779,10 +790,16 @@ fun ImportExportScreen(
                         }
                         Text(
                             text = stringResource(
-                                when (summary.kind) {
-                                    ImportSourceKind.DECK_JSON -> R.string.w3i_kind_deck
-                                    ImportSourceKind.BACKUP_V2 -> R.string.w3i_kind_backup
-                                    ImportSourceKind.UNKNOWN -> R.string.w3i_kind_unknown
+                                when {
+                                    summary.examCount > 0 ->
+                                        R.string.w3i_kind_exam
+                                    summary.kind ==
+                                        ImportSourceKind.DECK_JSON ->
+                                        R.string.w3i_kind_deck
+                                    summary.kind ==
+                                        ImportSourceKind.BACKUP_V2 ->
+                                        R.string.w3i_kind_backup
+                                    else -> R.string.w3i_kind_unknown
                                 },
                             ),
                             style = MaterialTheme.typography.bodyMedium,
@@ -811,6 +828,15 @@ fun ImportExportScreen(
                                 label = stringResource(R.string.w3i_count_decks),
                                 icon = KnowlyIcons.Library,
                             )
+                            if (summary.examCount > 0) {
+                                KnowlyKpi(
+                                    value = summary.examCount.toString(),
+                                    label = stringResource(
+                                        R.string.w3i_count_exams,
+                                    ),
+                                    icon = KnowlyIcons.ListChecks,
+                                )
+                            }
                             KnowlyKpi(
                                 value = summary.questionCount.toString(),
                                 label = stringResource(

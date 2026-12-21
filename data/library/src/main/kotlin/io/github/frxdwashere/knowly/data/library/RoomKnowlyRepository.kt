@@ -29,6 +29,8 @@ import io.github.frxdwashere.knowly.core.model.ReadingStatus
 import io.github.frxdwashere.knowly.core.model.SrsGrade
 import io.github.frxdwashere.knowly.core.model.StudyModule
 import io.github.frxdwashere.knowly.core.model.Deck
+import io.github.frxdwashere.knowly.core.model.Exam
+import io.github.frxdwashere.knowly.core.model.ExamAttempt
 import io.github.frxdwashere.knowly.core.model.DeckId
 import io.github.frxdwashere.knowly.core.model.Progress
 import io.github.frxdwashere.knowly.core.model.QuestionId
@@ -73,6 +75,10 @@ import io.github.frxdwashere.knowly.data.library.mapping.courseToJson
 import io.github.frxdwashere.knowly.data.library.mapping.moduleDtoToStructuredImport
 import io.github.frxdwashere.knowly.data.library.mapping.moduleProgressToStaged
 import io.github.frxdwashere.knowly.data.library.mapping.moduleToJson
+import io.github.frxdwashere.knowly.data.library.mapping.toExam
+import io.github.frxdwashere.knowly.data.library.mapping.toExamAttempt
+import io.github.frxdwashere.knowly.data.library.mapping.toProperExamAttemptEntity
+import io.github.frxdwashere.knowly.data.library.mapping.toProperExamEntity
 import io.github.frxdwashere.knowly.data.library.mapping.stagedToCheatSheet
 import io.github.frxdwashere.knowly.data.library.mapping.stagedToCourse
 import io.github.frxdwashere.knowly.data.library.mapping.stagedToCourseProgress
@@ -665,6 +671,34 @@ class RoomKnowlyRepository(
                     )
                 }
             }
+            ImportKind.EXAM -> {
+                val exam = strict.exam
+                if (exam == null || !strict.report.isValid) {
+                    ImportPreview(
+                        id = newPreviewId(),
+                        kind = ImportSourceKind.DECK_JSON,
+                        title = exam?.title ?: fileName,
+                        report = strict.report,
+                    )
+                } else {
+                    val staged = StagedImport(
+                        profileId = profile.profileId,
+                        profileKind = ProfileKind.LOCAL,
+                        source = io.github.frxdwashere.knowly.data.library
+                            .generation.GenerationSource.DECK_IMPORT,
+                        properExams = listOf(exam),
+                    )
+                    stagePreview(
+                        profile = profile,
+                        kind = ImportSourceKind.DECK_JSON,
+                        staged = staged,
+                        title = exam.title,
+                        report = strict.report,
+                        repairs = null,
+                        replacesLibrary = false,
+                    )
+                }
+            }
             null -> ImportPreview(
                 id = newPreviewId(),
                 kind = ImportSourceKind.UNKNOWN,
@@ -730,11 +764,13 @@ class RoomKnowlyRepository(
             kind = kind,
             title = title,
             deckCount = staged.decks.size,
-            questionCount = staged.questions.size,
+            questionCount = staged.questions.size +
+                staged.properExams.sumOf { it.questions.size },
             structuredKind = structuredKind,
             courseCount = staged.structured.courses.size,
             moduleCount = staged.structured.modules.size,
             cheatSheetCount = staged.structured.cheatSheets.size,
+            examCount = staged.properExams.size,
             duplicateDeckIds = impact.replacedDeckIds,
             report = effectiveReport,
             repairs = repairs,
@@ -938,6 +974,7 @@ class RoomKnowlyRepository(
                             addedCourses = result.report.addedCourses,
                             addedModules = result.report.addedModules,
                             addedCheatSheets = result.report.addedCheatSheets,
+                            addedExams = result.report.addedExams,
                             preservedCards = result.report.preservedCards,
                             retainedOrphanCards =
                                 result.report.retainedOrphanCards,
@@ -2024,6 +2061,84 @@ class RoomKnowlyRepository(
             deckCount = 0,
             questionCount = 0,
             cheatSheetCount = 1,
+        )
+    }
+
+    // ------------------------------------------------ Proper Exams
+
+    override suspend fun exams(profile: AppProfile): List<Exam> =
+        database.properExamDao().exams(profile.name)
+            .mapNotNull { it.toExam() }
+
+    override suspend fun exam(profile: AppProfile, examId: String): Exam? =
+        database.properExamDao().exam(profile.name, examId)?.toExam()
+
+    override suspend fun saveExam(
+        profile: AppProfile,
+        exam: Exam,
+    ): Boolean = writeMutex.withLock {
+        if (exam.id.isBlank() || exam.questions.isEmpty()) {
+            return@withLock false
+        }
+        database.properExamDao()
+            .upsertExam(exam.toProperExamEntity(profile.name))
+        true
+    }
+
+    override suspend fun examAttempts(
+        profile: AppProfile,
+        examId: String,
+    ): List<ExamAttempt> =
+        database.properExamDao().attempts(profile.name, examId)
+            .mapNotNull { it.toExamAttempt() }
+
+    override suspend fun recordExamAttempt(
+        profile: AppProfile,
+        attempt: ExamAttempt,
+    ): Boolean = writeMutex.withLock {
+        // The paper must exist for this profile: an attempt can
+        // never bind to another profile's paper or a deleted one.
+        val paper = database.properExamDao()
+            .exam(profile.name, attempt.examId)
+            ?: return@withLock false
+        // Paper-bound attempts (web PR #95): refuse a fingerprint
+        // that does not match the stored paper revision.
+        if (attempt.paperFingerprint != null &&
+            attempt.paperFingerprint != paper.fingerprint
+        ) {
+            return@withLock false
+        }
+        database.properExamDao().upsertAttempt(
+            attempt.toProperExamAttemptEntity(profile.name),
+        )
+        true
+    }
+
+    override suspend fun deleteExam(
+        profile: AppProfile,
+        examId: String,
+    ): Boolean = writeMutex.withLock {
+        if (profile == AppProfile.DEMO) return@withLock false
+        database.withTransaction {
+            database.properExamDao()
+                .deleteAttemptsForExam(profile.name, examId)
+            database.properExamDao().deleteExam(profile.name, examId) > 0
+        }
+    }
+
+    override suspend fun exportExam(
+        profile: AppProfile,
+        examId: String,
+    ): ExportPayload? {
+        if (profile == AppProfile.DEMO) return null
+        val row = database.properExamDao().exam(profile.name, examId)
+            ?: return null
+        val exam = row.toExam() ?: return null
+        return ExportPayload(
+            fileName = deckSlug(exam.title) + ".exam.json",
+            jsonText = row.payloadJson,
+            deckCount = 0,
+            questionCount = exam.questions.size,
         )
     }
 

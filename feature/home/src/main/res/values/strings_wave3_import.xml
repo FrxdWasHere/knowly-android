@@ -20,11 +20,14 @@
     <string name="w3i_busy_writing_export">Saving your backup…</string>
     <string name="w3i_preview_header">Import preview</string>
     <string name="w3i_file_label">File: %1$s</string>
+    <string name="w3i_file_size_label">Size: %1$s</string>
     <string name="w3i_preview_title_label">Title: %1$s</string>
     <string name="w3i_kind_deck">Type: Deck file</string>
+    <string name="w3i_kind_exam">Type: Proper Exam paper</string>
     <string name="w3i_kind_backup">Type: Full backup</string>
     <string name="w3i_kind_unknown">Type: Not recognized</string>
     <string name="w3i_count_decks">Decks</string>
+    <string name="w3i_count_exams">Exams</string>
     <string name="w3i_count_questions">Questions</string>
     <string name="w3i_label_count">%1$s: %2$d</string>
     <string name="w3i_replaces_library_title">Warning: this replaces your whole library</string>

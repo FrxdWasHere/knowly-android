@@ -20,11 +20,14 @@
     <string name="w3i_busy_writing_export">Sine-save ang backup mo…</string>
     <string name="w3i_preview_header">Preview ng i-import</string>
     <string name="w3i_file_label">File: %1$s</string>
+    <string name="w3i_file_size_label">Laki: %1$s</string>
     <string name="w3i_preview_title_label">Pamagat: %1$s</string>
     <string name="w3i_kind_deck">Uri: Deck file</string>
+    <string name="w3i_kind_exam">Uri: Proper Exam paper</string>
     <string name="w3i_kind_backup">Uri: Buong backup</string>
     <string name="w3i_kind_unknown">Uri: Hindi nakilala</string>
     <string name="w3i_count_decks">Mga deck</string>
+    <string name="w3i_count_exams">Mga pagsusulit</string>
     <string name="w3i_count_questions">Mga tanong</string>
     <string name="w3i_label_count">%1$s: %2$d</string>
     <string name="w3i_replaces_library_title">Babala: papalitan nito ang buong aklatan mo</string>

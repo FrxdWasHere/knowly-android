@@ -1,5 +1,6 @@
 package io.github.frxdwashere.knowly.data.library.importing
 
+import io.github.frxdwashere.knowly.core.model.Exam
 import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.data.library.backup.ParsedBackupSections
 import io.github.frxdwashere.knowly.data.library.generation.GenerationSource
@@ -164,6 +165,13 @@ data class StagedImport(
      * possible / not applicable (demo seed).
      */
     val recoveryExternalSnapshotJson: String? = null,
+    /**
+     * Proper Exam papers carried by a single-file exam import.
+     * Applied (upserted) inside the same transaction as the
+     * generation swap; empty for deck/backup imports, which must
+     * not touch stored papers.
+     */
+    val properExams: List<Exam> = emptyList(),
 )
 
 /**
@@ -186,6 +194,7 @@ data class ImportApplyReport(
     val addedCourses: Int = 0,
     val addedModules: Int = 0,
     val addedCheatSheets: Int = 0,
+    val addedExams: Int = 0,
     /** Backup-section counts restored (0 for deck imports). */
     val restoredExamAttempts: Int = 0,
     val restoredLearningPaths: Int = 0,
@@ -318,6 +327,16 @@ fun validateStagedImport(staged: StagedImport): List<String> {
     }
 
     problems += validateStagedStructured(staged.structured, staged.questions)
+
+    val properExamIds = HashSet<String>()
+    for (exam in staged.properExams) {
+        if (exam.id.isBlank() || !properExamIds.add(exam.id)) {
+            problems += "proper exam with blank/duplicate id: ${exam.id}"
+        }
+        if (exam.questions.isEmpty()) {
+            problems += "proper exam ${exam.id} has no questions"
+        }
+    }
 
     staged.backupSections?.let { sections ->
         if (staged.source != GenerationSource.BACKUP_RESTORE) {

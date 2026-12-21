@@ -26,6 +26,7 @@ import io.github.frxdwashere.knowly.data.library.generation.GenerationState
 import io.github.frxdwashere.knowly.data.library.generation.ProfileKind
 import io.github.frxdwashere.knowly.data.library.mapping.mergeStagedDeckPreservingState
 import io.github.frxdwashere.knowly.data.library.mapping.parseJsonObjectOrNull
+import io.github.frxdwashere.knowly.data.library.mapping.toProperExamEntity
 import io.github.frxdwashere.knowly.data.library.mapping.stringList
 import io.github.frxdwashere.knowly.data.library.mapping.toEntity
 import io.github.frxdwashere.knowly.data.library.search.ShadowText
@@ -538,6 +539,18 @@ class ImportApplier(
                             database.generationDao().answerHistoryCount(candidateId),
                     ),
                 )
+                // Proper Exam papers land in the same transaction
+                // as the swap: a failed import never leaves a paper
+                // behind, and a paper never lands without its import.
+                if (staged.properExams.isNotEmpty()) {
+                    database.properExamDao().upsertExams(
+                        staged.properExams.map { exam ->
+                            exam.toProperExamEntity(
+                                studySystemsProfileKey(staged.profileId),
+                            )
+                        },
+                    )
+                }
                 // External sections are untouched by a deck import,
                 // but snapshot them against the recovery generation
                 // so restoring it later reverts them too.
@@ -558,6 +571,7 @@ class ImportApplier(
                     addedCourses = staged.structured.courses.size,
                     addedModules = staged.structured.modules.size,
                     addedCheatSheets = staged.structured.cheatSheets.size,
+                    addedExams = staged.properExams.size,
                     preservedCards = preservedCount,
                     retainedOrphanCards = orphanCount,
                     recoveryGenerationId = plan.pointer.previousGenerationId,

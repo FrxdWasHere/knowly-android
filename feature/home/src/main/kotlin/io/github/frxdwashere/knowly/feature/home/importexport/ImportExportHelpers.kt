@@ -6,6 +6,7 @@ import io.github.frxdwashere.knowly.data.library.ImportPreview
 import io.github.frxdwashere.knowly.data.library.ImportSourceKind
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.util.Locale
 
 /**
  * Pure, JVM-testable helpers for the import/export screen. No Android
@@ -30,6 +31,22 @@ fun exceedsImportCap(sizeBytes: Long?): Boolean =
     sizeBytes != null && sizeBytes > MAX_IMPORT_BYTES
 
 fun isTooLargeForTextShare(charCount: Int): Boolean = charCount > MAX_SHARE_TEXT_CHARS
+
+/** "512 B", "12.4 KB", "3 MB" — one decimal, trailing ".0" dropped. */
+fun formatImportByteSize(bytes: Long): String {
+    if (bytes < 1024) return "$bytes B"
+    val units = listOf("KB", "MB", "GB")
+    var value = bytes.toDouble()
+    var unit = "B"
+    for (next in units) {
+        if (value < 1024) break
+        value /= 1024
+        unit = next
+    }
+    val formatted = String.format(Locale.US, "%.1f", value)
+        .removeSuffix(".0")
+    return "$formatted $unit"
+}
 
 sealed interface ImportReadResult {
     data class Ok(val text: String, val byteCount: Long) : ImportReadResult
@@ -106,6 +123,7 @@ data class PreviewSummary(
     val title: String,
     val deckCount: Int,
     val questionCount: Int,
+    val examCount: Int = 0,
     val duplicateDeckIds: List<String>,
     val replacesLibrary: Boolean,
     val errorCount: Int,
@@ -121,6 +139,7 @@ fun summarizePreview(preview: ImportPreview): PreviewSummary = PreviewSummary(
     title = preview.title,
     deckCount = preview.deckCount,
     questionCount = preview.questionCount,
+    examCount = preview.examCount,
     duplicateDeckIds = preview.duplicateDeckIds,
     replacesLibrary = preview.replacesLibrary,
     errorCount = preview.report.errors.size,

@@ -8,7 +8,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
- * Knowly local database, schema version 5.
+ * Knowly local database, schema version 6.
  *
  * v2 (Wave 4 slice A): `generations.pinned` (manual restore points are
  * never pruned), `profile_pointers.library_version` (stale-preview
@@ -33,6 +33,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * state (study-systems + productivity/notebook payloads) keyed by
  * recovery generation. Backup wire format stays v2 (additive
  * `studySystems` envelope section); this is a local schema bump only.
+ *
+ * v6 (Proper Exams, web PR #94/#95): `proper_exam` +
+ * `proper_exam_attempt`, profile-scoped like study-systems and
+ * outside the generation swap. Additive only.
  *
  * exportSchema is false for this staging slice to avoid a schema-directory
  * requirement; the coordinator flips it on (with the schema dir checked in)
@@ -77,8 +81,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AchievementUnlockEntity::class,
         FocusBlockEntity::class,
         BackupRecoverySnapshotEntity::class,
+        ProperExamEntity::class,
+        ProperExamAttemptEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class KnowlyDatabase : RoomDatabase() {
@@ -92,6 +98,7 @@ abstract class KnowlyDatabase : RoomDatabase() {
     abstract fun searchDao(): SearchDao
     abstract fun structuredDao(): StructuredDao
     abstract fun studySystemsDao(): StudySystemsDao
+    abstract fun properExamDao(): ProperExamDao
 }
 
 /**
@@ -211,9 +218,26 @@ object KnowlyDatabaseFactory {
         }
     }
 
+    /** v5 -> v6 statements, exposed for host migration tests. Additive. */
+    val MIGRATION_5_6_STATEMENTS: List<String> = listOf(
+        "CREATE TABLE IF NOT EXISTS `proper_exam` (`profile` TEXT NOT NULL, `exam_id` TEXT NOT NULL, `title` TEXT NOT NULL, `subject` TEXT NOT NULL, `payload_json` TEXT NOT NULL, `fingerprint` TEXT NOT NULL, `archived` INTEGER NOT NULL, `favorite` INTEGER NOT NULL, `updated_at_ms` INTEGER NOT NULL, PRIMARY KEY(`profile`, `exam_id`))",
+        "CREATE INDEX IF NOT EXISTS `index_proper_exam_profile_updated_at_ms` ON `proper_exam` (`profile`, `updated_at_ms`)",
+        "CREATE TABLE IF NOT EXISTS `proper_exam_attempt` (`profile` TEXT NOT NULL, `attempt_id` TEXT NOT NULL, `exam_id` TEXT NOT NULL, `fingerprint` TEXT, `payload_json` TEXT NOT NULL, `percentage` REAL NOT NULL, `passed` INTEGER NOT NULL, `submitted_at_ms` INTEGER NOT NULL, PRIMARY KEY(`profile`, `attempt_id`))",
+        "CREATE INDEX IF NOT EXISTS `index_proper_exam_attempt_profile_exam_id_submitted_at_ms` ON `proper_exam_attempt` (`profile`, `exam_id`, `submitted_at_ms`)",
+    )
+
+    val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            MIGRATION_5_6_STATEMENTS.forEach { db.execSQL(it) }
+        }
+    }
+
     fun create(context: Context, name: String = DATABASE_NAME): KnowlyDatabase =
         Room.databaseBuilder(context.applicationContext, KnowlyDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            .addMigrations(
+                MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
+                MIGRATION_4_5, MIGRATION_5_6,
+            )
             .build()
 
     /** In-memory variant for instrumentation tests; never used in production. */
@@ -221,5 +245,8 @@ object KnowlyDatabaseFactory {
         Room.inMemoryDatabaseBuilder(
             context.applicationContext,
             KnowlyDatabase::class.java,
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
+        ).addMigrations(
+            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
+            MIGRATION_4_5, MIGRATION_5_6,
+        ).build()
 }

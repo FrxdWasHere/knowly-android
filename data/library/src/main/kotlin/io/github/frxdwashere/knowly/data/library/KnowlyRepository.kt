@@ -11,6 +11,8 @@ import io.github.frxdwashere.knowly.core.model.Course
 import io.github.frxdwashere.knowly.core.model.CourseId
 import io.github.frxdwashere.knowly.core.model.CourseProgress
 import io.github.frxdwashere.knowly.core.model.Deck
+import io.github.frxdwashere.knowly.core.model.Exam
+import io.github.frxdwashere.knowly.core.model.ExamAttempt
 import io.github.frxdwashere.knowly.core.model.LessonId
 import io.github.frxdwashere.knowly.core.model.ModuleId
 import io.github.frxdwashere.knowly.core.model.ModuleProgress
@@ -47,6 +49,13 @@ data class DeviceSettings(
     val potatoMode: Boolean = false,
     /** Which profile the shell opens in; persisted so exit-demo sticks. */
     val activeProfile: AppProfile = AppProfile.DEMO,
+    /**
+     * Entry choice made on the login page (Fred's flow ruling):
+     * "" = no choice yet (login page first), "new_account" /
+     * "local" / "demo" = onboarding, then dashboard;
+     * "existing_account" = straight to dashboard. Device-local only.
+     */
+    val entryChoice: String = "",
     // Onboarding study plan (device-local, never exported).
     val onboardingDone: Boolean = false,
     val studyGoal: String = "",
@@ -66,6 +75,19 @@ interface DeviceSettingsStore {
     suspend fun setActiveProfile(profile: AppProfile)
     suspend fun saveOnboarding(goal: String, subjects: String, level: String, dailyMinutes: Int, examDate: String, preferredMode: String, notificationsWanted: Boolean) {}
     suspend fun setOnboardingDone(done: Boolean) {}
+
+    /**
+     * Commit a login-page entry choice atomically with the profile it
+     * opens in, so the shell never observes a choice pointing at the
+     * wrong profile. [onboardingDone] is only written when non-null
+     * (existing-account sign-in marks the plan done; new/local/demo
+     * leave it for the onboarding flow to finish).
+     */
+    suspend fun setEntryChoice(
+        choice: String,
+        profile: AppProfile,
+        onboardingDone: Boolean? = null,
+    ) {}
 }
 
 data class LibraryState(
@@ -114,6 +136,8 @@ data class ImportPreview(
     val courseCount: Int = 0,
     val moduleCount: Int = 0,
     val cheatSheetCount: Int = 0,
+    /** Proper Exam papers in this preview (0 or 1 today). */
+    val examCount: Int = 0,
     val duplicateDeckIds: List<String> = emptyList(),
     val report: ValidationReport = ValidationReport(),
     val repairs: RepairSummary? = null,
@@ -151,6 +175,7 @@ data class ImportOutcome(
     val addedCourses: Int = 0,
     val addedModules: Int = 0,
     val addedCheatSheets: Int = 0,
+    val addedExams: Int = 0,
     val problems: List<String> = emptyList(),
     /** Study-state rows preserved across the replace (C1). */
     val preservedCards: Int = 0,
@@ -452,6 +477,48 @@ interface KnowlyRepository {
     suspend fun exportCheatSheet(
         profile: AppProfile,
         sheetId: CheatSheetId,
+    ): ExportPayload? = null
+
+    // ------------------------------------------------ Proper Exams
+    // Web PR #94/#95 papers, profile-scoped outside the generation
+    // swap. Demo may sit its seeded sample but never import/export.
+
+    /** All stored papers for [profile], newest-updated first. */
+    suspend fun exams(profile: AppProfile): List<Exam> = emptyList()
+
+    suspend fun exam(profile: AppProfile, examId: String): Exam? = null
+
+    /**
+     * Upsert a paper (demo sample seeding, future exam builder).
+     * Import goes through preview/confirm, never this path.
+     */
+    suspend fun saveExam(profile: AppProfile, exam: Exam): Boolean = false
+
+    /** Submitted sittings of one paper, oldest first. */
+    suspend fun examAttempts(
+        profile: AppProfile,
+        examId: String,
+    ): List<ExamAttempt> = emptyList()
+
+    /**
+     * Persist a submitted attempt (upsert by attempt id, so rubric
+     * self-marking updates the same row). Demo attempts stay in the
+     * demo profile and are never exported. False when the paper
+     * does not exist for [profile].
+     */
+    suspend fun recordExamAttempt(
+        profile: AppProfile,
+        attempt: ExamAttempt,
+    ): Boolean = false
+
+    /** Delete a paper and its attempts. False for demo/missing. */
+    suspend fun deleteExam(profile: AppProfile, examId: String): Boolean =
+        false
+
+    /** Single-paper export in the exact web wire shape; null demo/missing. */
+    suspend fun exportExam(
+        profile: AppProfile,
+        examId: String,
     ): ExportPayload? = null
 
     /** Search courses/modules/lessons/cheat sheets/blocks. */

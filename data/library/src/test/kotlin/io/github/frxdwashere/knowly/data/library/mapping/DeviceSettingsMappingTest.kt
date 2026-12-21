@@ -31,4 +31,23 @@ class DeviceSettingsMappingTest {
         assertEquals(false, settings.potatoMode)
         assertEquals(AppProfile.DEMO, settings.activeProfile)
     }
+
+    @Test fun entryChoiceRoundTripsAndValidates() {
+        // No choice stored yet: login page first.
+        assertEquals("", deviceSettingsFrom(null, null, null, null).entryChoice)
+        for (choice in listOf("new_account", "existing_account", "local", "demo", "signed_out")) {
+            assertEquals(
+                choice,
+                deviceSettingsFrom(null, null, null, null, entryChoice = choice)
+                    .entryChoice,
+            )
+        }
+        // Unknown/corrupt choice falls back to "no choice" rather
+        // than guessing a route into the app.
+        assertEquals(
+            "",
+            deviceSettingsFrom(null, null, null, null, entryChoice = "account")
+                .entryChoice,
+        )
+    }
 }
