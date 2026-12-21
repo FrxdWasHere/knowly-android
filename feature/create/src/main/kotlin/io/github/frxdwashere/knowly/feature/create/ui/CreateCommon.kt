@@ -110,6 +110,8 @@ internal fun Field(
     /** Height cap; longer text scrolls inside the field. */
     maxLines: Int = Int.MAX_VALUE,
     enabled: Boolean = true,
+    /** Tag for the editable node; see KnowlyTextField.fieldTestTag. */
+    fieldTestTag: String? = null,
 ) {
     KnowlyTextField(
         value = value,
@@ -123,6 +125,7 @@ internal fun Field(
         minLines = minLines,
         maxLines = maxLines,
         enabled = enabled,
+        fieldTestTag = fieldTestTag,
     )
 }
 

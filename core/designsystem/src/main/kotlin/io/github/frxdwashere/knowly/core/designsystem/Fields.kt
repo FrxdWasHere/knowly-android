@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -77,6 +78,12 @@ fun KnowlyTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     visualTransformation: VisualTransformation = VisualTransformation.None,
+    /**
+     * Test tag for the editable node itself. [modifier] lands on the
+     * outer label/field/supporting column, which has no RequestFocus
+     * or SetText action, so QA text input must target this instead.
+     */
+    fieldTestTag: String? = null,
 ) {
     val palette = LocalKnowlyPalette.current
     var focused by remember { mutableStateOf(false) }
@@ -143,6 +150,13 @@ fun KnowlyTextField(
                     onValueChange = onValueChange,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .then(
+                            if (fieldTestTag != null) {
+                                Modifier.testTag(fieldTestTag)
+                            } else {
+                                Modifier
+                            },
+                        )
                         .onFocusChanged { focused = it.isFocused },
                     enabled = enabled,
                     readOnly = readOnly,

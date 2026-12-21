@@ -57,7 +57,13 @@ class ExamPaperQaTest {
         rule.onNode(hasScrollAction())
             .performScrollToNode(hasText("Submit exam"))
         rule.onNodeWithText("Submit exam").performClick()
-        rule.onNodeWithText("Retake").performScrollTo().assertExists()
+        // Retake sits in the results item at the top; the list is
+        // scrolled to Submit at the bottom, so that lazy item is not
+        // composed yet. Scroll the list to it (same as Submit above)
+        // instead of performScrollTo on a non-existent node.
+        rule.onNode(hasScrollAction())
+            .performScrollToNode(hasText("Retake"))
+        rule.onNodeWithText("Retake").assertExists()
         // Only q1 answered correctly: 1 mark, plus ranking untouched = 0.
         assertEquals(1.0, submittedScore!!, 0.0)
         rule.onNodeWithText("Retake").performClick()

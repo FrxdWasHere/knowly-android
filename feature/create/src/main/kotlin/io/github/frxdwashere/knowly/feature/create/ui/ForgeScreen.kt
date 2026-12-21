@@ -20,7 +20,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -502,7 +501,7 @@ internal fun ForgeScreen(
                     value = reply,
                     onValueChange = ::onReplyEdited,
                     label = stringResource(R.string.cr_forge_reply),
-                    modifier = Modifier.testTag("forge_reply_field"),
+                    fieldTestTag = "forge_reply_field",
                     supportingText = stringResource(R.string.cr_forge_reply_supporting),
                     singleLine = false,
                     minLines = 6,
