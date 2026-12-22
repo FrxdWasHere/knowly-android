@@ -158,6 +158,11 @@ object PrintPaginator {
         val keepWithNext: Boolean = false,
         val keepTogether: Boolean = false,
         val pageBreakBefore: Boolean = false,
+        /**
+         * Table header lines redrawn when this item starts a new
+         * column/page (#102: headers repeat, rows never clip).
+         */
+        val repeatHeader: List<FlowItem> = emptyList(),
         val draw: (xPt: Double, yPt: Double, widthPt: Double, page: PageBuilder) -> Unit,
     )
 
@@ -234,6 +239,12 @@ object PrintPaginator {
             val fits = needed <= remaining || cursorY <= contentTop + 0.5
             if (!fits) {
                 advanceColumnOrPage()
+                // Continued table: repeat its header at the top of the
+                // new column/page before the row that overflowed.
+                for (headerItem in item.repeatHeader) {
+                    headerItem.draw(columnX(), cursorY, columnWidth, page)
+                    cursorY += headerItem.heightPt
+                }
                 continue
             }
             item.draw(columnX(), cursorY, columnWidth, page)
@@ -513,36 +524,39 @@ object PrintPaginator {
                     }
                 }
                 is PrintBlock.Callout -> {
+                    // Split per line (#102): an oversized callout flows
+                    // across pages instead of clipping past the footer.
                     val titleLines = block.title?.let {
                         wrapText(it, columnWidth - 24.0, body, true, serif, measurer)
                     } ?: emptyList()
                     val bodyLines = wrapText(
                         block.text, columnWidth - 24.0, body, false, serif, measurer,
                     )
-                    val height = (titleLines.size + bodyLines.size) * lineHeight + 20.0 + gap
-                    items += FlowItem(heightPt = height, keepTogether = true) { x, y, width, page ->
-                        if (!friendly) {
-                            page.rects += PlacedRect(
-                                x, y, width, height - gap,
-                                fillHex = theme.washHex,
-                                strokeHex = accent,
-                            )
-                        } else {
-                            page.rules += PlacedRule(
-                                x, y, x, y + height - gap,
-                                colorHex = accent, widthPt = 2.5,
-                            )
-                        }
-                        var lineY = y + 10.0
-                        for (line in titleLines) {
+                    val allLines = titleLines.map { it to true } +
+                        bodyLines.map { it to false }
+                    allLines.forEachIndexed { i, (line, bold) ->
+                        val topPad = if (i == 0) 10.0 else 0.0
+                        val bottomPad = if (i == allLines.lastIndex) 10.0 + gap else 0.0
+                        val height = lineHeight + topPad + bottomPad
+                        items += FlowItem(heightPt = height) { x, y, width, page ->
+                            val boxHeight = height -
+                                if (i == allLines.lastIndex) gap else 0.0
+                            if (!friendly) {
+                                page.rects += PlacedRect(
+                                    x, y, width, boxHeight,
+                                    fillHex = theme.washHex,
+                                    strokeHex = accent,
+                                )
+                            } else {
+                                page.rules += PlacedRule(
+                                    x, y, x, y + boxHeight,
+                                    colorHex = accent, widthPt = 2.5,
+                                )
+                            }
                             page.texts += PlacedText(
-                                line, x + 12.0, lineY, width - 24.0, body, bold = true,
+                                line, x + 12.0, y + topPad, width - 24.0, body,
+                                bold = bold,
                             )
-                            lineY += lineHeight
-                        }
-                        for (line in bodyLines) {
-                            page.texts += PlacedText(line, x + 12.0, lineY, width - 24.0, body)
-                            lineY += lineHeight
                         }
                     }
                 }
@@ -555,28 +569,44 @@ object PrintPaginator {
                     textLines(text, body, spaceAfter = gap * 0.6)
                 }
                 is PrintBlock.Flashcard -> {
+                    // Split per line (#102) like callouts.
                     val front = wrapText(block.front, columnWidth - 24.0, body * 1.05, true, serif, measurer)
                     val back = wrapText(block.back, columnWidth - 24.0, body, false, serif, measurer)
-                    val height = (front.size + back.size) * lineHeight + 34.0 + gap
-                    items += FlowItem(heightPt = height, keepTogether = true) { x, y, width, page ->
+                    fun cardLine(line: String, bold: Boolean, size: Double, first: Boolean, last: Boolean) {
+                        val topPad = if (first) 10.0 else 0.0
+                        val bottomPad = if (last) 10.0 + gap else 0.0
+                        val height = lineHeight + topPad + bottomPad
+                        items += FlowItem(heightPt = height) { x, y, width, page ->
+                            page.rects += PlacedRect(
+                                x, y, width,
+                                height - if (last) gap else 0.0,
+                                fillHex = if (friendly) null else theme.washHex,
+                                strokeHex = theme.borderHex,
+                            )
+                            page.texts += PlacedText(
+                                line, x + 12.0, y + topPad, width - 24.0, size,
+                                bold = bold,
+                            )
+                        }
+                    }
+                    front.forEachIndexed { i, line ->
+                        cardLine(line, bold = true, size = body * 1.05, first = i == 0, last = false)
+                    }
+                    items += FlowItem(heightPt = 12.0) { x, y, width, page ->
                         page.rects += PlacedRect(
-                            x, y, width, height - gap,
+                            x, y, width, 12.0,
                             fillHex = if (friendly) null else theme.washHex,
                             strokeHex = theme.borderHex,
                         )
-                        var lineY = y + 10.0
-                        for (line in front) {
-                            page.texts += PlacedText(
-                                line, x + 12.0, lineY, width - 24.0, body * 1.05, bold = true,
-                            )
-                            lineY += lineHeight
-                        }
-                        page.rules += PlacedRule(x + 12.0, lineY + 2.0, x + width - 12.0, lineY + 2.0)
-                        lineY += 10.0
-                        for (line in back) {
-                            page.texts += PlacedText(line, x + 12.0, lineY, width - 24.0, body)
-                            lineY += lineHeight
-                        }
+                        page.rules += PlacedRule(
+                            x + 12.0, y + 2.0, x + width - 12.0, y + 2.0,
+                        )
+                    }
+                    back.forEachIndexed { i, line ->
+                        cardLine(
+                            line, bold = false, size = body, first = false,
+                            last = i == back.lastIndex,
+                        )
                     }
                 }
                 is PrintBlock.RuledLines -> {
@@ -613,44 +643,66 @@ object PrintPaginator {
         val hasLabels = block.rowLabels.isNotEmpty()
         val columnCount = max(1, block.columns.size + if (hasLabels) 1 else 0)
         val cellWidth = columnWidth / columnCount
-        fun rowItem(cells: List<String>, bold: Boolean, header: Boolean) {
+        fun rowItems(
+            cells: List<String>,
+            bold: Boolean,
+            header: Boolean,
+            repeatHeader: List<FlowItem> = emptyList(),
+        ): List<FlowItem> {
             val wrapped = cells.map {
                 wrapText(it, cellWidth - 12.0, body, bold, serif, measurer)
             }
             val lines = max(1, wrapped.maxOfOrNull { it.size } ?: 1)
-            val height = lines * lineHeight + 8.0
-            items += FlowItem(heightPt = height, keepWithNext = header) { x, y, width, page ->
-                if (header && !friendly) {
-                    page.rects += PlacedRect(x, y, width, height, fillHex = theme.washHex)
-                }
-                page.rules += PlacedRule(x, y + height, x + width, y + height)
-                wrapped.forEachIndexed { column, cellLines ->
-                    cellLines.forEachIndexed { i, line ->
-                        page.texts += PlacedText(
-                            line,
-                            x + column * cellWidth + 6.0,
-                            y + 4.0 + i * lineHeight,
-                            cellWidth - 12.0,
-                            body,
-                            bold = bold,
-                        )
+            // Per-line items (#102): a row taller than a page flows
+            // instead of clipping; continuation repeats the header.
+            return (0 until lines).map { lineIndex ->
+                val topPad = if (lineIndex == 0) 4.0 else 0.0
+                val bottomPad = if (lineIndex == lines - 1) 4.0 else 0.0
+                val height = lineHeight + topPad + bottomPad
+                FlowItem(
+                    heightPt = height,
+                    keepWithNext = header && lineIndex == lines - 1,
+                    repeatHeader = if (header) emptyList() else repeatHeader,
+                ) { x, y, width, page ->
+                    if (header && !friendly) {
+                        page.rects += PlacedRect(x, y, width, height, fillHex = theme.washHex)
+                    }
+                    if (lineIndex == lines - 1) {
+                        page.rules += PlacedRule(x, y + height, x + width, y + height)
+                    }
+                    wrapped.forEachIndexed { column, cellLines ->
+                        cellLines.getOrNull(lineIndex)?.let { line ->
+                            page.texts += PlacedText(
+                                line,
+                                x + column * cellWidth + 6.0,
+                                y + topPad,
+                                cellWidth - 12.0,
+                                body,
+                                bold = bold,
+                            )
+                        }
                     }
                 }
             }
         }
-        if (block.columns.isNotEmpty()) {
-            rowItem(
+        val headerItems = if (block.columns.isNotEmpty()) {
+            rowItems(
                 (if (hasLabels) listOf("") else emptyList()) + block.columns,
                 bold = true, header = true,
             )
+        } else {
+            emptyList()
         }
+        items += headerItems
         block.rows.forEachIndexed { index, row ->
             val cells = (if (hasLabels) {
                 listOf(block.rowLabels.getOrElse(index) { "" })
             } else {
                 emptyList()
             }) + row
-            rowItem(cells, bold = false, header = false)
+            items += rowItems(
+                cells, bold = false, header = false, repeatHeader = headerItems,
+            )
         }
         items += FlowItem(heightPt = body * 0.55) { _, _, _, _ -> }
     }
@@ -702,16 +754,26 @@ object PrintPaginator {
             val bankLines = wrapText(
                 bankText, columnWidth - numberWidth - 24.0, body, false, serif, measurer,
             )
-            val height = bankLines.size * lineHeight + 16.0
-            items += FlowItem(heightPt = height, keepWithNext = true) { x, y, width, page ->
-                page.rects += PlacedRect(
-                    x + numberWidth, y + 2.0, width - numberWidth, height - 6.0,
-                    fillHex = if (friendly) null else theme.washHex,
-                    strokeHex = theme.borderHex,
-                )
-                bankLines.forEachIndexed { i, line ->
+            bankLines.forEachIndexed { i, line ->
+                val topPad = if (i == 0) 8.0 else 0.0
+                val bottomPad = if (i == bankLines.lastIndex) 8.0 else 0.0
+                val height = lineHeight + topPad + bottomPad
+                items += FlowItem(
+                    heightPt = height,
+                    keepWithNext = i == bankLines.lastIndex,
+                ) { x, y, width, page ->
+                    val rectTop = if (i == 0) 2.0 else 0.0
+                    val rectTrim = rectTop +
+                        if (i == bankLines.lastIndex) 4.0 else 0.0
+                    page.rects += PlacedRect(
+                        x + numberWidth, y + rectTop,
+                        width - numberWidth,
+                        height - rectTrim,
+                        fillHex = if (friendly) null else theme.washHex,
+                        strokeHex = theme.borderHex,
+                    )
                     page.texts += PlacedText(
-                        line, x + numberWidth + 12.0, y + 8.0 + i * lineHeight,
+                        line, x + numberWidth + 12.0, y + topPad,
                         width - numberWidth - 24.0, body,
                     )
                 }
@@ -745,31 +807,34 @@ object PrintPaginator {
                 val leftLines = wrapText(left, half - 44.0, body, false, serif, measurer)
                 val rightLines = wrapText(right, half - 44.0, body, false, serif, measurer)
                 val lines = max(leftLines.size, rightLines.size)
-                items += FlowItem(heightPt = lines * lineHeight) { x, y, _, page ->
-                    page.texts += PlacedText(
-                        "${row + 1}.", x + numberWidth, y, 26.0, body, bold = true,
-                    )
-                    leftLines.forEachIndexed { i, line ->
-                        page.texts += PlacedText(
-                            line, x + numberWidth + 26.0, y + i * lineHeight,
-                            half - 44.0, body,
-                        )
-                    }
-                    if (right.isNotEmpty()) {
-                        page.texts += PlacedText(
-                            optionLetter(row, options.optionCase),
-                            x + numberWidth + half, y, 26.0, body, bold = true,
-                        )
-                        rightLines.forEachIndexed { i, line ->
+                for (lineIndex in 0 until lines) {
+                    items += FlowItem(heightPt = lineHeight) { x, y, _, page ->
+                        if (lineIndex == 0) {
                             page.texts += PlacedText(
-                                line, x + numberWidth + half + 26.0, y + i * lineHeight,
+                                "${row + 1}.", x + numberWidth, y, 26.0, body, bold = true,
+                            )
+                            if (right.isNotEmpty()) {
+                                page.texts += PlacedText(
+                                    optionLetter(row, options.optionCase),
+                                    x + numberWidth + half, y, 26.0, body, bold = true,
+                                )
+                            }
+                        }
+                        leftLines.getOrNull(lineIndex)?.let { line ->
+                            page.texts += PlacedText(
+                                line, x + numberWidth + 26.0, y,
+                                half - 44.0, body,
+                            )
+                        }
+                        rightLines.getOrNull(lineIndex)?.let { line ->
+                            page.texts += PlacedText(
+                                line, x + numberWidth + half + 26.0, y,
                                 half - 44.0, body,
                             )
                         }
                     }
                 }
             }
-        }
         repeat(block.answerLines.coerceIn(0, 8)) {
             items += FlowItem(heightPt = lineHeight * 1.5) { x, y, width, page ->
                 page.rules += PlacedRule(
