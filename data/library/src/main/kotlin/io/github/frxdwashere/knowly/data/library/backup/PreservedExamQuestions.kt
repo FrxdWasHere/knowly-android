@@ -34,7 +34,8 @@ data class PreservedExamQuestion(
  * `{container, containerId, question}` entries) into sit-able
  * questions. Tolerant and total: malformed entries, non-exam-grade
  * types, and questions that no longer validate are dropped, never
- * thrown; duplicates (same container + question id) keep the first.
+ * thrown; duplicates (same container kind + container id +
+ * question id) keep the first.
  * Each question is validated by wrapping it in a one-question exam
  * paper through the strict exam parser, so sitting/grading see
  * exactly the shape a Proper Exam paper would carry.
@@ -48,7 +49,10 @@ fun parsePreservedExamQuestions(
     val entries = runCatching {
         Json.parseToJsonElement(blobJson) as? JsonArray
     }.getOrNull() ?: return emptyList()
-    val seen = mutableSetOf<Pair<String, String>>()
+    // Identity is container kind + container id + question id:
+    // a deck and a lesson may share an id string, and keying on
+    // containerId alone dropped the second pool's question.
+    val seen = mutableSetOf<Triple<String, String, String>>()
     val out = mutableListOf<PreservedExamQuestion>()
     for (entry in entries) {
         val obj = entry as? JsonObject ?: continue
@@ -63,7 +67,8 @@ fun parsePreservedExamQuestions(
         val raw = obj["question"] as? JsonObject ?: continue
         val questionId = raw.stringOrNull("id")
             ?.takeIf { it.isNotBlank() } ?: continue
-        if (!seen.add(entryContainerId to questionId)) continue
+        val identity = Triple(entryContainer, entryContainerId, questionId)
+        if (!seen.add(identity)) continue
         val wrapped = buildJsonObject {
             put("title", "Preserved exam-grade question")
             putJsonArray("sections") {

@@ -162,6 +162,32 @@ class ImportExportMappingTest {
         assertEquals(staged.decks[0].deckId, again.decks[0].deckId)
     }
 
+    @Test fun examGradePoolParticipatesInDeckIdentity() {
+        // 29-type unification: decks differing only in their
+        // preserved exam-grade pool must not mint the same
+        // content id (the second import would replace the first).
+        fun deckJson(numeric: Int) = """
+            {"title":"Mixed","subject":"Math","questions":[
+              {"id":"q1","type":"flashcard","question":"2+2?","answer":"4"},
+              {"id":"e1","type":"computation","question":"6*7?",
+               "answer":"$numeric","numeric":{"value":$numeric}}
+            ]}
+        """.trimIndent()
+        val a = StrictImportParser.parse(deckJson(42))
+        val b = StrictImportParser.parse(deckJson(43))
+        assertTrue(a.report.errors.toString(), a.isValid)
+        assertTrue(b.report.errors.toString(), b.isValid)
+        assertEquals(1, a.deck!!.preservedExamQuestions.size)
+        val idA = deckDtoToStagedImport(a.deck!!).decks[0].deckId
+        val idB = deckDtoToStagedImport(b.deck!!).decks[0].deckId
+        assertTrue("$idA vs $idB", idA != idB)
+        // Same file re-imports to the same id (replace, not dupe).
+        assertEquals(
+            idA,
+            deckDtoToStagedImport(a.deck!!).decks[0].deckId,
+        )
+    }
+
     @Test fun questionPackIdIsContentDerived() {
         val pack = StrictImportParser.parse(
             """[{"type": "flashcard", "question": "Q?", "answer": "A"}]""",

@@ -152,6 +152,18 @@ fun strictDeckFingerprint(dto: DeckDto): String {
             field(entry.why)
         }
     }
+    // Exam-grade questions are authored deck content too (29-type
+    // unification): without them, two decks differing only in their
+    // preserved pool minted the same content id and the second
+    // import silently replaced the first. Appended only when
+    // present, so native-only deck ids are unchanged. Raw JSON
+    // text participates length-prefixed, like learningPathRaw.
+    if (dto.preservedExamQuestions.isNotEmpty()) {
+        out.append(dto.preservedExamQuestions.size).append('\n')
+        for (raw in dto.preservedExamQuestions) {
+            field(raw.toString())
+        }
+    }
     return out.toString()
 }
 

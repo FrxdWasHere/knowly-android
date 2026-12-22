@@ -46,6 +46,26 @@ class PreservedExamQuestionsTest {
     }
 
     @Test
+    fun `same container id in different kinds does not dedupe`() {
+        // A deck and a lesson sharing an id string are different
+        // pools; keying dedupe on containerId alone dropped one.
+        val shared = """
+            [
+              {"container":"deck","containerId":"same","question":{
+                "id":"q1","type":"computation","question":"6*7?",
+                "answer":"42","numeric":{"value":42}}},
+              {"container":"lesson","containerId":"same","question":{
+                "id":"q1","type":"essay","question":"Discuss.",
+                "answer":"Model",
+                "rubric":[{"criterion":"Depth","points":5}]}}
+            ]
+        """.trimIndent()
+        val all = parsePreservedExamQuestions(shared)
+        assertEquals(2, all.size)
+        assertEquals(listOf("deck", "lesson"), all.map { it.container })
+    }
+
+    @Test
     fun `filters by container and owner, tolerant of junk`() {
         assertEquals(
             1,
