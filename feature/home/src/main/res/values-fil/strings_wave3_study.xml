@@ -78,4 +78,7 @@
     <string name="w3s_summary_xp">XP na nakuha: %1$d</string>
     <string name="w3s_summary_best_combo">Pinakamahusay na combo: ×%1$d</string>
     <string name="w3s_save_failed">Hindi pa na-save ang sagot mo. Nandito lang ito at hindi uusad ang session hangga’t hindi ito nase-save. Piliin ang Subukang i-save ulit.</string>
+    <string name="w6_amend_right">Tama pala ako</string>
+    <string name="w6_amend_done">Naayos na — hindi na binibilang ang pagkakamali sa card na ito.</string>
+    <string name="w6_amend_failed">Hindi pa na-save ang pag-aayos mo. Nandito lang ito; piliin ang Subukang i-save ulit.</string>
 </resources>

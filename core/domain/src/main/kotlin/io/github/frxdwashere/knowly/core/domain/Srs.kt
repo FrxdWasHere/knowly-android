@@ -219,3 +219,157 @@ fun formatInterval(days: Double, learningStepMinutes: Double = 10.0): String {
         else -> "${roundHalfUp(days / 30.0).toLong()}mo"
     }
 }
+
+/**
+ * Amend, don't stack (web `amendSrsGrade`, Feature 125 + Phase 11):
+ * recompute [card] — the state stored AFTER [previousGrade] was applied —
+ * as if that grade had never happened, then apply [newGrade] to the
+ * restored state. One fewer rep, the lapse back when the previous grade
+ * was again, the ease delta reversed. The pre-miss interval is
+ * unrecoverable (again zeroes it); Phase 11 restores it to 1 day, not 0,
+ * so the corrected re-grade does not take the just-lapsed graduation
+ * step a real lapse gets. The streak likewise cannot be restored
+ * exactly after again (it was zeroed without recording the old value),
+ * so it stays 0 — the safe side. Shared by the "I was actually right"
+ * override and retry-incorrect correction: a corrected answer corrects
+ * the record instead of stacking a second rep on the miss.
+ */
+fun amendSrsGrade(
+    card: SrsCard,
+    previousGrade: SrsGrade,
+    newGrade: SrsGrade,
+    nowMs: Long,
+    config: SrsConfig = SrsConfig.DEFAULT,
+): SrsCard {
+    val c = sanitizeCard(card)
+    val easeDelta = when (previousGrade) {
+        SrsGrade.AGAIN -> -0.2
+        SrsGrade.HARD -> -0.15
+        SrsGrade.GOOD -> 0.0
+        SrsGrade.EASY -> 0.12
+    }
+    val restored = c.copy(
+        ease = clampEase(c.ease - easeDelta),
+        intervalDays = if (previousGrade == SrsGrade.AGAIN) 1.0 else c.intervalDays,
+        reps = maxOf(0, c.reps - 1),
+        lapses = maxOf(0, c.lapses - if (previousGrade == SrsGrade.AGAIN) 1 else 0),
+        streak = if (previousGrade == SrsGrade.AGAIN) 0 else maxOf(0, c.streak - 1),
+    )
+    return schedule(restored, newGrade, nowMs, config)
+}
+
+/** Web `isWeak`: a seen card that lapsed, lost ease, or has no streak. */
+fun isWeakCard(card: SrsCard?): Boolean {
+    if (card == null || card.reps <= 0) return false
+    return card.lapses > 0 || card.ease < 2.4 || card.streak == 0
+}
+
+/**
+ * One card as the exam-readiness planner sees it. Deck questions and
+ * preserved exam-grade deck questions both project onto this shape, so
+ * the 29 types plan together (full-unification slice): [dueMs] null =
+ * brand new (due now), [suspended] cards are excluded entirely.
+ */
+data class ReadinessItem(
+    val deckId: String,
+    val deckTitle: String,
+    val concept: String? = null,
+    val dueMs: Long? = null,
+    val weak: Boolean = false,
+    val suspended: Boolean = false,
+)
+
+data class ExamReadinessDeck(
+    val deckId: String,
+    val deckTitle: String,
+    /** Cards that must be seen before the exam: due now + due before it. */
+    val workload: Int,
+    /** Cards per day needed, spread evenly over the days left. */
+    val cardsPerDay: Int,
+    /** Local date (epoch ms, day start) the deck clears at planned pace. */
+    val readyOnMs: Long,
+    /** True when the planned pace clears this deck by exam day alone. */
+    val onTrack: Boolean,
+    /** Concepts dragging readiness: most weak cards first, top 3. */
+    val draggingConcepts: List<Pair<String, Int>>,
+)
+
+data class ExamReadiness(
+    /** Whole days left until the exam (0 = today). */
+    val daysLeft: Int,
+    val workload: Int,
+    val cardsPerDay: Int,
+    /** Local date (epoch ms, day start) the whole workload clears. */
+    val readyOnMs: Long,
+    /** True when the shared daily budget clears everything by exam day. */
+    val onTrack: Boolean,
+    /** Per-deck plans, heaviest workload first. */
+    val perDeck: List<ExamReadinessDeck>,
+)
+
+/**
+ * Exam-readiness planner (web `examReadiness`, Feature 128 + Phase 11):
+ * "Am I ready for my exam on Friday, and what do I do each day?" The
+ * workload is every active card due on or before exam day (new cards
+ * count — they are due now), spread over the days left. Phase 11:
+ * [dailyCapacity] is the learner's ONE daily budget shared across
+ * decks, not a fresh budget per deck — the overall ready-on/on-track
+ * verdict uses the total workload; per-deck ready-on still shows each
+ * deck's own pace. Day math is local-calendar (DST-safe), unlike the
+ * web DAY_MS arithmetic. A past exam date behaves like today.
+ */
+fun examReadiness(
+    items: List<ReadinessItem>,
+    examDateMs: Long,
+    nowMs: Long,
+    dailyCapacity: Int = 30,
+    zoneId: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+): ExamReadiness {
+    val today = java.time.Instant.ofEpochMilli(nowMs).atZone(zoneId).toLocalDate()
+    val examDay = java.time.Instant.ofEpochMilli(examDateMs).atZone(zoneId).toLocalDate()
+    val daysLeft = maxOf(0L, java.time.temporal.ChronoUnit.DAYS.between(today, examDay)).toInt()
+    val capacity = maxOf(1, dailyCapacity)
+    val span = daysLeft + 1 // today counts as a study day
+    val examEndMs = examDay.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli() - 1
+
+    fun ceilDiv(a: Int, b: Int): Int = if (a == 0) 0 else (a + b - 1) / b
+    fun readyOn(workload: Int): java.time.LocalDate =
+        today.plusDays(maxOf(0, ceilDiv(workload, capacity) - 1).toLong())
+
+    val perDeck = items.groupBy { it.deckId }.map { (deckId, deckItems) ->
+        var workload = 0
+        val weakByConcept = mutableMapOf<String, Int>()
+        for (item in deckItems) {
+            if (item.suspended) continue
+            if (item.dueMs == null || item.dueMs <= examEndMs) workload += 1
+            if (item.weak) {
+                val concept = item.concept?.trim()?.takeIf { it.isNotEmpty() } ?: "General"
+                weakByConcept[concept] = (weakByConcept[concept] ?: 0) + 1
+            }
+        }
+        val deckReady = readyOn(workload)
+        ExamReadinessDeck(
+            deckId = deckId,
+            deckTitle = deckItems.first().deckTitle,
+            workload = workload,
+            cardsPerDay = ceilDiv(workload, span),
+            readyOnMs = deckReady.atStartOfDay(zoneId).toInstant().toEpochMilli(),
+            onTrack = !deckReady.isAfter(examDay),
+            draggingConcepts = weakByConcept.entries
+                .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+                .take(3)
+                .map { it.key to it.value },
+        )
+    }.sortedWith(compareByDescending<ExamReadinessDeck> { it.workload }.thenBy { it.deckTitle })
+
+    val workload = perDeck.sumOf { it.workload }
+    val ready = readyOn(workload)
+    return ExamReadiness(
+        daysLeft = daysLeft,
+        workload = workload,
+        cardsPerDay = ceilDiv(workload, span),
+        readyOnMs = ready.atStartOfDay(zoneId).toInstant().toEpochMilli(),
+        onTrack = !ready.isAfter(examDay),
+        perDeck = perDeck,
+    )
+}

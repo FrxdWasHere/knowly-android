@@ -86,6 +86,10 @@ class StudySessionViewModel(
         private set
     var flagFailed by mutableStateOf(false)
         private set
+    /** Amend ("I was actually right") persist failed; retryable. */
+    var amendFailed by mutableStateOf(false)
+        private set
+    private var pendingAmendEventId: String? = null
     private var finishInFlight = false
     private var cleared = false
 
@@ -340,6 +344,20 @@ class StudySessionViewModel(
 
     /** Retry every unpersisted answer under its stable, idempotent event id. */
     fun retryPersist() {
+        if (amendFailed) {
+            val eventId = pendingAmendEventId
+            val answer = eventId?.let { id ->
+                snapshot.session.answers.firstOrNull { it.eventId == id }
+            }
+            val resolvedDeckId = answer?.let {
+                questionDeckIds[it.questionId] ?: deckId
+            }
+            val card = answer?.let { snapshot.session.srsCards[it.questionId] }
+            if (answer != null && resolvedDeckId != null && card != null) {
+                persistAmend(answer, resolvedDeckId, card)
+                return
+            }
+        }
         if (!persistQueue.hasUnpersisted) return
         persistQueue = persistQueue.beginRetry()
         val now = System.currentTimeMillis()
@@ -361,9 +379,65 @@ class StudySessionViewModel(
         }
     }
 
+    /**
+     * "I was actually right" (web Feature 125): amend the just-committed
+     * miss in place. Refused while the original commit is still
+     * unpersisted (the repository amend needs the stored miss; the
+     * learner can tap again once it lands) and in demo (read-only).
+     */
+    fun amendLast() {
+        val last = snapshot.session.answers.lastOrNull() ?: return
+        if (last.eventId in persistQueue.pendingEventIds) return
+        val now = System.currentTimeMillis()
+        val newSession = reduceSession(
+            snapshot.session, SessionEvent.AmendLast(), now,
+        )
+        if (newSession == snapshot.session) return
+        val amended = newSession.answers.lastOrNull() ?: return
+        val resolvedDeckId = questionDeckIds[amended.questionId] ?: deckId
+        val card = newSession.srsCards[amended.questionId]
+        apply(snapshot.copy(session = newSession))
+        if (resolvedDeckId == null || card == null) {
+            amendFailed = true
+            pendingAmendEventId = amended.eventId
+            return
+        }
+        persistAmend(amended, resolvedDeckId, card)
+    }
+
+    private fun persistAmend(
+        amended: CommittedAnswer,
+        resolvedDeckId: String,
+        card: SrsCard,
+    ) {
+        pendingAmendEventId = amended.eventId
+        scope.launch {
+            try {
+                val progress = repository.amendAnswer(
+                    profile = profile,
+                    deckId = resolvedDeckId,
+                    amended = amended,
+                    updatedSrs = card,
+                    nowMs = System.currentTimeMillis(),
+                )
+                if (progress == null) {
+                    amendFailed = true
+                } else {
+                    amendFailed = false
+                    pendingAmendEventId = null
+                    apply(snapshot.copy(streak = progress.streak))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                amendFailed = true
+            }
+        }
+    }
+
     /** Advance only when no persist has failed; the answer is never lost. */
     fun next(): Boolean {
-        if (persistQueue.hasFailure) return false
+        if (persistQueue.hasFailure || amendFailed) return false
         val now = System.currentTimeMillis()
         val newSession = reduceSession(snapshot.session, SessionEvent.Next, now)
         if (newSession == snapshot.session) return false

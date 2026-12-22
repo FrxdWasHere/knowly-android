@@ -7,6 +7,14 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Exam-readiness planner on Review (web Feature 128): exam date and
+  daily pace persist on-device; shared-budget ready-on verdict with
+  per-deck workload and dragging concepts, counting exam-grade cards.
+- "I was actually right" amend (web Feature 125): correcting a miss
+  restores its SRS card (lapse/ease/rep undone) instead of stacking a
+  second grade; history and progress move by the exact delta.
+- Exam-grade deck questions are first-class SRS cards: deck practice
+  commits scheduling/history/progress per question.
 - Print doc themes: all 35 web themes render in the print studio
   picker, preview, PDF and DOCX on light paper; print picker
   groups exams under their own heading.

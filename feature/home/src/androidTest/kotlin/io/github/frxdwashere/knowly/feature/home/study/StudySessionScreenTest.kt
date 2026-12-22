@@ -86,6 +86,24 @@ class StudySessionScreenTest {
     }
 
     @Test
+    fun wrongAnswer_actuallyRight_amendsInPlace() {
+        setStudy(listOf(mcQuestion()))
+        clickText("Alpha")
+        clickText(CHECK)
+        assertFeedback(correct = false)
+        rule.waitUntil(timeoutMillis = 5_000) { repo.commits.size == 1 }
+        clickText("I was actually right")
+        rule.waitUntil(timeoutMillis = 5_000) { repo.amends.size == 1 }
+        assertFeedback(correct = true)
+        val amended = repo.amends.single()
+        assertTrue(amended.correct)
+        assertTrue(amended.amended)
+        // Same event id as the miss: corrected, never a second commit.
+        assertEquals(repo.commits.single().eventId, amended.eventId)
+        finishToSummary()
+    }
+
+    @Test
     fun trueFalse_correctAndWrongPaths() {
         setStudy(listOf(tfQuestion()))
         checkButton().assertIsNotEnabled()
@@ -517,6 +535,7 @@ private fun wordBankQuestion() = Question(
 /** In-memory repository double; only the study-path calls do anything. */
 private class FakeRepository : KnowlyRepository {
     val commits = mutableListOf<CommittedAnswer>()
+    val amends = mutableListOf<CommittedAnswer>()
     var finishCount = 0
     var failuresRemaining = 0
 
@@ -578,6 +597,17 @@ private class FakeRepository : KnowlyRepository {
             failuresRemaining--
             throw IllegalStateException("fake persist failure")
         }
+        return Progress(streak = 1)
+    }
+
+    override suspend fun amendAnswer(
+        profile: AppProfile,
+        deckId: String,
+        amended: CommittedAnswer,
+        updatedSrs: SrsCard,
+        nowMs: Long,
+    ): Progress {
+        amends += amended
         return Progress(streak = 1)
     }
 

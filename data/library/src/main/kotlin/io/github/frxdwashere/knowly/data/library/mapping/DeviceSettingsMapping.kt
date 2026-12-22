@@ -34,6 +34,8 @@ fun deviceSettingsFrom(
     examDate: String? = null,
     preferredMode: String? = null,
     notificationsWanted: Boolean? = null,
+    examPlanDate: String? = null,
+    examPlanCapacity: Int? = null,
 ): DeviceSettings = DeviceSettings(
     theme = theme?.takeIf { it in validThemes } ?: "system",
     languageTag = languageTag?.takeIf { it in validLanguageTags } ?: "system",
@@ -52,5 +54,9 @@ fun deviceSettingsFrom(
     examDate = examDate ?: "",
     preferredMode = preferredMode ?: "",
     notificationsWanted = notificationsWanted ?: false,
+    // Planner date must be a real ISO date; capacity clamps to web 1..200.
+    examPlanDate = examPlanDate
+        ?.takeIf { runCatching { java.time.LocalDate.parse(it) }.isSuccess } ?: "",
+    examPlanCapacity = (examPlanCapacity ?: 30).coerceIn(1, 200),
 )
 

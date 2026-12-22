@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -275,6 +276,18 @@ fun StudySessionScreen(
             Spacer(Modifier.height(KnowlySpacing.Sm))
         }
 
+        if (viewModel.amendFailed) {
+            KnowlyBanner(
+                title = stringResource(R.string.w6_amend_failed),
+                status = KnowlyStatus.Destructive,
+                icon = KnowlyIcons.CircleX,
+                actionText = stringResource(R.string.w4s_retry_save),
+                onAction = { viewModel.retryPersist() },
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            Spacer(Modifier.height(KnowlySpacing.Sm))
+        }
+
         if (viewModel.finishFailed) {
             KnowlyBanner(
                 title = stringResource(R.string.w4s_finish_failed),
@@ -421,6 +434,7 @@ fun StudySessionScreen(
                         onSkip = { viewModel.skip() },
                         onGrade = { grade -> viewModel.gradeRow(grade) },
                         onNext = { viewModel.next() },
+                        onAmend = { viewModel.amendLast() },
                         onToggleBookmarked = { viewModel.toggleBookmarked(it) },
                         onToggleSuspended = { viewModel.toggleSuspended(it) },
                     )
@@ -468,6 +482,7 @@ private fun SessionBody(
     onSkip: () -> Unit,
     onGrade: (SrsGrade) -> Unit,
     onNext: () -> Unit,
+    onAmend: () -> Unit = {},
     onToggleBookmarked: (QuestionId) -> Unit,
     onToggleSuspended: (QuestionId) -> Unit,
 ) {
@@ -665,6 +680,31 @@ private fun SessionBody(
                 xpEarned = last?.xpEarned,
                 focusOnAppear = true,
             )
+            // "I was actually right" (web Feature 125): correct the
+            // miss in place; SRS is restored, never stacked. Hidden in
+            // demo (read-only) and once amended.
+            if (!isDemo && last != null && last.firstAttempt &&
+                !last.correct && !last.skipped && !last.amended &&
+                last.srsGrade == SrsGrade.AGAIN
+            ) {
+                Spacer(Modifier.height(KnowlySpacing.Md))
+                KnowlySecondaryButton(
+                    text = stringResource(R.string.w6_amend_right),
+                    onClick = onAmend,
+                    modifier = Modifier.testTag("amend-actually-right"),
+                )
+            }
+            if (last?.amended == true) {
+                Spacer(Modifier.height(KnowlySpacing.Md))
+                Text(
+                    text = stringResource(R.string.w6_amend_done),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.mutedForeground,
+                    modifier = Modifier.semantics {
+                        liveRegion = LiveRegionMode.Polite
+                    },
+                )
+            }
             Spacer(Modifier.height(KnowlySpacing.Md))
             KnowlyPrimaryButton(
                 text = stringResource(

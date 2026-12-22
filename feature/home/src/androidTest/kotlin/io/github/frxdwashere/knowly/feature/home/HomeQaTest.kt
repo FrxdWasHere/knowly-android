@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.Density
 import io.github.frxdwashere.knowly.core.contracts.ValidationReport
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
 import io.github.frxdwashere.knowly.core.domain.CommittedAnswer
+import io.github.frxdwashere.knowly.core.domain.ReadinessItem
 import io.github.frxdwashere.knowly.core.domain.SessionMode
 import io.github.frxdwashere.knowly.core.domain.SessionSummary
 import io.github.frxdwashere.knowly.core.model.Deck
@@ -353,6 +354,45 @@ class HomeQaTest {
             )
         rule.waitForIdle()
         assertEquals("bio", deck)
+    }
+
+    @Test
+    fun review_examReadinessPlanner() {
+        var savedDate = ""
+        var savedCapacity = 0
+        val examDate = java.time.LocalDate.now().plusDays(7)
+        rule.setContent {
+            KnowlyTheme {
+                ReviewScreen(
+                    state = populated(),
+                    onStartReview = {},
+                    onStartDeck = {},
+                    readinessItems = listOf(
+                        ReadinessItem("bio", "Cell Biology", concept = "Cells"),
+                        ReadinessItem(
+                            "bio", "Cell Biology", concept = "Cells",
+                            dueMs = System.currentTimeMillis(), weak = true,
+                        ),
+                    ),
+                    examPlanDate = examDate.toString(),
+                    examPlanCapacity = 30,
+                    onSaveExamPlan = { date, capacity ->
+                        savedDate = date
+                        savedCapacity = capacity
+                    },
+                )
+            }
+        }
+        assertShown("Exam readiness")
+        assertShown("cards a day", substring = true)
+        assertShown("Dragging: Cells (1)", substring = true)
+        click("In 3 days")
+        assertEquals(
+            java.time.LocalDate.now().plusDays(3).toString(), savedDate,
+        )
+        assertEquals(30, savedCapacity)
+        click("+5")
+        assertEquals(35, savedCapacity)
     }
 
     @Test

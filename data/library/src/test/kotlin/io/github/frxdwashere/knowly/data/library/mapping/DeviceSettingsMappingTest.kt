@@ -50,4 +50,25 @@ class DeviceSettingsMappingTest {
                 .entryChoice,
         )
     }
+
+    @Test fun examPlanValidatesAndClamps() {
+        val ok = deviceSettingsFrom(
+            null, null, null, null,
+            examPlanDate = "2026-12-25", examPlanCapacity = 45,
+        )
+        assertEquals("2026-12-25", ok.examPlanDate)
+        assertEquals(45, ok.examPlanCapacity)
+        val bad = deviceSettingsFrom(
+            null, null, null, null,
+            examPlanDate = "next Friday", examPlanCapacity = 10_000,
+        )
+        assertEquals("", bad.examPlanDate)
+        assertEquals(200, bad.examPlanCapacity)
+        assertEquals(
+            1,
+            deviceSettingsFrom(null, null, null, null, examPlanCapacity = 0)
+                .examPlanCapacity,
+        )
+        assertEquals(30, deviceSettingsFrom(null, null, null, null).examPlanCapacity)
+    }
 }

@@ -61,6 +61,12 @@ data class CommittedAnswer(
     val firstAttempt: Boolean = true,
     /** Session idempotency token; blank only for legacy callers. */
     val sessionId: String = "",
+    /**
+     * True after an "I was actually right" amend (web Feature 125): the
+     * miss was corrected in place — SRS restored via [amendSrsGrade],
+     * not stacked — and cannot be amended twice.
+     */
+    val amended: Boolean = false,
 ) {
     fun toAnswerRecord(deckId: DeckId? = null): AnswerRecord = AnswerRecord(
         questionId = questionId,
@@ -96,6 +102,17 @@ sealed interface SessionEvent {
 
     /** Advance from FEEDBACK to the next question or COMPLETE. */
     data object Next : SessionEvent
+
+    /**
+     * "I was actually right" (web Feature 125): in FEEDBACK, correct the
+     * just-committed miss in place. The SRS card is restored with
+     * [amendSrsGrade] (lapse/ease/rep undone, then [newGrade] applied),
+     * the answer flips to correct with its XP/combo recomputed, and the
+     * caller persists the amended answer through the repository amend
+     * path — never as a second commit. No-op unless the last answer is
+     * a first-attempt, non-skip miss graded AGAIN that is not yet amended.
+     */
+    data class AmendLast(val newGrade: SrsGrade = SrsGrade.GOOD) : SessionEvent
 }
 
 data class SessionState(
@@ -163,6 +180,7 @@ fun startSession(
 fun reduceSession(state: SessionState, event: SessionEvent, nowMs: Long): SessionState =
     when (event) {
         is SessionEvent.Next -> advance(state, nowMs)
+        is SessionEvent.AmendLast -> amendLast(state, event.newGrade, nowMs)
         is SessionEvent.Skip -> commit(
             state,
             eventId = event.eventId,
@@ -347,5 +365,48 @@ fun SessionState.totals(nowMs: Long? = null): SessionTotals {
         isQuiz = mode == SessionMode.QUIZ,
         conceptStats = concepts,
         sessionId = sessionId,
+    )
+}
+
+private fun amendLast(state: SessionState, newGrade: SrsGrade, nowMs: Long): SessionState {
+    if (state.phase != SessionPhase.FEEDBACK) return state
+    if (newGrade == SrsGrade.AGAIN) return state
+    val last = state.answers.lastOrNull() ?: return state
+    if (!last.firstAttempt || last.correct || last.skipped || last.amended) return state
+    if (last.srsGrade != SrsGrade.AGAIN) return state
+    val card = state.srsCards[last.questionId] ?: return state
+    // Combo before the miss: the previous first attempt's comboAfter
+    // when it was correct, else 0 (a miss/skip had already zeroed it).
+    val previous = state.answers.dropLast(1).lastOrNull { it.firstAttempt }
+    val comboBefore = if (previous != null && previous.correct && !previous.skipped) {
+        previous.comboAfter
+    } else {
+        0
+    }
+    val xp = if (state.xpEnabled) {
+        xpForAnswer(correct = true, skipped = false, last.difficulty, comboBefore)
+    } else {
+        0
+    }
+    val comboAfter = comboBefore + 1
+    val amended = last.copy(
+        correct = true,
+        xpEarned = xp,
+        srsGrade = newGrade,
+        comboAfter = comboAfter,
+        amended = true,
+    )
+    return state.copy(
+        answers = state.answers.dropLast(1) + amended,
+        combo = comboAfter,
+        bestCombo = maxOf(state.bestCombo, comboAfter),
+        xpEarned = state.xpEarned - last.xpEarned + xp,
+        srsCards = state.srsCards + (last.questionId to amendSrsGrade(
+            card = card,
+            previousGrade = SrsGrade.AGAIN,
+            newGrade = newGrade,
+            nowMs = nowMs,
+            config = state.srsConfig,
+        )),
     )
 }

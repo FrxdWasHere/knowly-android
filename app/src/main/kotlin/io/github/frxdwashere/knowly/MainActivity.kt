@@ -1187,6 +1187,20 @@ private fun KnowlyShellContent(
                                 )
                             }
                             entry<ReviewKey> {
+                                var readinessItems by remember(profile) {
+                                    mutableStateOf(
+                                        emptyList<io.github.frxdwashere.knowly.core.domain.ReadinessItem>(),
+                                    )
+                                }
+                                LaunchedEffect(profile, loadedLibrary.decks) {
+                                    readinessItems = try {
+                                        repository.readinessItems(profile)
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        emptyList()
+                                    }
+                                }
                                 ReviewScreen(
                                     state = loadedLibrary,
                                     onStartReview = {
@@ -1194,6 +1208,14 @@ private fun KnowlyShellContent(
                                     },
                                     onStartDeck = { push(StudyKey(it, "review")) },
                                     onOpenFeature = ::openFeature,
+                                    readinessItems = readinessItems,
+                                    examPlanDate = settings.examPlanDate,
+                                    examPlanCapacity = settings.examPlanCapacity,
+                                    onSaveExamPlan = { date, capacity ->
+                                        saveSetting {
+                                            settingsStore.saveExamPlan(date, capacity)
+                                        }
+                                    },
                                 )
                             }
                             entry<LibraryKey> {

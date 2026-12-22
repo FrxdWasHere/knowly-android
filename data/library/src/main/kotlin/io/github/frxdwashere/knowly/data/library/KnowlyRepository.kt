@@ -3,6 +3,7 @@ package io.github.frxdwashere.knowly.data.library
 import io.github.frxdwashere.knowly.core.contracts.RepairSummary
 import io.github.frxdwashere.knowly.core.contracts.ValidationReport
 import io.github.frxdwashere.knowly.core.domain.CommittedAnswer
+import io.github.frxdwashere.knowly.core.domain.ReadinessItem
 import io.github.frxdwashere.knowly.core.domain.SessionMode
 import io.github.frxdwashere.knowly.core.domain.SessionSummary
 import io.github.frxdwashere.knowly.core.model.CheatSheet
@@ -13,6 +14,7 @@ import io.github.frxdwashere.knowly.core.model.CourseProgress
 import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.Exam
 import io.github.frxdwashere.knowly.core.model.ExamAttempt
+import io.github.frxdwashere.knowly.core.model.ExamQuestion
 import io.github.frxdwashere.knowly.core.model.LessonId
 import io.github.frxdwashere.knowly.core.model.ModuleId
 import io.github.frxdwashere.knowly.core.model.ModuleProgress
@@ -66,6 +68,9 @@ data class DeviceSettings(
     val examDate: String = "",
     val preferredMode: String = "",
     val notificationsWanted: Boolean = false,
+    // Exam-readiness planner (web knowly.exam-readiness.v1): device-local.
+    val examPlanDate: String = "",
+    val examPlanCapacity: Int = 30,
 )
 
 interface DeviceSettingsStore {
@@ -76,6 +81,9 @@ interface DeviceSettingsStore {
     suspend fun setActiveProfile(profile: AppProfile)
     suspend fun saveOnboarding(goal: String, subjects: String, level: String, dailyMinutes: Int, examDate: String, preferredMode: String, notificationsWanted: Boolean) {}
     suspend fun setOnboardingDone(done: Boolean) {}
+
+    /** Persist the exam-readiness plan (date ISO yyyy-MM-dd, cards/day 1..200). */
+    suspend fun saveExamPlan(date: String, capacity: Int) {}
 
     /**
      * Commit a login-page entry choice atomically with the profile it
@@ -595,6 +603,50 @@ interface KnowlyRepository {
         todayKey: String,
         yesterdayKey: String,
     ): Progress
+
+    /**
+     * Every card the exam-readiness planner counts: deck questions plus
+     * preserved exam-grade deck questions (29-type unification), each
+     * with due/weak/suspended state. Empty for a missing profile.
+     */
+    suspend fun readinessItems(profile: AppProfile): List<ReadinessItem> = emptyList()
+
+    /**
+     * Amend a committed miss in place ("I was actually right", web
+     * Feature 125): [amended] is the corrected answer (same eventId,
+     * correct, new grade/XP) and [updatedSrs] the card restored by
+     * `amendSrsGrade`. History, SRS and progress totals move by the
+     * exact delta in one transaction; replaying an already-amended
+     * event is a no-op. Returns updated progress, null when the stored
+     * event is not an amendable miss (missing, already correct, demo).
+     */
+    suspend fun amendAnswer(
+        profile: AppProfile,
+        deckId: String,
+        amended: CommittedAnswer,
+        updatedSrs: SrsCard,
+        nowMs: Long,
+    ): Progress? = null
+
+    /**
+     * Commit one preserved exam-grade deck question as a first-class
+     * SRS card (29-type unification): schedules [grade] on the deck's
+     * card row for [question], records answer history under the
+     * question's real type, and folds progress — idempotent by
+     * [eventId]. False when the question is not a preserved exam-grade
+     * question of that deck (orphan guard), or for demo.
+     */
+    suspend fun commitExamGradeAnswer(
+        profile: AppProfile,
+        deckId: String,
+        question: ExamQuestion,
+        correct: Boolean,
+        grade: SrsGrade,
+        eventId: String,
+        nowMs: Long,
+        todayKey: String,
+        yesterdayKey: String,
+    ): Boolean = false
 
     suspend fun finishSession(
         profile: AppProfile,

@@ -7,7 +7,9 @@
 ## Current pin (re-checked 2026-12-22, this wave)
 
 - Web main: `be99874b553e2a47a4757b0b5dfedf6ba37ea6be`.
-  **No open PRs** at re-check. #101–#109 are all merged; this wave
+  No open PRs at wave start; **#110 opened mid-wave**
+  (`fix/v6-clickthrough-exhaustive`, `02e7993`, mergeable/clean) —
+  tracked only, nothing built against it until it merges. #101–#109 are all merged; this wave
   audited each one for its Android equivalent and backported what
   applied (disposition below). Nothing was built against an open PR.
 - Merged since the old `e12f1dc` (5.3.0) pin: #94 Proper Exams +
@@ -102,7 +104,17 @@ selection-export import, Prompt Forge shared brief + source
 picker, print base settings, 6.0 compact density tokens (sidebar
 248/72, gutters 16/20/24, card 16/20, PageHeader 32/28),
 notebooks/media/print, study systems, EN/FIL, device erase (#101),
-Phase 11 semantics (#109).
+Phase 11 semantics (#109), exam-readiness planner (Review: exam
+date + daily pace persisted device-locally, shared-budget verdict,
+per-deck workload/ready-on/dragging concepts over deck + exam-grade
+cards), amend-grade SRS restoration ("I was actually right" in study
+feedback: session reducer + repository amend move SRS/history/
+progress by the exact delta, lapse/ease/rep restored, never stacked,
+idempotent replay), and a 29-type deck unification slice: preserved
+exam-grade deck questions are first-class SRS cards — they count in
+the planner, deck practice commits SRS/history/progress per question
+(auto-graded on submit, self-marked on first self-mark, skips blank),
+and their card rows survive like any deck card.
 
 Not implemented / not proven — never faked:
 
@@ -117,13 +129,13 @@ Not implemented / not proven — never faked:
   fakes, but the shipped gate stays closed — no live Supabase
   sync/social proof until Fred's config/dashboard/moderation
   gates clear.
-- **Full 29-type unification**: deck/course/checkpoint models,
-  editors and SRS still model the original nine types natively;
-  exam-grade questions sit through the Proper Exam input
-  (checkpoint inline, deck practice paper, build pools), not yet
-  as first-class deck cards with SRS/stats.
-- Web exam-readiness planner and amend-grade SRS restoration have
-  no Android surface yet.
+- **Full 29-type unification (remaining)**: deck/course/checkpoint
+  editors and the deck question model still model the original nine
+  types natively; exam-grade questions now carry SRS/stats/planner
+  state and sit through the Proper Exam input (checkpoint inline,
+  deck practice paper, build pools), but they are not yet editable
+  deck cards, do not join Daily Review queues, and checkpoint
+  exam-grade answers do not commit SRS yet.
 - Signed release keystore, Infinix physical-device verdict
   (lag/punch-hole), TalkBack/200%-text/printer/stylus proof,
   Filipino native-speaker review.
@@ -141,6 +153,7 @@ device-verified:
 | Account/sync/social | ~45% | ~30% | live Supabase proof |
 | Release readiness | ~60% | ~55% | signing keystore |
 
-Overall ~72% to true full parity. The remainder is mostly live
-backend proof, device proof, full 29-type deck unification, and
-final polish — not missing core screens.
+Overall ~74% to true full parity after the planner/amend/
+unification slice. The remainder is mostly live backend proof,
+device proof, the rest of 29-type deck unification (editors,
+Daily Review queue), and final polish — not missing core screens.

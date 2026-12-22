@@ -43,7 +43,7 @@
     <string name="exams_delete">Burahin</string>
     <string name="exams_delete_confirm">I-tap ulit para burahin</string>
     <string name="exams_practice_title">Pagsasanay na exam-grade</string>
-    <string name="exams_practice_instructions">Pagsasanay lang — dito minamarkahan ang sitting na ito at hindi ito sine-save bilang papel o attempt. Sagutin ang bawat tanong.</string>
+    <string name="exams_practice_instructions">Papel na pagsasanay — hindi sine-save bilang papel o attempt, pero binibilang ang mga sagot mo sa iskedyul ng balik-aral ng deck na ito. Sagutin ang bawat tanong.</string>
     <string name="exams_missing_title">Wala rito ang papel na iyon</string>
     <string name="exams_missing_body">Maaaring nabura na ito, o nasa ibang profile ito.</string>
     <string name="exams_back">Bumalik sa exams</string>

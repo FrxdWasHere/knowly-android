@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="w6_readiness_title">Exam readiness</string>
+    <string name="w6_readiness_body">Pick your exam date and daily pace — Knowly tells you what to do each day to be ready.</string>
+    <string name="w6_readiness_choose">Choose an exam date to see your plan.</string>
+    <string name="w6_readiness_exam_date">Exam date: %1$s</string>
+    <string name="w6_readiness_prev_day">One day earlier</string>
+    <string name="w6_readiness_next_day">One day later</string>
+    <string name="w6_readiness_in_days">In %1$d days</string>
+    <string name="w6_readiness_today">Today</string>
+    <string name="w6_readiness_capacity">Cards a day: %1$d</string>
+    <string name="w6_readiness_capacity_less">Fewer cards a day</string>
+    <string name="w6_readiness_capacity_more">More cards a day</string>
+    <string name="w6_readiness_ready">Nothing due before this exam — you\'re already ready.</string>
+    <string name="w6_readiness_per_day">%1$d cards a day</string>
+    <string name="w6_readiness_workload">%1$d cards before the exam · %2$d days left</string>
+    <string name="w6_readiness_on_track">Ready %1$s</string>
+    <string name="w6_readiness_late">Ready %1$s — after the exam</string>
+    <string name="w6_readiness_deck">%1$s · %2$d/day · ready %3$s</string>
+    <string name="w6_readiness_deck_workload">%1$d cards to cover</string>
+    <string name="w6_readiness_dragging">Dragging: %1$s</string>
+</resources>

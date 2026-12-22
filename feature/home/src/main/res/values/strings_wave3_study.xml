@@ -78,4 +78,7 @@
     <string name="w3s_summary_xp">XP earned: %1$d</string>
     <string name="w3s_summary_best_combo">Best combo: ×%1$d</string>
     <string name="w3s_save_failed">Your answer could not be saved yet. It is kept here and the session will not move on until it is saved. Select Try saving again.</string>
+    <string name="w6_amend_right">I was actually right</string>
+    <string name="w6_amend_done">Corrected — the miss no longer counts against this card.</string>
+    <string name="w6_amend_failed">Your correction could not be saved yet. It is kept here; select Try saving again.</string>
 </resources>

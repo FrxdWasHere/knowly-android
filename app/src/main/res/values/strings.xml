@@ -43,7 +43,7 @@
     <string name="exams_delete">Delete</string>
     <string name="exams_delete_confirm">Tap again to delete</string>
     <string name="exams_practice_title">Exam-grade practice</string>
-    <string name="exams_practice_instructions">Practice only — this sitting is graded here and is not saved as a paper or attempt. Answer every question.</string>
+    <string name="exams_practice_instructions">Practice paper — not saved as a paper or attempt, but your answers count toward review scheduling for this deck. Answer every question.</string>
     <string name="exams_missing_title">That paper is not here</string>
     <string name="exams_missing_body">It may have been deleted, or it belongs to the other profile.</string>
     <string name="exams_back">Back to exams</string>

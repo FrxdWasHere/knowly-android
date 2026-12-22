@@ -8,6 +8,8 @@ import io.github.frxdwashere.knowly.core.contracts.LenientImportParser
 import io.github.frxdwashere.knowly.core.contracts.ValidationError
 import io.github.frxdwashere.knowly.core.contracts.ValidationReport
 import io.github.frxdwashere.knowly.core.domain.CommittedAnswer
+import io.github.frxdwashere.knowly.core.domain.ReadinessItem
+import io.github.frxdwashere.knowly.core.domain.isWeakCard
 import io.github.frxdwashere.knowly.core.domain.SessionMode
 import io.github.frxdwashere.knowly.core.domain.SessionSummary
 import io.github.frxdwashere.knowly.core.domain.nextStreak
@@ -31,6 +33,7 @@ import io.github.frxdwashere.knowly.core.model.StudyModule
 import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.Exam
 import io.github.frxdwashere.knowly.core.model.ExamAttempt
+import io.github.frxdwashere.knowly.core.model.ExamQuestion
 import io.github.frxdwashere.knowly.core.model.DeckId
 import io.github.frxdwashere.knowly.core.model.Progress
 import io.github.frxdwashere.knowly.core.model.QuestionId
@@ -2675,9 +2678,290 @@ class RoomKnowlyRepository(
         fields["timeMs"] = JsonPrimitive(answer.timeMs)
         fields["hintUsed"] = JsonPrimitive(answer.hintUsed)
         fields["firstAttempt"] = JsonPrimitive(answer.firstAttempt)
+        if (answer.amended) fields["amended"] = JsonPrimitive(true)
         if (answer.sessionId.isNotBlank()) fields["sessionId"] = JsonPrimitive(answer.sessionId)
         fields["answeredAt"] = JsonPrimitive(nowMs)
         return JsonObject(fields).toString()
+    }
+
+
+    override suspend fun readinessItems(profile: AppProfile): List<ReadinessItem> =
+        database.withTransaction {
+            val generationId = activeGenerationId(profile)
+                ?: return@withTransaction emptyList()
+            val decks = database.deckDao().decks(generationId)
+            val deckById = decks.associateBy { it.deckId }
+            val cardByKey = database.srsDao().cards(generationId)
+                .associateBy { it.deckId to it.questionId }
+            fun item(
+                deckId: String,
+                questionId: String,
+                concept: String?,
+            ): ReadinessItem? {
+                val deck = deckById[deckId] ?: return null
+                val card = cardByKey[deckId to questionId]
+                val seen = card != null && !card.isFlagOnly()
+                return ReadinessItem(
+                    deckId = deckId,
+                    deckTitle = deck.title,
+                    concept = concept,
+                    dueMs = if (seen) card.dueAtMs else null,
+                    weak = seen && isWeakCard(card.toSrsCard()),
+                    suspended = card?.suspended == true,
+                )
+            }
+            val deckItems = database.questionDao()
+                .questionsForGeneration(generationId)
+                .mapNotNull { item(it.deckId, it.questionId, it.concept) }
+            // 29-type unification: preserved exam-grade deck questions
+            // plan (and carry SRS) exactly like the original nine.
+            val blob = database.settingsDao().opaqueBlobs(generationId)
+                .firstOrNull { it.blobKey == "state:$PRESERVED_QUESTIONS_KEY" }
+                ?.blobJson
+            val examGradeItems = parsePreservedExamQuestions(blob, container = "deck")
+                .mapNotNull {
+                    item(it.containerId, it.question.id, it.question.concept)
+                }
+            deckItems + examGradeItems
+        }
+
+    override suspend fun amendAnswer(
+        profile: AppProfile,
+        deckId: String,
+        amended: CommittedAnswer,
+        updatedSrs: SrsCard,
+        nowMs: Long,
+    ): Progress? {
+        if (profile == AppProfile.DEMO || !amended.amended || !amended.correct) {
+            return null
+        }
+        return writeMutex.withLock {
+            ensureProfileLocked(profile)
+            val generationId = activeGenerationId(profile)
+                ?: return@withLock null
+            database.withTransaction {
+                val stored = database.progressDao()
+                    .answerEvent(generationId, amended.eventId)
+                    ?: return@withTransaction null
+                if (stored.deckId != deckId ||
+                    stored.questionId != amended.questionId.value
+                ) {
+                    return@withTransaction null
+                }
+                val progressEntity = database.progressDao().progress(generationId)
+                val progressBefore = progressEntity?.toModel() ?: Progress()
+                // Replay of an already-amended event: no-op, same progress.
+                if (stored.correct == true && stored.grade == amended.srsGrade?.wireName) {
+                    return@withTransaction progressBefore
+                }
+                // Only a stored miss graded again can be amended.
+                if (stored.correct != false || stored.grade != SrsGrade.AGAIN.wireName) {
+                    return@withTransaction null
+                }
+                val existingCard = database.srsDao()
+                    .card(generationId, deckId, amended.questionId.value)
+                database.srsDao().upsertCard(
+                    SrsCardEntity(
+                        generationId = generationId,
+                        deckId = deckId,
+                        questionId = amended.questionId.value,
+                        ease = updatedSrs.ease,
+                        intervalDays = updatedSrs.intervalDays,
+                        dueAtMs = updatedSrs.dueMs,
+                        reps = updatedSrs.reps,
+                        lapses = updatedSrs.lapses,
+                        lastReviewedAtMs = updatedSrs.lastReviewedMs,
+                        streak = updatedSrs.streak,
+                        suspended = existingCard?.suspended ?: false,
+                        bookmarked = existingCard?.bookmarked ?: false,
+                        // Mastered was un-set by the lapse; amend does
+                        // not invent it back (pre-miss state unknown).
+                        mastered = existingCard?.mastered ?: false,
+                        note = existingCard?.note,
+                        payloadJson = existingCard?.payloadJson,
+                    ),
+                )
+                database.progressDao().insertAnswerEvents(
+                    listOf(
+                        stored.copy(
+                            correct = true,
+                            grade = amended.srsGrade?.wireName,
+                            xpAwarded = amended.xpEarned,
+                            payloadJson = answerPayloadJson(deckId, amended, stored.answeredAtMs),
+                        ),
+                    ),
+                )
+                val xpDelta = amended.xpEarned - stored.xpAwarded
+                val conceptStats = progressBefore.conceptStats.toMutableMap()
+                val concept = amended.concept
+                if (concept != null) {
+                    val previous = conceptStats[concept]
+                    if (previous != null) {
+                        conceptStats[concept] = ConceptStat(
+                            correct = minOf(previous.total, previous.correct + 1),
+                            total = previous.total,
+                        )
+                    }
+                }
+                val progressAfter = progressBefore.copy(
+                    xp = progressBefore.xp + xpDelta,
+                    lifetimeXp = progressBefore.lifetimeXp + xpDelta,
+                    totalCorrect = progressBefore.totalCorrect + 1,
+                    totalIncorrect = maxOf(0, progressBefore.totalIncorrect - 1),
+                    bestCombo = maxOf(progressBefore.bestCombo, amended.comboAfter),
+                    conceptStats = conceptStats,
+                )
+                database.progressDao().upsertProgress(
+                    progressAfter.toEntity(
+                        generationId = generationId,
+                        payloadJson = progressToJson(
+                            progressAfter,
+                            parseJsonObjectOrNull(progressEntity?.payloadJson),
+                        ).toString(),
+                        updatedAtMs = nowMs,
+                    ),
+                )
+                database.profileDao().bumpLibraryVersion(profile.profileId, nowMs)
+                progressAfter
+            }
+        }
+    }
+
+    override suspend fun commitExamGradeAnswer(
+        profile: AppProfile,
+        deckId: String,
+        question: ExamQuestion,
+        correct: Boolean,
+        grade: SrsGrade,
+        eventId: String,
+        nowMs: Long,
+        todayKey: String,
+        yesterdayKey: String,
+    ): Boolean {
+        if (profile == AppProfile.DEMO || eventId.isBlank() ||
+            !question.type.examGrade
+        ) {
+            return false
+        }
+        return writeMutex.withLock {
+            ensureProfileLocked(profile)
+            val generationId = activeGenerationId(profile)
+                ?: return@withLock false
+            database.withTransaction {
+                if (database.progressDao().answerEvent(generationId, eventId) != null) {
+                    return@withTransaction true // idempotent replay
+                }
+                // Orphan guard: only a preserved exam-grade question of
+                // this deck may create an SRS row outside the nine types.
+                val blob = database.settingsDao().opaqueBlobs(generationId)
+                    .firstOrNull { it.blobKey == "state:$PRESERVED_QUESTIONS_KEY" }
+                    ?.blobJson
+                val known = parsePreservedExamQuestions(
+                    blob, container = "deck", containerId = deckId,
+                ).any { it.question.id == question.id }
+                if (!known || database.deckDao().deck(generationId, deckId) == null) {
+                    return@withTransaction false
+                }
+                val existingCard = database.srsDao()
+                    .card(generationId, deckId, question.id)
+                val baseCard = existingCard
+                    ?.takeIf { !it.isFlagOnly() }?.toSrsCard()
+                val updated = schedule(baseCard, grade, nowMs)
+                database.srsDao().upsertCard(
+                    SrsCardEntity(
+                        generationId = generationId,
+                        deckId = deckId,
+                        questionId = question.id,
+                        ease = updated.ease,
+                        intervalDays = updated.intervalDays,
+                        dueAtMs = updated.dueMs,
+                        reps = updated.reps,
+                        lapses = updated.lapses,
+                        lastReviewedAtMs = updated.lastReviewedMs,
+                        streak = updated.streak,
+                        suspended = existingCard?.suspended ?: false,
+                        bookmarked = existingCard?.bookmarked ?: false,
+                        mastered = (existingCard?.mastered ?: false) &&
+                            grade != SrsGrade.AGAIN,
+                        note = existingCard?.note,
+                        payloadJson = existingCard?.payloadJson,
+                    ),
+                )
+                val xp = io.github.frxdwashere.knowly.core.domain.xpForAnswer(
+                    correct = correct, skipped = false,
+                    difficulty = question.difficulty, combo = 0,
+                )
+                val fields = LinkedHashMap<String, JsonElement>()
+                fields["eventId"] = JsonPrimitive(eventId)
+                fields["deckId"] = JsonPrimitive(deckId)
+                fields["questionId"] = JsonPrimitive(question.id)
+                fields["type"] = JsonPrimitive(question.type.wireName)
+                fields["difficulty"] = JsonPrimitive(question.difficulty.wireName)
+                question.concept?.let { fields["concept"] = JsonPrimitive(it) }
+                fields["correct"] = JsonPrimitive(correct)
+                fields["skipped"] = JsonPrimitive(false)
+                fields["xpEarned"] = JsonPrimitive(xp)
+                fields["grade"] = JsonPrimitive(grade.wireName)
+                fields["examGrade"] = JsonPrimitive(true)
+                fields["answeredAt"] = JsonPrimitive(nowMs)
+                database.progressDao().insertAnswerEvents(
+                    listOf(
+                        AnswerHistoryEntity(
+                            generationId = generationId,
+                            eventId = eventId,
+                            deckId = deckId,
+                            questionId = question.id,
+                            sessionId = null,
+                            answeredAtMs = nowMs,
+                            correct = correct,
+                            grade = grade.wireName,
+                            responseMs = 0L,
+                            xpAwarded = xp,
+                            payloadJson = JsonObject(fields).toString(),
+                        ),
+                    ),
+                )
+                val progressEntity = database.progressDao().progress(generationId)
+                val before = progressEntity?.toModel() ?: Progress()
+                val streakAfter = nextStreak(
+                    before.lastStudyDay, todayKey, yesterdayKey, before.streak,
+                )
+                val conceptStats = before.conceptStats.toMutableMap()
+                question.concept?.let { concept ->
+                    val previous = conceptStats[concept]
+                    conceptStats[concept] = ConceptStat(
+                        correct = (previous?.correct ?: 0) + if (correct) 1 else 0,
+                        total = (previous?.total ?: 0) + 1,
+                    )
+                }
+                val after = before.copy(
+                    xp = before.xp + xp,
+                    lifetimeXp = before.lifetimeXp + xp,
+                    totalAnswered = before.totalAnswered + 1,
+                    totalCorrect = before.totalCorrect + if (correct) 1 else 0,
+                    totalIncorrect = before.totalIncorrect + if (correct) 0 else 1,
+                    streak = streakAfter,
+                    longestStreak = maxOf(before.longestStreak, streakAfter),
+                    lastStudyDay = todayKey,
+                    studyDays = before.studyDays + (
+                        todayKey to ((before.studyDays[todayKey] ?: 0) + 1)
+                        ),
+                    conceptStats = conceptStats,
+                )
+                database.progressDao().upsertProgress(
+                    after.toEntity(
+                        generationId = generationId,
+                        payloadJson = progressToJson(
+                            after,
+                            parseJsonObjectOrNull(progressEntity?.payloadJson),
+                        ).toString(),
+                        updatedAtMs = nowMs,
+                    ),
+                )
+                database.profileDao().bumpLibraryVersion(profile.profileId, nowMs)
+                true
+            }
+        }
     }
 
     override suspend fun finishSession(

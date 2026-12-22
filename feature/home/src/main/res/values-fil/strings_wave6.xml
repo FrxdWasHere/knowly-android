@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="w6_readiness_title">Kahandaan sa exam</string>
+    <string name="w6_readiness_body">Piliin ang petsa ng exam at bilis mo bawat araw — sasabihin ng Knowly ang gagawin mo araw-araw para maging handa.</string>
+    <string name="w6_readiness_choose">Pumili ng petsa ng exam para makita ang plano mo.</string>
+    <string name="w6_readiness_exam_date">Petsa ng exam: %1$s</string>
+    <string name="w6_readiness_prev_day">Isang araw na mas maaga</string>
+    <string name="w6_readiness_next_day">Isang araw na mas huli</string>
+    <string name="w6_readiness_in_days">Sa %1$d araw</string>
+    <string name="w6_readiness_today">Ngayon</string>
+    <string name="w6_readiness_capacity">Card bawat araw: %1$d</string>
+    <string name="w6_readiness_capacity_less">Mas kaunting card bawat araw</string>
+    <string name="w6_readiness_capacity_more">Mas maraming card bawat araw</string>
+    <string name="w6_readiness_ready">Walang due bago ang exam na ito — handa ka na.</string>
+    <string name="w6_readiness_per_day">%1$d card bawat araw</string>
+    <string name="w6_readiness_workload">%1$d card bago ang exam · %2$d araw na lang</string>
+    <string name="w6_readiness_on_track">Handa sa %1$s</string>
+    <string name="w6_readiness_late">Handa sa %1$s — pagkatapos ng exam</string>
+    <string name="w6_readiness_deck">%1$s · %2$d/araw · handa sa %3$s</string>
+    <string name="w6_readiness_deck_workload">%1$d card ang tatapusin</string>
+    <string name="w6_readiness_dragging">Humihila pababa: %1$s</string>
+</resources>

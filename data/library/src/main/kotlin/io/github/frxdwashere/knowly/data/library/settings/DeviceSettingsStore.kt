@@ -48,6 +48,8 @@ private object DeviceSettingsKeys {
     val EXAM_DATE = stringPreferencesKey("exam_date")
     val PREFERRED_MODE = stringPreferencesKey("preferred_mode")
     val NOTIFICATIONS = booleanPreferencesKey("notifications_wanted")
+    val EXAM_PLAN_DATE = stringPreferencesKey("exam_plan_date")
+    val EXAM_PLAN_CAPACITY = intPreferencesKey("exam_plan_capacity")
 }
 
 class DataStoreDeviceSettingsStore(
@@ -75,6 +77,8 @@ class DataStoreDeviceSettingsStore(
                 examDate = preferences[DeviceSettingsKeys.EXAM_DATE],
                 preferredMode = preferences[DeviceSettingsKeys.PREFERRED_MODE],
                 notificationsWanted = preferences[DeviceSettingsKeys.NOTIFICATIONS],
+                examPlanDate = preferences[DeviceSettingsKeys.EXAM_PLAN_DATE],
+                examPlanCapacity = preferences[DeviceSettingsKeys.EXAM_PLAN_CAPACITY],
             )
         }
 
@@ -106,6 +110,13 @@ class DataStoreDeviceSettingsStore(
             it[DeviceSettingsKeys.PREFERRED_MODE] = preferredMode
             it[DeviceSettingsKeys.NOTIFICATIONS] = notificationsWanted
             it[DeviceSettingsKeys.ONBOARDING_DONE] = true
+        }
+    }
+
+    override suspend fun saveExamPlan(date: String, capacity: Int) {
+        dataStore.edit {
+            it[DeviceSettingsKeys.EXAM_PLAN_DATE] = date
+            it[DeviceSettingsKeys.EXAM_PLAN_CAPACITY] = capacity.coerceIn(1, 200)
         }
     }
 

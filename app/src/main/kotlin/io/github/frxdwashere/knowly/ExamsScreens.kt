@@ -581,7 +581,9 @@ internal fun ExamPaperHostScreen(
  * Ephemeral exam-grade practice: preserved questions of one
  * container sat as a paper and graded in place. Nothing is saved
  * as a stored paper or attempt, so practice never pollutes the
- * Exams list or attempt history.
+ * Exams list or attempt history. Deck-container practice does
+ * commit SRS/history/progress per question (29-type unification):
+ * exam-grade cards are first-class study cards, not a side channel.
  */
 @Composable
 internal fun ExamPracticeHostScreen(
@@ -601,6 +603,58 @@ internal fun ExamPracticeHostScreen(
     }
     var nowMs by remember(profile, container, containerId) {
         mutableLongStateOf(System.currentTimeMillis())
+    }
+    val scope = rememberCoroutineScope()
+    // 29-type unification: deck practice commits SRS per question,
+    // idempotent by attempt+question event id. Self-marked items
+    // commit on their first self-mark only.
+    val srsCommitted = remember(profile, container, containerId) {
+        mutableSetOf<String>()
+    }
+    fun commitSrs(state: ExamSittingState, onlyQuestionId: String? = null) {
+        if (container != "deck") return
+        val attempt = state.submitted ?: return
+        val questionsById = state.exam.questions.associateBy { it.id }
+        scope.launch {
+            val today = java.time.LocalDate.now()
+            for (item in attempt.items) {
+                if (onlyQuestionId != null && item.questionId != onlyQuestionId) {
+                    continue
+                }
+                val question = questionsById[item.questionId] ?: continue
+                if (item.given.isBlank()) continue // skip = blank, no SRS (#109)
+                val isSelf = question.isSelfMarked
+                if (onlyQuestionId == null && isSelf) continue
+                val eventId = "exam-grade:${attempt.id}:${item.questionId}"
+                if (!srsCommitted.add(eventId)) continue
+                val correct = if (isSelf) {
+                    item.possible > 0 && item.earned >= item.possible / 2
+                } else {
+                    item.correct
+                }
+                try {
+                    repository.commitExamGradeAnswer(
+                        profile = profile,
+                        deckId = containerId,
+                        question = question,
+                        correct = correct,
+                        grade = if (correct) {
+                            io.github.frxdwashere.knowly.core.model.SrsGrade.GOOD
+                        } else {
+                            io.github.frxdwashere.knowly.core.model.SrsGrade.AGAIN
+                        },
+                        eventId = eventId,
+                        nowMs = System.currentTimeMillis(),
+                        todayKey = today.toString(),
+                        yesterdayKey = today.minusDays(1).toString(),
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    srsCommitted.remove(eventId)
+                }
+            }
+        }
     }
     val practiceTitle = stringResource(R.string.exams_practice_title)
     val practiceInstructions =
@@ -679,13 +733,17 @@ internal fun ExamPracticeHostScreen(
                 sitting = state.toggleFlag(questionId)
             },
             onSubmit = {
-                sitting = state.submit(
+                val next = state.submit(
                     System.currentTimeMillis(),
                     "practice-attempt-${UUID.randomUUID()}",
                 )
+                sitting = next
+                commitSrs(next)
             },
             onSelfMark = { questionId, fraction ->
-                sitting = state.selfMark(questionId, fraction)
+                val next = state.selfMark(questionId, fraction)
+                sitting = next
+                if (!next.reviewStale) commitSrs(next, questionId)
             },
             onRetake = {
                 val now = System.currentTimeMillis()

@@ -439,6 +439,7 @@ private fun encodeAnswerCompact(answer: CommittedAnswer): String = listOf(
     answer.type.wireName,
     answer.difficulty.wireName,
     esc(answer.sessionId),
+    if (answer.amended) "1" else "0",
 ).joinToString(FIELD)
 
 private fun decodeAnswerCompact(
@@ -446,7 +447,7 @@ private fun decodeAnswerCompact(
     questionsById: Map<QuestionId, Question>,
 ): CommittedAnswer? {
     val parts = record.split(FIELD)
-    if (parts.size != 10 && parts.size != 11 && parts.size != 14) return null
+    if (parts.size != 10 && parts.size != 11 && parts.size != 14 && parts.size != 15) return null
     val questionId = QuestionId(unesc(parts[1]))
     val question = questionsById[questionId]
     return CommittedAnswer(
@@ -466,6 +467,7 @@ private fun decodeAnswerCompact(
         hintUsed = parts[9] == "1",
         firstAttempt = parts.getOrNull(10) != "0",
         sessionId = parts.getOrNull(13)?.let(::unesc) ?: "",
+        amended = parts.getOrNull(14) == "1",
     )
 }
 
