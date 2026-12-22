@@ -111,6 +111,16 @@ class AccountAuthGateway internal constructor(
     suspend fun refreshIfNeeded(force: Boolean = false): Session =
         requireRepository().refreshIfNeeded(force)
 
+    /**
+     * Set a new password. This is how a password-reset deep link
+     * completes: exchanging the reset code signs the user in, and the
+     * shell must then collect the new password and call this (the
+     * repository enforces recent-auth + confirmation match). Also
+     * usable as a signed-in password change.
+     */
+    suspend fun changePassword(newPassword: String, confirm: String) =
+        requireRepository().changePassword(newPassword, confirm)
+
     suspend fun signOut(scope: SignOutScope = SignOutScope.LOCAL) {
         repository?.signOut(scope)
         profileGate.active = ProfileKind.LOCAL

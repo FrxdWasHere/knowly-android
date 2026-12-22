@@ -62,13 +62,22 @@ if (accountAuth.beginAccountFlow(currentProfileKind)) {
 ```
 
 Demo is refused by `beginAccountFlow`; a hostile link alone never
-activates the account flow. Codes are bound by PKCE (S256) + random
-state, consumed exactly once, fragment tokens are rejected, and a
-rejected link never replaces an existing session. The pending
-verifier/state persist encrypted (AES-256-GCM, Android Keystore key) in
-`noBackupFilesDir`, so the email round-trip survives process death.
-Session tokens persist the same way (`session.bin`); backups never
-carry them.
+activates the account flow. Codes are bound by PKCE (S256): GoTrue's
+email redirect carries only `?code=` (signup/recover accept no client
+`state` and echo none back), so the on-device pending verifier is the
+binding — a code minted for another device's challenge fails exchange,
+and a link with no pending flow on this device is rejected. Codes are
+consumed exactly once, fragment tokens are rejected, server-error
+links (`error_code=otp_expired`, query or fragment shape) are rejected
+without burning the pending flow, and a rejected link never replaces
+an existing session. The pending verifier persists encrypted
+(AES-256-GCM, Android Keystore key) in `noBackupFilesDir` — saved
+*before* the sign-up/resend/reset request, kept for 24 h to cover an
+hours-later email click — so the round-trip survives process death.
+Resent confirmation emails carry a fresh PKCE challenge + the same
+redirect, so they return as codes instead of falling back to the Site
+URL. Session tokens persist the same way (`session.bin`); backups
+never carry them.
 
 ## Network posture / privacy review
 
@@ -91,18 +100,37 @@ With config in the environment:
 ```sh
 SUPABASE_URL=… SUPABASE_PUBLISHABLE_KEY=… python3 scripts/supabase-auth-probe.py
 # REACHABLE: GET /auth/v1/health -> HTTP 200
+# SETTINGS: GET /auth/v1/settings -> HTTP 200
+#   disable_signup=False mailer_autoconfirm=False
 ```
 
-The probe (and the in-app `AccountAuthGateway.probeAuthEndpoint()`)
-GETs `/auth/v1/health` with only the publishable key — no credentials,
-no session, no study data — and reports the HTTP status only. Without
-config it prints `NOT CONFIGURED`, makes no request, and exits 2.
+The probe GETs `/auth/v1/health` and `/auth/v1/settings` with only the
+publishable key — no credentials, no session, no study data. Health
+proves the endpoint answers; settings proves the gateway accepts the
+key for this project (401 = wrong key/URL) and reports the two public
+posture booleans that decide which flow a real sign-in exercises
+(signup disabled? email autoconfirm on?). It never prints the key, the
+project URL, or the response body. Without config it prints
+`NOT CONFIGURED`, makes no request, and exits 2. CI runs it
+non-blocking on every build (the Actions variables are the one place
+the config exists), so each run log carries the anonymous proof. The
+in-app `AccountAuthGateway.probeAuthEndpoint()` is the health half
+only.
 
 ## Still unproven
 
 - A real sign-in / sign-up / confirmation-email / reset round-trip
   with maintainer credentials on a device (redirects are confirmed
-  allowlisted; the live flow itself has not been exercised yet).
+  allowlisted; the live flow itself has not been exercised yet). The
+  anonymous probe above is the ceiling without credentials: it cannot
+  prove email delivery, the redirect allowlist actually matching, or
+  PKCE exchange against the live project.
+- Shell completion of the reset flow: exchanging a reset code signs
+  the user in, but no UI yet collects the new password
+  (`AccountAuthGateway.changePassword` is wired and tested; the
+  screen is not). Likewise session restore only runs when no entry
+  choice is stored, and nothing calls `refreshIfNeeded` yet — a
+  returning signed-in user is not re-proved at startup.
 - Account deletion RPC (`delete_my_account`) existence/completeness.
 - Everything data-shaped: RLS/grants, sync, social, realtime — still
   gated on the authorization harness.

@@ -27,10 +27,11 @@ class IdentityRepositoryTest {
         gates: FeatureGates = FeatureGates.closed(),
         config: CloudConfig? = null,
         allowFake: Boolean = true,
+        pendingAuthStore: PendingAuthStore = InMemoryPendingAuthStore(),
     ) = IdentityRepository(
         transport = fake,
         sessionStore = store,
-        pendingAuthStore = InMemoryPendingAuthStore(),
+        pendingAuthStore = pendingAuthStore,
         gates = gates,
         config = config,
         profileProvider = { profile },
@@ -183,6 +184,53 @@ class IdentityRepositoryTest {
         assertTrue(repo.currentSession!!.accountId != firstAccount)
         assertEquals("second@example.com", repo.currentSession!!.email)
     }
+
+    @Test
+    fun `confirmation deep link completes sign-up end to end`() = runBlocking {
+        val repo = repository()
+        repo.signUp("learner@example.com", "password-123", "password-123")
+        assertTrue(repo.state.value is AuthState.AwaitingConfirmation)
+        // The email link GoTrue actually sends back: code only.
+        val code = fake.issueCode("learner@example.com")
+        val result = repo.handleAuthLink(
+            "knowly://auth/callback?code=$code", AuthFlow.CALLBACK,
+        )
+        assertTrue(result is CallbackResult.Accepted)
+        assertTrue(repo.state.value is AuthState.SignedIn)
+        assertEquals("learner@example.com", repo.currentSession?.email)
+    }
+
+    @Test
+    fun `resend creates a completable pending flow`() = runBlocking {
+        val repo = repository()
+        repo.signUp("learner@example.com", "password-123", "password-123")
+        repo.resendConfirmation("learner@example.com")
+        val code = fake.issueCode("learner@example.com")
+        val result = repo.handleAuthLink(
+            "knowly://auth/callback?code=$code", AuthFlow.CALLBACK,
+        )
+        assertTrue(result is CallbackResult.Accepted)
+        assertTrue(repo.state.value is AuthState.SignedIn)
+    }
+
+    @Test
+    fun `sign-up network failure keeps pending flow for the sent email`() =
+        runBlocking {
+            val pending = InMemoryPendingAuthStore()
+            val repo = repository(pendingAuthStore = pending)
+            fake.failNextWithNetwork = true
+            try {
+                repo.signUp("learner@example.com", "password-123", "password-123")
+                fail("network failure should surface")
+            } catch (e: AuthException) {
+                assertEquals(AuthFailure.NETWORK, e.failure)
+            }
+            // The confirmation email may already be in flight; its
+            // link must still find the pending verifier.
+            assertTrue(
+                pending.consumeForFlow(AuthFlow.CALLBACK, null) != null,
+            )
+        }
 
     @Test
     fun `corrupt stored session restores to reauth not crash`() {

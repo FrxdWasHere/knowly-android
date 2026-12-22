@@ -16,7 +16,7 @@ import javax.crypto.spec.GCMParameterSpec
  * Persistence matters: the user leaves the app to open the email link,
  * and Android may kill the process meanwhile. An in-memory verifier
  * would make every such link fail. Consumption deletes the file
- * before returning, so a replayed link finds nothing; a state mismatch
+ * before returning, so a replayed link finds nothing; a flow/state mismatch
  * does not consume, so a hostile link cannot burn the legitimate flow.
  * Corrupt/undecryptable contents are cleared and treated as absent —
  * the user simply requests a fresh link.
@@ -38,18 +38,28 @@ class FilePendingAuthStore(
     }
 
     @Synchronized
-    override fun consume(state: String): PendingAuth? {
-        val pending = load() ?: return null
-        if (!MessageDigest.isEqual(
-                pending.state.toByteArray(Charsets.US_ASCII),
-                state.toByteArray(Charsets.US_ASCII),
-            )
-        ) {
-            return null
+    override fun consume(state: String): PendingAuth? =
+        consumeMatching { pending -> stateMatches(pending.state, state) }
+
+    @Synchronized
+    override fun consumeForFlow(flow: AuthFlow, state: String?): PendingAuth? =
+        consumeMatching { pending ->
+            pending.flow == flow &&
+                (state == null || stateMatches(pending.state, state))
         }
+
+    private fun consumeMatching(match: (PendingAuth) -> Boolean): PendingAuth? {
+        val pending = load() ?: return null
+        if (!match(pending)) return null
         clear()
         return pending
     }
+
+    private fun stateMatches(expected: String, presented: String): Boolean =
+        MessageDigest.isEqual(
+            expected.toByteArray(Charsets.US_ASCII),
+            presented.toByteArray(Charsets.US_ASCII),
+        )
 
     @Synchronized
     override fun clear() {

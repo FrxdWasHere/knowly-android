@@ -62,6 +62,15 @@ jobs:
         # versionCode/versionName/changelog gate (docs/RELEASING.md);
         # the release workflow runs the same script bound to the tag.
         run: python3 scripts/release/verify_release_metadata.py
+      # Anonymous live-login proof (docs/SUPABASE-AUTH.md): health +
+      # settings with only the publishable key -- no credentials.
+      # Non-blocking: Supabase uptime must not gate CI, and unset
+      # variables report NOT CONFIGURED (login fail-closed). The
+      # output carries statuses/booleans only, never the key or URL.
+      - name: Supabase auth anonymous probe
+        continue-on-error: true
+        run: |
+          python3 scripts/supabase-auth-probe.py | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Assemble debug APK
         run: |
           set -o pipefail

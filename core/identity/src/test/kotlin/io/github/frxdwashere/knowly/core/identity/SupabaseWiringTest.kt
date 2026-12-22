@@ -65,6 +65,80 @@ class SupabaseWiringTest {
     }
 
     @Test
+    fun `config rejects path urls whitespace keys and privileged jwts`() {
+        // A pasted endpoint path would break every appended call.
+        assertNull(
+            CloudConfig.fromPublicClientValues(
+                "https://example.supabase.co/auth/v1", "sb_publishable_testkey",
+            ),
+        )
+        assertEquals(
+            valid.copy(projectUrl = "https://example.supabase.co/"),
+            CloudConfig.fromPublicClientValues(
+                "https://example.supabase.co/", "sb_publishable_testkey",
+            ),
+        )
+        assertNull(
+            CloudConfig.fromPublicClientValues(
+                "https://example.supabase.co", "sb_publishable_test key",
+            ),
+        )
+        // Legacy JWT keys (unpadded base64url): anon accepted,
+        // service_role rejected at any segment length.
+        assertTrue(
+            CloudConfig.fromPublicClientValues(
+                "https://example.supabase.co", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIn0.fakesig",
+            ) != null,
+        )
+        assertNull(
+            CloudConfig.fromPublicClientValues(
+                "https://example.supabase.co", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIiwiaXNzIjoic3VwYWJhc2UifQ.fakesig",
+            ),
+        )
+    }
+
+    @Test
+    fun `live transport request shapes carry pkce and redirects`() = runBlocking {
+        val http = RecordingHttp(status = 200)
+        val gates = FeatureGates(
+            enabled = setOf(CloudFeature.ACCOUNT),
+            evidence = mapOf(
+                CloudFeature.ACCOUNT to GateEvidence(
+                    CloudFeature.ACCOUNT, "test", "test", 1L,
+                ),
+            ),
+        )
+        val transport = SupabaseAuthTransport(valid, gates, http)
+        transport.signUp(
+            "learner@example.com", "password-123", "challenge-x",
+            AuthRedirects.CALLBACK,
+        )
+        transport.resendConfirmation(
+            "learner@example.com", "challenge-y", AuthRedirects.CALLBACK,
+        )
+        transport.requestPasswordReset(
+            "learner@example.com", "challenge-z", AuthRedirects.RESET_PASSWORD,
+        )
+        val (signUp, resend, reset) = http.requests
+        assertTrue(signUp.url.startsWith("https://example.supabase.co/auth/v1/signup?"))
+        assertTrue(signUp.url.contains("redirect_to=knowly%3A%2F%2Fauth%2Fcallback"))
+        assertTrue(signUp.body!!.contains("\"code_challenge\":\"challenge-x\""))
+        assertTrue(signUp.body!!.contains("\"code_challenge_method\":\"s256\""))
+        // Resend must return to the app as a PKCE code too, not fall
+        // back to the Site URL / implicit fragment.
+        assertTrue(resend.url.startsWith("https://example.supabase.co/auth/v1/resend?"))
+        assertTrue(resend.url.contains("redirect_to=knowly%3A%2F%2Fauth%2Fcallback"))
+        assertTrue(resend.body!!.contains("\"code_challenge\":\"challenge-y\""))
+        assertTrue(reset.url.startsWith("https://example.supabase.co/auth/v1/recover?"))
+        assertTrue(
+            reset.url.contains("redirect_to=knowly%3A%2F%2Fauth%2Freset-password"),
+        )
+        assertTrue(reset.body!!.contains("\"code_challenge\":\"challenge-z\""))
+        // Every request carries only the publishable key as apikey.
+        assertTrue(http.requests.all { it.headers["apikey"] == "sb_publishable_testkey" })
+    }
+
+    @Test
     fun `probe without config makes zero requests`() = runBlocking {
         val http = RecordingHttp()
         assertEquals(

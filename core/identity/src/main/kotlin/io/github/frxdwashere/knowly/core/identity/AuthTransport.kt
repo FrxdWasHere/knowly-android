@@ -28,8 +28,18 @@ interface AuthTransport {
 
     suspend fun signIn(email: String, password: String): Session
 
-    /** Enumeration-safe: always succeeds from the caller's view. */
-    suspend fun resendConfirmation(email: String)
+    /**
+     * Enumeration-safe: always succeeds from the caller's view. The
+     * fresh PKCE challenge + redirect ride along so the resent email
+     * returns to the app as a code, exactly like the first one —
+     * without them GoTrue falls back to the Site URL / implicit
+     * fragment, which this app rejects by design.
+     */
+    suspend fun resendConfirmation(
+        email: String,
+        pkceChallenge: String,
+        redirectTo: String,
+    )
 
     /** Enumeration-safe: always succeeds from the caller's view. */
     suspend fun requestPasswordReset(
@@ -154,7 +164,11 @@ class FakeAuthTransport(
         return newSession(user, clock())
     }
 
-    override suspend fun resendConfirmation(email: String) {
+    override suspend fun resendConfirmation(
+        email: String,
+        pkceChallenge: String,
+        redirectTo: String,
+    ) {
         gate()
     }
 
@@ -290,14 +304,20 @@ class SupabaseAuthTransport(
         return parseSession(response.body)
     }
 
-    override suspend fun resendConfirmation(email: String) {
+    override suspend fun resendConfirmation(
+        email: String,
+        pkceChallenge: String,
+        redirectTo: String,
+    ) {
         // Enumeration-safe: result is intentionally ignored.
         runCatching {
             post(
-                "/auth/v1/resend",
+                "/auth/v1/resend?redirect_to=${urlEncode(redirectTo)}",
                 buildJsonObject {
                     put("type", "signup")
                     put("email", email.trim())
+                    put("code_challenge", pkceChallenge)
+                    put("code_challenge_method", "s256")
                 },
             )
         }

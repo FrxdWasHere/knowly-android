@@ -146,6 +146,24 @@ class AccountAuthGatewayTest {
     }
 
     @Test
+    fun `change password is gated unconfigured and works signed in`() =
+        runBlocking {
+            val closed = gateway(config = null, fake = null)
+            try {
+                closed.changePassword("new-password-123", "new-password-123")
+                fail("unconfigured changePassword must be gated")
+            } catch (expected: AuthException) {
+                assertEquals(AuthFailure.GATE_CLOSED, expected.failure)
+            }
+            val fake = FakeAuthTransport(confirmationRequired = false)
+            val gateway = gateway(config, fake)
+            gateway.beginAccountFlow(ProfileKind.LOCAL)
+            gateway.signUp("learner@example.com", "password-123", "password-123")
+            assertTrue(gateway.state.value is AuthState.SignedIn)
+            gateway.changePassword("new-password-123", "new-password-123")
+        }
+
+    @Test
     fun `probe through gateway is anonymous`() = runBlocking {
         val http = RecordingHttp()
         val gateway = gateway(config, FakeAuthTransport(), http)

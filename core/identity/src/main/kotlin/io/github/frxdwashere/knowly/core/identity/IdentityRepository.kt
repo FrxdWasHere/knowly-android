@@ -98,14 +98,25 @@ class IdentityRepository(
         requireAccountAccess(requiresSession = false)
         CredentialPolicy.validateSignUp(email, password, confirm)
         val pending = newPending(AuthFlow.CALLBACK)
-        val session = transport.signUp(
-            email = email,
-            password = password,
-            pkceChallenge = Pkce.challengeS256(pending.verifier),
-            redirectTo = AuthRedirects.CALLBACK,
-        )
+        // Persist BEFORE the request: if the process dies (or the
+        // response is lost) after GoTrue sent the confirmation email,
+        // the link must still be completable on this device.
+        pendingAuthStore.save(pending)
+        val session = try {
+            transport.signUp(
+                email = email,
+                password = password,
+                pkceChallenge = Pkce.challengeS256(pending.verifier),
+                redirectTo = AuthRedirects.CALLBACK,
+            )
+        } catch (e: AuthException) {
+            // A definitive server refusal sent no email; a network
+            // failure may have, so only the former drops the pending
+            // flow.
+            if (e.failure != AuthFailure.NETWORK) pendingAuthStore.clear()
+            throw e
+        }
         if (session == null) {
-            pendingAuthStore.save(pending)
             _state.value = AuthState.AwaitingConfirmation(email.trim())
         } else {
             adopt(session)
@@ -122,7 +133,15 @@ class IdentityRepository(
 
     suspend fun resendConfirmation(email: String) {
         requireAccountAccess(requiresSession = false)
-        transport.resendConfirmation(email)
+        // Fresh pending flow for the resent email, saved first for
+        // the same process-death reason as sign-up.
+        val pending = newPending(AuthFlow.CALLBACK)
+        pendingAuthStore.save(pending)
+        transport.resendConfirmation(
+            email = email,
+            pkceChallenge = Pkce.challengeS256(pending.verifier),
+            redirectTo = AuthRedirects.CALLBACK,
+        )
     }
 
     suspend fun requestPasswordReset(email: String) {
@@ -272,6 +291,8 @@ class IdentityRepository(
 
     private fun adopt(session: Session) {
         generation++
+        // A live session supersedes any pending email flow.
+        pendingAuthStore.clear()
         sessionStore.save(session)
         _state.value = AuthState.SignedIn(session)
     }

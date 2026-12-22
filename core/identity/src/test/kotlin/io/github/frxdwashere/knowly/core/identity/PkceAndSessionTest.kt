@@ -86,6 +86,91 @@ class PkceAndSessionTest {
         assertTrue(legit is CallbackResult.Accepted)
     }
 
+    @Test
+    fun `real GoTrue code-only link is accepted and replay rejected`() {
+        // GoTrue email PKCE redirects carry only ?code= — no state is
+        // sent at signup/recover and none comes back. The pending
+        // flow + verifier are the binding.
+        val (store, pending) = pendingStore()
+        val link = "knowly://auth/callback?code=abc123"
+        val first = AuthCallbackParser.parse(link, AuthFlow.CALLBACK, store, 2_000L)
+        assertTrue(first is CallbackResult.Accepted)
+        assertEquals(pending.verifier, (first as CallbackResult.Accepted).callback.verifier)
+        val replay = AuthCallbackParser.parse(link, AuthFlow.CALLBACK, store, 2_000L)
+        assertEquals(
+            CallbackResult.Rejected(CallbackRejection.STATE_MISMATCH_OR_REUSED),
+            replay,
+        )
+    }
+
+    @Test
+    fun `code-only link with no pending flow is rejected`() {
+        val store = InMemoryPendingAuthStore()
+        val result = AuthCallbackParser.parse(
+            "knowly://auth/callback?code=abc123", AuthFlow.CALLBACK, store, 2_000L,
+        )
+        assertEquals(
+            CallbackResult.Rejected(CallbackRejection.STATE_MISMATCH_OR_REUSED),
+            result,
+        )
+    }
+
+    @Test
+    fun `wrong-route link does not burn the pending flow`() {
+        val (store, pending) = pendingStore(AuthFlow.RESET_PASSWORD)
+        val wrongRoute = AuthCallbackParser.parse(
+            "knowly://auth/callback?code=x", AuthFlow.RESET_PASSWORD, store, 2_000L,
+        )
+        assertEquals(
+            CallbackResult.Rejected(CallbackRejection.WRONG_FLOW), wrongRoute,
+        )
+        val legit = AuthCallbackParser.parse(
+            "knowly://auth/reset-password?code=real",
+            AuthFlow.RESET_PASSWORD, store, 2_000L,
+        )
+        assertTrue(legit is CallbackResult.Accepted)
+        assertEquals(
+            pending.verifier, (legit as CallbackResult.Accepted).callback.verifier,
+        )
+    }
+
+    @Test
+    fun `pending flow survives an hours-later email click`() {
+        val (store, _) = pendingStore()
+        val twoHoursLater = 1_000L + 2 * 60 * 60_000
+        val result = AuthCallbackParser.parse(
+            "knowly://auth/callback?code=abc123",
+            AuthFlow.CALLBACK, store, twoHoursLater,
+        )
+        assertTrue(result is CallbackResult.Accepted)
+    }
+
+    @Test
+    fun `server error links are rejected in query and fragment shapes`() {
+        val (store, _) = pendingStore()
+        val queryError = AuthCallbackParser.parse(
+            "knowly://auth/callback?error=access_denied" +
+                "&error_code=otp_expired&error_description=expired&sb=",
+            AuthFlow.CALLBACK, store, 2_000L,
+        )
+        assertEquals(
+            CallbackResult.Rejected(CallbackRejection.SERVER_ERROR), queryError,
+        )
+        val fragmentError = AuthCallbackParser.parse(
+            "knowly://auth/callback#error=access_denied" +
+                "&error_code=otp_expired&sb=",
+            AuthFlow.CALLBACK, store, 2_000L,
+        )
+        assertEquals(
+            CallbackResult.Rejected(CallbackRejection.SERVER_ERROR), fragmentError,
+        )
+        // Neither error burned the pending flow.
+        val legit = AuthCallbackParser.parse(
+            "knowly://auth/callback?code=real", AuthFlow.CALLBACK, store, 2_000L,
+        )
+        assertTrue(legit is CallbackResult.Accepted)
+    }
+
     private class TestKeyProvider : SessionKeyProvider {
         private var key: SecretKey? = null
         override fun key(): SecretKey {

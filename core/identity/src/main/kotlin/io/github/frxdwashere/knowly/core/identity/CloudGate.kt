@@ -83,10 +83,16 @@ data class CloudConfig(
             uri.userInfo != null -> problems += "project URL must not embed credentials"
             uri.query != null || uri.fragment != null ->
                 problems += "project URL must not carry a query or fragment"
+            !uri.path.isNullOrEmpty() && uri.path != "/" ->
+                // Endpoints are appended to this base; a path (e.g. a
+                // pasted /auth/v1) would silently break every call.
+                problems += "project URL must be the project origin, no path"
         }
         val key = publishableKey.trim()
         when {
             key.isEmpty() -> problems += "publishable key is missing"
+            key.any { it.isWhitespace() } ->
+                problems += "publishable key must not contain whitespace"
             key.startsWith("sb_secret_") ->
                 problems += "secret keys must never ship in the app"
             key.startsWith("sb_publishable_") -> Unit
@@ -127,8 +133,12 @@ data class CloudConfig(
     private fun isJwtWithRole(key: String, role: String): Boolean {
         val parts = key.split('.')
         if (parts.size != 3) return false
+        // JWT segments are unpadded base64url; restore padding so a
+        // legacy anon/service-role JWT is recognised at any length.
+        val segment = parts[1]
+        val padded = segment + "=".repeat((4 - segment.length % 4) % 4)
         val payload = runCatching {
-            String(Base64.getUrlDecoder().decode(parts[1]), Charsets.UTF_8)
+            String(Base64.getUrlDecoder().decode(padded), Charsets.UTF_8)
         }.getOrNull() ?: return false
         // Whitespace-tolerant role claim match; this is a tripwire
         // against wiring a privileged key, not JWT verification.

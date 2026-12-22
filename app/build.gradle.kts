@@ -63,7 +63,8 @@ fun supabaseValue(envName: String, propName: String): String =
         ?: ""
 
 fun javaStringLiteral(value: String): String =
-    "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+    "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"")
+        .replace("\n", "").replace("\r", "") + "\""
 
 val supabaseUrl = supabaseValue("SUPABASE_URL", "knowly.supabaseUrl")
 val supabasePublishableKey =

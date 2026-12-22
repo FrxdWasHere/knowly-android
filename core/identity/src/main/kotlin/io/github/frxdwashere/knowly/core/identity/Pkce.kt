@@ -10,14 +10,20 @@ import java.util.Base64
  * PKCE (S256) + state for email confirmation / password-reset links.
  *
  * Custom-scheme callbacks (`knowly://auth/...`) are hijackable by other
- * apps, so the defence is layered (audit §5.3): PKCE verifier never
- * leaves the device except to the token endpoint, a random state binds
- * the link to the flow this device started, codes are consumed exactly
- * once, wrong-flow / reused / expired links fail without touching any
- * existing session, and no reusable secret ever rides a link (fragment
- * tokens are rejected outright). Verified HTTPS App Links are the
- * primary route once Fred's domain exists (blocker B3); the scheme is
- * the documented fallback.
+ * apps, so the defence is layered (audit §5.3): the PKCE verifier never
+ * leaves the device except to the token endpoint, and that verifier is
+ * the binding — GoTrue's email PKCE redirect carries only `?code=`
+ * (signup/recover accept no client `state` and echo none back, unlike
+ * OAuth authorize), so a code minted for another device's challenge
+ * simply fails exchange against this device's verifier. A link is
+ * therefore accepted only while a matching pending flow exists on this
+ * device; codes are consumed exactly once, wrong-flow / reused /
+ * expired links fail without touching any existing session, and no
+ * reusable secret ever rides a link (fragment tokens are rejected
+ * outright). If a `state` parameter ever does arrive it must still
+ * match the pending flow. Verified HTTPS App Links are the primary
+ * route once Fred's domain exists (blocker B3); the scheme is the
+ * documented fallback.
  */
 object Pkce {
     private const val UNRESERVED =
@@ -65,7 +71,21 @@ data class PendingAuth(
  */
 interface PendingAuthStore {
     fun save(pending: PendingAuth)
+
+    /** Consume only on an exact state match; mismatch burns nothing. */
     fun consume(state: String): PendingAuth?
+
+    /**
+     * Consume the pending flow for [flow]. Real GoTrue email redirects
+     * carry no `state`, so [state] is null for them and the pending
+     * flow + PKCE verifier are the binding; when a state is present it
+     * must match exactly. Wrong flow or wrong state burns nothing, so
+     * a hostile link cannot kill the legitimate flow (a hostile
+     * code-only link can consume it, but its code then fails PKCE
+     * exchange and the account stays confirmable / sign-in-able).
+     */
+    fun consumeForFlow(flow: AuthFlow, state: String?): PendingAuth?
+
     fun clear()
 }
 
@@ -78,20 +98,30 @@ class InMemoryPendingAuthStore : PendingAuthStore {
     }
 
     @Synchronized
-    override fun consume(state: String): PendingAuth? {
-        val current = pending ?: return null
-        // Constant-shape compare; a mismatched state does not consume,
-        // so a hostile link cannot burn the legitimate flow.
-        if (!MessageDigest.isEqual(
-                current.state.toByteArray(Charsets.US_ASCII),
-                state.toByteArray(Charsets.US_ASCII),
-            )
-        ) {
-            return null
+    override fun consume(state: String): PendingAuth? =
+        consumeMatching { current -> stateMatches(current.state, state) }
+
+    @Synchronized
+    override fun consumeForFlow(flow: AuthFlow, state: String?): PendingAuth? =
+        consumeMatching { current ->
+            current.flow == flow &&
+                (state == null || stateMatches(current.state, state))
         }
+
+    private fun consumeMatching(match: (PendingAuth) -> Boolean): PendingAuth? {
+        val current = pending ?: return null
+        // A mismatch does not consume, so a hostile link cannot burn
+        // the legitimate flow by guessing.
+        if (!match(current)) return null
         pending = null
         return current
     }
+
+    private fun stateMatches(expected: String, presented: String): Boolean =
+        MessageDigest.isEqual(
+            expected.toByteArray(Charsets.US_ASCII),
+            presented.toByteArray(Charsets.US_ASCII),
+        )
 
     @Synchronized
     override fun clear() {
@@ -118,7 +148,15 @@ sealed interface CallbackResult {
 }
 
 object AuthCallbackParser {
-    const val DEFAULT_TTL_MS: Long = 15 * 60_000
+    /**
+     * How long a pending email flow stays completable on-device. This
+     * must cover the email round-trip (the user may click hours
+     * later), not the auth code's own lifetime — GoTrue bounds that
+     * server-side (the code minted at click time lasts minutes, and
+     * the email link itself expires per project settings). The
+     * verifier sits encrypted in noBackup storage meanwhile.
+     */
+    const val DEFAULT_TTL_MS: Long = 24 * 60 * 60_000
 
     /**
      * Validates an incoming auth link against the pending flow.
@@ -146,19 +184,31 @@ object AuthCallbackParser {
             ?: return CallbackResult.Rejected(CallbackRejection.UNEXPECTED_ROUTE)
 
         val params = parseQuery(uri.rawQuery)
-        if (params.containsKey("error") || params.containsKey("error_description")) {
+        // GoTrue reports a dead email link as error/error_code/
+        // error_description — in the query on the PKCE flow and in the
+        // fragment on the implicit flow. Either shape is a server
+        // rejection, never a code to exchange.
+        val fragmentParams = parseQuery(uri.rawFragment)
+        if (listOf(params, fragmentParams).any {
+                it.containsKey("error") || it.containsKey("error_code") ||
+                    it.containsKey("error_description")
+            }
+        ) {
             return CallbackResult.Rejected(CallbackRejection.SERVER_ERROR)
         }
         val code = params["code"]?.takeIf { it.isNotBlank() }
             ?: return CallbackResult.Rejected(CallbackRejection.MISSING_CODE)
-        val state = params["state"]?.takeIf { it.isNotBlank() }
-            ?: return CallbackResult.Rejected(CallbackRejection.STATE_MISMATCH_OR_REUSED)
-
-        val pending = store.consume(state)
-            ?: return CallbackResult.Rejected(CallbackRejection.STATE_MISMATCH_OR_REUSED)
-        if (pending.flow != expectedFlow || routeFlow != expectedFlow) {
+        // Wrong route for the flow the shell expects: reject before
+        // consuming anything, so the pending flow survives.
+        if (routeFlow != expectedFlow) {
             return CallbackResult.Rejected(CallbackRejection.WRONG_FLOW)
         }
+        // `state` is absent on real GoTrue email redirects (see the
+        // file header); when present it must match. No pending flow
+        // on this device means the link is not ours to complete.
+        val state = params["state"]?.takeIf { it.isNotBlank() }
+        val pending = store.consumeForFlow(expectedFlow, state)
+            ?: return CallbackResult.Rejected(CallbackRejection.STATE_MISMATCH_OR_REUSED)
         if (nowEpochMs - pending.createdAtEpochMs > ttlMs) {
             return CallbackResult.Rejected(CallbackRejection.EXPIRED)
         }
