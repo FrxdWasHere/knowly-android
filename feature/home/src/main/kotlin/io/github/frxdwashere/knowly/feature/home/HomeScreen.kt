@@ -744,7 +744,7 @@ private fun ActivityChart(studyDays: Map<String, Int>) {
                 Text(
                     text = date.dayOfWeek.getDisplayName(
                         java.time.format.TextStyle.SHORT,
-                        java.util.Locale.getDefault(),
+                        androidx.compose.ui.platform.LocalConfiguration.current.locales[0],
                     ),
                     style = KnowlyTextStyles.Description,
                     color = palette.mutedForeground,
