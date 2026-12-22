@@ -1,6 +1,7 @@
 package io.github.frxdwashere.knowly.feature.create.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -44,6 +46,7 @@ import io.github.frxdwashere.knowly.feature.create.R
 import io.github.frxdwashere.knowly.feature.create.STRUCTURED_BLOCK_TYPES
 import io.github.frxdwashere.knowly.feature.create.SaveResult
 import io.github.frxdwashere.knowly.feature.create.SourceDraft
+import io.github.frxdwashere.knowly.feature.create.ValidationDebouncer
 import io.github.frxdwashere.knowly.feature.create.errors
 import io.github.frxdwashere.knowly.feature.create.newLocalId
 import io.github.frxdwashere.knowly.feature.create.BlockContentDraft
@@ -136,6 +139,45 @@ private fun rememberSaveState(): Triple<
     remember { mutableStateOf<String?>(null) },
 )
 
+/**
+ * Live validation for one editor, debounced: the initial draft is
+ * validated immediately, later drafts only after a quiet period
+ * (see ValidationDebouncer), and [validateNow] flushes on save so
+ * a save attempt never acts on stale issues. Keyed by draft id so
+ * switching drafts revalidates from scratch.
+ */
+private class DebouncedIssues<T>(
+    private val debouncer: ValidationDebouncer<T, List<DraftIssue>>,
+) {
+    var issues by mutableStateOf(debouncer.result)
+        private set
+
+    suspend fun validateAfterQuietPeriod(draft: T) {
+        debouncer.validateAfterQuietPeriod(draft)?.let { issues = it }
+    }
+
+    fun validateNow(draft: T): List<DraftIssue> {
+        val fresh = debouncer.validateNow(draft)
+        issues = fresh
+        return fresh
+    }
+}
+
+@Composable
+private fun <T> rememberDebouncedIssues(
+    draftId: String,
+    draft: T,
+    validate: (T) -> List<DraftIssue>,
+): DebouncedIssues<T> {
+    val state = remember(draftId) {
+        DebouncedIssues(ValidationDebouncer(draft, validate))
+    }
+    // Restarting on every draft change cancels the pending wait, so
+    // a burst of keystrokes validates once, for the latest draft.
+    LaunchedEffect(draft) { state.validateAfterQuietPeriod(draft) }
+    return state
+}
+
 private fun SaveResult.errorText(): String? = when (this) {
     is SaveResult.Saved -> null
     is SaveResult.UpdatedDeck -> null
@@ -176,6 +218,7 @@ internal fun ExamPoolEditor(
             color = LocalKnowlyPalette.current.mutedForeground,
         )
         examQuestions.forEachIndexed { index, exam ->
+            key(exam.id) {
             ExamQuestionEditor(
                 draft = exam,
                 index = index,
@@ -203,8 +246,81 @@ internal fun ExamPoolEditor(
                     )
                 },
             )
+            }
         }
         if (allowAdd) {
+            KnowlyButton(
+                text = stringResource(R.string.cr_add_exam_question),
+                onClick = { onChange(examQuestions + ExamQuestionDraft()) },
+            )
+        }
+    }
+}
+
+/**
+ * Lazy variant of [ExamPoolEditor] for top-level editor pages:
+ * each exam question is its own LazyColumn item with a stable key,
+ * so off-screen questions are not composed at all. The Column
+ * version above remains for pools nested inside a card (course
+ * lessons/assessments), where a nested lazy list cannot scroll.
+ */
+internal fun LazyListScope.examPoolItems(
+    examQuestions: List<ExamQuestionDraft>,
+    bodyRes: Int,
+    allowAdd: Boolean = true,
+    onChange: (List<ExamQuestionDraft>) -> Unit,
+) {
+    item(key = "exam-questions-header") {
+        Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+            Text(
+                text = stringResource(
+                    R.string.cr_exam_questions_count, examQuestions.size,
+                ),
+                style = MaterialTheme.typography.titleMedium,
+                color = LocalKnowlyPalette.current.foreground,
+            )
+            Text(
+                text = stringResource(bodyRes),
+                style = MaterialTheme.typography.bodyMedium,
+                color = LocalKnowlyPalette.current.mutedForeground,
+            )
+        }
+    }
+    items(
+        count = examQuestions.size,
+        key = { index -> "exam-question-${examQuestions[index].id}" },
+    ) { index ->
+        val exam = examQuestions[index]
+        ExamQuestionEditor(
+            draft = exam,
+            index = index,
+            total = examQuestions.size,
+            onChange = { updated ->
+                onChange(
+                    examQuestions.mapIndexed { i, old ->
+                        if (i == index) updated else old
+                    },
+                )
+            },
+            onMoveUp = {
+                if (index > 0) {
+                    onChange(examQuestions.moved(index, index - 1))
+                }
+            },
+            onMoveDown = {
+                if (index < examQuestions.lastIndex) {
+                    onChange(examQuestions.moved(index, index + 1))
+                }
+            },
+            onDelete = {
+                onChange(
+                    examQuestions.filterIndexed { i, _ -> i != index },
+                )
+            },
+        )
+    }
+    if (allowAdd) {
+        item(key = "add-exam-question") {
             KnowlyButton(
                 text = stringResource(R.string.cr_add_exam_question),
                 onClick = { onChange(examQuestions + ExamQuestionDraft()) },
@@ -227,7 +343,8 @@ internal fun DeckEditor(
         delay(700)
         session.draftStore.save(draft.toEnvelope(session.draftId, session.nowMs()))
     }
-    val issues = remember(draft) { validateDeck(draft) }
+    val validation = rememberDebouncedIssues(session.draftId, draft, ::validateDeck)
+    val issues = validation.issues
     CreatePage(
         title = stringResource(
             if (draft.existingDeckId == null) R.string.cr_new_deck
@@ -289,24 +406,22 @@ internal fun DeckEditor(
                 }
             }
         }
-        item(key = "questions") {
-            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
-                Text(
-                    text = stringResource(
-                        R.string.cr_questions_count, draft.questions.size,
-                    ),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = LocalKnowlyPalette.current.foreground,
-                )
-                QuestionPoolEditor(
-                    questions = draft.questions,
-                    onChange = { draft = draft.copy(questions = it) },
-                    addText = stringResource(R.string.cr_add_question),
-                )
-            }
+        item(key = "questions-header") {
+            Text(
+                text = stringResource(
+                    R.string.cr_questions_count, draft.questions.size,
+                ),
+                style = MaterialTheme.typography.titleMedium,
+                color = LocalKnowlyPalette.current.foreground,
+            )
         }
-        item(key = "exam-questions") {
-            if (draft.existingDeckId == null) {
+        questionPoolItems(
+            questions = draft.questions,
+            onChange = { draft = draft.copy(questions = it) },
+            addTextRes = R.string.cr_add_question,
+        )
+        if (draft.existingDeckId == null) {
+            item(key = "exam-questions") {
                 Column(
                     verticalArrangement =
                         Arrangement.spacedBy(KnowlySpacing.Sm),
@@ -326,18 +441,18 @@ internal fun DeckEditor(
                         color = LocalKnowlyPalette.current.mutedForeground,
                     )
                 }
-            } else {
-                ExamPoolEditor(
-                    examQuestions = draft.examQuestions,
-                    body = stringResource(R.string.cr_exam_questions_body),
-                    onChange = {
-                        draft = draft.copy(
-                            examQuestions = it,
-                            examQuestionsLoaded = true,
-                        )
-                    },
-                )
             }
+        } else {
+            examPoolItems(
+                examQuestions = draft.examQuestions,
+                bodyRes = R.string.cr_exam_questions_body,
+                onChange = {
+                    draft = draft.copy(
+                        examQuestions = it,
+                        examQuestionsLoaded = true,
+                    )
+                },
+            )
         }
         item(key = "save") {
             SaveBar(
@@ -346,7 +461,12 @@ internal fun DeckEditor(
                 saved = saved.value,
                 saveError = saveError.value,
                 isDemo = session.isDemo,
-                onSave = {
+                onSave = onSave@{
+                    // Immediate validation on save: never act on
+                    // debounced (stale) issues.
+                    if (validation.validateNow(draft).errors().isNotEmpty()) {
+                        return@onSave
+                    }
                     scope.launch {
                         busy.value = true
                         saveError.value = null
@@ -640,6 +760,7 @@ internal fun BlockListEditor(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
         blocks.forEachIndexed { index, block ->
+            key(block.id) {
             BlockEditor(
                 draft = block,
                 index = index,
@@ -653,7 +774,46 @@ internal fun BlockListEditor(
                     onChange(blocks.filterIndexed { i, _ -> i != index })
                 },
             )
+            }
         }
+        AddButton(
+            text = stringResource(R.string.cr_add_block),
+            onClick = { onChange(blocks + BlockDraft()) },
+        )
+    }
+}
+
+/**
+ * Lazy variant of [BlockListEditor] for top-level editor pages:
+ * each block is its own LazyColumn item with a stable key, so
+ * off-screen blocks (and their structured forms) are not composed.
+ * The Column version remains for blocks nested in course lessons.
+ */
+internal fun LazyListScope.blockListItems(
+    blocks: List<BlockDraft>,
+    pool: List<QuestionDraft>,
+    onChange: (List<BlockDraft>) -> Unit,
+    examPool: List<ExamQuestionDraft> = emptyList(),
+) {
+    items(
+        count = blocks.size,
+        key = { index -> "block-${blocks[index].id}" },
+    ) { index ->
+        BlockEditor(
+            draft = blocks[index],
+            index = index,
+            total = blocks.size,
+            pool = pool,
+            examPool = examPool,
+            onChange = { onChange(blocks.replaced(index, it)) },
+            onMoveUp = { onChange(blocks.moved(index, index - 1)) },
+            onMoveDown = { onChange(blocks.moved(index, index + 1)) },
+            onDelete = {
+                onChange(blocks.filterIndexed { i, _ -> i != index })
+            },
+        )
+    }
+    item(key = "add-block") {
         AddButton(
             text = stringResource(R.string.cr_add_block),
             onClick = { onChange(blocks + BlockDraft()) },
@@ -675,7 +835,8 @@ internal fun ModuleEditor(
         delay(700)
         session.draftStore.save(draft.toEnvelope(session.draftId, session.nowMs()))
     }
-    val issues = remember(draft) { validateModule(draft) }
+    val validation = rememberDebouncedIssues(session.draftId, draft, ::validateModule)
+    val issues = validation.issues
     CreatePage(
         title = stringResource(
             if (draft.isExisting) R.string.cr_edit_module else R.string.cr_new_module,
@@ -765,22 +926,20 @@ internal fun ModuleEditor(
                 )
             }
         }
-        item(key = "blocks") {
-            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
-                Text(
-                    text = stringResource(R.string.cr_blocks_count, draft.blocks.size),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = LocalKnowlyPalette.current.foreground,
-                )
-                BlockListEditor(
-                    blocks = draft.blocks,
-                    pool = draft.questions,
-                    onChange = { draft = draft.copy(blocks = it) },
-                    examPool = draft.examQuestions,
-                )
-            }
+        item(key = "blocks-header") {
+            Text(
+                text = stringResource(R.string.cr_blocks_count, draft.blocks.size),
+                style = MaterialTheme.typography.titleMedium,
+                color = LocalKnowlyPalette.current.foreground,
+            )
         }
-        item(key = "checkpoints") {
+        blockListItems(
+            blocks = draft.blocks,
+            pool = draft.questions,
+            onChange = { draft = draft.copy(blocks = it) },
+            examPool = draft.examQuestions,
+        )
+        item(key = "checkpoints-header") {
             Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
                 Text(
                     text = stringResource(
@@ -795,25 +954,23 @@ internal fun ModuleEditor(
                     style = MaterialTheme.typography.bodyMedium,
                     color = LocalKnowlyPalette.current.mutedForeground,
                 )
-                QuestionPoolEditor(
-                    questions = draft.questions,
-                    onChange = { draft = draft.copy(questions = it) },
-                    addText = stringResource(R.string.cr_add_checkpoint),
-                )
-                ExamPoolEditor(
-                    examQuestions = draft.examQuestions,
-                    body = stringResource(
-                        R.string.cr_exam_checkpoint_body,
-                    ),
-                    onChange = {
-                        draft = draft.copy(
-                            examQuestions = it,
-                            examQuestionsLoaded = true,
-                        )
-                    },
-                )
             }
         }
+        questionPoolItems(
+            questions = draft.questions,
+            onChange = { draft = draft.copy(questions = it) },
+            addTextRes = R.string.cr_add_checkpoint,
+        )
+        examPoolItems(
+            examQuestions = draft.examQuestions,
+            bodyRes = R.string.cr_exam_checkpoint_body,
+            onChange = {
+                draft = draft.copy(
+                    examQuestions = it,
+                    examQuestionsLoaded = true,
+                )
+            },
+        )
         item(key = "save") {
             SaveBar(
                 issues = issues,
@@ -821,7 +978,12 @@ internal fun ModuleEditor(
                 saved = saved.value,
                 saveError = saveError.value,
                 isDemo = session.isDemo,
-                onSave = {
+                onSave = onSave@{
+                    // Immediate validation on save: never act on
+                    // debounced (stale) issues.
+                    if (validation.validateNow(draft).errors().isNotEmpty()) {
+                        return@onSave
+                    }
                     scope.launch {
                         busy.value = true
                         saveError.value = null
@@ -863,7 +1025,8 @@ internal fun CourseEditor(
         delay(700)
         session.draftStore.save(draft.toEnvelope(session.draftId, session.nowMs()))
     }
-    val issues = remember(draft) { validateCourse(draft) }
+    val validation = rememberDebouncedIssues(session.draftId, draft, ::validateCourse)
+    val issues = validation.issues
     CreatePage(
         title = stringResource(
             if (draft.isExisting) R.string.cr_edit_course else R.string.cr_new_course,
@@ -944,6 +1107,7 @@ internal fun CourseEditor(
         item(key = "sources") {
             SectionCard(title = stringResource(R.string.cr_sources)) {
                 draft.sources.forEachIndexed { index, source ->
+                    key(source.id) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
                     ) {
@@ -995,6 +1159,7 @@ internal fun CourseEditor(
                             minLines = 3,
                         )
                     }
+                    }
                 }
                 AddButton(
                     text = stringResource(R.string.cr_add_source),
@@ -1006,7 +1171,7 @@ internal fun CourseEditor(
         }
         items(
             count = draft.modules.size,
-            key = { index -> draft.modules[index].id },
+            key = { index -> "course-module-${draft.modules[index].id}" },
         ) { moduleIndex ->
             val module = draft.modules[moduleIndex]
             CourseModuleEditor(
@@ -1073,7 +1238,12 @@ internal fun CourseEditor(
                 saved = saved.value,
                 saveError = saveError.value,
                 isDemo = session.isDemo,
-                onSave = {
+                onSave = onSave@{
+                    // Immediate validation on save: never act on
+                    // debounced (stale) issues.
+                    if (validation.validateNow(draft).errors().isNotEmpty()) {
+                        return@onSave
+                    }
                     scope.launch {
                         busy.value = true
                         saveError.value = null
@@ -1143,6 +1313,7 @@ private fun CourseModuleEditor(
             supportingText = stringResource(R.string.cr_one_per_line),
         )
         module.lessons.forEachIndexed { lessonIndex, lesson ->
+            key(lesson.id) {
             LessonEditor(
                 lesson = lesson,
                 index = lessonIndex,
@@ -1181,6 +1352,7 @@ private fun CourseModuleEditor(
                     )
                 },
             )
+            }
         }
         AddButton(
             text = stringResource(R.string.cr_add_lesson),
@@ -1371,7 +1543,8 @@ internal fun CheatSheetEditor(
         delay(700)
         session.draftStore.save(draft.toEnvelope(session.draftId, session.nowMs()))
     }
-    val issues = remember(draft) { validateCheatSheet(draft) }
+    val validation = rememberDebouncedIssues(session.draftId, draft, ::validateCheatSheet)
+    val issues = validation.issues
     CreatePage(
         title = stringResource(
             if (draft.isExisting) R.string.cr_edit_cheat_sheet
@@ -1411,7 +1584,7 @@ internal fun CheatSheetEditor(
         }
         items(
             count = draft.sections.size,
-            key = { index -> draft.sections[index].id },
+            key = { index -> "cheat-section-${draft.sections[index].id}" },
         ) { sectionIndex ->
             val section = draft.sections[sectionIndex]
             KnowlyCard {
@@ -1456,6 +1629,7 @@ internal fun CheatSheetEditor(
                         label = stringResource(R.string.cr_section_title),
                     )
                     section.points.forEachIndexed { pointIndex, point ->
+                        key(point.id) {
                         Row(
                             horizontalArrangement = Arrangement
                                 .spacedBy(KnowlySpacing.Xs),
@@ -1500,6 +1674,7 @@ internal fun CheatSheetEditor(
                                 enabled = section.points.size > 1,
                             )
                         }
+                        }
                     }
                     AddButton(
                         text = stringResource(R.string.cr_add_point),
@@ -1538,7 +1713,12 @@ internal fun CheatSheetEditor(
                 saved = saved.value,
                 saveError = saveError.value,
                 isDemo = session.isDemo,
-                onSave = {
+                onSave = onSave@{
+                    // Immediate validation on save: never act on
+                    // debounced (stale) issues.
+                    if (validation.validateNow(draft).errors().isNotEmpty()) {
+                        return@onSave
+                    }
                     scope.launch {
                         busy.value = true
                         saveError.value = null

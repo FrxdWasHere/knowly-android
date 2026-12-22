@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -138,7 +139,9 @@ internal fun LinesField(
     supportingText: String? = null,
 ) {
     Field(
-        value = values.joinToString("\n"),
+        // Parent editors recompose on every keystroke anywhere in
+        // the draft; don't re-join an unchanged list each time.
+        value = remember(values) { values.joinToString("\n") },
         onValueChange = { text ->
             onValuesChange(
                 if (text.isEmpty()) emptyList() else text.split("\n"),
@@ -159,7 +162,7 @@ internal fun TagsField(
     label: String,
 ) {
     Field(
-        value = values.joinToString(", "),
+        value = remember(values) { values.joinToString(", ") },
         onValueChange = { text ->
             onValuesChange(
                 text.split(",").map { it.trim() }.filter { it.isNotEmpty() },

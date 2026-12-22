@@ -3,10 +3,13 @@ package io.github.frxdwashere.knowly.feature.create.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -580,6 +583,7 @@ internal fun QuestionPoolEditor(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
         questions.forEachIndexed { index, question ->
+            key(question.id) {
             QuestionEditor(
                 draft = question,
                 index = index,
@@ -601,6 +605,7 @@ internal fun QuestionPoolEditor(
                     )
                 },
             )
+            }
         }
         AddButton(
             text = addText,
@@ -609,6 +614,53 @@ internal fun QuestionPoolEditor(
     }
 }
 
+
+/**
+ * Lazy variant of [QuestionPoolEditor] for top-level editor pages:
+ * each question is its own LazyColumn item with a stable key, so a
+ * 100+ question deck only composes the questions on screen. The
+ * Column version above remains for pools nested inside a card
+ * (course lessons/assessments).
+ */
+internal fun LazyListScope.questionPoolItems(
+    questions: List<QuestionDraft>,
+    onChange: (List<QuestionDraft>) -> Unit,
+    addTextRes: Int,
+) {
+    items(
+        count = questions.size,
+        key = { index -> "question-${questions[index].id}" },
+    ) { index ->
+        val question = questions[index]
+        QuestionEditor(
+            draft = question,
+            index = index,
+            total = questions.size,
+            onChange = { onChange(questions.replaced(index, it)) },
+            onMoveUp = { onChange(questions.moved(index, index - 1)) },
+            onMoveDown = { onChange(questions.moved(index, index + 1)) },
+            onDelete = {
+                onChange(questions.filterIndexed { i, _ -> i != index })
+            },
+            onDuplicate = {
+                val copy = question.copy(
+                    id = io.github.frxdwashere.knowly.feature.create
+                        .newLocalId("q"),
+                )
+                onChange(
+                    questions.toMutableList()
+                        .also { it.add(index + 1, copy) },
+                )
+            },
+        )
+    }
+    item(key = "add-question") {
+        AddButton(
+            text = stringResource(addTextRes),
+            onClick = { onChange(questions + QuestionDraft()) },
+        )
+    }
+}
 
 /**
  * One preserved exam-grade question. Type + shared fields edit

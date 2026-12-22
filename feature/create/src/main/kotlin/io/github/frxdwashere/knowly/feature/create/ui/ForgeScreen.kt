@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -1184,12 +1185,17 @@ private fun ForgeSourcePicker(
                 )
             }
         }
-        val needle = query.trim().lowercase()
-        val visible = options.filter { option ->
-            (filter == "ALL" || option.kind.name == filter) &&
-                (needle.isEmpty() ||
-                    option.title.lowercase().contains(needle) ||
-                    option.subject.lowercase().contains(needle))
+        // Filtering lowercases every title/subject; memoize so
+        // unrelated Forge edits (topic, reply text) don't redo it
+        // for the whole library on each keystroke.
+        val visible = remember(options, query, filter) {
+            val needle = query.trim().lowercase()
+            options.filter { option ->
+                (filter == "ALL" || option.kind.name == filter) &&
+                    (needle.isEmpty() ||
+                        option.title.lowercase().contains(needle) ||
+                        option.subject.lowercase().contains(needle))
+            }
         }
         if (visible.isEmpty()) {
             Text(
@@ -1199,6 +1205,7 @@ private fun ForgeSourcePicker(
             )
         }
         visible.take(MAX_SOURCE_ROWS).forEach { option ->
+            key(option.key) {
             val selected = option.key in selectedKeys
             KnowlyOptionRow(
                 text = option.title.ifBlank {
@@ -1216,6 +1223,7 @@ private fun ForgeSourcePicker(
                 style = MaterialTheme.typography.bodySmall,
                 color = LocalKnowlyPalette.current.mutedForeground,
             )
+            }
         }
         if (visible.size > MAX_SOURCE_ROWS) {
             Text(
