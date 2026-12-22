@@ -526,4 +526,7 @@
     <string name="cr_exam_stimulus">Stimulus / passage (optional)</string>
     <string name="cr_exam_options">Options (one per line, optional)</string>
     <string name="cr_exam_correct_options">Correct options (one per line, optional)</string>
+    <string name="cr_exam_checkpoint_body">The 20 exam-grade types, as checkpoints. Point a checkpoint block at one and it sits inline in the reader with grading and SRS. Structured parts (rubrics, grids, passages) are preserved exactly; edit the shared fields here.</string>
+    <string name="cr_exam_assessment_body">Exam-grade questions preserved from an import. They sit through build-from-course exams; edit the shared fields here or delete them. Structured parts are preserved exactly.</string>
+    <string name="cr_checkpoint_exam_option">%1$d. Exam-grade · %2$s</string>
 </resources>

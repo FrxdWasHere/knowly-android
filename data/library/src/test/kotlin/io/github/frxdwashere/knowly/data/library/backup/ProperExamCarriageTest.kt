@@ -290,7 +290,8 @@ class ProperExamCarriageTest {
                  "questions":[
                    {"id":"c1","type":"computation","question":"3*3?",
                     "answer":"9"}],
-                 "blocks":[]}],
+                 "blocks":[{"id":"b1","type":"checkpoint",
+                   "content":{"questionIds":["c1"]}}]}],
                "settings":{},"progress":{},"history":[],
                "exams":[],"examAttempts":[]},
              "notes":{"notebooks":[],"pages":[]},
@@ -316,6 +317,13 @@ class ProperExamCarriageTest {
         assertEquals(
             setOf("deck" to "q2", "module" to "c1"),
             containers.toSet(),
+        )
+        // The checkpoint block referencing the exam-grade question
+        // survives restore instead of dropping as dangling.
+        val blocks = staged.structured.blocks
+        assertEquals(1, blocks.size)
+        assertTrue(
+            blocks.single().payloadJson.contains("\"c1\""),
         )
     }
 

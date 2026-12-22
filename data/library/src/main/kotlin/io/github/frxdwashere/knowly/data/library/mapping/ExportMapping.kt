@@ -223,11 +223,14 @@ fun deckToBackupJson(deck: ExportDeckInput): JsonObject {
  * Strict single-deck JSON, or null when no question survives strict
  * filtering (an empty pool would not re-import).
  */
-fun deckToStrictJson(deck: ExportDeckInput): JsonObject? {
+fun deckToStrictJson(
+    deck: ExportDeckInput,
+    preservedExamQuestions: List<JsonObject> = emptyList(),
+): JsonObject? {
     val questions = deck.questions.mapNotNull { question ->
         parseJsonObjectOrNull(question.payloadJson)
             ?.let { strictQuestionJson(it, question.questionId) }
-    }
+    } + preservedExamQuestions
     if (questions.isEmpty()) return null
     val payload = parseJsonObjectOrNull(deck.payloadJson)
     val fields = LinkedHashMap<String, JsonElement>()

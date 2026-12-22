@@ -145,6 +145,8 @@ data class DeckDto(
     val needsEquations: Boolean? = null,
     val needsGraphs: Boolean? = null,
     val questions: List<QuestionDto> = emptyList(),
+    /** Exam-grade questions from the same pool, verbatim (side channel). */
+    val preservedExamQuestions: List<JsonObject> = emptyList(),
     /**
      * Learning path, validated strictly (shape, enums, ranges and question
      * references) by [StrictImportParser]; kept as the authored/stored JSON
@@ -187,6 +189,8 @@ data class ModuleDto(
     val estimatedMinutes: Double? = null,
     val blocks: List<BlockDto> = emptyList(),
     val questions: List<QuestionDto> = emptyList(),
+    /** Exam-grade checkpoint questions, verbatim (side channel). */
+    val preservedExamQuestions: List<JsonObject> = emptyList(),
     val linkedDeckIds: List<String> = emptyList(),
     // Stored-shape fields (web Module); absent in authored files.
     val labelIds: List<String> = emptyList(),
@@ -204,6 +208,8 @@ data class AssessmentDto(
     val passingScore: Double = 80.0,
     val timeLimitMinutes: Double? = null,
     val questions: List<QuestionDto> = emptyList(),
+    /** Exam-grade assessment questions, verbatim (side channel). */
+    val preservedExamQuestions: List<JsonObject> = emptyList(),
 )
 
 data class LessonDto(
@@ -214,6 +220,8 @@ data class LessonDto(
     val estimatedMinutes: Double? = null,
     val blocks: List<BlockDto> = emptyList(),
     val questions: List<QuestionDto> = emptyList(),
+    /** Exam-grade checkpoint questions, verbatim (side channel). */
+    val preservedExamQuestions: List<JsonObject> = emptyList(),
     val linkedDeckIds: List<String> = emptyList(),
 )
 

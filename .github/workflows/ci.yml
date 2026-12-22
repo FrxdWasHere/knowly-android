@@ -85,6 +85,14 @@ jobs:
             grep -A12 -E "What went wrong" /tmp/release.log | head -80 | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           }
+      - name: SBOM licence gate
+        # Release-only before: an unmapped dependency group would
+        # only fail at tag time. Prove it on every push instead.
+        run: |
+          python3 scripts/release/generate_sbom.py \
+            --version "$(grep '^knowly.versionName=' gradle.properties | cut -d= -f2)" \
+            --out-dir build/release-artifacts \
+            --fail-on-unknown
       - name: Upload reports on failure
         if: failure()
         uses: actions/upload-artifact@v4

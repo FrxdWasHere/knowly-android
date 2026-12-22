@@ -105,4 +105,29 @@ class PreservedExamQuestionsTest {
             parsePreservedExamQuestions(cleared).map { it.question.id },
         )
     }
+
+    @Test
+    fun `merge replaces staged container, keeps others verbatim`() {
+        val existing = """[
+          {"container":"deck","containerId":"d1","question":{"id":"a"}},
+          {"container":"module","containerId":"m1","question":{"id":"b"}},
+          {"nope":true}
+        ]"""
+        val staged = """[
+          {"container":"module","containerId":"m1","question":{"id":"c"}}
+        ]"""
+        val merged = mergePreservedEntries(existing, staged)
+        assertTrue(merged.contains("\"id\":\"a\""))
+        assertTrue(merged.contains("\"id\":\"c\""))
+        assertTrue(!merged.contains("\"id\":\"b\""))
+        assertTrue(merged.contains("nope"))
+    }
+
+    @Test
+    fun `merge with empty or malformed staged keeps existing`() {
+        val existing = """[{"container":"deck","containerId":"d1"}]"""
+        assertEquals(existing, mergePreservedEntries(existing, "[]"))
+        assertEquals(existing, mergePreservedEntries(existing, "junk"))
+        assertEquals("[]", mergePreservedEntries(null, "junk"))
+    }
 }

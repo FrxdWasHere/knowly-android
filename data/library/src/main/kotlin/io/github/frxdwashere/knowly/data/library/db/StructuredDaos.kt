@@ -136,6 +136,12 @@ interface StructuredDao {
     @Query("SELECT * FROM assessments WHERE generation_id = :generationId ORDER BY course_id ASC, sort_index ASC")
     suspend fun assessments(generationId: String): List<AssessmentEntity>
 
+    @Query("SELECT * FROM lessons WHERE generation_id = :generationId AND lesson_id = :lessonId LIMIT 1")
+    suspend fun lesson(generationId: String, lessonId: String): LessonEntity?
+
+    @Query("SELECT * FROM assessments WHERE generation_id = :generationId AND assessment_id = :assessmentId LIMIT 1")
+    suspend fun assessment(generationId: String, assessmentId: String): AssessmentEntity?
+
     // ------------------------------------------------------------ modules
     @Query("SELECT * FROM modules WHERE generation_id = :generationId ORDER BY sort_index ASC, title ASC")
     suspend fun modules(generationId: String): List<ModuleEntity>

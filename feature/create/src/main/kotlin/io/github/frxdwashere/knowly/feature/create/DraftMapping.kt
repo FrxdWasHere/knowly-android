@@ -712,6 +712,25 @@ private fun blocksJson(blocks: List<BlockDraft>): JsonArray =
 private fun questionsJson(questions: List<QuestionDraft>): JsonArray =
     buildJsonArray { questions.forEach { add(it.toAuthoredJson()) } }
 
+/**
+ * Authored pool: nine-type questions plus exam-grade questions
+ * verbatim, so checkpoint blocks referencing exam-grade ids
+ * resolve at import and the pool round-trips through the
+ * preserved side channel.
+ */
+private fun questionsJson(
+    questions: List<QuestionDraft>,
+    examQuestions: List<ExamQuestionDraft>,
+): JsonArray = buildJsonArray {
+    questions.forEach { add(it.toAuthoredJson()) }
+    examQuestions.forEach { exam ->
+        val raw = runCatching {
+            Json.parseToJsonElement(exam.toRawJson()) as? JsonObject
+        }.getOrNull()
+        if (raw != null) add(raw)
+    }
+}
+
 fun ModuleDraft.toAuthoredJson(nowMs: Long): String {
     val fields = LinkedHashMap<String, JsonElement>()
     fields["id"] = JsonPrimitive(id)
@@ -730,7 +749,9 @@ fun ModuleDraft.toAuthoredJson(nowMs: Long): String {
         fields["estimatedMinutes"] = JsonPrimitive(it)
     }
     fields["blocks"] = blocksJson(blocks)
-    if (questions.isNotEmpty()) fields["questions"] = questionsJson(questions)
+    if (questions.isNotEmpty() || examQuestions.isNotEmpty()) {
+        fields["questions"] = questionsJson(questions, examQuestions)
+    }
     fields.putList("linkedDeckIds", linkedDeckIds)
     fields.putList("labelIds", labelIds)
     if (favorite) fields["favorite"] = JsonPrimitive(true)
@@ -752,7 +773,9 @@ private fun AssessmentDraft.toAuthoredJson(): JsonObject {
     timeLimitMinutes.trim().toDoubleOrNull()?.let {
         fields["timeLimitMinutes"] = JsonPrimitive(it)
     }
-    if (questions.isNotEmpty()) fields["questions"] = questionsJson(questions)
+    if (questions.isNotEmpty() || examQuestions.isNotEmpty()) {
+        fields["questions"] = questionsJson(questions, examQuestions)
+    }
     return JsonObject(fields)
 }
 
@@ -809,8 +832,16 @@ fun CourseDraft.toAuthoredJson(nowMs: Long): String {
                                 put("estimatedMinutes", it)
                             }
                             put("blocks", blocksJson(lesson.blocks))
-                            if (lesson.questions.isNotEmpty()) {
-                                put("questions", questionsJson(lesson.questions))
+                            if (lesson.questions.isNotEmpty() ||
+                                lesson.examQuestions.isNotEmpty()
+                            ) {
+                                put(
+                                    "questions",
+                                    questionsJson(
+                                        lesson.questions,
+                                        lesson.examQuestions,
+                                    ),
+                                )
                             }
                             val linked = lesson.linkedDeckIds.filter { it.isNotBlank() }
                             if (linked.isNotEmpty()) {

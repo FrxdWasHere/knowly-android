@@ -137,6 +137,38 @@ private fun questionsJson(
         .mapNotNull { questionJson(it, includePayload) },
 )
 
+/**
+ * Single-file export pool: nine-type questions plus preserved
+ * exam-grade raw questions for this container, so checkpoint
+ * blocks resolve and the file re-imports whole. Backup export
+ * (includePayload) keeps exam-grade only in the side-channel
+ * blob, matching web stored shape.
+ */
+private fun questionsJson(
+    questions: List<StagedQuestion>,
+    includePayload: Boolean,
+    preserved: List<JsonObject>,
+    container: String,
+    containerId: String,
+): JsonArray {
+    val base = questionsJson(questions, includePayload)
+    if (includePayload) return base
+    val exam = preserved.mapNotNull { entry ->
+        val entryContainer = (entry["container"] as? JsonPrimitive)
+            ?.takeIf { it.isString }?.content
+        val entryContainerId = (entry["containerId"] as? JsonPrimitive)
+            ?.takeIf { it.isString }?.content
+        if (entryContainer == container &&
+            entryContainerId == containerId
+        ) {
+            entry["question"] as? JsonObject
+        } else {
+            null
+        }
+    }
+    return JsonArray(base + exam)
+}
+
 private fun blockJson(block: StagedBlock, includePayload: Boolean): JsonObject {
     val knownType = BlockType.fromWireName(block.type) != null
     if (!knownType && includePayload) {
@@ -180,11 +212,18 @@ private fun assessmentJson(
     assessment: StagedAssessment,
     questions: List<StagedQuestion>,
     includePayload: Boolean,
+    preserved: List<JsonObject> = emptyList(),
 ): JsonObject {
     val fields = payloadFields(assessment.payloadJson, includePayload)
     fields.put("id", assessment.assessmentId)
     fields.put("title", assessment.title)
-    fields.putElement("questions", questionsJson(questions, includePayload))
+    fields.putElement(
+        "questions",
+        questionsJson(
+            questions, includePayload, preserved,
+            "assessment", assessment.assessmentId,
+        ),
+    )
     fields.put("passingScore", assessment.passingScore)
     fields.put("timeLimitMinutes", assessment.timeLimitMinutes)
     return fields.build()
@@ -196,6 +235,7 @@ fun courseToJson(
     structured: StagedStructuredContent,
     questions: List<StagedQuestion>,
     includePayload: Boolean = true,
+    preserved: List<JsonObject> = emptyList(),
 ): JsonObject {
     val fields = payloadFields(course.payloadJson, includePayload)
     fields.put("id", course.courseId)
@@ -287,6 +327,9 @@ fun courseToJson(
                                                     it.ownerId == lesson.lessonId
                                             },
                                             includePayload,
+                                            preserved,
+                                            "lesson",
+                                            lesson.lessonId,
                                         ),
                                     )
                                     lessonFields.putList(
@@ -314,6 +357,7 @@ fun courseToJson(
                                             it.ownerId == quiz.assessmentId
                                     },
                                     includePayload,
+                                    preserved,
                                 ),
                             )
                         }
@@ -338,6 +382,7 @@ fun courseToJson(
                             it.ownerId == exam.assessmentId
                     },
                     includePayload,
+                    preserved,
                 ),
             )
         }
@@ -354,6 +399,7 @@ fun moduleToJson(
     structured: StagedStructuredContent,
     questions: List<StagedQuestion>,
     includePayload: Boolean = true,
+    preserved: List<JsonObject> = emptyList(),
 ): JsonObject {
     val fields = payloadFields(module.payloadJson, includePayload)
     fields.put("id", module.moduleId)
@@ -385,6 +431,9 @@ fun moduleToJson(
                     it.ownerId == module.moduleId
             },
             includePayload,
+            preserved,
+            "module",
+            module.moduleId,
         ),
     )
     fields.putList("linkedDeckIds", module.linkedDeckIds)

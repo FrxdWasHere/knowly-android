@@ -155,3 +155,40 @@ fun replacePreservedEntries(
     }
     return JsonArray(merged).toString()
 }
+
+/**
+ * Merge staged preserved entries into an existing blob: containers
+ * present in [stagedEntriesJson] replace their stored pool whole;
+ * every other container is kept byte-for-byte. Used by import
+ * apply so a single deck/module/course import can never clobber
+ * other containers' exam-grade questions. Malformed staged input
+ * keeps the existing blob; malformed existing entries are kept
+ * verbatim (never silently dropped).
+ */
+fun mergePreservedEntries(
+    existingBlobJson: String?,
+    stagedEntriesJson: String,
+): String {
+    val staged = runCatching {
+        Json.parseToJsonElement(stagedEntriesJson) as? JsonArray
+    }.getOrNull() ?: return existingBlobJson ?: "[]"
+    if (staged.isEmpty()) return existingBlobJson ?: "[]"
+    val stagedContainers = staged.mapNotNull { entry ->
+        val obj = entry as? JsonObject ?: return@mapNotNull null
+        val container = obj.stringOrNull("container") ?: return@mapNotNull null
+        val containerId = obj.stringOrNull("containerId")
+            ?: return@mapNotNull null
+        container to containerId
+    }.toSet()
+    val existing = existingBlobJson?.takeIf { it.isNotBlank() }?.let {
+        runCatching { Json.parseToJsonElement(it) as? JsonArray }
+            .getOrNull()
+    } ?: JsonArray(emptyList())
+    val kept = existing.filter { entry ->
+        val obj = entry as? JsonObject ?: return@filter true
+        val key = obj.stringOrNull("container") to
+            obj.stringOrNull("containerId")
+        key !in stagedContainers
+    }
+    return JsonArray(kept + staged).toString()
+}

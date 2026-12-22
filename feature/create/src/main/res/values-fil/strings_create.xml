@@ -526,4 +526,7 @@
     <string name="cr_exam_stimulus">Stimulus / passage (opsyonal)</string>
     <string name="cr_exam_options">Mga option (isa bawat linya, opsyonal)</string>
     <string name="cr_exam_correct_options">Tamang mga option (isa bawat linya, opsyonal)</string>
+    <string name="cr_exam_checkpoint_body">Ang 20 exam-grade na uri, bilang checkpoint. Ituro ang isang checkpoint block sa isa at uupo ito sa reader na may grading at SRS. Buong-buo ang structured parts (rubrics, grids, passages); dito i-edit ang shared fields.</string>
+    <string name="cr_exam_assessment_body">Mga exam-grade na tanong na napanatili mula sa import. Uupo sila sa build-from-course exams; dito i-edit ang shared fields o burahin sila. Buong-buo ang structured parts.</string>
+    <string name="cr_checkpoint_exam_option">%1$d. Exam-grade · %2$s</string>
 </resources>

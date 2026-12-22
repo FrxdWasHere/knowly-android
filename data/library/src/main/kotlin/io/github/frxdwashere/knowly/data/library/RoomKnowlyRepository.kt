@@ -752,6 +752,9 @@ class RoomKnowlyRepository(
                         questions = imported.questions,
                         structured = imported.structured,
                         structuredDroppedEntries = imported.droppedEntries,
+                        opaqueBlobs = preservedBlob(
+                            imported.preservedExamQuestions,
+                        ),
                     )
                     stagePreview(
                         profile = profile,
@@ -811,6 +814,8 @@ class RoomKnowlyRepository(
                     var structured = StagedStructuredContent()
                     var exams = emptyList<Exam>()
                     var dropped = 0
+                    var preserved =
+                        emptyList<kotlinx.serialization.json.JsonObject>()
                     for ((index, item) in strict.items.withIndex()) {
                         when {
                             item.deck != null -> {
@@ -819,6 +824,18 @@ class RoomKnowlyRepository(
                                 )
                                 decks = decks + stagedDeck.decks
                                 questions = questions + stagedDeck.questions
+                                preserved = preserved +
+                                    item.deck!!.preservedExamQuestions
+                                        .map { raw ->
+                                            io.github.frxdwashere.knowly
+                                                .data.library.mapping
+                                                .preservedEntry(
+                                                    "deck",
+                                                    stagedDeck.decks
+                                                        .first().deckId,
+                                                    raw,
+                                                )
+                                        }
                             }
                             item.module != null ||
                                 item.course != null ||
@@ -839,6 +856,8 @@ class RoomKnowlyRepository(
                                 }
                                 questions = questions + imported.questions
                                 dropped += imported.droppedEntries
+                                preserved = preserved +
+                                    imported.preservedExamQuestions
                                 val add = imported.structured
                                 structured = StagedStructuredContent(
                                     courses = structured.courses + add.courses,
@@ -885,6 +904,7 @@ class RoomKnowlyRepository(
                         structured = structured,
                         structuredDroppedEntries = dropped,
                         properExams = exams,
+                        opaqueBlobs = preservedBlob(preserved),
                     )
                     val label = when (strict.selectionKind) {
                         "deck" -> "decks"
@@ -1458,7 +1478,16 @@ class RoomKnowlyRepository(
             val questions = database.questionDao().questions(generationId, deckId)
             val cards = database.srsDao().cardsForDeck(generationId, deckId)
             val input = deck.toExportInput(questions, cards)
-            val json = deckToStrictJson(input) ?: return@withTransaction null
+            val preservedRaw = preservedEntries(generationId)
+                .filter { entry ->
+                    (entry["container"] as? JsonPrimitive)
+                        ?.content == "deck" &&
+                        (entry["containerId"] as? JsonPrimitive)
+                            ?.content == deckId
+                }
+                .mapNotNull { it["question"] as? JsonObject }
+            val json = deckToStrictJson(input, preservedRaw)
+                ?: return@withTransaction null
             ExportPayload(
                 fileName = deckSlug(deck.title) + ".json",
                 jsonText = json.toPrettyJsonText(),
@@ -2305,12 +2334,13 @@ class RoomKnowlyRepository(
             snapshot.structured,
             snapshot.questions,
             includePayload = false,
+            preserved = preservedEntries(generationId),
         )
         ExportPayload(
             fileName = deckSlug(course.title) + ".course.json",
             jsonText = json.toPrettyJsonText(),
             deckCount = 0,
-            questionCount = snapshot.questions.count { it.courseId == courseId.value },
+            questionCount = countExportedQuestions(json),
             courseCount = 1,
         )
     }
@@ -2332,15 +2362,13 @@ class RoomKnowlyRepository(
             snapshot.structured,
             snapshot.questions,
             includePayload = false,
+            preserved = preservedEntries(generationId),
         )
         ExportPayload(
             fileName = deckSlug(module.title) + ".module.json",
             jsonText = json.toPrettyJsonText(),
             deckCount = 0,
-            questionCount = snapshot.questions.count {
-                it.ownerKind == StructuredOwnerKind.MODULE &&
-                    it.ownerId == moduleId.value
-            },
+questionCount = countExportedQuestions(json),
             moduleCount = 1,
         )
     }
@@ -2380,6 +2408,49 @@ class RoomKnowlyRepository(
     override suspend fun exam(profile: AppProfile, examId: String): Exam? =
         database.properExamDao().exam(profile.name, examId)?.toExam()
 
+    /** Questions actually present in exported JSON pools. */
+    private fun countExportedQuestions(
+        element: kotlinx.serialization.json.JsonElement,
+    ): Int = when (element) {
+        is JsonObject -> element.entries.sumOf { (key, value) ->
+            if (key == "questions" && value is JsonArray) {
+                value.size
+            } else {
+                countExportedQuestions(value)
+            }
+        }
+        is JsonArray -> element.sumOf { countExportedQuestions(it) }
+        else -> 0
+    }
+
+    /** Raw preserved side-channel entries for single-file export. */
+    private suspend fun preservedEntries(
+        generationId: String,
+    ): List<JsonObject> {
+        val blob = database.settingsDao()
+            .opaqueBlob(generationId, "state:$PRESERVED_QUESTIONS_KEY")
+            ?.blobJson ?: return emptyList()
+        val array = runCatching {
+            kotlinx.serialization.json.Json
+                .parseToJsonElement(blob) as? JsonArray
+        }.getOrNull() ?: return emptyList()
+        return array.mapNotNull { it as? JsonObject }
+    }
+
+    /** Staged preserved-entries blob (merged per-container on apply). */
+    private fun preservedBlob(
+        entries: List<kotlinx.serialization.json.JsonObject>,
+    ): List<StagedOpaqueBlob> = if (entries.isEmpty()) {
+        emptyList()
+    } else {
+        listOf(
+            StagedOpaqueBlob(
+                "state:$PRESERVED_QUESTIONS_KEY",
+                kotlinx.serialization.json.JsonArray(entries).toString(),
+            ),
+        )
+    }
+
     override suspend fun preservedExamQuestions(
         profile: AppProfile,
         container: String?,
@@ -2403,10 +2474,22 @@ class RoomKnowlyRepository(
         val generationId = activeGenerationId(profile)
             ?: return@withLock false
         database.withTransaction {
-            if (container == "deck" &&
-                database.deckDao().deck(generationId, containerId) == null
-            ) {
-                return@withTransaction false
+            // A non-empty pool must attach to a live container (no
+            // orphans); an empty replace is a clear and stays
+            // allowed for a just-removed lesson/assessment.
+            if (rawQuestions.isNotEmpty()) {
+                val exists = when (container) {
+                    "deck" -> database.deckDao()
+                        .deck(generationId, containerId) != null
+                    "module" -> database.structuredDao()
+                        .module(generationId, containerId) != null
+                    "lesson" -> database.structuredDao()
+                        .lesson(generationId, containerId) != null
+                    "assessment" -> database.structuredDao()
+                        .assessment(generationId, containerId) != null
+                    else -> false
+                }
+                if (!exists) return@withTransaction false
             }
             val blob = database.settingsDao()
                 .opaqueBlob(generationId, "state:$PRESERVED_QUESTIONS_KEY")

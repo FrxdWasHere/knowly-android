@@ -72,7 +72,7 @@ data class QuestionDraft(
 )
 
 /**
- * One preserved exam-grade deck question in the editor. Common
+ * One preserved exam-grade question in the editor (deck, module/lesson checkpoint, or assessment). Common
  * fields edit natively; the structured payload (parts, grid,
  * rubric, stimulus table/chart, ...) rides verbatim in [rawJson]
  * and only the edited common fields overlay it on save, so an
@@ -118,6 +118,10 @@ data class DeckDraft(
     val questions: List<QuestionDraft> = listOf(QuestionDraft()),
     /** Preserved exam-grade questions of an existing deck. */
     val examQuestions: List<ExamQuestionDraft> = emptyList(),
+    /** True once the stored pool was loaded (or edited in the UI).
+     * A recovered pre-pool draft has this false, so its save must
+     * not clear the stored pool it never saw. */
+    val examQuestionsLoaded: Boolean = false,
     // Stored fields the editor does not edit. They are carried for
     // disclosure only: `updateDeck` preserves the stored values
     // regardless of what the draft says, so an edit-save is lossless
@@ -315,6 +319,11 @@ data class ModuleDraft(
     val blocks: List<BlockDraft> = listOf(BlockDraft()),
     /** Checkpoint question pool referenced by checkpoint blocks. */
     val questions: List<QuestionDraft> = emptyList(),
+    /** Exam-grade checkpoint pool (container `module`); checkpoint
+     * blocks may reference these ids too. */
+    val examQuestions: List<ExamQuestionDraft> = emptyList(),
+    /** See [DeckDraft.examQuestionsLoaded]. */
+    val examQuestionsLoaded: Boolean = false,
     val linkedDeckIds: List<String> = emptyList(),
     // Carried-through stored fields (not edited here, never dropped).
     val labelIds: List<String> = emptyList(),
@@ -334,6 +343,11 @@ data class AssessmentDraft(
     /** Edited as text; blank = no time limit. */
     val timeLimitMinutes: String = "",
     val questions: List<QuestionDraft> = emptyList(),
+    /** Preserved exam-grade questions (container `assessment`),
+     * loaded for edit/delete; see gateway save. */
+    val examQuestions: List<ExamQuestionDraft> = emptyList(),
+    /** See [DeckDraft.examQuestionsLoaded]. */
+    val examQuestionsLoaded: Boolean = false,
 )
 
 @Serializable
@@ -345,6 +359,11 @@ data class LessonDraft(
     val estimatedMinutes: String = "",
     val blocks: List<BlockDraft> = listOf(BlockDraft()),
     val questions: List<QuestionDraft> = emptyList(),
+    /** Exam-grade checkpoint pool (container `lesson`); checkpoint
+     * blocks may reference these ids too. */
+    val examQuestions: List<ExamQuestionDraft> = emptyList(),
+    /** See [DeckDraft.examQuestionsLoaded]. */
+    val examQuestionsLoaded: Boolean = false,
     val linkedDeckIds: List<String> = emptyList(),
 )
 

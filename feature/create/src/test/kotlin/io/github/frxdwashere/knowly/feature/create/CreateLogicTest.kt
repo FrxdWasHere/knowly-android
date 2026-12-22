@@ -287,6 +287,34 @@ class DraftMappingTest {
     }
 
     @Test
+    fun moduleExamCheckpointJsonPassesStrictImport() {
+        val module = ModuleDraft(
+            title = "Motion",
+            subject = "Science",
+            difficulty = 2,
+            blocks = listOf(
+                BlockDraft(type = "checkpoint", questionId = "eq1"),
+            ),
+            examQuestions = listOf(
+                ExamQuestionDraft(
+                    id = "eq1",
+                    type = "computation",
+                    question = "180 km in 2.5 h. Speed?",
+                    answer = "72 km/h",
+                    rawJson = """{"numeric":{"value":72,""" +
+                        """"tolerance":0.5,"unit":"km/h"},"points":2}""",
+                ),
+            ),
+            examQuestionsLoaded = true,
+        )
+        val result = StrictImportParser.parse(
+            module.toAuthoredJson(nowMs = 1_000L),
+        )
+        assertTrue("strict errors: ${result.report.errors}", result.isValid)
+        assertEquals(1, result.module!!.preservedExamQuestions.size)
+    }
+
+    @Test
     fun courseJsonPassesStrictImport() {
         val course = CourseDraft(
             title = "Science 10",
@@ -721,6 +749,105 @@ class ExamQuestionDraftTest {
             validateDeck(deck).any {
                 it.code == DraftIssueCode.QUESTION_BLANK &&
                     it.path.startsWith("Exam-grade")
+            },
+        )
+    }
+    @Test
+    fun moduleCheckpointBlockResolvesToExamPool() {
+        val exam = ExamQuestionDraft(
+            id = "eq-1", type = "computation",
+            question = "6 * 8?", answer = "48",
+        )
+        val module = ModuleDraft(
+            title = "Bio",
+            blocks = listOf(
+                BlockDraft(type = "checkpoint", questionId = "eq-1"),
+            ),
+            examQuestions = listOf(exam),
+            examQuestionsLoaded = true,
+        )
+        assertTrue(
+            validateModule(module).errors().isEmpty(),
+        )
+        // Deleting the exam question leaves the block unresolved:
+        // the author is told, never silently repointed.
+        val orphaned = module.copy(examQuestions = emptyList())
+        assertTrue(
+            validateModule(orphaned).any {
+                it.code == DraftIssueCode.CHECKPOINT_UNRESOLVED
+            },
+        )
+    }
+
+    @Test
+    fun courseLessonAndAssessmentExamPoolsValidate() {
+        val lesson = LessonDraft(
+            title = "Cells",
+            blocks = listOf(
+                BlockDraft(type = "checkpoint", questionId = "eq-l"),
+            ),
+            examQuestions = listOf(
+                ExamQuestionDraft(
+                    id = "eq-l", type = "odd-one-out",
+                    question = "Odd one?", answer = "Rock",
+                ),
+            ),
+            examQuestionsLoaded = true,
+        )
+        val course = CourseDraft(
+            title = "Science",
+            modules = listOf(
+                CourseModuleDraft(
+                    title = "Unit 1",
+                    lessons = listOf(lesson),
+                    quiz = AssessmentDraft(
+                        title = "Quiz",
+                        examQuestions = listOf(
+                            ExamQuestionDraft(
+                                id = "eq-a", type = "essay",
+                                question = " ",
+                            ),
+                        ),
+                        examQuestionsLoaded = true,
+                    ),
+                ),
+            ),
+        )
+        val issues = validateCourse(course)
+        assertTrue(
+            issues.any {
+                it.code == DraftIssueCode.QUESTION_BLANK &&
+                    it.path.contains("exam-grade")
+            },
+        )
+        assertTrue(
+            issues.none {
+                it.code == DraftIssueCode.CHECKPOINT_UNRESOLVED
+            },
+        )
+    }
+
+    @Test
+    fun examIdDuplicatingCheckpointIdIsAnError() {
+        val module = ModuleDraft(
+            title = "Bio",
+            questions = listOf(
+                QuestionDraft(
+                    id = "same", type = "flashcard",
+                    question = "Q", answer = "A",
+                ),
+            ),
+            examQuestions = listOf(
+                ExamQuestionDraft(
+                    id = "same", type = "computation",
+                    question = "1+1?", answer = "2",
+                ),
+            ),
+            examQuestionsLoaded = true,
+        )
+        assertTrue(
+            validateModule(module).any {
+                it.code == DraftIssueCode.DUPLICATE_QUESTION
             },
         )
     }

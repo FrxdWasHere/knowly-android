@@ -146,6 +146,73 @@ private fun SaveResult.errorText(): String? = when (this) {
     is SaveResult.Failed -> problems.joinToString("\n")
 }
 
+
+/**
+ * One exam-grade pool (deck / module checkpoint / lesson
+ * checkpoint / assessment). [onChange] always marks the pool
+ * loaded in the caller, so a save may authoritatively replace it.
+ * [allowAdd] is false for assessments: preserved questions are
+ * editable/deletable there, but new ones are not authored into a
+ * surface that does not sit them directly.
+ */
+@Composable
+internal fun ExamPoolEditor(
+    examQuestions: List<ExamQuestionDraft>,
+    body: String,
+    allowAdd: Boolean = true,
+    onChange: (List<ExamQuestionDraft>) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+        Text(
+            text = stringResource(
+                R.string.cr_exam_questions_count, examQuestions.size,
+            ),
+            style = MaterialTheme.typography.titleMedium,
+            color = LocalKnowlyPalette.current.foreground,
+        )
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = LocalKnowlyPalette.current.mutedForeground,
+        )
+        examQuestions.forEachIndexed { index, exam ->
+            ExamQuestionEditor(
+                draft = exam,
+                index = index,
+                total = examQuestions.size,
+                onChange = { updated ->
+                    onChange(
+                        examQuestions.mapIndexed { i, old ->
+                            if (i == index) updated else old
+                        },
+                    )
+                },
+                onMoveUp = {
+                    if (index > 0) {
+                        onChange(examQuestions.moved(index, index - 1))
+                    }
+                },
+                onMoveDown = {
+                    if (index < examQuestions.lastIndex) {
+                        onChange(examQuestions.moved(index, index + 1))
+                    }
+                },
+                onDelete = {
+                    onChange(
+                        examQuestions.filterIndexed { i, _ -> i != index },
+                    )
+                },
+            )
+        }
+        if (allowAdd) {
+            KnowlyButton(
+                text = stringResource(R.string.cr_add_exam_question),
+                onClick = { onChange(examQuestions + ExamQuestionDraft()) },
+            )
+        }
+    }
+}
+
 // ------------------------------------------------------------- deck
 
 @Composable
@@ -239,76 +306,37 @@ internal fun DeckEditor(
             }
         }
         item(key = "exam-questions") {
-            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
-                Text(
-                    text = stringResource(
-                        R.string.cr_exam_questions_count,
-                        draft.examQuestions.size,
-                    ),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = LocalKnowlyPalette.current.foreground,
-                )
-                Text(
-                    text = stringResource(
-                        if (draft.existingDeckId == null) {
-                            R.string.cr_exam_new_deck_note
-                        } else {
-                            R.string.cr_exam_questions_body
-                        },
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = LocalKnowlyPalette.current.mutedForeground,
-                )
-                if (draft.existingDeckId != null) {
-                    draft.examQuestions.forEachIndexed { index, exam ->
-                        ExamQuestionEditor(
-                            draft = exam,
-                            index = index,
-                            total = draft.examQuestions.size,
-                            onChange = { updated ->
-                                draft = draft.copy(
-                                    examQuestions = draft.examQuestions
-                                        .mapIndexed { i, old ->
-                                            if (i == index) updated else old
-                                        },
-                                )
-                            },
-                            onMoveUp = {
-                                if (index > 0) {
-                                    val list = draft.examQuestions
-                                        .toMutableList()
-                                    list[index - 1] = list[index]
-                                        .also { list[index] = list[index - 1] }
-                                    draft = draft.copy(examQuestions = list)
-                                }
-                            },
-                            onMoveDown = {
-                                if (index < draft.examQuestions.lastIndex) {
-                                    val list = draft.examQuestions
-                                        .toMutableList()
-                                    list[index + 1] = list[index]
-                                        .also { list[index] = list[index + 1] }
-                                    draft = draft.copy(examQuestions = list)
-                                }
-                            },
-                            onDelete = {
-                                draft = draft.copy(
-                                    examQuestions = draft.examQuestions
-                                        .filterIndexed { i, _ -> i != index },
-                                )
-                            },
-                        )
-                    }
-                    KnowlyButton(
-                        text = stringResource(R.string.cr_add_exam_question),
-                        onClick = {
-                            draft = draft.copy(
-                                examQuestions = draft.examQuestions +
-                                    ExamQuestionDraft(),
-                            )
-                        },
+            if (draft.existingDeckId == null) {
+                Column(
+                    verticalArrangement =
+                        Arrangement.spacedBy(KnowlySpacing.Sm),
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.cr_exam_questions_count, 0,
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = LocalKnowlyPalette.current.foreground,
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.cr_exam_new_deck_note,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LocalKnowlyPalette.current.mutedForeground,
                     )
                 }
+            } else {
+                ExamPoolEditor(
+                    examQuestions = draft.examQuestions,
+                    body = stringResource(R.string.cr_exam_questions_body),
+                    onChange = {
+                        draft = draft.copy(
+                            examQuestions = it,
+                            examQuestionsLoaded = true,
+                        )
+                    },
+                )
             }
         }
         item(key = "save") {
@@ -351,6 +379,7 @@ internal fun BlockEditor(
     index: Int,
     total: Int,
     pool: List<QuestionDraft>,
+    examPool: List<ExamQuestionDraft> = emptyList(),
     onChange: (BlockDraft) -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
@@ -473,7 +502,7 @@ internal fun BlockEditor(
                     )
                 }
                 "checkpoint" -> {
-                    if (pool.isEmpty()) {
+                    if (pool.isEmpty() && examPool.isEmpty()) {
                         StatusMessage(
                             title = stringResource(
                                 R.string.cr_checkpoint_no_pool_title,
@@ -489,6 +518,12 @@ internal fun BlockEditor(
                                 q.id to stringResource(
                                     R.string.cr_checkpoint_option,
                                     i + 1,
+                                    q.question.ifBlank { "…" }.take(40),
+                                )
+                            } + examPool.mapIndexed { i, q ->
+                                q.id to stringResource(
+                                    R.string.cr_checkpoint_exam_option,
+                                    pool.size + i + 1,
                                     q.question.ifBlank { "…" }.take(40),
                                 )
                             },
@@ -601,6 +636,7 @@ internal fun BlockListEditor(
     blocks: List<BlockDraft>,
     pool: List<QuestionDraft>,
     onChange: (List<BlockDraft>) -> Unit,
+    examPool: List<ExamQuestionDraft> = emptyList(),
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
         blocks.forEachIndexed { index, block ->
@@ -609,6 +645,7 @@ internal fun BlockListEditor(
                 index = index,
                 total = blocks.size,
                 pool = pool,
+                examPool = examPool,
                 onChange = { onChange(blocks.replaced(index, it)) },
                 onMoveUp = { onChange(blocks.moved(index, index - 1)) },
                 onMoveDown = { onChange(blocks.moved(index, index + 1)) },
@@ -739,6 +776,7 @@ internal fun ModuleEditor(
                     blocks = draft.blocks,
                     pool = draft.questions,
                     onChange = { draft = draft.copy(blocks = it) },
+                    examPool = draft.examQuestions,
                 )
             }
         }
@@ -746,7 +784,8 @@ internal fun ModuleEditor(
             Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
                 Text(
                     text = stringResource(
-                        R.string.cr_checkpoints_count, draft.questions.size,
+                        R.string.cr_checkpoints_count,
+                        draft.questions.size + draft.examQuestions.size,
                     ),
                     style = MaterialTheme.typography.titleMedium,
                     color = LocalKnowlyPalette.current.foreground,
@@ -760,6 +799,18 @@ internal fun ModuleEditor(
                     questions = draft.questions,
                     onChange = { draft = draft.copy(questions = it) },
                     addText = stringResource(R.string.cr_add_checkpoint),
+                )
+                ExamPoolEditor(
+                    examQuestions = draft.examQuestions,
+                    body = stringResource(
+                        R.string.cr_exam_checkpoint_body,
+                    ),
+                    onChange = {
+                        draft = draft.copy(
+                            examQuestions = it,
+                            examQuestionsLoaded = true,
+                        )
+                    },
                 )
             }
         }
@@ -1216,10 +1267,12 @@ private fun LessonEditor(
                 blocks = lesson.blocks,
                 pool = lesson.questions,
                 onChange = { onChange(lesson.copy(blocks = it)) },
+                examPool = lesson.examQuestions,
             )
             Text(
                 text = stringResource(
-                    R.string.cr_checkpoints_count, lesson.questions.size,
+                    R.string.cr_checkpoints_count,
+                    lesson.questions.size + lesson.examQuestions.size,
                 ),
                 style = MaterialTheme.typography.titleMedium,
                 color = LocalKnowlyPalette.current.foreground,
@@ -1228,6 +1281,18 @@ private fun LessonEditor(
                 questions = lesson.questions,
                 onChange = { onChange(lesson.copy(questions = it)) },
                 addText = stringResource(R.string.cr_add_checkpoint),
+            )
+            ExamPoolEditor(
+                examQuestions = lesson.examQuestions,
+                body = stringResource(R.string.cr_exam_checkpoint_body),
+                onChange = {
+                    onChange(
+                        lesson.copy(
+                            examQuestions = it,
+                            examQuestionsLoaded = true,
+                        ),
+                    )
+                },
             )
         }
     }
@@ -1268,6 +1333,21 @@ private fun AssessmentEditor(
             onChange = { onChange(assessment.copy(questions = it)) },
             addText = stringResource(R.string.cr_add_question),
         )
+        if (assessment.examQuestions.isNotEmpty()) {
+            ExamPoolEditor(
+                examQuestions = assessment.examQuestions,
+                body = stringResource(R.string.cr_exam_assessment_body),
+                allowAdd = false,
+                onChange = {
+                    onChange(
+                        assessment.copy(
+                            examQuestions = it,
+                            examQuestionsLoaded = true,
+                        ),
+                    )
+                },
+            )
+        }
         KnowlyButton(
             text = stringResource(R.string.cr_remove_assessment),
             onClick = onRemove,

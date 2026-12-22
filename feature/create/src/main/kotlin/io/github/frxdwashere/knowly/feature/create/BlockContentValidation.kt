@@ -47,8 +47,10 @@ private class ContentIssues(private val path: String) {
     }
 }
 
+private val CONTENT_WHITESPACE_RUN = Regex("\\s+")
+
 private fun normalizeContentKey(value: String): String =
-    value.trim().lowercase().replace(Regex("\\s+"), " ")
+    value.trim().lowercase().replace(CONTENT_WHITESPACE_RUN, " ")
 
 /** Validate one structured block's form content. */
 fun validateBlockContent(

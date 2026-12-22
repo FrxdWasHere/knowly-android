@@ -1,11 +1,15 @@
 package io.github.frxdwashere.knowly.core.contracts
 
+import io.github.frxdwashere.knowly.core.model.ExamQuestionType
 import io.github.frxdwashere.knowly.core.model.QuestionType
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 /**
  * Strict structured import: deck / question-pack / module / course /
@@ -157,8 +161,12 @@ object StrictImportParser {
 
     private fun dispatch(root: JsonElement, bag: ErrorBag, budget: Budget): StrictImportResult {
         if (root is JsonArray) {
-            val questions = validatePool(root, "$", bag, budget, requireNonEmpty = true)
-            val deck = DeckDto(title = "Imported Deck", questions = questions)
+            val pool = validatePool(root, "$", bag, budget, requireNonEmpty = true)
+            val deck = DeckDto(
+                title = "Imported Deck",
+                questions = pool.questions,
+                preservedExamQuestions = pool.preservedExamQuestions,
+            )
             return finish(ImportKind.QUESTION_PACK, bag, deck = deck)
         }
         val obj = root as? JsonObject
@@ -539,10 +547,21 @@ object StrictImportParser {
         "wordBank" to setOf(QuestionType.WORD_BANK),
     )
 
+    /** One pool split by regime: nine-type DTOs + exam-grade raw. */
+    private data class PoolResult(
+        val questions: List<QuestionDto> = emptyList(),
+        val preservedExamQuestions: List<JsonObject> = emptyList(),
+    ) {
+        val preservedIds: List<String>
+            get() = preservedExamQuestions.mapNotNull {
+                it.stringOrNull("id")?.takeIf { id -> id.isNotBlank() }
+            }
+    }
+
     private fun validatePool(
         arr: JsonArray, path: String, bag: ErrorBag, budget: Budget,
         requireNonEmpty: Boolean,
-    ): List<QuestionDto> {
+    ): PoolResult {
         if (arr.size > MAX_QUESTIONS_PER_POOL) {
             bag.err(ContractCodes.MAX_ITEMS, path, "Question pool has ${arr.size} questions; cap is $MAX_QUESTIONS_PER_POOL.")
         }
@@ -555,7 +574,9 @@ object StrictImportParser {
             "questions", minOf(arr.size, MAX_QUESTIONS_PER_POOL), path, bag,
         )
         val questions = ArrayList<QuestionDto>(limit)
+        val preserved = ArrayList<JsonObject>()
         val indices = ArrayList<Int>(limit)
+        val preservedIndices = ArrayList<Int>()
         for (i in 0 until limit) {
             if (bag.saturated) break
             val el = arr[i]
@@ -565,6 +586,15 @@ object StrictImportParser {
                 if (el !is JsonNull) {
                     bag.err(ContractCodes.TYPE_MISMATCH, qPath, "Question must be an object.")
                 }
+            } else if (isExamGrade(obj)) {
+                // Exam-grade types live in the preserved side
+                // channel; they validate to the Proper Exam bar
+                // and keep their authored id (checkpoint blocks
+                // reference it), never a nine-type DTO.
+                if (validatePreservedExamQuestion(obj, qPath, bag)) {
+                    preserved += obj
+                    preservedIndices += i
+                }
             } else {
                 validateQuestion(obj, qPath, bag, budget.lenientTutor)?.let {
                     questions += it
@@ -573,7 +603,11 @@ object StrictImportParser {
             }
         }
         checkDuplicateIds(
-            questions.mapIndexed { n, q -> q.id to "$path[${indices[n]}].id" },
+            questions.mapIndexed { n, q -> q.id to "$path[${indices[n]}].id" } +
+                preserved.mapIndexed { n, q ->
+                    q.stringOrNull("id") to
+                        "$path[${preservedIndices[n]}].id"
+                },
             ContractCodes.QUESTION_ID_DUPLICATE, bag, "question",
         )
         val seenText = mutableSetOf<String>()
@@ -585,7 +619,69 @@ object StrictImportParser {
                 )
             }
         }
-        return questions
+        preserved.forEachIndexed { n, q ->
+            val text = q.stringOrNull("question").orEmpty()
+            if (text.isNotBlank() &&
+                !seenText.add(JsonSupport.normalizeKey(text))
+            ) {
+                bag.err(
+                    ContractCodes.DUPLICATE_QUESTION_TEXT,
+                    "$path[${preservedIndices[n]}].question",
+                    "Duplicate question text in the same pool.",
+                )
+            }
+        }
+        return PoolResult(questions, preserved)
+    }
+
+    private fun isExamGrade(obj: JsonObject): Boolean =
+        obj.stringOrNull("type")
+            ?.let { ExamQuestionType.fromWireName(it) }
+            ?.examGrade == true
+
+    /**
+     * Strict validation for one preserved exam-grade question:
+     * authored id required (checkpoint identity), then the same
+     * one-question Proper Exam wrap sitting uses. Errors are
+     * reported at [path]; the raw object is kept verbatim.
+     */
+    private fun validatePreservedExamQuestion(
+        obj: JsonObject,
+        path: String,
+        bag: ErrorBag,
+    ): Boolean {
+        val id = obj.stringOrNull("id")?.takeIf { it.isNotBlank() }
+        if (id == null) {
+            bag.err(
+                ContractCodes.REQUIRED_FIELD, "$path.id",
+                "Exam-grade questions in a pool need an id; " +
+                    "checkpoint blocks reference it.",
+            )
+            return false
+        }
+        val wrapped = buildJsonObject {
+            put("title", "Preserved exam-grade question")
+            putJsonArray("sections") {
+                add(
+                    buildJsonObject {
+                        put("title", "Section A")
+                        putJsonArray("questions") { add(obj) }
+                    },
+                )
+            }
+        }
+        val result = ExamImportParser.parse(wrapped.toString())
+        val parsed = result.exam?.questions?.firstOrNull()
+        if (parsed == null || !parsed.type.examGrade) {
+            val detail = result.report.errors.firstOrNull()?.message
+                ?: "question does not validate"
+            bag.err(
+                ContractCodes.ENUM_VALUE, path,
+                "Exam-grade question '$id' is invalid: $detail",
+            )
+            return false
+        }
+        return true
     }
 
     private fun validateQuestion(
@@ -1012,7 +1108,7 @@ object StrictImportParser {
 
     private fun validateBlocks(
         arr: JsonArray, path: String, bag: ErrorBag, budget: Budget,
-        pool: List<QuestionDto>,
+        pool: PoolResult,
     ): List<BlockDto> {
         if (arr.size > MAX_BLOCKS_PER_CONTAINER) {
             bag.err(
@@ -1026,8 +1122,11 @@ object StrictImportParser {
         // Checkpoint resolution is a map lookup, never a pool scan per
         // block (2000 blocks x 10000 questions was quadratic).
         val poolIdCounts = HashMap<String, Int>()
-        for (question in pool) {
+        for (question in pool.questions) {
             val qid = question.id ?: continue
+            poolIdCounts[qid] = (poolIdCounts[qid] ?: 0) + 1
+        }
+        for (qid in pool.preservedIds) {
             poolIdCounts[qid] = (poolIdCounts[qid] ?: 0) + 1
         }
         val blocks = ArrayList<BlockDto>(limit)
@@ -1740,19 +1839,19 @@ object StrictImportParser {
         unknownFields(obj, deckFields, path, bag)
         val title = reqString(obj, "title", path, bag, maxLen = 500) ?: ""
         val rawQuestions = obj["questions"]
-        val questions = when (val arr = rawQuestions as? JsonArray) {
+        val pool = when (val arr = rawQuestions as? JsonArray) {
             null -> {
                 if (rawQuestions == null) {
                     bag.err(ContractCodes.REQUIRED_FIELD, "$path.questions", "'questions' is required.")
                 } else if (rawQuestions !is JsonNull) {
                     bag.err(ContractCodes.TYPE_MISMATCH, "$path.questions", "'questions' must be an array.")
                 }
-                emptyList()
+                PoolResult()
             }
             else -> validatePool(arr, "$path.questions", bag, budget, requireNonEmpty = true)
         }
         if ("learningPath" in obj) {
-            validateLearningPath(obj["learningPath"], "$path.learningPath", bag, questions)
+            validateLearningPath(obj["learningPath"], "$path.learningPath", bag, pool.questions)
         }
         val lengthPreset = optString(obj, "lengthPreset", path, bag)
         if (lengthPreset != null &&
@@ -1768,7 +1867,8 @@ object StrictImportParser {
             isSTEM = optBool(obj, "isSTEM", path, bag),
             needsEquations = optBool(obj, "needsEquations", path, bag),
             needsGraphs = optBool(obj, "needsGraphs", path, bag),
-            questions = questions,
+            questions = pool.questions,
+            preservedExamQuestions = pool.preservedExamQuestions,
             learningPathRaw = obj["learningPath"],
             lengthPreset = lengthPreset,
         )
@@ -1777,15 +1877,16 @@ object StrictImportParser {
     private fun validatePack(obj: JsonObject, path: String, bag: ErrorBag, budget: Budget): DeckDto {
         unknownFields(obj, setOf("deckTitle", "questions"), path, bag)
         val arr = obj["questions"] as? JsonArray
-        val questions = if (arr == null) {
+        val pool = if (arr == null) {
             bag.err(ContractCodes.REQUIRED_FIELD, "$path.questions", "'questions' is required.")
-            emptyList()
+            PoolResult()
         } else {
             validatePool(arr, "$path.questions", bag, budget, requireNonEmpty = true)
         }
         return DeckDto(
             title = optString(obj, "deckTitle", path, bag, maxLen = 500) ?: "Imported Deck",
-            questions = questions,
+            questions = pool.questions,
+            preservedExamQuestions = pool.preservedExamQuestions,
         )
     }
 
@@ -1815,9 +1916,11 @@ object StrictImportParser {
             }
         }
         val estimated = positiveNumber(obj, "estimatedMinutes", path, bag)
-        val questions = poolOrEmpty(obj, path, bag, budget)
-        val blocks = blocksOrEmpty(obj, path, bag, budget, questions)
-        if (blocks.isEmpty() && questions.isEmpty()) {
+        val pool = poolOrEmpty(obj, path, bag, budget)
+        val blocks = blocksOrEmpty(obj, path, bag, budget, pool)
+        if (blocks.isEmpty() && pool.questions.isEmpty() &&
+            pool.preservedExamQuestions.isEmpty()
+        ) {
             bag.warn(ContractCodes.EMPTY_MODULE, path, "Module has no blocks and no questions.")
         }
         return ModuleDto(
@@ -1835,7 +1938,8 @@ object StrictImportParser {
             objectives = stringList(obj, "objectives", path, bag, maxItems = 500, maxLen = 5_000),
             estimatedMinutes = estimated ?: 15.0,
             blocks = blocks,
-            questions = questions,
+            questions = pool.questions,
+            preservedExamQuestions = pool.preservedExamQuestions,
             linkedDeckIds = stringList(obj, "linkedDeckIds", path, bag, maxItems = 1_000, maxLen = 500),
             labelIds = stringList(obj, "labelIds", path, bag, maxItems = 1_000, maxLen = 500),
             favorite = optBool(obj, "favorite", path, bag) ?: false,
@@ -1861,21 +1965,21 @@ object StrictImportParser {
         return n
     }
 
-    private fun poolOrEmpty(obj: JsonObject, path: String, bag: ErrorBag, budget: Budget): List<QuestionDto> {
-        val raw = obj["questions"] ?: return emptyList()
+    private fun poolOrEmpty(obj: JsonObject, path: String, bag: ErrorBag, budget: Budget): PoolResult {
+        val raw = obj["questions"] ?: return PoolResult()
         val arr = raw as? JsonArray
         if (arr == null) {
             if (raw !is JsonNull) {
                 bag.err(ContractCodes.TYPE_MISMATCH, "$path.questions", "'questions' must be an array.")
             }
-            return emptyList()
+            return PoolResult()
         }
         return validatePool(arr, "$path.questions", bag, budget, requireNonEmpty = false)
     }
 
     private fun blocksOrEmpty(
         obj: JsonObject, path: String, bag: ErrorBag, budget: Budget,
-        pool: List<QuestionDto>,
+        pool: PoolResult,
     ): List<BlockDto> {
         val raw = obj["blocks"] ?: return emptyList()
         val arr = raw as? JsonArray
@@ -1904,12 +2008,14 @@ object StrictImportParser {
                 passing = n
             }
         }
+        val pool = poolOrEmpty(obj, path, bag, budget)
         return AssessmentDto(
             id = optId(obj, path, bag),
             title = optString(obj, "title", path, bag, maxLen = 500) ?: "Assessment",
             passingScore = passing,
             timeLimitMinutes = positiveNumber(obj, "timeLimitMinutes", path, bag),
-            questions = poolOrEmpty(obj, path, bag, budget),
+            questions = pool.questions,
+            preservedExamQuestions = pool.preservedExamQuestions,
         )
     }
 
@@ -2088,8 +2194,8 @@ object StrictImportParser {
             path, bag,
         )
         val title = reqString(obj, "title", path, bag, maxLen = 500) ?: ""
-        val questions = poolOrEmpty(obj, path, bag, budget)
-        val blocks = blocksOrEmpty(obj, path, bag, budget, questions)
+        val pool = poolOrEmpty(obj, path, bag, budget)
+        val blocks = blocksOrEmpty(obj, path, bag, budget, pool)
         return LessonDto(
             id = optId(obj, path, bag),
             title = title,
@@ -2097,7 +2203,8 @@ object StrictImportParser {
             objectives = stringList(obj, "objectives", path, bag, maxItems = 500, maxLen = 5_000),
             estimatedMinutes = positiveNumber(obj, "estimatedMinutes", path, bag),
             blocks = blocks,
-            questions = questions,
+            questions = pool.questions,
+            preservedExamQuestions = pool.preservedExamQuestions,
             linkedDeckIds = stringList(obj, "linkedDeckIds", path, bag, maxItems = 1_000, maxLen = 500),
         )
     }

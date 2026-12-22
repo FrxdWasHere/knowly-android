@@ -61,6 +61,19 @@ data class StructuredStagedImport(
 fun structuredContentId(kind: String, title: String, fingerprint: String): String =
     "$kind-" + deckSlug(title) + "-" + strongContentHash(fingerprint)
 
+/** One preserved side-channel entry for [raw] exam-grade question. */
+internal fun preservedEntry(
+    container: String,
+    containerId: String,
+    raw: JsonObject,
+): JsonObject = JsonObject(
+    mapOf(
+        "container" to JsonPrimitive(container),
+        "containerId" to JsonPrimitive(containerId),
+        "question" to stripPotatoModeFromObject(raw),
+    ),
+)
+
 // ------------------------------------------------------------ helpers
 
 /** Unknown fields of a stored object, for payload preservation. */
@@ -215,6 +228,9 @@ fun moduleDtoToStructuredImport(
             ),
         ),
         questions = questions,
+        preservedExamQuestions = dto.preservedExamQuestions.map { raw ->
+            preservedEntry(StructuredOwnerKind.MODULE, moduleId, raw)
+        },
     )
 }
 
@@ -244,6 +260,7 @@ fun courseDtoToStructuredImport(
     val assessments = mutableListOf<StagedAssessment>()
     val blocks = mutableListOf<StagedBlock>()
     val questions = mutableListOf<StagedQuestion>()
+    val preserved = mutableListOf<JsonObject>()
 
     val moduleIds = dedupeIds(dto.modules.map { it.id }, fallbackPrefix = "$courseId-m")
     // Lesson/assessment ids are unique within the course (progress keys).
@@ -286,6 +303,9 @@ fun courseDtoToStructuredImport(
                 StructuredOwnerKind.LESSON, courseId, lessonId, lesson.questions,
             )
             questions += pool
+            preserved += lesson.preservedExamQuestions.map { raw ->
+                preservedEntry(StructuredOwnerKind.LESSON, lessonId, raw)
+            }
             blocks += stageBlocksDto(
                 StructuredOwnerKind.LESSON, courseId, lessonId, lesson.blocks, remap,
             )
@@ -305,6 +325,11 @@ fun courseDtoToStructuredImport(
             questions += stageQuestionPool(
                 StructuredOwnerKind.ASSESSMENT, courseId, assessmentId, quiz.questions,
             ).first
+            preserved += quiz.preservedExamQuestions.map { raw ->
+                preservedEntry(
+                    StructuredOwnerKind.ASSESSMENT, assessmentId, raw,
+                )
+            }
         }
     }
     dto.finalExam?.let { exam ->
@@ -322,6 +347,9 @@ fun courseDtoToStructuredImport(
         questions += stageQuestionPool(
             StructuredOwnerKind.ASSESSMENT, courseId, assessmentId, exam.questions,
         ).first
+        preserved += exam.preservedExamQuestions.map { raw ->
+            preservedEntry(StructuredOwnerKind.ASSESSMENT, assessmentId, raw)
+        }
     }
 
     return StructuredStagedImport(
@@ -357,6 +385,7 @@ fun courseDtoToStructuredImport(
             blocks = blocks,
         ),
         questions = questions,
+        preservedExamQuestions = preserved,
     )
 }
 
@@ -510,6 +539,7 @@ private class StructuredBackupBuilder {
             ?: return emptyMap()
         val dtos = mutableListOf<QuestionDto>()
         val raws = mutableListOf<JsonObject?>()
+        val examIds = mutableListOf<String>()
         for (entry in entries) {
             val dto = questionJsonToDto(entry)
             if (dto == null) {
@@ -520,13 +550,13 @@ private class StructuredBackupBuilder {
                 if (examType != null && examType.examGrade &&
                     questionId != null && ownerId.isNotBlank()
                 ) {
-                    preservedExamQuestions += JsonObject(
-                        mapOf(
-                            "container" to JsonPrimitive(ownerKind),
-                            "containerId" to JsonPrimitive(ownerId),
-                            "question" to stripPotatoModeFromObject(entry),
-                        ),
+                    preservedExamQuestions += preservedEntry(
+                        ownerKind, ownerId, entry,
                     )
+                    // Checkpoint blocks reference the authored id;
+                    // without this remap entry the block was
+                    // dropped as dangling on backup restore.
+                    examIds += questionId
                 } else {
                     dropped++
                 }
@@ -537,7 +567,7 @@ private class StructuredBackupBuilder {
         }
         val (pool, remap) = stageQuestionPool(ownerKind, courseId, ownerId, dtos, raws)
         questions += pool
-        return remap
+        return remap + examIds.associateWith { it }
     }
 
     fun blocks(

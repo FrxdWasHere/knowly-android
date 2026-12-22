@@ -4,7 +4,19 @@ import io.github.frxdwashere.knowly.core.contracts.ValidationReport
 import io.github.frxdwashere.knowly.core.domain.CommittedAnswer
 import io.github.frxdwashere.knowly.core.domain.SessionMode
 import io.github.frxdwashere.knowly.core.domain.SessionSummary
+import io.github.frxdwashere.knowly.core.model.Assessment
+import io.github.frxdwashere.knowly.core.model.AssessmentId
+import io.github.frxdwashere.knowly.core.model.Course
+import io.github.frxdwashere.knowly.core.model.CourseId
+import io.github.frxdwashere.knowly.core.model.CourseModule
+import io.github.frxdwashere.knowly.core.model.CourseModuleId
 import io.github.frxdwashere.knowly.core.model.Deck
+import io.github.frxdwashere.knowly.core.model.ExamQuestion
+import io.github.frxdwashere.knowly.core.model.ExamQuestionType
+import io.github.frxdwashere.knowly.core.model.Lesson
+import io.github.frxdwashere.knowly.core.model.LessonId
+import io.github.frxdwashere.knowly.core.model.ModuleId
+import io.github.frxdwashere.knowly.core.model.StudyModule
 import io.github.frxdwashere.knowly.core.model.DeckId
 import io.github.frxdwashere.knowly.core.model.Progress
 import io.github.frxdwashere.knowly.core.model.QuestionId
@@ -19,6 +31,7 @@ import io.github.frxdwashere.knowly.data.library.ImportSourceKind
 import io.github.frxdwashere.knowly.data.library.KnowlyRepository
 import io.github.frxdwashere.knowly.data.library.LibraryState
 import io.github.frxdwashere.knowly.data.library.ReviewItem
+import io.github.frxdwashere.knowly.data.library.backup.PreservedExamQuestion
 import io.github.frxdwashere.knowly.data.library.SearchResult
 import java.io.File
 import java.nio.file.Files
@@ -116,6 +129,12 @@ private class FakeRepository(
     var updatedDeckId: String? = null
     var deckUpdate: DeckContentUpdate? = null
     var replacedExamRaw: List<String>? = null
+    val replacedPools =
+        mutableListOf<Triple<String, String, List<String>>>()
+    var replaceSucceeds: Boolean = true
+    var preserved: List<PreservedExamQuestion> = emptyList()
+    var courseFixture: Course? = null
+    var moduleFixture: StudyModule? = null
 
     override fun observeLibrary(profile: AppProfile): Flow<LibraryState> =
         flowOf(LibraryState(profile, profile == AppProfile.DEMO))
@@ -175,8 +194,28 @@ private class FakeRepository(
         rawQuestions: List<String>,
     ): Boolean {
         replacedExamRaw = rawQuestions
-        return true
+        replacedPools += Triple(container, containerId, rawQuestions)
+        return replaceSucceeds
     }
+
+    override suspend fun preservedExamQuestions(
+        profile: AppProfile,
+        container: String?,
+        containerId: String?,
+    ): List<PreservedExamQuestion> = preserved.filter {
+        (container == null || it.container == container) &&
+            (containerId == null || it.containerId == containerId)
+    }
+
+    override suspend fun course(
+        profile: AppProfile,
+        courseId: CourseId,
+    ): Course? = courseFixture?.takeIf { it.id == courseId }
+
+    override suspend fun studyModule(
+        profile: AppProfile,
+        moduleId: ModuleId,
+    ): StudyModule? = moduleFixture?.takeIf { it.id == moduleId }
 
     override suspend fun cancelImport(previewId: String) {
         cancelledPreviewId = previewId
@@ -351,5 +390,164 @@ class GatewayTest {
         assertTrue(result is SaveResult.Saved)
         assertTrue(repo.previewedJson!!.contains(module.id))
         assertFalse(repo.previewedJson!!.contains("null"))
+    }
+    private fun preserved(
+        container: String,
+        containerId: String,
+        id: String,
+    ) = PreservedExamQuestion(
+        container = container,
+        containerId = containerId,
+        question = ExamQuestion(
+            id = id,
+            type = ExamQuestionType.COMPUTATION,
+            question = "6 * 8?",
+            answer = "48",
+        ),
+        rawJson = "{\"id\":\"$id\",\"type\":\"computation\"," +
+            "\"question\":\"6 * 8?\",\"answer\":\"48\"}",
+    )
+
+    @Test
+    fun moduleSaveReplacesExamCheckpointPool() = runBlocking {
+        val repo = FakeRepository()
+        val gateway = RepositoryCreateGateway(repo)
+        val module = ModuleDraft(
+            id = "module-1",
+            title = "Bio",
+            blocks = listOf(
+                BlockDraft(type = "checkpoint", questionId = "eq-1"),
+            ),
+            examQuestions = listOf(
+                ExamQuestionDraft(
+                    id = "eq-1", type = "computation",
+                    question = "6 * 8?", answer = "48",
+                ),
+            ),
+            examQuestionsLoaded = true,
+        )
+        val result = gateway.saveModule(AppProfile.LOCAL, module, 5L)
+        assertTrue(result is SaveResult.Saved)
+        assertEquals(1, repo.replacedPools.size)
+        assertEquals("module", repo.replacedPools[0].first)
+        assertEquals("module-1", repo.replacedPools[0].second)
+        assertTrue(repo.replacedPools[0].third[0].contains("eq-1"))
+    }
+
+    @Test
+    fun recoveredModuleDraftNeverClearsUnseenPool() = runBlocking {
+        val repo = FakeRepository()
+        val gateway = RepositoryCreateGateway(repo)
+        // Pre-pool recovered draft: examQuestionsLoaded=false, empty.
+        val module = ModuleDraft(
+            id = "module-1", title = "Bio",
+            blocks = listOf(
+                BlockDraft(type = "markdown", markdown = "Hi."),
+            ),
+        )
+        val result = gateway.saveModule(AppProfile.LOCAL, module, 5L)
+        assertTrue(result is SaveResult.Saved)
+        assertTrue(repo.replacedPools.isEmpty())
+    }
+
+    @Test
+    fun moduleExamReplaceFailureIsHonest() = runBlocking {
+        val repo = FakeRepository().apply { replaceSucceeds = false }
+        val gateway = RepositoryCreateGateway(repo)
+        val module = ModuleDraft(
+            id = "module-1", title = "Bio",
+            blocks = listOf(
+                BlockDraft(type = "markdown", markdown = "Hi."),
+            ),
+            examQuestions = listOf(
+                ExamQuestionDraft(
+                    id = "eq-1", type = "computation",
+                    question = "6 * 8?", answer = "48",
+                ),
+            ),
+            examQuestionsLoaded = true,
+        )
+        val result = gateway.saveModule(AppProfile.LOCAL, module, 5L)
+        assertTrue(result is SaveResult.Failed)
+        assertFalse(result.isSavedSuccess)
+    }
+
+    @Test
+    fun courseLoadAndSaveExamPoolsWithStaleCleanup() = runBlocking {
+        val repo = FakeRepository()
+        repo.courseFixture = Course(
+            id = CourseId("course-1"),
+            title = "Science",
+            modules = listOf(
+                CourseModule(
+                    id = CourseModuleId("cm-1"),
+                    title = "Unit 1",
+                    lessons = listOf(
+                        Lesson(id = LessonId("lesson-1"), title = "Cells"),
+                        Lesson(id = LessonId("lesson-2"), title = "Gone"),
+                    ),
+                    quiz = Assessment(
+                        id = AssessmentId("quiz-1"), title = "Quiz",
+                    ),
+                ),
+            ),
+            finalExam = Assessment(
+                id = AssessmentId("final-1"), title = "Final",
+            ),
+        )
+        repo.preserved = listOf(
+            preserved("lesson", "lesson-1", "eq-l"),
+            preserved("lesson", "lesson-2", "eq-gone"),
+            preserved("assessment", "quiz-1", "eq-q"),
+            preserved("assessment", "final-1", "eq-f"),
+            preserved("deck", "deck-9", "eq-other"),
+        )
+        val gateway = RepositoryCreateGateway(repo)
+        val draft = gateway.loadCourseDraft(AppProfile.LOCAL, "course-1")!!
+        val lesson = draft.modules[0].lessons[0]
+        assertEquals(listOf("eq-l"), lesson.examQuestions.map { it.id })
+        assertTrue(lesson.examQuestionsLoaded)
+        assertEquals(
+            listOf("eq-q"),
+            draft.modules[0].quiz!!.examQuestions.map { it.id },
+        )
+        assertEquals(
+            listOf("eq-f"),
+            draft.finalExam!!.examQuestions.map { it.id },
+        )
+        // Remove lesson-2 and the final exam, then save: their
+        // pools are cleared; live pools are replaced; the deck
+        // pool is never touched.
+        val edited = draft.copy(
+            modules = draft.modules.map { module ->
+                module.copy(
+                    lessons = module.lessons.filter { it.id == "lesson-1" },
+                )
+            },
+            finalExam = null,
+        )
+        val result = gateway.saveCourse(AppProfile.LOCAL, edited, 5L)
+        assertTrue(result is SaveResult.Saved)
+        val byContainer = repo.replacedPools.associate {
+            (it.first to it.second) to it.third
+        }
+        assertEquals(1, byContainer["lesson" to "lesson-1"]!!.size)
+        assertEquals(0, byContainer["lesson" to "lesson-2"]!!.size)
+        assertEquals(1, byContainer["assessment" to "quiz-1"]!!.size)
+        assertEquals(0, byContainer["assessment" to "final-1"]!!.size)
+        assertFalse(byContainer.keys.any { it.first == "deck" })
+    }
+
+    @Test
+    fun moduleLoadCarriesExamCheckpointPool() = runBlocking {
+        val repo = FakeRepository()
+        repo.moduleFixture = StudyModule(
+            id = ModuleId("module-1"), title = "Bio",
+        )
+        repo.preserved = listOf(preserved("module", "module-1", "eq-1"))
+        val gateway = RepositoryCreateGateway(repo)
+        val draft = gateway.loadModuleDraft(AppProfile.LOCAL, "module-1")!!
+        assertEquals(listOf("eq-1"), draft.examQuestions.map { it.id })
+        assertTrue(draft.examQuestionsLoaded)
     }
 }

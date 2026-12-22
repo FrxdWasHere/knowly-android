@@ -2,6 +2,8 @@ package io.github.frxdwashere.knowly.data.library.importing
 
 import androidx.room.withTransaction
 import io.github.frxdwashere.knowly.data.library.backup.ExternalBackupSnapshot
+import io.github.frxdwashere.knowly.data.library.backup.PRESERVED_QUESTIONS_KEY
+import io.github.frxdwashere.knowly.data.library.backup.mergePreservedEntries
 import io.github.frxdwashere.knowly.data.library.backup.replaceStudySystemsBackup
 import io.github.frxdwashere.knowly.data.library.backup.studySystemsProfileKey
 import io.github.frxdwashere.knowly.data.library.db.AnswerHistoryEntity
@@ -500,6 +502,32 @@ class ImportApplier(
                             .deleteOpaqueBlob(candidateId, "state:$field")
                     }
                 }
+                // Staged preserved exam-grade entries (deck/module/
+                // course import) merge per-container into the
+                // copied blob; other containers stay untouched.
+                staged.opaqueBlobs
+                    .firstOrNull { it.blobKey == PRESERVED_BLOB_KEY }
+                    ?.let { blob ->
+                        val merged = mergePreservedEntries(
+                            database.settingsDao()
+                                .opaqueBlob(candidateId, blob.blobKey)
+                                ?.blobJson,
+                            blob.blobJson,
+                        )
+                        database.settingsDao().upsertOpaqueBlobs(
+                            listOf(
+                                OpaqueBlobEntity(
+                                    generationId = candidateId,
+                                    blobKey = blob.blobKey,
+                                    blobJson = merged,
+                                    byteSize = merged
+                                        .toByteArray(Charsets.UTF_8)
+                                        .size.toLong(),
+                                    updatedAtMs = now,
+                                ),
+                            ),
+                        )
+                    }
                 preservedCards.chunked(INSERT_CHUNK).forEach { chunk ->
                     database.srsDao().insertCards(chunk.map { it.toEntity(candidateId) })
                 }
@@ -975,11 +1003,27 @@ class ImportApplier(
             if (staged.opaqueBlobs.isNotEmpty()) {
                 database.settingsDao().upsertOpaqueBlobs(
                     staged.opaqueBlobs.map { blob ->
+                        // Preserved exam-grade entries merge
+                        // per-container; a single-item import must
+                        // never clobber other containers' pools.
+                        val json = if (
+                            blob.blobKey == PRESERVED_BLOB_KEY
+                        ) {
+                            mergePreservedEntries(
+                                database.settingsDao()
+                                    .opaqueBlob(generationId, blob.blobKey)
+                                    ?.blobJson,
+                                blob.blobJson,
+                            )
+                        } else {
+                            blob.blobJson
+                        }
                         OpaqueBlobEntity(
                             generationId = generationId,
                             blobKey = blob.blobKey,
-                            blobJson = blob.blobJson,
-                            byteSize = blob.blobJson.toByteArray(Charsets.UTF_8).size.toLong(),
+                            blobJson = json,
+                            byteSize = json.toByteArray(Charsets.UTF_8)
+                                .size.toLong(),
                             updatedAtMs = now,
                         )
                     },
@@ -1330,6 +1374,8 @@ class ImportApplier(
     }
 
     private companion object {
+        const val PRESERVED_BLOB_KEY: String =
+            "state:$PRESERVED_QUESTIONS_KEY"
         const val INSERT_CHUNK: Int = 500
         const val PROMOTED_MARKER_JSON: String =
             "[\"cheatSheets\",\"courseProgress\",\"courses\"," +

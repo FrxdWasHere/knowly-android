@@ -110,11 +110,16 @@ data class DraftIssue(
 fun List<DraftIssue>.errors(): List<DraftIssue> = filter { it.isError }
 fun List<DraftIssue>.warnings(): List<DraftIssue> = filter { !it.isError }
 
+// Hoisted: validation runs on every editor keystroke over the
+// whole draft, so compiling these per question was pure waste.
+private val WHITESPACE_RUN = Regex("\\s+")
+private val PLACEHOLDER_RUN = Regex("_{3,}")
+
 private fun normalizeKey(value: String): String =
-    value.trim().lowercase().replace(Regex("\\s+"), " ")
+    value.trim().lowercase().replace(WHITESPACE_RUN, " ")
 
 private fun placeholderCount(text: String): Int =
-    Regex("_{3,}").findAll(text).count()
+    PLACEHOLDER_RUN.findAll(text).count()
 
 /** Validate one question pool; [label] names the pool for paths. */
 fun validateQuestions(
@@ -324,9 +329,12 @@ fun validateBlocks(
     blocks: List<BlockDraft>,
     pool: List<QuestionDraft>,
     label: (Int) -> String = { "Block ${it + 1}" },
+    examPool: List<ExamQuestionDraft> = emptyList(),
 ): List<DraftIssue> {
     val issues = mutableListOf<DraftIssue>()
-    val poolIds = pool.map { it.id }.toSet()
+    // Checkpoint blocks may point at either pool; both sit inline.
+    val poolIds = pool.map { it.id }.toSet() +
+        examPool.map { it.id }.toSet()
     blocks.forEachIndexed { index, block ->
         val path = label(index)
         fun err(code: DraftIssueCode, detail: String? = null) {
@@ -419,28 +427,59 @@ private fun checkMinutes(
     }
 }
 
-fun validateDeck(draft: DeckDraft): List<DraftIssue> {
+
+/**
+ * Validate one exam-grade pool. Shared fields are checked here;
+ * the structured payload is strict-validated on save by the
+ * repository replace (same parser sitting uses), so an edit that
+ * breaks the shape fails closed instead of writing.
+ * [siblingIds] are the nine-type pool ids: ids must be unique
+ * across both pools or a checkpoint reference is ambiguous.
+ */
+fun validateExamQuestions(
+    examQuestions: List<ExamQuestionDraft>,
+    label: (Int) -> String = { "Exam-grade question ${it + 1}" },
+    siblingIds: Set<String> = emptySet(),
+): List<DraftIssue> {
     val issues = mutableListOf<DraftIssue>()
-    if (draft.title.isBlank()) {
-        issues += DraftIssue(IssueSeverity.ERROR, DraftIssueCode.TITLE_BLANK, "Title")
-    }
-    issues += validateQuestions(draft.questions)
-    draft.examQuestions.forEachIndexed { index, exam ->
-        val label = "Exam-grade question ${index + 1}"
+    val seen = siblingIds.toMutableSet()
+    examQuestions.forEachIndexed { index, exam ->
+        val path = label(index)
         if (exam.question.isBlank()) {
             issues += DraftIssue(
-                IssueSeverity.ERROR, DraftIssueCode.QUESTION_BLANK, label,
+                IssueSeverity.ERROR, DraftIssueCode.QUESTION_BLANK, path,
             )
         }
         if (exam.type !in EXAM_GRADE_TYPE_WIRES) {
             issues += DraftIssue(
                 IssueSeverity.ERROR,
                 DraftIssueCode.CONTENT_VALUE_INVALID,
-                label,
+                path,
                 exam.type,
             )
         }
+        if (exam.id.isBlank() || !seen.add(exam.id)) {
+            issues += DraftIssue(
+                IssueSeverity.ERROR,
+                DraftIssueCode.DUPLICATE_QUESTION,
+                path,
+                exam.id.take(64),
+            )
+        }
     }
+    return issues
+}
+
+fun validateDeck(draft: DeckDraft): List<DraftIssue> {
+    val issues = mutableListOf<DraftIssue>()
+    if (draft.title.isBlank()) {
+        issues += DraftIssue(IssueSeverity.ERROR, DraftIssueCode.TITLE_BLANK, "Title")
+    }
+    issues += validateQuestions(draft.questions)
+    issues += validateExamQuestions(
+        draft.examQuestions,
+        siblingIds = draft.questions.map { it.id }.toSet(),
+    )
     return issues
 }
 
@@ -463,7 +502,14 @@ fun validateModule(draft: ModuleDraft): List<DraftIssue> {
         label = { "Checkpoint ${it + 1}" },
         requireNonEmpty = false,
     )
-    issues += validateBlocks(draft.blocks, draft.questions)
+    issues += validateExamQuestions(
+        draft.examQuestions,
+        label = { "Exam-grade checkpoint ${it + 1}" },
+        siblingIds = draft.questions.map { it.id }.toSet(),
+    )
+    issues += validateBlocks(
+        draft.blocks, draft.questions, examPool = draft.examQuestions,
+    )
     return issues
 }
 
@@ -483,6 +529,11 @@ private fun validateAssessment(
         assessment.questions,
         label = { "$path question ${it + 1}" },
         requireNonEmpty = false,
+    )
+    issues += validateExamQuestions(
+        assessment.examQuestions,
+        label = { "$path exam-grade question ${it + 1}" },
+        siblingIds = assessment.questions.map { it.id }.toSet(),
     )
 }
 
@@ -520,9 +571,17 @@ fun validateCourse(draft: CourseDraft): List<DraftIssue> {
                 label = { "$lessonPath checkpoint ${it + 1}" },
                 requireNonEmpty = false,
             )
+            issues += validateExamQuestions(
+                lesson.examQuestions,
+                label = {
+                    "$lessonPath exam-grade checkpoint ${it + 1}"
+                },
+                siblingIds = lesson.questions.map { it.id }.toSet(),
+            )
             issues += validateBlocks(
                 lesson.blocks, lesson.questions,
                 label = { "$lessonPath block ${it + 1}" },
+                examPool = lesson.examQuestions,
             )
         }
         module.quiz?.let { validateAssessment(it, "$modulePath quiz", issues) }

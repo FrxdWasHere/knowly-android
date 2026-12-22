@@ -39,6 +39,10 @@ exists, and what still needs the physical device.
   full-screen bitmaps, Lazy lists keyed with contentTypes. Potato
   drops the paper pattern and dot grid entirely.
 
+- **Editor validation regexes hoisted**: draft validation runs on
+  every keystroke over the whole draft; whitespace/placeholder
+  patterns were recompiled per question. Now compiled once.
+
 ## Evidence
 
 - CI emulator job resets `gfxinfo` before the QA crawl and dumps

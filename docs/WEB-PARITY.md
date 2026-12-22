@@ -133,15 +133,22 @@ Not implemented / not proven — never faked:
   sync/social proof until Fred's config/dashboard/moderation
   gates clear.
 - **Full 29-type unification (remaining)**: the deck question model
-  still models the original nine types natively, and course/module
-  checkpoint editors do not yet edit preserved exam-grade
-  checkpoint questions. Deck exam-grade questions are now editable
-  in the deck editor (type + shared fields, structured payload
-  preserved verbatim), join Daily Review queues/counts under the
-  shared new-card cap, and checkpoint exam-grade answers commit
-  SRS in both courses and modules (module SRS round-trips as the
-  additive `moduleProgress.srs` backup field; web has no such
-  field yet).
+  still models the original nine types natively (exam-grade lives
+  in the preserved side channel). Editors now cover every
+  container: deck, module checkpoint, and lesson checkpoint pools
+  add/edit/delete/reorder exam-grade questions (type + shared
+  fields, structured payload preserved verbatim, strict-validated
+  on save; checkpoint blocks can reference them and they sit
+  inline), and preserved assessment questions are
+  editable/deletable (new assessment exam-grade questions are not
+  authored there — assessments do not sit them directly; they sit
+  through build-from-course exams). Removed lessons/assessments
+  clear their pools on course save; a recovered draft that never
+  loaded a stored pool cannot clear it. Deck exam-grade questions
+  join Daily Review queues/counts under the shared new-card cap,
+  and checkpoint exam-grade answers commit SRS in both courses
+  and modules (module SRS round-trips as the additive
+  `moduleProgress.srs` backup field; web has no such field yet).
 - Signed release keystore, Infinix physical-device verdict
   (lag/punch-hole), TalkBack/200%-text/printer/stylus proof,
   Filipino native-speaker review.
@@ -159,7 +166,8 @@ device-verified:
 | Account/sync/social | ~45% | ~30% | live Supabase proof |
 | Release readiness | ~60% | ~55% | signing keystore |
 
-Overall ~76% to true full parity after the planner/amend/
-unification + Daily Review/editor/checkpoint-SRS slices. The remainder is mostly live backend proof,
-device proof, the rest of 29-type unification (checkpoint editors),
-and final polish — not missing core screens.
+Overall ~78% to true full parity after the planner/amend/
+unification + Daily Review/editor/checkpoint-SRS slices and the
+course/module checkpoint exam-grade editors. The remainder is
+mostly live backend proof, device proof, and final polish —
+not missing core screens.

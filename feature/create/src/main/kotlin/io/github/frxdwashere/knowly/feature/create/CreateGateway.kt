@@ -114,20 +114,52 @@ class RepositoryCreateGateway(
         val exam = repository.preservedExamQuestions(
             profile, container = "deck", containerId = deckId,
         ).map { it.toDraft() }
-        return draft.copy(examQuestions = exam)
+        return draft.copy(examQuestions = exam, examQuestionsLoaded = true)
     }
 
     override suspend fun loadModuleDraft(
         profile: AppProfile,
         moduleId: String,
-    ): ModuleDraft? =
-        repository.studyModule(profile, ModuleId(moduleId))?.toDraft()
+    ): ModuleDraft? {
+        val draft = repository.studyModule(profile, ModuleId(moduleId))
+            ?.toDraft() ?: return null
+        val exam = repository.preservedExamQuestions(
+            profile, container = "module", containerId = moduleId,
+        ).map { it.toDraft() }
+        return draft.copy(examQuestions = exam, examQuestionsLoaded = true)
+    }
 
     override suspend fun loadCourseDraft(
         profile: AppProfile,
         courseId: String,
-    ): CourseDraft? =
-        repository.course(profile, CourseId(courseId))?.toDraft()
+    ): CourseDraft? {
+        val draft = repository.course(profile, CourseId(courseId))
+            ?.toDraft() ?: return null
+        // One blob read for every lesson/assessment pool in the
+        // course, grouped by container.
+        val preserved = repository.preservedExamQuestions(profile)
+            .groupBy { it.container to it.containerId }
+        fun pool(container: String, id: String) =
+            preserved[container to id].orEmpty().map { it.toDraft() }
+        fun AssessmentDraft.withPool() = copy(
+            examQuestions = pool("assessment", id),
+            examQuestionsLoaded = true,
+        )
+        return draft.copy(
+            modules = draft.modules.map { module ->
+                module.copy(
+                    lessons = module.lessons.map { lesson ->
+                        lesson.copy(
+                            examQuestions = pool("lesson", lesson.id),
+                            examQuestionsLoaded = true,
+                        )
+                    },
+                    quiz = module.quiz?.withPool(),
+                )
+            },
+            finalExam = draft.finalExam?.withPool(),
+        )
+    }
 
     override suspend fun loadCheatSheetDraft(
         profile: AppProfile,
@@ -178,12 +210,22 @@ class RepositoryCreateGateway(
             )
         ) {
             is DeckUpdateResult.Updated -> {
-                val examSaved = repository.replacePreservedExamQuestions(
-                    profile,
-                    container = "deck",
-                    containerId = existingDeckId,
-                    rawQuestions = draft.examQuestions.map { it.toRawJson() },
-                )
+                val examSaved = if (
+                    !draft.examQuestionsLoaded &&
+                    draft.examQuestions.isEmpty()
+                ) {
+                    // Recovered draft that never saw the stored pool:
+                    // leave it untouched rather than clearing it.
+                    true
+                } else {
+                    repository.replacePreservedExamQuestions(
+                        profile,
+                        container = "deck",
+                        containerId = existingDeckId,
+                        rawQuestions = draft.examQuestions
+                            .map { it.toRawJson() },
+                    )
+                }
                 if (examSaved) {
                     SaveResult.UpdatedDeck(result)
                 } else {
@@ -220,10 +262,22 @@ class RepositoryCreateGateway(
     ): SaveResult {
         val issues = validateModule(draft)
         if (issues.errors().isNotEmpty()) return SaveResult.InvalidDraft(issues)
-        return importAuthored(
+        val result = importAuthored(
             profile, ArtifactKind.MODULE, draft.title,
             draft.toAuthoredJson(nowMs), replaceDeckId = null,
         )
+        if (!result.isSavedSuccess) return result
+        // Authoritative exam-grade checkpoint pool replace, after
+        // the module row exists. Skipped only for a recovered draft
+        // that never loaded the stored pool (never clear unseen data).
+        if (draft.examQuestionsLoaded || draft.examQuestions.isNotEmpty()) {
+            val saved = repository.replacePreservedExamQuestions(
+                profile, container = "module", containerId = draft.id,
+                rawQuestions = draft.examQuestions.map { it.toRawJson() },
+            )
+            if (!saved) return examSaveFailed("Module")
+        }
+        return result
     }
 
     override suspend fun saveCourse(
@@ -233,11 +287,83 @@ class RepositoryCreateGateway(
     ): SaveResult {
         val issues = validateCourse(draft)
         if (issues.errors().isNotEmpty()) return SaveResult.InvalidDraft(issues)
-        return importAuthored(
+        // Containers present before the save but removed from the
+        // draft: their preserved pools are cleared after a
+        // successful import, never orphaned or resurrected.
+        val existing = repository.course(profile, CourseId(draft.id))
+        val oldContainers = existing?.let { course ->
+            course.modules.flatMap { module ->
+                module.lessons.map { "lesson" to it.id.value } +
+                    listOfNotNull(
+                        module.quiz?.let { "assessment" to it.id.value },
+                    )
+            } + listOfNotNull(
+                course.finalExam?.let { "assessment" to it.id.value },
+            )
+        }.orEmpty()
+        val result = importAuthored(
             profile, ArtifactKind.COURSE, draft.title,
             draft.toAuthoredJson(nowMs), replaceDeckId = null,
         )
+        if (!result.isSavedSuccess) return result
+        val pools = mutableListOf<Triple<String, String, List<String>>>()
+        fun addPool(
+            container: String,
+            id: String,
+            loaded: Boolean,
+            exam: List<ExamQuestionDraft>,
+        ) {
+            if (loaded || exam.isNotEmpty()) {
+                pools += Triple(container, id, exam.map { it.toRawJson() })
+            }
+        }
+        draft.modules.forEach { module ->
+            module.lessons.forEach { lesson ->
+                addPool(
+                    "lesson", lesson.id, lesson.examQuestionsLoaded,
+                    lesson.examQuestions,
+                )
+            }
+            module.quiz?.let { quiz ->
+                addPool(
+                    "assessment", quiz.id, quiz.examQuestionsLoaded,
+                    quiz.examQuestions,
+                )
+            }
+        }
+        draft.finalExam?.let { exam ->
+            addPool(
+                "assessment", exam.id, exam.examQuestionsLoaded,
+                exam.examQuestions,
+            )
+        }
+        val liveContainers = pools.map { it.first to it.second }.toSet() +
+            draft.modules.flatMap { module ->
+                module.lessons.map { "lesson" to it.id } +
+                    listOfNotNull(module.quiz?.let { "assessment" to it.id })
+            } + listOfNotNull(
+                draft.finalExam?.let { "assessment" to it.id },
+            )
+        oldContainers.filter { it !in liveContainers }.forEach { stale ->
+            pools += Triple(stale.first, stale.second, emptyList())
+        }
+        for ((container, containerId, raw) in pools) {
+            val saved = repository.replacePreservedExamQuestions(
+                profile, container = container,
+                containerId = containerId, rawQuestions = raw,
+            )
+            if (!saved) return examSaveFailed("Course")
+        }
+        return result
     }
+
+    private fun examSaveFailed(kind: String): SaveResult = SaveResult.Failed(
+        listOf(
+            "$kind saved, but an exam-grade question did not " +
+                "validate and was not saved. Check its " +
+                "answer/options and save again.",
+        ),
+    )
 
     override suspend fun saveCheatSheet(
         profile: AppProfile,

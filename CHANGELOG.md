@@ -7,6 +7,13 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Course/module checkpoint exam-grade editors: module and lesson
+  checkpoint pools edit/add/delete/reorder the 20 exam-grade types
+  (checkpoint blocks can point at them; they sit inline with SRS),
+  preserved assessment questions are editable/deletable, removed
+  lessons/assessments clear their pools, and a recovered draft that
+  never loaded a stored pool cannot clear it. CI now runs the SBOM
+  licence gate on every push, not only at release-tag time.
 - Daily Review now includes exam-grade deck questions: due/new
   counts, the shared new-card cap, and the sitting (exam-grade
   paper first, SRS committed per deck) cover all 29 types.

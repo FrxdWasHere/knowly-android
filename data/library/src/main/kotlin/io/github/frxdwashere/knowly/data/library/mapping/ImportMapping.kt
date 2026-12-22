@@ -6,6 +6,7 @@ import io.github.frxdwashere.knowly.core.contracts.ParsedBackup
 import io.github.frxdwashere.knowly.core.contracts.QuestionDto
 import io.github.frxdwashere.knowly.core.model.Progress
 import io.github.frxdwashere.knowly.data.library.backup.BackupSectionMarkers
+import io.github.frxdwashere.knowly.data.library.backup.PRESERVED_QUESTIONS_KEY
 import io.github.frxdwashere.knowly.data.library.backup.AchievementUnlockBackup
 import io.github.frxdwashere.knowly.data.library.backup.parseBackupSections
 import io.github.frxdwashere.knowly.data.library.backup.progressPayloadWithAchievements
@@ -275,6 +276,20 @@ fun deckDtoToStagedImport(
         profileKind = ProfileKind.LOCAL,
         source = GenerationSource.DECK_IMPORT,
         decks = listOf(deck),
+        opaqueBlobs = if (dto.preservedExamQuestions.isEmpty()) {
+            emptyList()
+        } else {
+            listOf(
+                StagedOpaqueBlob(
+                    "state:$PRESERVED_QUESTIONS_KEY",
+                    JsonArray(
+                        dto.preservedExamQuestions.map { raw ->
+                            preservedEntry("deck", deckId, raw)
+                        },
+                    ).toJsonText(),
+                ),
+            )
+        },
         questions = run {
             val resolvedIds = resolveChildIds(deckId, dto.questions.map { it.id })
             dto.questions.mapIndexed { index, question ->

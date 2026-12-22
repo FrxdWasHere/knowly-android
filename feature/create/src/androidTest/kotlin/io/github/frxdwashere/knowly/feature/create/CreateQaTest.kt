@@ -323,6 +323,10 @@ class CreateQaTest {
         }
         click("Add checkpoint question")
         assertShown("Checkpoint questions", substring = true)
+        // Exam-grade checkpoint pool: add one, count moves.
+        assertShown("Exam-grade questions · 0", substring = true)
+        click("Add exam-grade question")
+        assertShown("Exam-grade questions · 1", substring = true)
         backToHub()
     }
 
@@ -338,6 +342,9 @@ class CreateQaTest {
         runCatching { click("Add final exam") }
         runCatching { click("Add source") }
         assertShown("Modules", substring = true)
+        // Lesson exam-grade checkpoint pool is reachable and adds.
+        click("Add exam-grade question")
+        assertShown("Exam-grade questions · 1", substring = true)
         backToHub()
     }
 
