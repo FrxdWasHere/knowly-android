@@ -431,7 +431,7 @@ private data class CalloutStyle(
 
 @Composable
 private fun CheckpointBlock(block: ContentBlock, context: BlockRenderContext) {
-    KnowlyCard {
+    KnowlyCard(variant = KnowlyCardVariant.Flat) {
         KnowlyEyebrow(
             text = block.title?.takeIf { it.isNotBlank() }
                 ?: stringResource(R.string.reader_checkpoint_heading),
@@ -764,7 +764,7 @@ private fun WorkedProblemBlock(
 ) {
     var hintShown by remember(block.id) { mutableStateOf(false) }
     var answerShown by remember(block.id) { mutableStateOf(false) }
-    KnowlyCard {
+    KnowlyCard(variant = KnowlyCardVariant.Flat) {
         BlockHeading(block, R.string.reader_worked_problem_heading)
         Spacer(Modifier.height(KnowlySpacing.Xs))
         MarkdownText(markdown = data.problem)
@@ -927,7 +927,7 @@ private fun ChartBlock(block: ContentBlock, data: ContentBlockData.Chart) {
             else -> R.string.reader_chart_bar
         },
     )
-    KnowlyCard {
+    KnowlyCard(variant = KnowlyCardVariant.Flat) {
         BlockHeading(block, R.string.reader_chart_heading)
         Spacer(Modifier.height(KnowlySpacing.Xs))
         if (chart.isEmpty()) {
@@ -1167,7 +1167,7 @@ private fun VocabularyBlock(
 @Composable
 private fun FormulaBlock(block: ContentBlock, data: ContentBlockData.Formula) {
     val palette = LocalKnowlyPalette.current
-    KnowlyCard {
+    KnowlyCard(variant = KnowlyCardVariant.Flat) {
         BlockHeading(block, R.string.reader_formula_heading)
         Spacer(Modifier.height(KnowlySpacing.Sm))
         Box(
@@ -1297,7 +1297,7 @@ private fun MindMapBlock(block: ContentBlock, data: ContentBlockData.MindMap) {
 private fun ScenarioBlock(block: ContentBlock, data: ContentBlockData.Scenario) {
     var chosenIndex by remember(block.id) { mutableStateOf<Int?>(null) }
     val palette = LocalKnowlyPalette.current
-    KnowlyCard {
+    KnowlyCard(variant = KnowlyCardVariant.Flat) {
         BlockHeading(block, R.string.reader_scenario_heading)
         Spacer(Modifier.height(KnowlySpacing.Xs))
         MarkdownText(markdown = data.situation)

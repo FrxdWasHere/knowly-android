@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEyebrow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyKpi
@@ -200,7 +201,7 @@ fun ExamPaperScreen(
         modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
         verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
     ) {
-        item {
+        item(contentType = "header") {
             KnowlyPageHeader(title = exam.title, eyebrow = exam.subject)
             if (exam.instructions.isNotBlank()) {
                 Text(exam.instructions, style = MaterialTheme.typography.bodyMedium)
@@ -230,7 +231,7 @@ fun ExamPaperScreen(
             }
         }
         if (submitted != null) {
-            item {
+            item(contentType = "result") {
                 KnowlyCard {
                     Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
                         KnowlyKpi(
@@ -254,7 +255,7 @@ fun ExamPaperScreen(
             }
         }
         exam.sections.forEach { section ->
-            item(key = "section-${section.id}") {
+            item(key = "section-${section.id}", contentType = "section") {
                 Column {
                     Text(
                         section.title,
@@ -293,7 +294,7 @@ fun ExamPaperScreen(
             }
         }
         if (submitted == null) {
-            item {
+            item(contentType = "action") {
                 KnowlyButton(text = strings.submit, onClick = onSubmit)
             }
         }
@@ -323,7 +324,7 @@ private fun ExamPaperQuestionItem(
     onFlag: (questionId: String) -> Unit,
     onSelfMark: (questionId: String, fraction: Double) -> Unit,
 ) {
-    KnowlyCard {
+    KnowlyCard(variant = KnowlyCardVariant.Flat) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,

@@ -19,6 +19,7 @@ import androidx.compose.ui.res.stringResource
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyControlSize
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
@@ -103,7 +104,7 @@ internal fun QuestionEditor(
     var showTutor by remember(draft.id) { mutableStateOf(false) }
     var showMeta by remember(draft.id) { mutableStateOf(false) }
     val label = stringResource(R.string.cr_question_number, index + 1)
-    KnowlyCard {
+    KnowlyCard(variant = KnowlyCardVariant.Flat) {
         Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
             RowControls(
                 label = "$label · ${questionTypeLabel(draft.type)}",
@@ -637,6 +638,7 @@ internal fun LazyListScope.questionPoolItems(
     items(
         count = questions.size,
         key = { index -> "question-${questions[index].id}" },
+        contentType = { "question-editor-row" },
     ) { index ->
         val question = questions[index]
         QuestionEditor(
@@ -661,7 +663,7 @@ internal fun LazyListScope.questionPoolItems(
             },
         )
     }
-    item(key = "add-question") {
+    item(key = "add-question", contentType = "add-question") {
         AddButton(
             text = stringResource(addTextRes),
             onClick = { onChange(questions + QuestionDraft()) },
@@ -705,7 +707,7 @@ internal fun ExamQuestionEditor(
     // Every edit through this form authors the typed payload.
     fun emit(updated: ExamQuestionDraft) =
         onChange(updated.copy(payloadLoaded = true))
-    KnowlyCard {
+    KnowlyCard(variant = KnowlyCardVariant.Flat) {
         Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
             RowControls(
                 label = stringResource(R.string.cr_question_number, index + 1) +

@@ -70,10 +70,10 @@ fun ReviewScreen(
             contentPadding = PaddingValues(bottom = KnowlySpacing.Xl),
         ) {
             if (state.isDemo) {
-                item { DemoBanner() }
+                item(contentType = "banner") { DemoBanner() }
             }
             if (!summary.hasWork) {
-                item {
+                item(contentType = "empty") {
                     EmptyStateCard(
                         title = stringResource(R.string.w3l_review_empty_title),
                         body = stringResource(
@@ -87,7 +87,7 @@ fun ReviewScreen(
                     )
                 }
             } else {
-                item {
+                item(contentType = "summary") {
                     KnowlyCard(contentPadding = PaddingValues(KnowlySpacing.Md)) {
                         KnowlySectionHeader(
                             stringResource(R.string.w3l_review_summary_title),
@@ -153,13 +153,13 @@ fun ReviewScreen(
                     }
                 }
                 if (workDecks.isNotEmpty()) {
-                    item {
+                    item(contentType = "header") {
                         KnowlySectionHeader(
                             stringResource(R.string.review_by_deck),
                             modifier = Modifier.padding(top = KnowlySpacing.Xs),
                         )
                     }
-                    items(workDecks, key = { it.id.value }) { deck ->
+                    items(workDecks, key = { it.id.value }, contentType = { "deck-row" }) { deck ->
                         DeckSummaryRow(
                             deck = deck,
                             onClick = { onStartDeck(deck.id.value) },
@@ -168,7 +168,7 @@ fun ReviewScreen(
                     }
                 }
             }
-            item {
+            item(contentType = "planner") {
                 ExamReadinessPlanner(
                     items = readinessItems,
                     examPlanDate = examPlanDate,
@@ -176,7 +176,7 @@ fun ReviewScreen(
                     onSaveExamPlan = onSaveExamPlan,
                 )
             }
-            item {
+            item(contentType = "feature-entries") {
                 FeatureEntriesCard(
                     routes = listOf(FeatureRoute.STUDY, FeatureRoute.READER),
                     onOpenFeature = onOpenFeature,

@@ -14,6 +14,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyStatus
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
@@ -87,7 +88,7 @@ internal fun ExamPaperEditor(
         eyebrow = stringResource(R.string.cr_create_eyebrow),
         onBack = session.onBack,
     ) {
-        item(key = "meta") {
+        item(key = "meta", contentType = "meta") {
             SectionCard(title = stringResource(R.string.cr_details)) {
                 Field(
                     value = draft.title,
@@ -202,8 +203,8 @@ internal fun ExamPaperEditor(
             }
         }
         draft.sections.forEachIndexed { sectionIndex, section ->
-            item(key = "exam-section-${section.id}") {
-                KnowlyCard {
+            item(key = "exam-section-${section.id}", contentType = "exam-section") {
+                KnowlyCard(variant = KnowlyCardVariant.Flat) {
                     Column(
                         verticalArrangement = Arrangement
                             .spacedBy(KnowlySpacing.Md),
@@ -302,6 +303,7 @@ internal fun ExamPaperEditor(
                     "exam-question-${section.id}-" +
                         section.questions[questionIndex].id
                 },
+                contentType = { "exam-question-row" },
             ) { questionIndex ->
                 val question = section.questions[questionIndex]
                 // Every other section is a move target, labelled by
@@ -391,7 +393,7 @@ internal fun ExamPaperEditor(
                     },
                 )
             }
-            item(key = "add-question-${section.id}") {
+            item(key = "add-question-${section.id}", contentType = "add-question") {
                 AddButton(
                     text = stringResource(R.string.cr_add_exam_question),
                     onClick = {
@@ -410,7 +412,7 @@ internal fun ExamPaperEditor(
                 )
             }
         }
-        item(key = "add-section") {
+        item(key = "add-section", contentType = "add-section") {
             AddButton(
                 text = stringResource(R.string.cr_add_section),
                 onClick = {
@@ -423,7 +425,7 @@ internal fun ExamPaperEditor(
                 },
             )
         }
-        item(key = "save") {
+        item(key = "save", contentType = "save") {
             SaveBar(
                 issues = issues,
                 busy = busy.value,

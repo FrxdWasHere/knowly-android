@@ -37,6 +37,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyConfirmDialog
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEyebrow
@@ -262,7 +263,7 @@ fun LessonReaderScreen(
                     state = listState,
                     verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
                 ) {
-                    item(key = "header") {
+                    item(key = "header", contentType = "header") {
                         Column(
                             verticalArrangement =
                                 Arrangement.spacedBy(KnowlySpacing.Sm),
@@ -305,7 +306,7 @@ fun LessonReaderScreen(
                             )
                         }
                     }
-                    item(key = "summary") {
+                    item(key = "summary", contentType = "summary") {
                         Column(
                             verticalArrangement =
                                 Arrangement.spacedBy(KnowlySpacing.Sm),
@@ -355,7 +356,7 @@ fun LessonReaderScreen(
                             onToggleBookmark = toggleBookmark,
                         )
                     }
-                    item(key = "footer") {
+                    item(key = "footer", contentType = "footer") {
                         Column(
                             verticalArrangement =
                                 Arrangement.spacedBy(KnowlySpacing.Md),
@@ -555,7 +556,7 @@ fun ModuleReaderScreen(
                     state = listState,
                     verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
                 ) {
-                    item(key = "header") {
+                    item(key = "header", contentType = "header") {
                         Column(
                             verticalArrangement =
                                 Arrangement.spacedBy(KnowlySpacing.Sm),
@@ -643,7 +644,7 @@ fun ModuleReaderScreen(
                             )
                         }
                     }
-                    item(key = "summary") {
+                    item(key = "summary", contentType = "summary") {
                         Column(
                             verticalArrangement =
                                 Arrangement.spacedBy(KnowlySpacing.Sm),
@@ -693,7 +694,7 @@ fun ModuleReaderScreen(
                             onToggleBookmark = toggleBookmark,
                         )
                     }
-                    item(key = "footer") {
+                    item(key = "footer", contentType = "footer") {
                         Column(
                             verticalArrangement =
                                 Arrangement.spacedBy(KnowlySpacing.Md),
@@ -921,9 +922,9 @@ fun AssessmentScreen(
                 verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
             ) {
                 if (viewModel.isDemo) {
-                    item { ReaderDemoBanner() }
+                    item(contentType = "banner") { ReaderDemoBanner() }
                 }
-                item {
+                item(contentType = "section") {
                     Column(
                         verticalArrangement =
                             Arrangement.spacedBy(KnowlySpacing.Sm),
@@ -962,7 +963,7 @@ fun AssessmentScreen(
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
                 ) {
-                    item(key = "progress") {
+                    item(key = "progress", contentType = "progress") {
                         Column(
                             verticalArrangement =
                                 Arrangement.spacedBy(KnowlySpacing.Xs),
@@ -1005,7 +1006,7 @@ fun AssessmentScreen(
                         }
                     }
                     if (presented != null) {
-                        item(key = "question:${presented.question.id.value}") {
+                        item(key = "question:${presented.question.id.value}", contentType = "question") {
                             Column(
                                 verticalArrangement = Arrangement.spacedBy(
                                     KnowlySpacing.Sm,
@@ -1028,7 +1029,7 @@ fun AssessmentScreen(
                         val examQuestion = viewModel.examQuestions
                             .getOrNull(examIndex)
                         if (examQuestion != null) {
-                            item(key = "exam:${examQuestion.id}") {
+                            item(key = "exam:${examQuestion.id}", contentType = "exam") {
                                 AssessmentExamQuestion(
                                     question = examQuestion,
                                     seed = viewModel.seed +
@@ -1047,7 +1048,7 @@ fun AssessmentScreen(
                             }
                         }
                     }
-                    item(key = "nav") {
+                    item(key = "nav", contentType = "nav") {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(
                                 KnowlySpacing.Xs,
@@ -1094,14 +1095,14 @@ fun AssessmentScreen(
                             }
                         }
                     }
-                    item { Spacer(Modifier.height(KnowlySpacing.Xl)) }
+                    item(contentType = "spacer") { Spacer(Modifier.height(KnowlySpacing.Xl)) }
                 }
             }
             viewModel.phase == AssessmentPhase.SELF_MARK -> {
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
                 ) {
-                    item(key = "self-mark-heading") {
+                    item(key = "self-mark-heading", contentType = "self-mark-heading") {
                         Column(
                             verticalArrangement =
                                 Arrangement.spacedBy(KnowlySpacing.Sm),
@@ -1128,8 +1129,9 @@ fun AssessmentScreen(
                     itemsIndexed(
                         viewModel.selfMarkQuestions,
                         key = { _, q -> "self-mark:${q.id}" },
+                        contentType = { _, _ -> "self-mark-row" },
                     ) { _, question ->
-                        KnowlyCard {
+                        KnowlyCard(variant = KnowlyCardVariant.Flat) {
                             MarkdownText(markdown = question.question)
                             Spacer(Modifier.height(KnowlySpacing.Xs))
                             Text(
@@ -1187,7 +1189,7 @@ fun AssessmentScreen(
                             }
                         }
                     }
-                    item(key = "self-mark-finish") {
+                    item(key = "self-mark-finish", contentType = "self-mark-finish") {
                         KnowlyPrimaryButton(
                             text = stringResource(
                                 R.string.reader_self_mark_finish,
@@ -1198,7 +1200,7 @@ fun AssessmentScreen(
                             onClick = viewModel::finishSelfMark,
                         )
                     }
-                    item { Spacer(Modifier.height(KnowlySpacing.Xl)) }
+                    item(contentType = "spacer") { Spacer(Modifier.height(KnowlySpacing.Xl)) }
                 }
             }
             else -> {
@@ -1207,7 +1209,7 @@ fun AssessmentScreen(
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
                 ) {
-                    item(key = "result") {
+                    item(key = "result", contentType = "result") {
                         Column(
                             verticalArrangement =
                                 Arrangement.spacedBy(KnowlySpacing.Sm),
@@ -1336,7 +1338,7 @@ fun AssessmentScreen(
                             }
                         }
                     }
-                    item(key = "review-heading") {
+                    item(key = "review-heading", contentType = "review-heading") {
                         KnowlySectionHeader(
                             text = stringResource(
                                 R.string.reader_review_answers,
@@ -1346,13 +1348,14 @@ fun AssessmentScreen(
                     itemsIndexed(
                         assessment.questions,
                         key = { _, question -> "review:${question.id.value}" },
+                        contentType = { _, _ -> "review-row" },
                     ) { index, question ->
                         val presented = viewModel.presented.getOrNull(index)
                         val draft = viewModel.drafts.getOrNull(index)
                             ?: AnswerDraft()
                         val correct = outcome?.correctByIndex
                             ?.getOrNull(index) ?: false
-                        KnowlyCard {
+                        KnowlyCard(variant = KnowlyCardVariant.Flat) {
                             Text(
                                 text = stringResource(
                                     R.string.reader_question_of,
@@ -1415,12 +1418,13 @@ fun AssessmentScreen(
                     itemsIndexed(
                         viewModel.examQuestions,
                         key = { _, q -> "review-exam:${q.id}" },
+                        contentType = { _, _ -> "review-exam-row" },
                     ) { examIndex, question ->
                         val index = assessment.questions.size + examIndex
                         val fraction = outcome?.fractionByIndex
                             ?.getOrNull(index) ?: 0.0
                         val correct = fraction >= 1.0
-                        KnowlyCard {
+                        KnowlyCard(variant = KnowlyCardVariant.Flat) {
                             Text(
                                 text = stringResource(
                                     R.string.reader_question_of,
@@ -1495,7 +1499,7 @@ fun AssessmentScreen(
                                 }
                         }
                     }
-                    item { Spacer(Modifier.height(KnowlySpacing.Xl)) }
+                    item(contentType = "spacer") { Spacer(Modifier.height(KnowlySpacing.Xl)) }
                 }
             }
         }

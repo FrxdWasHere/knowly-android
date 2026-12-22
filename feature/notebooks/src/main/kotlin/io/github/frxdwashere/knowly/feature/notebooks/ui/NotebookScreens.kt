@@ -158,7 +158,7 @@ fun NotebookLibraryScreen(
         modifier = modifier.fillMaxSize().padding(horizontal = KnowlySpacing.GutterCompact),
         verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
     ) {
-        item {
+        item(contentType = "header") {
             KnowlyPageHeader(
                 title = stringResource(R.string.nb_title),
                 description = stringResource(R.string.nb_subtitle),
@@ -193,7 +193,7 @@ fun NotebookLibraryScreen(
             Spacer(Modifier.height(KnowlySpacing.Sm))
         }
         if (!state.loading && state.visible.isEmpty()) {
-            item {
+            item(contentType = "empty") {
                 KnowlyEmptyState(
                     title = stringResource(
                         if (state.query.isBlank()) R.string.nb_empty_title else R.string.nb_no_results,
@@ -202,7 +202,7 @@ fun NotebookLibraryScreen(
                 )
             }
         }
-        items(state.visible, key = { it.id }) { meta ->
+        items(state.visible, key = { it.id }, contentType = { "notebook-row" }) { meta ->
             NotebookRow(
                 meta = meta,
                 onOpen = { onOpenNotebook(meta.id) },
@@ -214,7 +214,7 @@ fun NotebookLibraryScreen(
                 onExportZip = { onExportZip(meta.id, meta.title) },
             )
         }
-        item { Spacer(Modifier.height(KnowlySpacing.Xl)) }
+        item(contentType = "spacer") { Spacer(Modifier.height(KnowlySpacing.Xl)) }
     }
 
     if (showCreate) {

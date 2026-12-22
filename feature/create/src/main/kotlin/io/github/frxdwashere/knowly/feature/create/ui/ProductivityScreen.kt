@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyConfirmDialog
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyControlSize
@@ -475,7 +476,7 @@ private fun JournalSection(
             )
         }
         entries.forEach { entry ->
-            KnowlyCard {
+            KnowlyCard(variant = KnowlyCardVariant.Flat) {
                 Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

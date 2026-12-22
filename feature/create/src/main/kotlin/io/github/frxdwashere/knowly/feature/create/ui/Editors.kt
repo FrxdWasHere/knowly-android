@@ -20,6 +20,7 @@ import androidx.compose.ui.res.stringResource
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyControlSize
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
@@ -278,7 +279,7 @@ internal fun LazyListScope.examPoolItems(
     allowAdd: Boolean = true,
     onChange: (List<ExamQuestionDraft>) -> Unit,
 ) {
-    item(key = "exam-questions-header") {
+    item(key = "exam-questions-header", contentType = "exam-questions-header") {
         Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
             Text(
                 text = stringResource(
@@ -297,6 +298,7 @@ internal fun LazyListScope.examPoolItems(
     items(
         count = examQuestions.size,
         key = { index -> "exam-question-${examQuestions[index].id}" },
+        contentType = { "exam-question-row" },
     ) { index ->
         val exam = examQuestions[index]
         ExamQuestionEditor(
@@ -328,7 +330,7 @@ internal fun LazyListScope.examPoolItems(
         )
     }
     if (allowAdd) {
-        item(key = "add-exam-question") {
+        item(key = "add-exam-question", contentType = "add-exam-question") {
             KnowlyButton(
                 text = stringResource(R.string.cr_add_exam_question),
                 onClick = {
@@ -368,7 +370,7 @@ internal fun DeckEditor(
         eyebrow = stringResource(R.string.cr_create_eyebrow),
         onBack = session.onBack,
     ) {
-        item(key = "meta") {
+        item(key = "meta", contentType = "meta") {
             SectionCard(title = stringResource(R.string.cr_details)) {
                 Field(
                     value = draft.title,
@@ -420,7 +422,7 @@ internal fun DeckEditor(
                 }
             }
         }
-        item(key = "questions-header") {
+        item(key = "questions-header", contentType = "questions-header") {
             Text(
                 text = stringResource(
                     R.string.cr_questions_count, draft.questions.size,
@@ -435,7 +437,7 @@ internal fun DeckEditor(
             addTextRes = R.string.cr_add_question,
         )
         if (draft.existingDeckId == null) {
-            item(key = "exam-questions") {
+            item(key = "exam-questions", contentType = "exam-questions") {
                 Column(
                     verticalArrangement =
                         Arrangement.spacedBy(KnowlySpacing.Sm),
@@ -468,7 +470,7 @@ internal fun DeckEditor(
                 },
             )
         }
-        item(key = "save") {
+        item(key = "save", contentType = "save") {
             SaveBar(
                 issues = issues,
                 busy = busy.value,
@@ -519,7 +521,7 @@ internal fun BlockEditor(
     onMoveDown: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    KnowlyCard {
+    KnowlyCard(variant = KnowlyCardVariant.Flat) {
         Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
             RowControls(
                 label = stringResource(R.string.cr_block_number, index + 1) +
@@ -812,6 +814,7 @@ internal fun LazyListScope.blockListItems(
     items(
         count = blocks.size,
         key = { index -> "block-${blocks[index].id}" },
+        contentType = { "block-editor-row" },
     ) { index ->
         BlockEditor(
             draft = blocks[index],
@@ -827,7 +830,7 @@ internal fun LazyListScope.blockListItems(
             },
         )
     }
-    item(key = "add-block") {
+    item(key = "add-block", contentType = "add-block") {
         AddButton(
             text = stringResource(R.string.cr_add_block),
             onClick = { onChange(blocks + BlockDraft()) },
@@ -859,7 +862,7 @@ internal fun ModuleEditor(
         eyebrow = stringResource(R.string.cr_create_eyebrow),
         onBack = session.onBack,
     ) {
-        item(key = "meta") {
+        item(key = "meta", contentType = "meta") {
             SectionCard(title = stringResource(R.string.cr_details)) {
                 Field(
                     value = draft.title,
@@ -940,7 +943,7 @@ internal fun ModuleEditor(
                 )
             }
         }
-        item(key = "blocks-header") {
+        item(key = "blocks-header", contentType = "blocks-header") {
             Text(
                 text = stringResource(R.string.cr_blocks_count, draft.blocks.size),
                 style = MaterialTheme.typography.titleMedium,
@@ -953,7 +956,7 @@ internal fun ModuleEditor(
             onChange = { draft = draft.copy(blocks = it) },
             examPool = draft.examQuestions,
         )
-        item(key = "checkpoints-header") {
+        item(key = "checkpoints-header", contentType = "checkpoints-header") {
             Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
                 Text(
                     text = stringResource(
@@ -985,7 +988,7 @@ internal fun ModuleEditor(
                 )
             },
         )
-        item(key = "save") {
+        item(key = "save", contentType = "save") {
             SaveBar(
                 issues = issues,
                 busy = busy.value,
@@ -1049,7 +1052,7 @@ internal fun CourseEditor(
         eyebrow = stringResource(R.string.cr_create_eyebrow),
         onBack = session.onBack,
     ) {
-        item(key = "meta") {
+        item(key = "meta", contentType = "meta") {
             SectionCard(title = stringResource(R.string.cr_details)) {
                 Field(
                     value = draft.title,
@@ -1118,7 +1121,7 @@ internal fun CourseEditor(
                 )
             }
         }
-        item(key = "sources") {
+        item(key = "sources", contentType = "sources") {
             SectionCard(title = stringResource(R.string.cr_sources)) {
                 draft.sources.forEachIndexed { index, source ->
                     key(source.id) {
@@ -1186,6 +1189,7 @@ internal fun CourseEditor(
         items(
             count = draft.modules.size,
             key = { index -> "course-module-${draft.modules[index].id}" },
+            contentType = { "course-module-row" },
         ) { moduleIndex ->
             val module = draft.modules[moduleIndex]
             CourseModuleEditor(
@@ -1215,7 +1219,7 @@ internal fun CourseEditor(
                 },
             )
         }
-        item(key = "add-module") {
+        item(key = "add-module", contentType = "add-module") {
             AddButton(
                 text = stringResource(R.string.cr_add_course_module),
                 onClick = {
@@ -1223,7 +1227,7 @@ internal fun CourseEditor(
                 },
             )
         }
-        item(key = "final-exam") {
+        item(key = "final-exam", contentType = "final-exam") {
             SectionCard(title = stringResource(R.string.cr_final_exam)) {
                 if (draft.finalExam == null) {
                     AddButton(
@@ -1245,7 +1249,7 @@ internal fun CourseEditor(
                 }
             }
         }
-        item(key = "save") {
+        item(key = "save", contentType = "save") {
             SaveBar(
                 issues = issues,
                 busy = busy.value,
@@ -1297,6 +1301,7 @@ private fun CourseModuleEditor(
 ) {
     SectionCard(
         title = stringResource(R.string.cr_course_module_number, index + 1),
+        variant = KnowlyCardVariant.Flat,
     ) {
         RowControls(
             label = module.title.ifBlank {
@@ -1410,7 +1415,7 @@ private fun LessonEditor(
     onMoveDown: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    KnowlyCard {
+    KnowlyCard(variant = KnowlyCardVariant.Flat) {
         Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
             RowControls(
                 label = stringResource(R.string.cr_lesson_number, index + 1) +
@@ -1568,7 +1573,7 @@ internal fun CheatSheetEditor(
         eyebrow = stringResource(R.string.cr_create_eyebrow),
         onBack = session.onBack,
     ) {
-        item(key = "meta") {
+        item(key = "meta", contentType = "meta") {
             SectionCard(title = stringResource(R.string.cr_details)) {
                 Field(
                     value = draft.title,
@@ -1599,9 +1604,10 @@ internal fun CheatSheetEditor(
         items(
             count = draft.sections.size,
             key = { index -> "cheat-section-${draft.sections[index].id}" },
+            contentType = { "cheat-section-row" },
         ) { sectionIndex ->
             val section = draft.sections[sectionIndex]
-            KnowlyCard {
+            KnowlyCard(variant = KnowlyCardVariant.Flat) {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
                 ) {
@@ -1708,7 +1714,7 @@ internal fun CheatSheetEditor(
                 }
             }
         }
-        item(key = "add-section") {
+        item(key = "add-section", contentType = "add-section") {
             AddButton(
                 text = stringResource(R.string.cr_add_section),
                 onClick = {
@@ -1720,7 +1726,7 @@ internal fun CheatSheetEditor(
                 },
             )
         }
-        item(key = "save") {
+        item(key = "save", contentType = "save") {
             SaveBar(
                 issues = issues,
                 busy = busy.value,

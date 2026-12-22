@@ -107,16 +107,16 @@ fun StudySystemsHub(
         modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
         verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
     ) {
-        item { KnowlyPageHeader(title = strings.hubTitle, eyebrow = strings.hubEyebrow) }
+        item(contentType = "header") { KnowlyPageHeader(title = strings.hubTitle, eyebrow = strings.hubEyebrow) }
         if (library.decks.isEmpty()) {
-            item {
+            item(contentType = "empty") {
                 KnowlyEmptyState(
                     title = strings.emptyLibrary, body = strings.emptyLibraryBody,
                     icon = KnowlyIcons.Library,
                 )
             }
         } else {
-            item {
+            item(contentType = "summary") {
                 Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
                     KnowlyKpi(stats.dueCount.toString(), strings.due)
                     KnowlyKpi(stats.weakCount.toString(), strings.weak)
@@ -124,19 +124,19 @@ fun StudySystemsHub(
                     KnowlyKpi(stats.level.toString(), strings.level)
                 }
             }
-            item { SurfaceCard(strings.exam, strings.examBody, stats.cardCount, strings) { onOpen(StudySurface.EXAM) } }
-            item { SurfaceCard(strings.cram, strings.cramBody, stats.cardCount, strings) { onOpen(StudySurface.CRAM) } }
-            item { SurfaceCard(strings.arena, strings.arenaBody, stats.dueCount, strings) { onOpen(StudySurface.ARENA) } }
-            item { SurfaceCard(strings.focus, strings.focusBody, stats.dueCount, strings) { onOpen(StudySurface.FOCUS) } }
-            item { SurfaceCard(strings.repairQueue, strings.repairQueueBody, stats.weakCount, strings) { onOpen(StudySurface.REPAIR) } }
-            item { SurfaceCard(strings.leeches, strings.leechesBody, stats.leechCount, strings) { onOpen(StudySurface.LEECHES) } }
-            item { SurfaceCard(strings.weakSpots, strings.weakSpotsBody, null, strings) { onOpen(StudySurface.WEAK_SPOTS) } }
-            item { SurfaceCard(strings.learningPath, strings.learningPathBody, null, strings) { onOpen(StudySurface.LEARNING_PATH) } }
-            item { SurfaceCard(strings.tagExplorer, strings.tagExplorerBody, null, strings) { onOpen(StudySurface.TAGS) } }
-            item { SurfaceCard(strings.questionBank, strings.questionBankBody, stats.cardCount, strings) { onOpen(StudySurface.QUESTION_BANK) } }
-            item { SurfaceCard(strings.cardBrowser, strings.cardBrowserBody, stats.cardCount, strings) { onOpen(StudySurface.CARD_BROWSER) } }
-            item { SurfaceCard(strings.achievements, strings.achievementsBody, null, strings) { onOpen(StudySurface.ACHIEVEMENTS) } }
-            item { SurfaceCard(strings.stats, strings.statsBody, null, strings) { onOpen(StudySurface.STATS) } }
+            item(contentType = "surface-card") { SurfaceCard(strings.exam, strings.examBody, stats.cardCount, strings) { onOpen(StudySurface.EXAM) } }
+            item(contentType = "surface-card") { SurfaceCard(strings.cram, strings.cramBody, stats.cardCount, strings) { onOpen(StudySurface.CRAM) } }
+            item(contentType = "surface-card") { SurfaceCard(strings.arena, strings.arenaBody, stats.dueCount, strings) { onOpen(StudySurface.ARENA) } }
+            item(contentType = "surface-card") { SurfaceCard(strings.focus, strings.focusBody, stats.dueCount, strings) { onOpen(StudySurface.FOCUS) } }
+            item(contentType = "surface-card") { SurfaceCard(strings.repairQueue, strings.repairQueueBody, stats.weakCount, strings) { onOpen(StudySurface.REPAIR) } }
+            item(contentType = "surface-card") { SurfaceCard(strings.leeches, strings.leechesBody, stats.leechCount, strings) { onOpen(StudySurface.LEECHES) } }
+            item(contentType = "surface-card") { SurfaceCard(strings.weakSpots, strings.weakSpotsBody, null, strings) { onOpen(StudySurface.WEAK_SPOTS) } }
+            item(contentType = "surface-card") { SurfaceCard(strings.learningPath, strings.learningPathBody, null, strings) { onOpen(StudySurface.LEARNING_PATH) } }
+            item(contentType = "surface-card") { SurfaceCard(strings.tagExplorer, strings.tagExplorerBody, null, strings) { onOpen(StudySurface.TAGS) } }
+            item(contentType = "surface-card") { SurfaceCard(strings.questionBank, strings.questionBankBody, stats.cardCount, strings) { onOpen(StudySurface.QUESTION_BANK) } }
+            item(contentType = "surface-card") { SurfaceCard(strings.cardBrowser, strings.cardBrowserBody, stats.cardCount, strings) { onOpen(StudySurface.CARD_BROWSER) } }
+            item(contentType = "surface-card") { SurfaceCard(strings.achievements, strings.achievementsBody, null, strings) { onOpen(StudySurface.ACHIEVEMENTS) } }
+            item(contentType = "surface-card") { SurfaceCard(strings.stats, strings.statsBody, null, strings) { onOpen(StudySurface.STATS) } }
         }
     }
 }
@@ -196,12 +196,12 @@ private fun CardList(
         modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
         verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
     ) {
-        item { KnowlyPageHeader(title = title, description = body) }
-        if (header != null) item { header() }
+        item(contentType = "header") { KnowlyPageHeader(title = title, description = body) }
+        if (header != null) item(contentType = "header") { header() }
         if (cards.isEmpty()) {
-            item { KnowlyEmptyState(title = strings.noCards, body = strings.noCardsBody) }
+            item(contentType = "empty") { KnowlyEmptyState(title = strings.noCards, body = strings.noCardsBody) }
         }
-        items(cards, key = { it.key }) { card ->
+        items(cards, key = { it.key }, contentType = { "study-card-row" }) { card ->
             StudyCardRow(card, strings, nowMs,
                 onToggleBookmark = onToggleBookmark, onToggleSuspended = onToggleSuspended)
         }
@@ -238,11 +238,11 @@ fun WeakSpotsScreen(
         modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
         verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
     ) {
-        item { KnowlyPageHeader(title = strings.weakSpots, description = strings.weakSpotsBody) }
-        if (spots.isEmpty()) item {
+        item(contentType = "header") { KnowlyPageHeader(title = strings.weakSpots, description = strings.weakSpotsBody) }
+        if (spots.isEmpty()) item(contentType = "empty") {
             KnowlyEmptyState(title = strings.noCards, body = strings.noCardsBody)
         }
-        items(spots, key = { it.concept }) { spot ->
+        items(spots, key = { it.concept }, contentType = { "weak-spot-row" }) { spot ->
             KnowlyCard(
                 onClick = { onDrillConcept(spot.concept) },
                 variant = KnowlyCardVariant.Flat,
@@ -276,11 +276,11 @@ fun TagExplorerScreen(
         modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
         verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
     ) {
-        item { KnowlyPageHeader(title = strings.tagExplorer, description = strings.tagExplorerBody) }
-        if (tags.isEmpty()) item {
+        item(contentType = "header") { KnowlyPageHeader(title = strings.tagExplorer, description = strings.tagExplorerBody) }
+        if (tags.isEmpty()) item(contentType = "empty") {
             KnowlyEmptyState(title = strings.noCards, body = strings.noCardsBody)
         }
-        items(tags, key = { it.tag }) { tag ->
+        items(tags, key = { it.tag }, contentType = { "tag-row" }) { tag ->
             KnowlyCard(
                 onClick = { onOpenTag(tag.tag) },
                 variant = KnowlyCardVariant.Flat,
@@ -396,7 +396,7 @@ fun LearningPathScreen(
         modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
         verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
     ) {
-        item {
+        item(contentType = "header") {
             KnowlyPageHeader(title = strings.learningPath, description = path.title)
             Spacer(Modifier.height(KnowlySpacing.Xs))
             KnowlyProgressIndicator(
@@ -404,10 +404,10 @@ fun LearningPathScreen(
                 contentDescription = "${strings.learningPath} ${"%.0f".format(path.fraction * 100)}%",
             )
         }
-        if (path.nodes.isEmpty()) item {
+        if (path.nodes.isEmpty()) item(contentType = "empty") {
             KnowlyEmptyState(title = strings.noCards, body = strings.noCardsBody)
         }
-        items(path.nodes, key = { it.id }) { node ->
+        items(path.nodes, key = { it.id }, contentType = { "path-node-row" }) { node ->
             KnowlyCard(
                 onClick = if (node.state == PathNodeState.AVAILABLE)
                     ({ onStartNode(node.cardKeys) }) else null,
@@ -437,9 +437,9 @@ fun AchievementsScreen(
         modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
         verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
     ) {
-        item { KnowlyPageHeader(title = strings.achievements) }
-        items(achievements, key = { it.id }) { achievement ->
-            KnowlyCard {
+        item(contentType = "header") { KnowlyPageHeader(title = strings.achievements) }
+        items(achievements, key = { it.id }, contentType = { "achievement-row" }) { achievement ->
+            KnowlyCard(variant = KnowlyCardVariant.Flat) {
                 Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
                     Text(
                         strings.achievementTitle(achievement.id),
@@ -467,8 +467,8 @@ fun StatsScreen(stats: LibraryStats, strings: StudyStrings, modifier: Modifier =
         modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
         verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
     ) {
-        item { KnowlyPageHeader(title = strings.stats) }
-        item {
+        item(contentType = "header") { KnowlyPageHeader(title = strings.stats) }
+        item(contentType = "summary") {
             KnowlyCard {
                 Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
                     KnowlyKpi(stats.level.toString(), strings.level)
@@ -487,7 +487,7 @@ fun StatsScreen(stats: LibraryStats, strings: StudyStrings, modifier: Modifier =
                 )
             }
         }
-        item {
+        item(contentType = "forecast") {
             KnowlyCard {
                 Text(strings.due, style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.semantics { heading() })
@@ -505,8 +505,8 @@ fun StatsScreen(stats: LibraryStats, strings: StudyStrings, modifier: Modifier =
                 }
             }
         }
-        items(stats.subjects, key = { it.subject }) { subject ->
-            KnowlyCard {
+        items(stats.subjects, key = { it.subject }, contentType = { "subject-row" }) { subject ->
+            KnowlyCard(variant = KnowlyCardVariant.Flat) {
                 Text(subject.subject, style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.semantics { heading() })
                 Text(
@@ -575,7 +575,7 @@ fun SittingScreen(
         modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
         verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
     ) {
-        item {
+        item(contentType = "header") {
             val title = when (state.config.mode) {
                 SittingMode.EXAM -> strings.exam
                 SittingMode.CRAM -> strings.cram
@@ -619,7 +619,7 @@ fun SittingScreen(
         }
 
         when {
-            state.isComplete && sittingResult != null -> item {
+            state.isComplete && sittingResult != null -> item(contentType = "result") {
                 val result = sittingResult
                 KnowlyCard {
                     Text(strings.results, style = MaterialTheme.typography.titleLarge,
@@ -641,7 +641,7 @@ fun SittingScreen(
                 Text(strings.reviewAnswers, style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.semantics { heading() })
             }
-            state.phase == SittingPhase.BREAK -> item {
+            state.phase == SittingPhase.BREAK -> item(contentType = "empty") {
                 KnowlyEmptyState(
                     title = strings.breakTime, body = strings.breakBody,
                     icon = KnowlyIcons.Clock,
@@ -657,9 +657,9 @@ fun SittingScreen(
             else -> {
                 val card = state.current
                 if (presented == null || card == null) {
-                    item { KnowlyEmptyState(title = strings.noCards, body = strings.noCardsBody) }
+                    item(contentType = "empty") { KnowlyEmptyState(title = strings.noCards, body = strings.noCardsBody) }
                 } else {
-                    item {
+                    item(contentType = "question-card") {
                         KnowlyCard {
                             KnowlyEyebrow(
                                 "${card.deckTitle} · " +
@@ -715,7 +715,7 @@ fun SittingScreen(
                         }
                     }
                     if (state.phase == SittingPhase.FEEDBACK) {
-                        item {
+                        item(contentType = "feedback") {
                             val attempt = state.attempts.lastOrNull()
                             val feedback = when {
                                 attempt == null -> ""
@@ -747,7 +747,7 @@ fun SittingScreen(
                             }
                         }
                     } else {
-                        item {
+                        item(contentType = "controls") {
                             Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
                                 if (state.config.mode == SittingMode.EXAM) {
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
@@ -812,9 +812,9 @@ fun SittingScreen(
             }
         }
         if (state.isComplete) {
-            items(reviewAttempts, key = { it.eventId }) { attempt ->
+            items(reviewAttempts, key = { it.eventId }, contentType = { "review-row" }) { attempt ->
                 val card = reviewByKey[attempt.cardKey]
-                if (card != null) KnowlyCard {
+                if (card != null) KnowlyCard(variant = KnowlyCardVariant.Flat) {
                     KnowlyEyebrow(
                         when {
                             attempt.skipped -> strings.skipped

@@ -28,6 +28,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyBanner
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyControlSize
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIconButton
@@ -59,7 +60,7 @@ internal fun CreatePage(
             .padding(horizontal = KnowlySpacing.GutterCompact),
         verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
     ) {
-        item(key = "header") {
+        item(key = "header", contentType = "header") {
             Spacer(Modifier.height(KnowlySpacing.Lg))
             if (onBack != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -78,18 +79,21 @@ internal fun CreatePage(
             )
         }
         content()
-        item(key = "footer") { Spacer(Modifier.height(KnowlySpacing.Xxl)) }
+        item(key = "footer", contentType = "footer") { Spacer(Modifier.height(KnowlySpacing.Xxl)) }
     }
 }
 
 @Composable
 internal fun SectionCard(
     title: String,
+    // Sheet for standalone editor sections; Flat when the section
+    // itself is a repeated list row (course-module editor).
+    variant: KnowlyCardVariant = KnowlyCardVariant.Sheet,
     content: @Composable () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
         KnowlySectionHeader(text = title)
-        KnowlyCard {
+        KnowlyCard(variant = variant) {
             Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
                 content()
             }

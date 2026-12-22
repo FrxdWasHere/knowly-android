@@ -445,7 +445,7 @@ fun ImportExportScreen(
                 ),
             verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
         ) {
-            item {
+            item(contentType = "header") {
                 Column {
                     KnowlyButton(
                         text = stringResource(R.string.w3i_back),
@@ -474,8 +474,8 @@ fun ImportExportScreen(
             }
 
             if (demo) {
-                item { DemoBanner() }
-                item {
+                item(contentType = "banner") { DemoBanner() }
+                item(contentType = "status") {
                     StatusCard(
                         status = KnowlyStatus.Warning,
                         title = stringResource(R.string.w3i_demo_title),
@@ -485,11 +485,11 @@ fun ImportExportScreen(
             }
 
             if (vm.busy != Busy.NONE) {
-                item { LoadingCard(busyText(vm.busy)) }
+                item(contentType = "loading") { LoadingCard(busyText(vm.busy)) }
             }
 
             vm.error?.let { uiError ->
-                item {
+                item(contentType = "error") {
                     KnowlyCard(
                         modifier = Modifier
                             .testTag("import-export-error")
@@ -526,7 +526,7 @@ fun ImportExportScreen(
             }
 
             vm.info?.let { kind ->
-                item {
+                item(contentType = "status") {
                     KnowlyCard(
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     ) {
@@ -565,7 +565,7 @@ fun ImportExportScreen(
             }
 
             displayOutcome?.let { summary ->
-                item {
+                item(contentType = "status") {
                     KnowlyCard(
                         modifier = Modifier.semantics {
                             liveRegion = LiveRegionMode.Polite
@@ -672,7 +672,7 @@ fun ImportExportScreen(
             }
 
             if (vm.exportInterrupted && !demo) {
-                item {
+                item(contentType = "status") {
                     KnowlyCard(
                         modifier = Modifier.semantics {
                             liveRegion = LiveRegionMode.Polite
@@ -701,7 +701,7 @@ fun ImportExportScreen(
             }
 
             if (previewInterrupted) {
-                item {
+                item(contentType = "status") {
                     KnowlyCard {
                         StatusHeading(
                             status = KnowlyStatus.Warning,
@@ -726,7 +726,7 @@ fun ImportExportScreen(
             }
 
             if (!demo) {
-            item {
+            item(contentType = "section") {
                 KnowlyCard {
                     KnowlySectionHeader(stringResource(R.string.w3i_import_header))
                     Spacer(Modifier.height(KnowlySpacing.Xs))
@@ -768,7 +768,7 @@ fun ImportExportScreen(
 
             vm.preview?.let { staged ->
                 val summary = summarizePreview(staged)
-                item {
+                item(contentType = "section") {
                     KnowlyCard {
                         KnowlySectionHeader(stringResource(R.string.w3i_preview_header))
                         Spacer(Modifier.height(KnowlySpacing.Xs))
@@ -1013,7 +1013,7 @@ fun ImportExportScreen(
                 }
 
 
-                item {
+                item(contentType = "section") {
                     KnowlyCard {
                         val blockers = confirmBlockers(
                             summary,
@@ -1180,14 +1180,14 @@ fun ImportExportScreen(
                     }
                 }
 
-                item {
+                item(contentType = "header") {
                     KnowlySectionHeader(
                         stringResource(R.string.w3i_errors_title, summary.errorCount),
                     )
                 }
                 if (staged.report.errors.isEmpty()) {
-                    item {
-                        KnowlyCard {
+                    item(contentType = "issue-empty") {
+                        KnowlyCard(variant = KnowlyCardVariant.Flat) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 StatusIcon(KnowlyStatus.Success)
                                 Spacer(Modifier.width(KnowlySpacing.Sm))
@@ -1208,14 +1208,14 @@ fun ImportExportScreen(
                     }
                 }
 
-                item {
+                item(contentType = "header") {
                     KnowlySectionHeader(
                         stringResource(R.string.w3i_warnings_title, summary.warningCount),
                     )
                 }
                 if (staged.report.warnings.isEmpty()) {
-                    item {
-                        KnowlyCard {
+                    item(contentType = "issue-empty") {
+                        KnowlyCard(variant = KnowlyCardVariant.Flat) {
                             Text(
                                 text = stringResource(R.string.w3i_no_warnings),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -1233,7 +1233,7 @@ fun ImportExportScreen(
                 }
             }
 
-            item {
+            item(contentType = "section") {
                 KnowlyCard {
                     KnowlySectionHeader(stringResource(R.string.w3i_export_header))
                     Spacer(Modifier.height(KnowlySpacing.Xs))

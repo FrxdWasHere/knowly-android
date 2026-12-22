@@ -122,9 +122,9 @@ fun LibraryScreen(
             contentPadding = PaddingValues(bottom = KnowlySpacing.Xl),
         ) {
             if (state.isDemo) {
-                item { DemoBanner() }
+                item(contentType = "banner") { DemoBanner() }
             }
-            item {
+            item(contentType = "search") {
                 KnowlySearchField(
                     value = query,
                     onValueChange = onQueryChange,
@@ -133,7 +133,7 @@ fun LibraryScreen(
                 )
             }
             when {
-                searchFailed && trimmedQuery.isNotEmpty() -> item {
+                searchFailed && trimmedQuery.isNotEmpty() -> item(contentType = "error") {
                     ErrorCard(
                         title = stringResource(R.string.w4_load_error_title),
                         body = stringResource(R.string.w4_search_error),
@@ -141,10 +141,10 @@ fun LibraryScreen(
                         onRetry = onRetrySearch,
                     )
                 }
-                searching -> item {
+                searching -> item(contentType = "loading") {
                     LoadingCard(stringResource(R.string.w3l_searching))
                 }
-                trimmedQuery.isNotEmpty() && groups.isEmpty -> item {
+                trimmedQuery.isNotEmpty() && groups.isEmpty -> item(contentType = "empty") {
                     EmptyStateCard(
                         title = stringResource(R.string.library_no_results_title),
                         body = stringResource(R.string.library_no_results_body),
@@ -152,7 +152,7 @@ fun LibraryScreen(
                     )
                 }
                 trimmedQuery.isNotEmpty() -> {
-                    item {
+                    item(contentType = "note") {
                         Text(
                             text = pluralStringResource(R.plurals.w3l_search_results_count, groups.total, groups.total),
                             style = KnowlyTextStyles.Meta,
@@ -163,7 +163,7 @@ fun LibraryScreen(
                         )
                     }
                     if (groups.deckHits.isNotEmpty()) {
-                        item {
+                        item(contentType = "header") {
                             KnowlySectionHeader(
                                 stringResource(R.string.w3l_search_deck_hits),
                             )
@@ -171,6 +171,7 @@ fun LibraryScreen(
                         items(
                             groups.deckHits,
                             key = { "deck:${it.deckId}" },
+                            contentType = { "deck-row" },
                         ) { result ->
                             KnowlyDeckRow(
                                 title = result.title,
@@ -183,7 +184,7 @@ fun LibraryScreen(
                         }
                     }
                     if (groups.questionHits.isNotEmpty()) {
-                        item {
+                        item(contentType = "header") {
                             KnowlySectionHeader(
                                 stringResource(R.string.w3l_search_question_hits),
                             )
@@ -191,6 +192,7 @@ fun LibraryScreen(
                         items(
                             groups.questionHits,
                             key = { "card:${it.deckId}:${it.questionId}" },
+                            contentType = { "deck-row" },
                         ) { result ->
                             KnowlyDeckRow(
                                 title = result.title,
@@ -207,7 +209,7 @@ fun LibraryScreen(
                         }
                     }
                 }
-                state.isEmpty -> item {
+                state.isEmpty -> item(contentType = "empty") {
                     EmptyStateCard(
                         title = stringResource(R.string.library_empty_title),
                         body = stringResource(
@@ -227,7 +229,7 @@ fun LibraryScreen(
                     )
                 }
                 else -> {
-                    item {
+                    item(contentType = "summary") {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(
@@ -251,7 +253,7 @@ fun LibraryScreen(
                         }
                     }
                     if (selection.active) {
-                        item {
+                        item(contentType = "selection-toolbar") {
                             LibrarySelectionToolbar(
                                 selection = selection,
                                 selectedDecks = selectedDecks,
@@ -270,7 +272,7 @@ fun LibraryScreen(
                             )
                         }
                     }
-                    items(decks, key = { it.id.value }) { deck ->
+                    items(decks, key = { it.id.value }, contentType = { "deck-row" }) { deck ->
                         if (selection.active) {
                             SelectableDeckRow(
                                 deck = deck,
@@ -289,7 +291,7 @@ fun LibraryScreen(
                 }
             }
             if (!state.isDemo) {
-                item {
+                item(contentType = "action") {
                     KnowlySecondaryButton(
                         text = stringResource(R.string.w3l_import_export),
                         onClick = onImportExport,
@@ -298,7 +300,7 @@ fun LibraryScreen(
                     )
                 }
             }
-            item {
+            item(contentType = "feature-entries") {
                 FeatureEntriesCard(
                     routes = listOf(
                         FeatureRoute.READER, FeatureRoute.CREATE,
@@ -584,13 +586,13 @@ fun DeckDetailScreen(
             contentPadding = PaddingValues(bottom = KnowlySpacing.Xl),
         ) {
             if (isDemo) {
-                item { DemoBanner() }
+                item(contentType = "banner") { DemoBanner() }
             }
             when {
-                loading -> item {
+                loading -> item(contentType = "loading") {
                     LoadingCard(stringResource(R.string.w3l_detail_loading))
                 }
-                loadFailed && deck == null -> item {
+                loadFailed && deck == null -> item(contentType = "error") {
                     ErrorCard(
                         title = stringResource(R.string.w4_detail_error_title),
                         body = stringResource(R.string.w4_detail_error_body),
@@ -598,7 +600,7 @@ fun DeckDetailScreen(
                         onRetry = onRetryLoad,
                     )
                 }
-                deck == null -> item {
+                deck == null -> item(contentType = "empty") {
                     EmptyStateCard(
                         title = stringResource(R.string.detail_not_found_title),
                         body = stringResource(R.string.detail_not_found_body),
@@ -609,7 +611,7 @@ fun DeckDetailScreen(
                 }
                 else -> {
                     val counts = deckDetailCounts(deck)
-                    item {
+                    item(contentType = "detail-summary") {
                         KnowlyCard(contentPadding = PaddingValues(KnowlySpacing.Md)) {
                             KnowlyChip(
                                 text = stringResource(
@@ -728,14 +730,14 @@ fun DeckDetailScreen(
                         }
                     }
                     if (deck.questions.isNotEmpty()) {
-                        item {
+                        item(contentType = "header") {
                             KnowlySectionHeader(
                                 stringResource(R.string.detail_questions_header),
                                 modifier = Modifier.padding(top = KnowlySpacing.Xs),
                             )
                         }
                         if (isDemo) {
-                            item {
+                            item(contentType = "note") {
                                 BodyText(
                                     stringResource(R.string.w4_detail_demo_flags_off),
                                 )
@@ -859,7 +861,7 @@ fun DeckDetailScreen(
                             }
                         }
                         if (deck.questions.size > visibleQuestions) {
-                            item {
+                            item(contentType = "action") {
                                 KnowlySecondaryButton(
                                     text = stringResource(
                                         R.string.w4_detail_show_more,

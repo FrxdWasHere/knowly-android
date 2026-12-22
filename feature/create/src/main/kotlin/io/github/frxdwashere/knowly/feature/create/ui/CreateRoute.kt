@@ -481,7 +481,7 @@ private fun CreateHub(
                         color = LocalKnowlyPalette.current.mutedForeground,
                     )
                     drafts.forEach { envelope ->
-                        KnowlyCard {
+                        KnowlyCard(variant = KnowlyCardVariant.Flat) {
                             Column(
                                 verticalArrangement = Arrangement
                                     .spacedBy(KnowlySpacing.Xs),

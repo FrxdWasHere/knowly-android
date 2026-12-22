@@ -140,9 +140,9 @@ fun ReaderLibraryScreen(
                 verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
             ) {
                 if (profile == AppProfile.DEMO) {
-                    item { ReaderDemoBanner() }
+                    item(contentType = "banner") { ReaderDemoBanner() }
                 }
-                item {
+                item(contentType = "search") {
                     KnowlySearchField(
                         value = viewModel.query,
                         onValueChange = viewModel::onQueryChange,
@@ -158,14 +158,14 @@ fun ReaderLibraryScreen(
                 }
                 if (viewModel.query.isNotBlank()) {
                     when {
-                        viewModel.searching -> item {
+                        viewModel.searching -> item(contentType = "loading") {
                             Text(
                                 text = stringResource(R.string.reader_searching),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = LocalKnowlyPalette.current.mutedForeground,
                             )
                         }
-                        viewModel.searchFailed -> item {
+                        viewModel.searchFailed -> item(contentType = "empty") {
                             KnowlyEmptyState(
                                 title = stringResource(
                                     R.string.reader_load_failed_title,
@@ -178,7 +178,7 @@ fun ReaderLibraryScreen(
                                 onAction = viewModel::retrySearch,
                             )
                         }
-                        viewModel.hits.isEmpty() -> item {
+                        viewModel.hits.isEmpty() -> item(contentType = "empty") {
                             KnowlyEmptyState(
                                 title = stringResource(
                                     R.string.reader_search_no_results_title,
@@ -190,7 +190,7 @@ fun ReaderLibraryScreen(
                             )
                         }
                         else -> {
-                            item {
+                            item(contentType = "note") {
                                 Text(
                                     text = pluralStringResource(R.plurals.reader_search_results, viewModel.hits.size, viewModel.hits.size),
                                     style = MaterialTheme.typography.titleSmall,
@@ -202,6 +202,7 @@ fun ReaderLibraryScreen(
                                 key = {
                                     "${it.entityKind}:${it.entityId}:${it.childId}"
                                 },
+                                contentType = { "reader-row" },
                             ) { hit ->
                                 val kindLabel = stringResource(
                                     when (hit.entityKind) {
@@ -236,7 +237,7 @@ fun ReaderLibraryScreen(
                         }
                     }
                 } else if (isEmpty) {
-                    item {
+                    item(contentType = "empty") {
                         KnowlyEmptyState(
                             title = stringResource(R.string.reader_empty_title),
                             body = stringResource(R.string.reader_empty_body),
@@ -386,7 +387,7 @@ fun ReaderLibraryScreen(
                                 stringResource(R.string.reader_tab_modules),
                             )
                         }
-                        items(modules, key = { it.id.value }) { module ->
+                        items(modules, key = { it.id.value }, contentType = { "reader-row" }) { module ->
                             ReaderRowCard(
                                 title = module.title,
                                 subtitle = module.description,
@@ -416,7 +417,7 @@ fun ReaderLibraryScreen(
                                 stringResource(R.string.reader_tab_cheat_sheets),
                             )
                         }
-                        items(sheets, key = { it.id.value }) { sheet ->
+                        items(sheets, key = { it.id.value }, contentType = { "reader-row" }) { sheet ->
                             ReaderRowCard(
                                 title = sheet.title,
                                 subtitle = sheet.subject
@@ -438,7 +439,7 @@ fun ReaderLibraryScreen(
                         }
                     }
                 }
-                item { Spacer(Modifier.height(KnowlySpacing.Xl)) }
+                item(contentType = "spacer") { Spacer(Modifier.height(KnowlySpacing.Xl)) }
             }
         }
     }
@@ -582,9 +583,9 @@ fun CourseDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
             ) {
                 if (viewModel.isDemo) {
-                    item { ReaderDemoBanner() }
+                    item(contentType = "banner") { ReaderDemoBanner() }
                 }
-                item {
+                item(contentType = "header") {
                     Column(
                         verticalArrangement =
                             Arrangement.spacedBy(KnowlySpacing.Sm),
@@ -658,7 +659,7 @@ fun CourseDetailScreen(
                     }
                 }
                 if (course.objectives.isNotEmpty()) {
-                    item {
+                    item(contentType = "section") {
                         Column(
                             verticalArrangement =
                                 Arrangement.spacedBy(KnowlySpacing.Xs),
@@ -685,13 +686,13 @@ fun CourseDetailScreen(
                         }
                     }
                 }
-                item {
+                item(contentType = "header") {
                     KnowlySectionHeader(
                         text = stringResource(R.string.reader_modules_heading),
                     )
                 }
                 course.modules.forEach { module ->
-                    item(key = "module:${module.id.value}") {
+                    item(key = "module:${module.id.value}", contentType = "module") {
                         Column(
                             verticalArrangement =
                                 Arrangement.spacedBy(KnowlySpacing.Xs),
@@ -717,6 +718,7 @@ fun CourseDetailScreen(
                     items(
                         module.lessons,
                         key = { "lesson:${it.id.value}" },
+                        contentType = { "lesson-row" },
                     ) { lesson ->
                         val lessonProgress = viewModel.progress
                             ?.lesson(lesson.id)
@@ -770,7 +772,7 @@ fun CourseDetailScreen(
                         )
                     }
                     module.quiz?.let { quiz ->
-                        item(key = "quiz:${quiz.id.value}") {
+                        item(key = "quiz:${quiz.id.value}", contentType = "quiz") {
                             AssessmentRow(
                                 assessment = quiz,
                                 examQuestionCount = viewModel
@@ -790,7 +792,7 @@ fun CourseDetailScreen(
                     }
                 }
                 course.finalExam?.let { exam ->
-                    item(key = "final:${exam.id.value}") {
+                    item(key = "final:${exam.id.value}", contentType = "final") {
                         AssessmentRow(
                             assessment = exam,
                             examQuestionCount = viewModel
@@ -809,7 +811,7 @@ fun CourseDetailScreen(
                     }
                 }
                 if (course.linkedDeckIds.isNotEmpty()) {
-                    item {
+                    item(contentType = "section") {
                         Column(
                             verticalArrangement =
                                 Arrangement.spacedBy(KnowlySpacing.Xs),
@@ -834,12 +836,12 @@ fun CourseDetailScreen(
                     }
                 }
                 if (course.sources.isNotEmpty()) {
-                    item {
+                    item(contentType = "header") {
                         KnowlySectionHeader(
                             text = stringResource(R.string.reader_sources),
                         )
                     }
-                    items(course.sources, key = { "source:${it.id}" }) { source ->
+                    items(course.sources, key = { "source:${it.id}" }, contentType = { "source-row" }) { source ->
                         var expanded by remember(source.id) {
                             mutableStateOf(false)
                         }
@@ -875,7 +877,7 @@ fun CourseDetailScreen(
                         }
                     }
                 }
-                item { Spacer(Modifier.height(KnowlySpacing.Xl)) }
+                item(contentType = "spacer") { Spacer(Modifier.height(KnowlySpacing.Xl)) }
             }
         }
     }
@@ -991,9 +993,9 @@ fun CheatSheetScreen(
                     verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
                 ) {
                     if (viewModel.isDemo) {
-                        item { ReaderDemoBanner() }
+                        item(contentType = "banner") { ReaderDemoBanner() }
                     }
-                    item {
+                    item(contentType = "header") {
                         Column(
                             verticalArrangement =
                                 Arrangement.spacedBy(KnowlySpacing.Sm),
@@ -1040,7 +1042,7 @@ fun CheatSheetScreen(
                         }
                     }
                     if (sheet.sections.isEmpty()) {
-                        item {
+                        item(contentType = "empty") {
                             KnowlyEmptyState(
                                 title = stringResource(
                                     R.string.reader_cheat_sheet,
@@ -1052,7 +1054,7 @@ fun CheatSheetScreen(
                             )
                         }
                     } else if (sections.isEmpty()) {
-                        item {
+                        item(contentType = "empty") {
                             KnowlyEmptyState(
                                 title = stringResource(
                                     R.string.reader_search_no_results_title,
@@ -1064,8 +1066,8 @@ fun CheatSheetScreen(
                             )
                         }
                     } else {
-                        items(sections, key = { it.id.value }) { section ->
-                            KnowlyCard {
+                        items(sections, key = { it.id.value }, contentType = { "cheat-section" }) { section ->
+                            KnowlyCard(variant = KnowlyCardVariant.Flat) {
                                 Text(
                                     text = section.title,
                                     style = MaterialTheme.typography.titleMedium,
@@ -1100,7 +1102,7 @@ fun CheatSheetScreen(
                             }
                         }
                     }
-                    item { Spacer(Modifier.height(KnowlySpacing.Xl)) }
+                    item(contentType = "spacer") { Spacer(Modifier.height(KnowlySpacing.Xl)) }
                 }
             }
         }

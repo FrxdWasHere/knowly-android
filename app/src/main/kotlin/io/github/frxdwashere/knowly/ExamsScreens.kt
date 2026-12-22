@@ -142,7 +142,7 @@ internal fun ExamsListScreen(
             .padding(KnowlySpacing.GutterCompact),
         verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
     ) {
-        item {
+        item(contentType = "header") {
             KnowlyPageHeader(
                 title = stringResource(R.string.exams_title),
                 eyebrow = stringResource(R.string.exams_eyebrow),
@@ -250,13 +250,13 @@ internal fun ExamsListScreen(
         }
         val loaded = rows
         when {
-            loaded == null -> item {
+            loaded == null -> item(contentType = "loading") {
                 Text(
                     stringResource(R.string.shell_loading),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
-            loaded.isEmpty() -> item {
+            loaded.isEmpty() -> item(contentType = "empty") {
                 KnowlyEmptyState(
                     title = stringResource(R.string.exams_empty_title),
                     body = stringResource(R.string.exams_empty_body),

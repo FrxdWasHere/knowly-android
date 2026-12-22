@@ -156,7 +156,7 @@ fun MoreScreen(
                 )
             }
             if (isDemo) {
-                item { DemoBanner() }
+                item(contentType = "banner") { DemoBanner() }
             }
             item(key = "quick-search", contentType = "search") {
                 Column {
@@ -234,7 +234,7 @@ fun MoreScreen(
                     )
                 }
             }
-            item {
+            item(contentType = "section") {
                 KnowlyCard {
                     KnowlySectionHeader(
                         stringResource(R.string.more_theme),
@@ -287,7 +287,7 @@ fun MoreScreen(
                     NoteText(stringResource(R.string.more_theme_note))
                 }
             }
-            item {
+            item(contentType = "section") {
                 KnowlyCard {
                     KnowlySectionHeader(stringResource(R.string.more_language))
                     Spacer(Modifier.height(KnowlySpacing.Sm))
@@ -315,7 +315,7 @@ fun MoreScreen(
                     NoteText(stringResource(R.string.more_language_note))
                 }
             }
-            item {
+            item(contentType = "section") {
                 KnowlyCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -353,7 +353,7 @@ fun MoreScreen(
                     NoteText(stringResource(R.string.w3l_settings_saved_note))
                 }
             }
-            item {
+            item(contentType = "section") {
                 KnowlyCard {
                     KnowlySectionHeader(stringResource(R.string.w3l_more_profile_title))
                     Spacer(Modifier.height(KnowlySpacing.Xs))
@@ -383,7 +383,7 @@ fun MoreScreen(
                     }
                 }
             }
-            item {
+            item(contentType = "section") {
                 KnowlyCard {
                     KnowlySectionHeader(
                         stringResource(R.string.w3l_more_import_export_title),
@@ -424,7 +424,7 @@ fun MoreScreen(
                     }
                 }
             }
-            item {
+            item(contentType = "section") {
                 KnowlyCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         KnowlyLogo()
