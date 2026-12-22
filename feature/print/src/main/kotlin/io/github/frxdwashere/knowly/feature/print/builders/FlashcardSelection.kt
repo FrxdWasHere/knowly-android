@@ -1,7 +1,9 @@
 package io.github.frxdwashere.knowly.feature.print.builders
 
 import io.github.frxdwashere.knowly.core.model.Deck
+import io.github.frxdwashere.knowly.core.model.ExamQuestion
 import io.github.frxdwashere.knowly.core.model.Question
+import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.feature.print.model.FlashcardSelectionMode
 import io.github.frxdwashere.knowly.feature.print.model.FlashcardSubset
@@ -56,6 +58,59 @@ object FlashcardSelection {
     fun pool(deck: Deck, options: PrintOptions, nowMs: Long): List<Question> =
         pool(deck, options.flashcardSubset, options.flashcardTypeFilter, nowMs)
 
+    /**
+     * The deck's preserved exam-grade questions passing the same
+     * subset filters as [pool]: suspended never print, and
+     * bookmarked / due / missed read the deck's per-question state
+     * by question id, exactly as for native cards. The type filter
+     * names one of the nine native types, so a set filter excludes
+     * every exam-grade type; "all types" includes them.
+     */
+    fun examPool(
+        deck: Deck,
+        examGradePool: List<ExamQuestion>,
+        options: PrintOptions,
+        nowMs: Long,
+    ): List<ExamQuestion> = examGradePool.filter {
+        examQuestionPasses(deck, it, options, nowMs)
+    }
+
+    /**
+     * [examPool] over positioned entries: the subset/type
+     * filters read the question, the authored position rides
+     * along so the surviving pool interleaves in authored
+     * order before selection.
+     */
+    @JvmName("examPoolEntries")
+    fun examPool(
+        deck: Deck,
+        examGradeEntries: List<PreservedPrintQuestion>,
+        options: PrintOptions,
+        nowMs: Long,
+    ): List<PreservedPrintQuestion> = examGradeEntries.filter {
+        examQuestionPasses(deck, it.question, options, nowMs)
+    }
+
+    private fun examQuestionPasses(
+        deck: Deck,
+        question: ExamQuestion,
+        options: PrintOptions,
+        nowMs: Long,
+    ): Boolean {
+        if (options.flashcardTypeFilter != null) return false
+        val id = QuestionId(question.id)
+        return id !in deck.suspended && when (options.flashcardSubset) {
+            FlashcardSubset.ALL -> true
+            FlashcardSubset.BOOKMARKED -> id in deck.bookmarks
+            FlashcardSubset.DUE -> {
+                val card = deck.srs[id]
+                card == null || card.dueMs <= nowMs
+            }
+            FlashcardSubset.MISSED ->
+                (deck.srs[id]?.lapses ?: 0) > 0
+        }
+    }
+
     private fun clampValue(value: Int, fallback: Int, max: Int): Int {
         val raw = if (value == Int.MIN_VALUE) fallback else value
         return raw.coerceIn(1, maxOf(1, max))
@@ -86,7 +141,7 @@ object FlashcardSelection {
      * on every surface); range takes positions start..end in deck
      * order. The pool is never mutated.
      */
-    fun select(pool: List<Question>, options: PrintOptions): List<Question> {
+    fun <T> select(pool: List<T>, options: PrintOptions): List<T> {
         if (pool.isEmpty()) return emptyList()
         val normalized = normalize(options, pool.size)
         return when (normalized.mode) {

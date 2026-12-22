@@ -41,6 +41,7 @@ import io.github.frxdwashere.knowly.core.identity.ProfileKind
 import io.github.frxdwashere.knowly.core.model.CheatSheetId
 import io.github.frxdwashere.knowly.core.model.CourseId
 import io.github.frxdwashere.knowly.core.model.ModuleId
+import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.data.library.AppProfile
 import io.github.frxdwashere.knowly.data.library.KnowlyRepository
 import io.github.frxdwashere.knowly.data.library.db.AchievementUnlockEntity
@@ -59,6 +60,7 @@ import io.github.frxdwashere.knowly.feature.notebooks.media.AndroidNotebookPdfIm
 import io.github.frxdwashere.knowly.feature.notebooks.ui.NotebookController
 import io.github.frxdwashere.knowly.feature.notebooks.ui.NotebookEditorScreen
 import io.github.frxdwashere.knowly.feature.notebooks.ui.NotebookLibraryScreen
+import io.github.frxdwashere.knowly.feature.print.builders.PreservedPrintQuestion
 import io.github.frxdwashere.knowly.feature.print.builders.PrintDocumentBuilders
 import io.github.frxdwashere.knowly.feature.print.model.DeckPrintMode
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
@@ -314,7 +316,7 @@ internal fun StudySystemsRoute(
             // Persist any live-earned achievements (idempotent).
             val lib = controller.library.value
             if (lib != null) {
-                val earned = evaluateAchievements(lib.progress, lib.decks)
+                val earned = evaluateAchievements(lib.progress, lib.decks, lib.examGrade)
                     .filter { it.unlocked }.map { it.id }
                 if (earned.isNotEmpty()) {
                     store.recordAchievementUnlocks(
@@ -594,14 +596,14 @@ internal fun StudySystemsRoute(
                     )
                 }
                 StudySurface.ACHIEVEMENTS -> AchievementsScreen(
-                    achievements = evaluateAchievements(lib.progress, lib.decks)
+                    achievements = evaluateAchievements(lib.progress, lib.decks, lib.examGrade)
                         .map { state ->
                             if (state.id in unlocks) state.copy(unlocked = true) else state
                         },
                     strings = strings,
                 )
                 StudySurface.STATS -> StatsScreen(
-                    stats = libraryStats(lib.decks, lib.progress, nowMsState.longValue),
+                    stats = libraryStats(lib.decks, lib.progress, nowMsState.longValue, examGrade = lib.examGrade),
                     strings = strings,
                 )
                 null -> Unit
@@ -768,6 +770,27 @@ internal fun NotebookEditorRoute(
 
 private data class PrintChoice(val kind: String, val id: String, val title: String)
 
+/**
+ * The repository's preserved exam-grade entries as print
+ * entries, authored position and container tag intact so
+ * print interleaves them where they were authored instead of
+ * appending the pool after the native questions.
+ */
+private suspend fun KnowlyRepository.preservedPrintQuestions(
+    profile: AppProfile,
+    container: String? = null,
+    containerId: String? = null,
+): List<PreservedPrintQuestion> = preservedExamQuestions(
+    profile, container = container, containerId = containerId,
+).map {
+    PreservedPrintQuestion(
+        question = it.question,
+        position = it.position,
+        container = it.container,
+        containerId = it.containerId,
+    )
+}
+
 @Composable
 internal fun PrintRoute(
     repository: KnowlyRepository,
@@ -808,6 +831,15 @@ internal fun PrintRoute(
                         if (deck == null) {
                             loadFailed = true
                         } else {
+                            // Preserved exam-grade questions are
+                            // part of the deck: print them too, or
+                            // every deck surface undercounts.
+                            val examGradeEntries =
+                                repository.preservedPrintQuestions(
+                                    profile,
+                                    container = "deck",
+                                    containerId = id,
+                                )
                             rebuild = { options ->
                                 if (kind == "exam") {
                                     PrintDocumentBuilders.exam(
@@ -815,9 +847,20 @@ internal fun PrintRoute(
                                         subject = deck.subject,
                                         questions = deck.activeQuestions,
                                         options = options,
+                                        // exam() has no deck, so
+                                        // suspended filtering (deck()
+                                        // does its own) happens here.
+                                        examGradeEntries = examGradeEntries
+                                            .filter {
+                                                QuestionId(it.question.id) !in
+                                                    deck.suspended
+                                            },
                                     )
                                 } else {
-                                    PrintDocumentBuilders.deck(deck, options)
+                                    PrintDocumentBuilders.deck(
+                                        deck, options,
+                                        examGradeEntries = examGradeEntries,
+                                    )
                                 }
                             }
                             document = rebuild!!(PrintOptions())
@@ -842,8 +885,20 @@ internal fun PrintRoute(
                         if (module == null) {
                             loadFailed = true
                         } else {
+                            // Preserved exam-grade checkpoints
+                            // print too, or checkpoint blocks
+                            // referencing them drop silently.
+                            val examGradeEntries =
+                                repository.preservedPrintQuestions(
+                                    profile,
+                                    container = "module",
+                                    containerId = id,
+                                )
                             rebuild = { options ->
-                                PrintDocumentBuilders.module(module, options)
+                                PrintDocumentBuilders.module(
+                                    module, options,
+                                    examGradeEntries = examGradeEntries,
+                                )
                             }
                             document = rebuild!!(PrintOptions())
                         }
@@ -853,8 +908,20 @@ internal fun PrintRoute(
                         if (course == null) {
                             loadFailed = true
                         } else {
+                            // Lesson checkpoint pools + quiz /
+                            // final-exam pools, container-tagged
+                            // so each resolves in its own owner.
+                            val examGradeEntries =
+                                repository.preservedPrintQuestions(
+                                    profile, container = "lesson",
+                                ) + repository.preservedPrintQuestions(
+                                    profile, container = "assessment",
+                                )
                             rebuild = { options ->
-                                PrintDocumentBuilders.course(course, options)
+                                PrintDocumentBuilders.course(
+                                    course, options,
+                                    examGradeEntries = examGradeEntries,
+                                )
                             }
                             document = rebuild!!(PrintOptions())
                         }

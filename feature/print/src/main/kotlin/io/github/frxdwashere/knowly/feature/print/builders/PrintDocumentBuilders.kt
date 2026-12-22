@@ -12,6 +12,7 @@ import io.github.frxdwashere.knowly.core.model.ExamQuestion
 import io.github.frxdwashere.knowly.core.model.ExamQuestionType
 import io.github.frxdwashere.knowly.core.model.Lesson
 import io.github.frxdwashere.knowly.core.model.Question
+import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.core.model.StudyModule
 import io.github.frxdwashere.knowly.feature.print.model.DeckPrintMode
@@ -24,6 +25,27 @@ import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
 import kotlin.random.Random
 
 /**
+ * One preserved exam-grade question handed to print, with the
+ * authored [position] it held in its full pool (native +
+ * exam-grade interleaved) when the import path knew it. Null
+ * position = legacy pool whose interleaving was already split
+ * upstream; those print after the native items, as before.
+ * [container] / [containerId] name the owning pool
+ * (`deck` | `lesson` | `module` | `assessment` + owner id) and
+ * scope course print, where one list carries every lesson and
+ * assessment pool; deck / exam / module callers fetch one
+ * container already and may leave them null. Print-local mirror
+ * of the data layer's preserved entry: `:feature:print` does not
+ * depend on `:data:library`, so the route maps entries across.
+ */
+data class PreservedPrintQuestion(
+    val question: ExamQuestion,
+    val position: Int? = null,
+    val container: String? = null,
+    val containerId: String? = null,
+)
+
+/**
  * Builders turning library content into [PrintDocument]s for decks,
  * modules, courses, cheat sheets and exams. Pure functions over core
  * models; the same document feeds preview pagination, PDF, DOCX and the
@@ -33,13 +55,106 @@ object PrintDocumentBuilders {
 
     // ------------------------------------------------------------ deck
 
+    /** One printable deck item: a native card or a preserved
+     * exam-grade question from the side-channel pool. */
+    private sealed interface DeckPrintItem {
+        data class Native(val question: Question) : DeckPrintItem
+        data class ExamGrade(
+            val question: ExamQuestion,
+            val position: Int? = null,
+        ) : DeckPrintItem
+    }
+
+    /**
+     * Interleave preserved items into a native pool at their
+     * authored positions — same algorithm as the data layer's
+     * export interleave, so print order matches exported order.
+     * [native] carries null placeholders for native items a
+     * filter dropped (suspended, subset/type filters), so an
+     * authored position still counts them and the surviving
+     * items keep their authored relative order. Positioned
+     * items land at their authored index (clamped, never
+     * thrown on); unpositioned legacy items append in pool
+     * order after everything else.
+     */
+    private fun <T> interleaveAuthored(
+        native: List<T?>,
+        preserved: List<Pair<Int?, T>>,
+    ): List<T> {
+        val merged = native.toMutableList()
+        val positioned = preserved.filter { it.first != null }
+            .sortedBy { it.first }
+        for ((position, item) in positioned) {
+            merged.add(position!!.coerceIn(0, merged.size), item)
+        }
+        for ((position, item) in preserved) {
+            if (position == null) merged += item
+        }
+        return merged.filterNotNull()
+    }
+
+    /**
+     * The deck's preserved exam-grade pool as print items.
+     * Suspended questions never print, and an id already carried
+     * by a native card (or an earlier pool entry) is not printed
+     * twice.
+     */
+    private fun examGradeItems(
+        deck: Deck,
+        entries: List<PreservedPrintQuestion>,
+    ): List<DeckPrintItem.ExamGrade> {
+        val seen = deck.questions.mapTo(mutableSetOf()) { it.id.value }
+        return entries.mapNotNull { entry ->
+            val question = entry.question
+            if (QuestionId(question.id) in deck.suspended ||
+                !seen.add(question.id)
+            ) {
+                null
+            } else {
+                DeckPrintItem.ExamGrade(question, entry.position)
+            }
+        }
+    }
+
+    /**
+     * One deck print pool in authored order: the surviving
+     * native cards (null placeholders in [deck] order for the
+     * ones a filter dropped) interleaved with [examItems] at
+     * their authored positions.
+     */
+    private fun deckItems(
+        deck: Deck,
+        survivingNative: List<Question>,
+        examItems: List<DeckPrintItem.ExamGrade>,
+    ): List<DeckPrintItem> {
+        val survivingIds = survivingNative.mapTo(mutableSetOf()) { it.id }
+        return interleaveAuthored(
+            native = deck.questions.map { question ->
+                if (question.id in survivingIds) {
+                    DeckPrintItem.Native(question)
+                } else {
+                    null
+                }
+            },
+            preserved = examItems.map { it.position to it },
+        )
+    }
+
     /**
      * Deck document. [mode] defaults to the persisted
      * [PrintOptions.deckPrintMode]. Flashcard mode applies the
      * subset + type filters first, then the #113 selection
      * (all / random N under the persisted seed / range N..N), so
      * preview, PDF, DOCX and system print all print the exact set
-     * the studio shows. [nowMs] is injectable for due-pool tests.
+     * the studio shows. [examGradeEntries] is the deck's preserved
+     * exam-grade questions (the 20 types the nine-type deck model
+     * cannot hold): they print in both modes, interleaved at
+     * their authored positions (legacy unpositioned entries
+     * append after the native cards), and count in the subtitle
+     * and the flashcard pool, so no surface undercounts the
+     * deck. Numbering and the answer key follow the interleaved
+     * order; flashcard range selection counts into it too.
+     * [nowMs] is injectable for due-pool tests.
      */
     fun deck(
         deck: Deck,
@@ -47,6 +162,7 @@ object PrintDocumentBuilders {
         mode: DeckPrintMode? = null,
         shuffleSeed: Long? = null,
         nowMs: Long = System.currentTimeMillis(),
+        examGradeEntries: List<PreservedPrintQuestion> = emptyList(),
     ): PrintDocument {
         val resolvedMode = mode ?: options.deckPrintMode
         val blocks = mutableListOf<PrintBlock>()
@@ -54,13 +170,27 @@ object PrintDocumentBuilders {
             blocks += PrintBlock.Paragraph(stripMarkdown(it))
         }
         var poolSize: Int? = null
-        val questions: List<Question>
+        val printedCount: Int
         when (resolvedMode) {
             DeckPrintMode.FLASHCARDS -> {
-                val pool = FlashcardSelection.pool(deck, options, nowMs)
+                // Subset/type filters first, then the same
+                // suspended/duplicate guard as questions mode;
+                // the filtered pool keeps authored order, so
+                // range selection counts authored positions.
+                val pool: List<DeckPrintItem> = deckItems(
+                    deck,
+                    FlashcardSelection.pool(deck, options, nowMs),
+                    examGradeItems(
+                        deck,
+                        FlashcardSelection.examPool(
+                            deck, examGradeEntries, options, nowMs,
+                        ),
+                    ),
+                )
                 poolSize = pool.size
-                questions = FlashcardSelection.select(pool, options)
-                if (questions.isEmpty()) {
+                val selected = FlashcardSelection.select(pool, options)
+                printedCount = selected.size
+                if (selected.isEmpty()) {
                     // Never a blank/refused document (#112): say why.
                     blocks += PrintBlock.Paragraph(
                         "No cards match the current flashcard filters.",
@@ -72,32 +202,49 @@ object PrintDocumentBuilders {
                 // alike, because the block itself carries no
                 // explanation to leak into any of them.
                 val omitExplanation = options.flashcardBacksAnswerOnly()
-                questions.forEach { question ->
-                    blocks += PrintBlock.Flashcard(
-                        front = flashcardFront(question),
-                        back = flashcardBack(question, omitExplanation),
-                        promptImages = markdownImages(question.question),
-                        frontImages = flashcardFrontImages(question),
-                        backImages = flashcardBackImages(
-                            question, omitExplanation,
-                        ),
-                    )
+                selected.forEach { item ->
+                    blocks += when (item) {
+                        is DeckPrintItem.Native -> PrintBlock.Flashcard(
+                            front = flashcardFront(item.question),
+                            back = flashcardBack(
+                                item.question, omitExplanation,
+                            ),
+                            promptImages = markdownImages(
+                                item.question.question,
+                            ),
+                            frontImages = flashcardFrontImages(
+                                item.question,
+                            ),
+                            backImages = flashcardBackImages(
+                                item.question, omitExplanation,
+                            ),
+                        )
+                        is DeckPrintItem.ExamGrade -> examFlashcard(
+                            item.question, omitExplanation,
+                        )
+                    }
                 }
             }
             DeckPrintMode.QUESTIONS -> {
-                questions = if (shuffleSeed != null) {
-                    deck.activeQuestions.shuffled(Random(shuffleSeed))
+                val items: List<DeckPrintItem> = deckItems(
+                    deck,
+                    deck.activeQuestions,
+                    examGradeItems(deck, examGradeEntries),
+                )
+                val ordered = if (shuffleSeed != null) {
+                    items.shuffled(Random(shuffleSeed))
                 } else {
-                    deck.activeQuestions
+                    items
                 }
-                questions.forEachIndexed { index, question ->
-                    blocks += questionBlock(index + 1, question, options)
+                printedCount = ordered.size
+                ordered.forEachIndexed { index, item ->
+                    blocks += deckItemBlocks(index + 1, item, options)
                 }
-                if (options.includeAnswerKey && questions.isNotEmpty()) {
+                if (options.includeAnswerKey && ordered.isNotEmpty()) {
                     blocks += PrintBlock.PageBreak
                     blocks += PrintBlock.Heading(1, "Answer key")
-                    questions.forEachIndexed { index, question ->
-                        blocks += answerKeyEntry(index + 1, question)
+                    ordered.forEachIndexed { index, item ->
+                        blocks += deckItemAnswerKey(index + 1, item)
                     }
                 }
             }
@@ -109,13 +256,63 @@ object PrintDocumentBuilders {
         }
         return PrintDocument(
             title = deck.title,
-            subtitle = "${deck.subject} · ${questions.size} $unit",
+            subtitle = "${deck.subject} · $printedCount $unit",
             subject = deck.subject,
             kind = PrintDocumentKind.DECK,
             blocks = blocks,
             themeId = options.docThemeId,
             flashcardPoolSize = poolSize,
         )
+    }
+
+    /**
+     * Bare-pool deck print for callers without authored
+     * positions: every pool question is unpositioned, so the
+     * pool appends after the native cards (legacy order).
+     */
+    @JvmName("deckWithExamGradePool")
+    fun deck(
+        deck: Deck,
+        options: PrintOptions,
+        mode: DeckPrintMode? = null,
+        shuffleSeed: Long? = null,
+        nowMs: Long = System.currentTimeMillis(),
+        examGradePool: List<ExamQuestion>,
+    ): PrintDocument = deck(
+        deck, options, mode, shuffleSeed, nowMs,
+        examGradeEntries = examGradePool.map {
+            PreservedPrintQuestion(it)
+        },
+    )
+
+    /** Question blocks for one deck item, native or exam-grade. */
+    private fun deckItemBlocks(
+        number: Int,
+        item: DeckPrintItem,
+        options: PrintOptions,
+        points: Double? = null,
+    ): List<PrintBlock> = when (item) {
+        is DeckPrintItem.Native -> listOf(
+            questionBlock(number, item.question, options, points = points),
+        )
+        // Deck print keeps authored option order like native cards;
+        // ordering items and matching rights still shuffle inside
+        // examQuestionBlocks so the answer never leaks by position.
+        is DeckPrintItem.ExamGrade -> examQuestionBlocks(
+            number, item.question, options,
+            shuffleSeed = 42L, shuffleChoiceOptions = false,
+        )
+    }
+
+    /** Answer-key blocks for one deck item, native or exam-grade. */
+    private fun deckItemAnswerKey(
+        number: Int,
+        item: DeckPrintItem,
+    ): List<PrintBlock> = when (item) {
+        is DeckPrintItem.Native ->
+            listOf(answerKeyEntry(number, item.question))
+        is DeckPrintItem.ExamGrade ->
+            examAnswerKeyBlocks(number, item.question)
     }
 
     /**
@@ -229,10 +426,19 @@ object PrintDocumentBuilders {
     fun flashcardBack(
         question: Question,
         omitExplanation: Boolean = false,
+    ): String = mergeAnswerExplanation(
+        answer = textWithoutImages(displayAnswer(question)),
+        explanation = question.explanation ?: question.tutor?.whyCorrect,
+        omitExplanation = omitExplanation,
+    )
+
+    private fun mergeAnswerExplanation(
+        answer: String,
+        explanation: String?,
+        omitExplanation: Boolean,
     ): String {
-        val answer = textWithoutImages(displayAnswer(question))
         if (omitExplanation) return answer.ifBlank { "—" }
-        val explanation = (question.explanation ?: question.tutor?.whyCorrect)
+        val explanation = explanation
             ?.let { textWithoutImages(it) }
             ?.takeIf { it.isNotBlank() }
         // Compare with arrows/punctuation normalized so an
@@ -253,9 +459,253 @@ object PrintDocumentBuilders {
         }
     }
 
+    /**
+     * Flashcard for a preserved exam-grade question: stimulus,
+     * table/chart, assertion/reason and diagram print on the front
+     * above the prompt, with the display payload (options, items,
+     * matching lists, word bank) shuffled under the question id
+     * like native fronts so stored answer order never leaks. The
+     * back is the canonical display answer plus explanation and
+     * rubric/checklist; answer-only backs (#116) carry none of
+     * those extras, in text or figures.
+     */
+    fun examFlashcard(
+        question: ExamQuestion,
+        omitExplanation: Boolean = false,
+    ): PrintBlock.Flashcard {
+        val id = question.id
+        val lines = mutableListOf<String>()
+        val promptImages = mutableListOf<PrintBlock.Image>()
+        fun stimulusLine(label: String?, text: String?) {
+            text?.takeIf { it.isNotBlank() }?.let {
+                lines += (label?.let { l -> "$l: " } ?: "") +
+                    textWithoutImages(it)
+                promptImages += markdownImages(it)
+            }
+        }
+        stimulusLine(null, question.stimulus)
+        question.stimulusTable?.let { table ->
+            lines += table.columns.joinToString(" | ") {
+                textWithoutImages(it)
+            }
+            table.rows.forEach { row ->
+                lines += row.joinToString(" | ") { textWithoutImages(it) }
+            }
+        }
+        question.stimulusChart?.let { chart ->
+            chart.labels.zip(chart.values).forEach { (label, value) ->
+                lines += "$label: ${trimPoints(value)}" +
+                    (chart.unit?.let { " $it" } ?: "")
+            }
+        }
+        stimulusLine("Assertion", question.assertion)
+        stimulusLine("Reason", question.reason)
+        stimulusLine("Diagram", question.diagram)
+        val rawPrompt = rawExamPrompt(question)
+        lines += promptText(rawPrompt)
+        promptImages += markdownImages(rawPrompt) +
+            question.parts.flatMap { part ->
+                part.options.flatMap { markdownImages(it) }
+            } +
+            (question.tier2?.options
+                ?.flatMap { markdownImages(it) } ?: emptyList())
+
+        val fixedOrder = question.type in setOf(
+            ExamQuestionType.ERROR_SPOTTING,
+            ExamQuestionType.ASSERTION_REASON,
+            ExamQuestionType.TRUE_FALSE,
+        )
+        val frontImages = mutableListOf<PrintBlock.Image>()
+        fun lettered(values: List<String>) {
+            values.forEachIndexed { index, value ->
+                lines += "${'A' + index}. ${textWithoutImages(value)}"
+            }
+            frontImages += values.flatMap { markdownImages(it) }
+        }
+        when {
+            question.type == ExamQuestionType.TRUE_FALSE ->
+                lettered(listOf("True", "False"))
+            question.type == ExamQuestionType.ORDERING ||
+                question.type == ExamQuestionType.RANKING -> {
+                val items = FlashcardSelection.seededShuffle(
+                    question.items, "$id-order",
+                )
+                items.forEach {
+                    lines += "___  ${textWithoutImages(it)}"
+                }
+                frontImages += items.flatMap { markdownImages(it) }
+            }
+            question.pairs.isNotEmpty() -> {
+                val lefts = FlashcardSelection.seededShuffle(
+                    question.pairs.map { it.left }, "$id-match-left",
+                )
+                val rights = FlashcardSelection.seededShuffle(
+                    question.pairs.map { it.right }, "$id-match",
+                )
+                lefts.forEach {
+                    lines += "___  ${textWithoutImages(it)}"
+                }
+                frontImages += lefts.flatMap { markdownImages(it) }
+                lettered(rights)
+            }
+            question.options.isNotEmpty() -> lettered(
+                if (fixedOrder) {
+                    question.options
+                } else {
+                    FlashcardSelection.seededShuffle(question.options, id)
+                },
+            )
+            else -> Unit
+        }
+        if (question.wordBank.isNotEmpty()) {
+            val pool = FlashcardSelection.seededShuffle(
+                question.wordBank, "$id-bank",
+            )
+            lines += pool.joinToString("  ·  ") { textWithoutImages(it) }
+            frontImages += pool.flatMap { markdownImages(it) }
+        }
+
+        val answer = examDisplayAnswer(question)
+        val explanation = question.explanation
+            ?: question.tutor?.whyCorrect
+        var back = mergeAnswerExplanation(
+            answer = textWithoutImages(answer),
+            explanation = explanation,
+            omitExplanation = omitExplanation,
+        )
+        val backImages = markdownImages(answer).toMutableList()
+        if (!omitExplanation) {
+            explanation?.let { backImages += markdownImages(it) }
+            if (question.rubric.isNotEmpty()) {
+                val rubric = "Rubric: " +
+                    question.rubric.joinToString("; ") {
+                        "${it.criterion} (${trimPoints(it.points)})"
+                    }
+                back += "\n" + textWithoutImages(rubric)
+                backImages += markdownImages(rubric)
+            }
+            if (question.checklist.isNotEmpty()) {
+                val checklist = "Checklist: " +
+                    question.checklist.joinToString("; ") {
+                        "${it.step} (${trimPoints(it.points)})"
+                    }
+                back += "\n" + textWithoutImages(checklist)
+                backImages += markdownImages(checklist)
+            }
+        }
+        return PrintBlock.Flashcard(
+            front = lines.filter { it.isNotBlank() }.joinToString("\n"),
+            back = back.ifBlank { "—" },
+            promptImages = promptImages.distinctBy { it.source },
+            frontImages = frontImages,
+            backImages = backImages.distinctBy { it.source },
+        )
+    }
+
     // ------------------------------------------------------------ module / course
 
-    fun module(module: StudyModule, options: PrintOptions): PrintDocument {
+    /**
+     * Preserved checkpoint questions for one container, by
+     * question id (checkpoint blocks reference them by id, like
+     * native questions). Entries tagged for another container
+     * never resolve here; untagged entries resolve by id alone,
+     * which is safe because the lookup is id-keyed. First entry
+     * wins a duplicated id.
+     */
+    private fun checkpointExamById(
+        entries: List<PreservedPrintQuestion>,
+        container: String,
+        containerId: String,
+    ): Map<String, ExamQuestion> {
+        val byId = mutableMapOf<String, ExamQuestion>()
+        for (entry in entries) {
+            val tagged = entry.container != null ||
+                entry.containerId != null
+            if (tagged && (entry.container != container ||
+                    entry.containerId != containerId)
+            ) {
+                continue
+            }
+            byId.putIfAbsent(entry.question.id, entry.question)
+        }
+        return byId
+    }
+
+    /**
+     * One assessment's print items in authored order: native
+     * questions interleaved with the assessment's preserved
+     * exam-grade pool at authored positions (legacy
+     * unpositioned append). Assessment entries must carry
+     * their container tag — a course list holds every pool, so
+     * an untagged entry cannot be scoped to one assessment.
+     * An id already carried natively (or by an earlier pool
+     * entry) is not printed twice.
+     */
+    private fun assessmentItems(
+        assessment: Assessment,
+        entries: List<PreservedPrintQuestion>,
+    ): List<DeckPrintItem> {
+        val seen = assessment.questions
+            .mapTo(mutableSetOf()) { it.id.value }
+        val pool = entries.filter {
+            it.container == "assessment" &&
+                it.containerId == assessment.id.value
+        }.mapNotNull { entry ->
+            if (seen.add(entry.question.id)) {
+                entry.position to DeckPrintItem.ExamGrade(
+                    entry.question, entry.position,
+                )
+            } else {
+                null
+            }
+        }
+        return interleaveAuthored(
+            native = assessment.questions.map {
+                DeckPrintItem.Native(it)
+            },
+            preserved = pool,
+        )
+    }
+
+    /**
+     * Assessment questions + answer key with continuous
+     * numbering across native and preserved items. The key
+     * prints whenever anything printed, even when the whole
+     * assessment is preserved exam-grade questions.
+     */
+    private fun appendAssessment(
+        blocks: MutableList<PrintBlock>,
+        assessment: Assessment,
+        options: PrintOptions,
+        entries: List<PreservedPrintQuestion>,
+        keyHeadingLevel: Int,
+        keyPageBreak: Boolean,
+    ) {
+        val items = assessmentItems(assessment, entries)
+        items.forEachIndexed { index, item ->
+            blocks += deckItemBlocks(index + 1, item, options)
+        }
+        if (options.includeAnswerKey && items.isNotEmpty()) {
+            if (keyPageBreak) blocks += PrintBlock.PageBreak
+            blocks += PrintBlock.Heading(keyHeadingLevel, "Answer key")
+            items.forEachIndexed { index, item ->
+                blocks += deckItemAnswerKey(index + 1, item)
+            }
+        }
+    }
+
+    /**
+     * Standalone module document. [examGradeEntries] is the
+     * module's preserved exam-grade checkpoint pool: checkpoint
+     * blocks referencing those ids print through the exam
+     * rendering instead of dropping, numbered in the same
+     * checkpoint sequence as native checkpoints.
+     */
+    fun module(
+        module: StudyModule,
+        options: PrintOptions,
+        examGradeEntries: List<PreservedPrintQuestion> = emptyList(),
+    ): PrintDocument {
         val blocks = mutableListOf<PrintBlock>()
         module.description?.takeIf { it.isNotBlank() }?.let {
             blocks += PrintBlock.Paragraph(stripMarkdown(it))
@@ -264,7 +714,12 @@ object PrintDocumentBuilders {
             blocks += PrintBlock.Heading(2, "Objectives")
             module.objectives.forEach { blocks += PrintBlock.Bullet(stripMarkdown(it)) }
         }
-        appendBlocks(blocks, module.blocks, module.questions, options)
+        appendBlocks(
+            blocks, module.blocks, module.questions, options,
+            checkpointExamById(
+                examGradeEntries, "module", module.id.value,
+            ),
+        )
         if (options.includeNotesLines) {
             blocks += PrintBlock.Heading(2, "Notes")
             blocks += PrintBlock.RuledLines(10)
@@ -279,7 +734,20 @@ object PrintDocumentBuilders {
         )
     }
 
-    fun course(course: Course, options: PrintOptions): PrintDocument {
+    /**
+     * Course document. [examGradeEntries] carries the preserved
+     * exam-grade pools for the course's lessons (checkpoint
+     * questions, container `lesson`) and assessments (quiz /
+     * final-exam pools, container `assessment`), each tagged
+     * with its owner id: lesson checkpoints resolve by id and
+     * assessment pools interleave at authored positions, so
+     * numbering and answer keys cover every question.
+     */
+    fun course(
+        course: Course,
+        options: PrintOptions,
+        examGradeEntries: List<PreservedPrintQuestion> = emptyList(),
+    ): PrintDocument {
         val blocks = mutableListOf<PrintBlock>()
         course.description?.takeIf { it.isNotBlank() }?.let {
             blocks += PrintBlock.Paragraph(stripMarkdown(it))
@@ -300,34 +768,23 @@ object PrintDocumentBuilders {
                 blocks += PrintBlock.Paragraph(stripMarkdown(it), italic = true)
             }
             module.lessons.forEach { lesson ->
-                appendLesson(blocks, lesson, options)
+                appendLesson(blocks, lesson, options, examGradeEntries)
             }
             module.quiz?.let { quiz ->
                 blocks += PrintBlock.Heading(2, quiz.title)
-                quiz.questions.forEachIndexed { index, question ->
-                    blocks += questionBlock(index + 1, question, options)
-                }
-                if (options.includeAnswerKey && quiz.questions.isNotEmpty()) {
-                    blocks += PrintBlock.Heading(3, "Answer key")
-                    quiz.questions.forEachIndexed { index, question ->
-                        blocks += answerKeyEntry(index + 1, question)
-                    }
-                }
+                appendAssessment(
+                    blocks, quiz, options, examGradeEntries,
+                    keyHeadingLevel = 3, keyPageBreak = false,
+                )
             }
         }
         course.finalExam?.let { exam ->
             blocks += PrintBlock.PageBreak
             blocks += PrintBlock.Heading(1, exam.title)
-            exam.questions.forEachIndexed { index, question ->
-                blocks += questionBlock(index + 1, question, options)
-            }
-            if (options.includeAnswerKey && exam.questions.isNotEmpty()) {
-                blocks += PrintBlock.PageBreak
-                blocks += PrintBlock.Heading(1, "Answer key")
-                exam.questions.forEachIndexed { index, question ->
-                    blocks += answerKeyEntry(index + 1, question)
-                }
-            }
+            appendAssessment(
+                blocks, exam, options, examGradeEntries,
+                keyHeadingLevel = 1, keyPageBreak = true,
+            )
         }
         return PrintDocument(
             title = course.title,
@@ -339,7 +796,12 @@ object PrintDocumentBuilders {
         )
     }
 
-    private fun appendLesson(blocks: MutableList<PrintBlock>, lesson: Lesson, options: PrintOptions) {
+    private fun appendLesson(
+        blocks: MutableList<PrintBlock>,
+        lesson: Lesson,
+        options: PrintOptions,
+        examGradeEntries: List<PreservedPrintQuestion> = emptyList(),
+    ) {
         if (options.breaks == PaperBreaks.LESSONS) blocks += PrintBlock.PageBreak
         blocks += PrintBlock.Heading(2, lesson.title)
         lesson.summary?.takeIf { it.isNotBlank() }?.let {
@@ -348,7 +810,12 @@ object PrintDocumentBuilders {
         if (lesson.objectives.isNotEmpty()) {
             lesson.objectives.forEach { blocks += PrintBlock.Bullet(stripMarkdown(it)) }
         }
-        appendBlocks(blocks, lesson.blocks, lesson.questions, options)
+        appendBlocks(
+            blocks, lesson.blocks, lesson.questions, options,
+            checkpointExamById(
+                examGradeEntries, "lesson", lesson.id.value,
+            ),
+        )
     }
 
     private fun appendBlocks(
@@ -356,6 +823,7 @@ object PrintDocumentBuilders {
         contentBlocks: List<ContentBlock>,
         questions: List<Question>,
         options: PrintOptions,
+        examQuestionsById: Map<String, ExamQuestion> = emptyMap(),
     ) {
         var checkpointNumber = 0
         for (block in contentBlocks) {
@@ -404,6 +872,17 @@ object PrintDocumentBuilders {
                     val question = block.questionId?.let { id ->
                         questions.firstOrNull { it.id == id }
                     }
+                    // A checkpoint id the native pool cannot hold
+                    // resolves in the preserved exam-grade pool
+                    // instead of dropping; native wins a shared
+                    // id so a question never prints twice.
+                    val examQuestion = if (question == null) {
+                        block.questionId?.let {
+                            examQuestionsById[it.value]
+                        }
+                    } else {
+                        null
+                    }
                     if (question != null) {
                         checkpointNumber++
                         blocks += questionBlock(checkpointNumber, question, options)
@@ -414,6 +893,21 @@ object PrintDocumentBuilders {
                                 italic = true,
                             )
                             blocks += markdownImages(answer)
+                        }
+                    } else if (examQuestion != null) {
+                        checkpointNumber++
+                        // Authored option order like a native
+                        // checkpoint; ordering/matching payloads
+                        // still shuffle inside examQuestionBlocks.
+                        blocks += examQuestionBlocks(
+                            checkpointNumber, examQuestion, options,
+                            shuffleSeed = 42L,
+                            shuffleChoiceOptions = false,
+                        )
+                        if (options.includeAnswerKey) {
+                            blocks += examAnswerKeyBlocks(
+                                checkpointNumber, examQuestion,
+                            )
                         }
                     }
                 }
@@ -531,6 +1025,18 @@ object PrintDocumentBuilders {
 
     // ------------------------------------------------------------ exam
 
+    /**
+     * Exam paper from native questions, plus the source deck's
+     * preserved [examGradeEntries] when printing a deck as an
+     * exam: exam-grade items interleave at their authored
+     * positions (legacy unpositioned append), keep their own
+     * marks, native items score [pointsPerQuestion] each, and
+     * numbering / the answer key run continuously across both.
+     * The caller filters suspended pool questions (this builder
+     * has no deck to ask); authored positions count the native
+     * questions handed in, so a caller that filtered suspended
+     * natives out shifts later positions by that many slots.
+     */
     fun exam(
         title: String,
         subject: String,
@@ -539,23 +1045,42 @@ object PrintDocumentBuilders {
         header: ExamHeader = ExamHeader(),
         pointsPerQuestion: Double = 1.0,
         shuffleSeed: Long? = null,
+        examGradeEntries: List<PreservedPrintQuestion> = emptyList(),
     ): PrintDocument {
+        val seen = questions.mapTo(mutableSetOf()) { it.id.value }
+        val items: List<DeckPrintItem> = interleaveAuthored(
+            native = questions.map { DeckPrintItem.Native(it) },
+            preserved = examGradeEntries.mapNotNull { entry ->
+                if (seen.add(entry.question.id)) {
+                    entry.position to DeckPrintItem.ExamGrade(
+                        entry.question, entry.position,
+                    )
+                } else {
+                    null
+                }
+            },
+        )
         val ordered = if (shuffleSeed != null) {
-            questions.shuffled(Random(shuffleSeed))
+            items.shuffled(Random(shuffleSeed))
         } else {
-            questions
+            items
         }
         val blocks = mutableListOf<PrintBlock>()
-        ordered.forEachIndexed { index, question ->
-            blocks += questionBlock(index + 1, question, options, points = pointsPerQuestion)
+        ordered.forEachIndexed { index, item ->
+            blocks += deckItemBlocks(
+                index + 1, item, options, points = pointsPerQuestion,
+            )
         }
         if (options.includeAnswerKey && ordered.isNotEmpty()) {
             blocks += PrintBlock.PageBreak
             blocks += PrintBlock.Heading(1, "Answer key")
-            ordered.forEachIndexed { index, question ->
-                blocks += answerKeyEntry(index + 1, question)
+            ordered.forEachIndexed { index, item ->
+                blocks += deckItemAnswerKey(index + 1, item)
             }
         }
+        val totalPoints = questions.size * pointsPerQuestion +
+            ordered.filterIsInstance<DeckPrintItem.ExamGrade>()
+                .sumOf { it.question.points }
         return PrintDocument(
             title = title,
             subtitle = subject,
@@ -563,11 +1088,34 @@ object PrintDocumentBuilders {
             kind = PrintDocumentKind.EXAM,
             blocks = blocks,
             examHeader = header.copy(
-                totalPoints = header.totalPoints ?: (ordered.size * pointsPerQuestion),
+                totalPoints = header.totalPoints ?: totalPoints,
             ),
             themeId = options.docThemeId,
         )
     }
+
+    /**
+     * Bare-pool exam paper for callers without authored
+     * positions: the pool appends after the native questions
+     * (legacy order).
+     */
+    @JvmName("examWithExamGradePool")
+    fun exam(
+        title: String,
+        subject: String,
+        questions: List<Question>,
+        options: PrintOptions,
+        header: ExamHeader = ExamHeader(),
+        pointsPerQuestion: Double = 1.0,
+        shuffleSeed: Long? = null,
+        examGradePool: List<ExamQuestion>,
+    ): PrintDocument = exam(
+        title, subject, questions, options, header,
+        pointsPerQuestion, shuffleSeed,
+        examGradeEntries = examGradePool.map {
+            PreservedPrintQuestion(it)
+        },
+    )
 
     /**
      * Proper Exam paper (web Exam Print): sections with stimulus,
@@ -610,37 +1158,7 @@ object PrintDocumentBuilders {
             blocks += PrintBlock.PageBreak
             blocks += PrintBlock.Heading(1, "Answer key")
             exam.questions.forEachIndexed { index, question ->
-                val answer = examDisplayAnswer(question)
-                val explanation = question.explanation
-                    ?: question.tutor?.whyCorrect
-                blocks += PrintBlock.AnswerKeyEntry(
-                    number = index + 1,
-                    answer = textWithoutImages(answer),
-                    explanation = explanation?.let {
-                        textWithoutImages(it)
-                    },
-                    answerImages = markdownImages(answer),
-                    explanationImages = explanation
-                        ?.let { markdownImages(it) } ?: emptyList(),
-                )
-                if (question.rubric.isNotEmpty()) {
-                    val rubric = "Rubric: " +
-                        question.rubric.joinToString("; ") {
-                            "${it.criterion} (${trimPoints(it.points)})"
-                        }
-                    blocks += PrintBlock.Bullet(textWithoutImages(rubric))
-                    blocks += markdownImages(rubric)
-                }
-                if (question.checklist.isNotEmpty()) {
-                    val checklist = "Checklist: " +
-                        question.checklist.joinToString("; ") {
-                            "${it.step} (${trimPoints(it.points)})"
-                        }
-                    blocks += PrintBlock.Bullet(
-                        textWithoutImages(checklist),
-                    )
-                    blocks += markdownImages(checklist)
-                }
+                blocks += examAnswerKeyBlocks(index + 1, question)
             }
         }
         return PrintDocument(
@@ -669,44 +1187,49 @@ object PrintDocumentBuilders {
             points.toString()
         }
 
-    private fun examQuestionBlocks(
+    /**
+     * Answer-key blocks for one exam-grade question: the canonical
+     * display answer, explanation, and rubric/checklist when the
+     * type carries them. Shared by Proper Exam papers and deck
+     * print so a preserved question keys identically everywhere.
+     */
+    private fun examAnswerKeyBlocks(
         number: Int,
         question: ExamQuestion,
-        options: PrintOptions,
-        shuffleSeed: Long,
     ): List<PrintBlock> {
         val blocks = mutableListOf<PrintBlock>()
-        question.stimulus?.takeIf { it.isNotBlank() }?.let {
-            blocks += PrintBlock.Callout(null, stripMarkdown(it), "info")
-            blocks += markdownImages(it)
+        val answer = examDisplayAnswer(question)
+        val explanation = question.explanation
+            ?: question.tutor?.whyCorrect
+        blocks += PrintBlock.AnswerKeyEntry(
+            number = number,
+            answer = textWithoutImages(answer),
+            explanation = explanation?.let { textWithoutImages(it) },
+            answerImages = markdownImages(answer),
+            explanationImages = explanation
+                ?.let { markdownImages(it) } ?: emptyList(),
+        )
+        if (question.rubric.isNotEmpty()) {
+            val rubric = "Rubric: " + question.rubric.joinToString("; ") {
+                "${it.criterion} (${trimPoints(it.points)})"
+            }
+            blocks += PrintBlock.Bullet(textWithoutImages(rubric))
+            blocks += markdownImages(rubric)
         }
-        question.stimulusTable?.let { table ->
-            blocks += PrintBlock.Table(
-                columns = table.columns.map(::stripMarkdown),
-                rows = table.rows.map { row -> row.map(::stripMarkdown) },
-            )
+        if (question.checklist.isNotEmpty()) {
+            val checklist = "Checklist: " +
+                question.checklist.joinToString("; ") {
+                    "${it.step} (${trimPoints(it.points)})"
+                }
+            blocks += PrintBlock.Bullet(textWithoutImages(checklist))
+            blocks += markdownImages(checklist)
         }
-        question.stimulusChart?.let { chart ->
-            blocks += PrintBlock.Table(
-                columns = listOf("Label", chart.unit ?: "Value"),
-                rows = chart.labels.zip(chart.values).map { (label, value) ->
-                    listOf(label, trimPoints(value))
-                },
-            )
-        }
-        question.assertion?.let {
-            blocks += PrintBlock.Paragraph("Assertion: ${stripMarkdown(it)}")
-            blocks += markdownImages(it)
-        }
-        question.reason?.let {
-            blocks += PrintBlock.Paragraph("Reason: ${stripMarkdown(it)}")
-            blocks += markdownImages(it)
-        }
-        question.diagram?.let {
-            blocks += PrintBlock.Callout("Diagram", stripMarkdown(it), "info")
-            blocks += markdownImages(it)
-        }
-        val rawPrompt = buildString {
+        return blocks
+    }
+
+    /** Prompt with multi-part / two-tier / grid payloads inlined. */
+    private fun rawExamPrompt(question: ExamQuestion): String =
+        buildString {
             append(question.question)
             if (question.type == ExamQuestionType.MULTI_PART &&
                 question.parts.isNotEmpty()
@@ -744,6 +1267,46 @@ object PrintDocumentBuilders {
                 }
             }
         }
+
+    private fun examQuestionBlocks(
+        number: Int,
+        question: ExamQuestion,
+        options: PrintOptions,
+        shuffleSeed: Long,
+        shuffleChoiceOptions: Boolean = true,
+    ): List<PrintBlock> {
+        val blocks = mutableListOf<PrintBlock>()
+        question.stimulus?.takeIf { it.isNotBlank() }?.let {
+            blocks += PrintBlock.Callout(null, stripMarkdown(it), "info")
+            blocks += markdownImages(it)
+        }
+        question.stimulusTable?.let { table ->
+            blocks += PrintBlock.Table(
+                columns = table.columns.map(::stripMarkdown),
+                rows = table.rows.map { row -> row.map(::stripMarkdown) },
+            )
+        }
+        question.stimulusChart?.let { chart ->
+            blocks += PrintBlock.Table(
+                columns = listOf("Label", chart.unit ?: "Value"),
+                rows = chart.labels.zip(chart.values).map { (label, value) ->
+                    listOf(label, trimPoints(value))
+                },
+            )
+        }
+        question.assertion?.let {
+            blocks += PrintBlock.Paragraph("Assertion: ${stripMarkdown(it)}")
+            blocks += markdownImages(it)
+        }
+        question.reason?.let {
+            blocks += PrintBlock.Paragraph("Reason: ${stripMarkdown(it)}")
+            blocks += markdownImages(it)
+        }
+        question.diagram?.let {
+            blocks += PrintBlock.Callout("Diagram", stripMarkdown(it), "info")
+            blocks += markdownImages(it)
+        }
+        val rawPrompt = rawExamPrompt(question)
         val prompt = promptText(rawPrompt)
         val fixedOrder = question.type in setOf(
             ExamQuestionType.ERROR_SPOTTING,
@@ -757,7 +1320,10 @@ object PrintDocumentBuilders {
                 question.type == ExamQuestionType.RANKING ->
                 question.items.shuffled(Random(shuffleSeed + number))
             question.options.isEmpty() -> emptyList()
-            fixedOrder -> question.options
+            // Deck print keeps authored choice order (native cards
+            // do); ordering/ranking items above and matching rights
+            // below shuffle regardless, or position leaks the answer.
+            fixedOrder || !shuffleChoiceOptions -> question.options
             else -> question.options
                 .shuffled(Random(shuffleSeed + number))
         }
@@ -841,17 +1407,26 @@ object PrintDocumentBuilders {
             else -> question.answer
         }
 
+    /**
+     * Assessment as an exam paper, with the assessment's
+     * preserved exam-grade pool interleaved at authored
+     * positions. Entries are the assessment's own pool (the
+     * caller fetched one container), so container tags are
+     * not consulted here.
+     */
     fun assessmentExam(
         assessment: Assessment,
         subject: String,
         options: PrintOptions,
         header: ExamHeader = ExamHeader(),
+        examGradeEntries: List<PreservedPrintQuestion> = emptyList(),
     ): PrintDocument = exam(
         title = assessment.title,
         subject = subject,
         questions = assessment.questions,
         options = options,
         header = header.copy(timeLimitMinutes = assessment.timeLimitMinutes),
+        examGradeEntries = examGradeEntries,
     )
 
     // ------------------------------------------------------------ questions
