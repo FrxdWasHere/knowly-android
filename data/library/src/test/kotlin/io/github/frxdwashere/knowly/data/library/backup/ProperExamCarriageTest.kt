@@ -8,6 +8,7 @@ import io.github.frxdwashere.knowly.core.model.ExamAttemptItem
 import io.github.frxdwashere.knowly.core.model.ExamQuestion
 import io.github.frxdwashere.knowly.core.model.ExamQuestionType
 import io.github.frxdwashere.knowly.core.model.ExamSection
+import io.github.frxdwashere.knowly.core.model.NumericAnswer
 import io.github.frxdwashere.knowly.core.model.Progress
 import io.github.frxdwashere.knowly.core.model.examPaperFingerprint
 import io.github.frxdwashere.knowly.data.library.importing.validateStagedImport
@@ -46,6 +47,7 @@ class ProperExamCarriageTest {
                         type = ExamQuestionType.COMPUTATION,
                         question = "2 + 2?",
                         answer = answer,
+                        numeric = NumericAnswer(answer.toDouble()),
                         difficulty = Difficulty.EASY,
                         points = 2.0,
                     ),
