@@ -1240,6 +1240,67 @@ class RoomKnowlyRepository(
         return writeMutex.withLock { applier.pruneGenerations(profile.profileId) }
     }
 
+    override suspend fun eraseLocalProfile(profile: AppProfile): Boolean {
+        if (profile == AppProfile.DEMO) return false
+        return writeMutex.withLock {
+            // A staged import preview holds a full copy of incoming
+            // content; it must not survive the erase (#101).
+            stagedImports.clear()
+            val dao = database.eraseDao()
+            val erased = database.withTransaction {
+                val ids = dao.generationIds(profile.profileId)
+                if (ids.isNotEmpty()) {
+                    dao.deleteSearchDocuments(ids)
+                    dao.deleteAnswerHistory(ids)
+                    dao.deleteSessionSummaries(ids)
+                    dao.deleteSrsCards(ids)
+                    dao.deleteQuestions(ids)
+                    dao.deleteDecks(ids)
+                    dao.deleteProgress(ids)
+                    dao.deleteSettings(ids)
+                    dao.deleteOpaqueBlobs(ids)
+                    dao.deleteCourses(ids)
+                    dao.deleteCourseSources(ids)
+                    dao.deleteCourseModules(ids)
+                    dao.deleteLessons(ids)
+                    dao.deleteAssessments(ids)
+                    dao.deleteModules(ids)
+                    dao.deleteContentBlocks(ids)
+                    dao.deleteCheatSheets(ids)
+                    dao.deleteCheatSections(ids)
+                    dao.deleteCheatPoints(ids)
+                    dao.deleteCourseProgress(ids)
+                    dao.deleteLessonProgress(ids)
+                    dao.deleteModuleProgress(ids)
+                    dao.deleteCheckpointStats(ids)
+                    dao.deleteAssessmentResults(ids)
+                    dao.deleteCheckpointSrs(ids)
+                }
+                dao.deleteSittingSnapshot(profile.name)
+                dao.deleteExamAttempts(profile.name)
+                dao.deleteLearningPaths(profile.name)
+                dao.deleteAchievementUnlocks(profile.name)
+                dao.deleteFocusBlocks(profile.name)
+                dao.deleteRecoverySnapshots(profile.name)
+                dao.deleteProperExams(profile.name)
+                dao.deleteProperExamAttempts(profile.name)
+                dao.deleteGenerations(profile.profileId)
+                dao.deletePointer(profile.profileId)
+                dao.deleteProfile(profile.profileId)
+                // Verify absence inside the same transaction; a copy
+                // left behind fails the erase instead of a false
+                // success message.
+                dao.generationCount(profile.profileId) == 0 &&
+                    (ids.isEmpty() || dao.deckCount(ids) == 0)
+            }
+            if (!erased) return@withLock false
+            // Re-bootstrap a fresh empty profile so the shell never
+            // observes a dangling pointer.
+            ensureProfileLocked(profile)
+            true
+        }
+    }
+
     // ------------------------------------------------------------ export
 
     override suspend fun exportBackup(profile: AppProfile): ExportPayload? {
@@ -2486,10 +2547,19 @@ class RoomKnowlyRepository(
                         streak = updatedSrs.streak,
                         suspended = existingCard?.suspended ?: false,
                         bookmarked = existingCard?.bookmarked ?: false,
-                        mastered = existingCard?.mastered ?: false,
+                        // #109: "mastered" means currently mastered —
+                        // a lapse (again) un-masters the card.
+                        mastered = (existingCard?.mastered ?: false) &&
+                            answer.srsGrade != SrsGrade.AGAIN,
                         note = existingCard?.note,
                         payloadJson = existingCard?.payloadJson,
                     ),
+                )
+            } else if (answer.srsGrade == SrsGrade.AGAIN &&
+                existingCard?.mastered == true
+            ) {
+                database.srsDao().upsertCard(
+                    existingCard.copy(mastered = false),
                 )
             }
 
@@ -2519,9 +2589,18 @@ class RoomKnowlyRepository(
             }
             val hour = Instant.ofEpochMilli(nowMs)
                 .atZone(ZoneId.systemDefault()).hour
-            val streakAfter = nextStreak(
-                progressBefore.lastStudyDay, todayKey, yesterdayKey, progressBefore.streak,
-            )
+            // #109: a skip is a blank, not study — it must not extend
+            // the streak, mark today studied, or earn night-owl /
+            // early-bird. Only an answered question does that.
+            val studied = !answer.skipped
+            val streakAfter = if (studied) {
+                nextStreak(
+                    progressBefore.lastStudyDay, todayKey, yesterdayKey,
+                    progressBefore.streak,
+                )
+            } else {
+                progressBefore.streak
+            }
             val conceptStats = progressBefore.conceptStats.toMutableMap()
             val concept = answer.concept
             if (concept != null && !answer.skipped) {
@@ -2545,13 +2624,17 @@ class RoomKnowlyRepository(
                 studyTimeMs = progressBefore.studyTimeMs + answer.timeMs.coerceAtLeast(0L),
                 streak = streakAfter,
                 longestStreak = maxOf(progressBefore.longestStreak, streakAfter),
-                lastStudyDay = todayKey,
-                studyDays = progressBefore.studyDays + (
-                    todayKey to ((progressBefore.studyDays[todayKey] ?: 0) +
-                        if (answer.skipped) 0 else 1)
-                    ),
-                nightOwl = progressBefore.nightOwl || hour < 4,
-                earlyBird = progressBefore.earlyBird || (hour >= 4 && hour < 7),
+                lastStudyDay = if (studied) todayKey else progressBefore.lastStudyDay,
+                studyDays = if (studied) {
+                    progressBefore.studyDays + (
+                        todayKey to ((progressBefore.studyDays[todayKey] ?: 0) + 1)
+                        )
+                } else {
+                    progressBefore.studyDays
+                },
+                nightOwl = progressBefore.nightOwl || (studied && hour < 4),
+                earlyBird = progressBefore.earlyBird ||
+                    (studied && hour >= 4 && hour < 7),
                 bestCombo = maxOf(progressBefore.bestCombo, answer.comboAfter),
                 conceptStats = conceptStats,
             )
@@ -2643,7 +2726,7 @@ class RoomKnowlyRepository(
                             .filter { it.isNotBlank() }.distinct().takeLast(512),
                         quizzesCompleted = before.quizzesCompleted + if (quizCredit) 1 else 0,
                         perfectQuizzes = before.perfectQuizzes +
-                            if (quizCredit && summary.answered > 0 &&
+                            if (quizCredit && summary.skipped == 0 &&
                                 summary.correct == summary.answered
                             ) {
                                 1

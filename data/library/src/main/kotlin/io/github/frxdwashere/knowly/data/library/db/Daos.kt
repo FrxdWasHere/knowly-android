@@ -667,3 +667,139 @@ interface SearchDao {
     @Query("DELETE FROM search_documents WHERE generation_id = :generationId")
     suspend fun deleteDocumentsForGeneration(generationId: String)
 }
+
+/**
+ * Device erase (#101). Every generation-scoped and profile-scoped
+ * table for one profile, in one transaction, so no restore point,
+ * snapshot, or recovery copy can resurrect erased data. Notebooks
+ * live in a separate file store and device settings in DataStore;
+ * neither is touched here.
+ */
+@Dao
+interface EraseDao {
+    @Query(
+        "SELECT generation_id FROM generations WHERE profile_id = :profileId",
+    )
+    suspend fun generationIds(profileId: String): List<String>
+
+    // Generation-scoped tables (core + structured).
+    @Query("DELETE FROM search_documents WHERE generation_id IN (:ids)")
+    suspend fun deleteSearchDocuments(ids: List<String>)
+
+    @Query("DELETE FROM answer_history WHERE generation_id IN (:ids)")
+    suspend fun deleteAnswerHistory(ids: List<String>)
+
+    @Query("DELETE FROM session_summaries WHERE generation_id IN (:ids)")
+    suspend fun deleteSessionSummaries(ids: List<String>)
+
+    @Query("DELETE FROM srs_cards WHERE generation_id IN (:ids)")
+    suspend fun deleteSrsCards(ids: List<String>)
+
+    @Query("DELETE FROM questions WHERE generation_id IN (:ids)")
+    suspend fun deleteQuestions(ids: List<String>)
+
+    @Query("DELETE FROM decks WHERE generation_id IN (:ids)")
+    suspend fun deleteDecks(ids: List<String>)
+
+    @Query("DELETE FROM progress WHERE generation_id IN (:ids)")
+    suspend fun deleteProgress(ids: List<String>)
+
+    @Query("DELETE FROM settings WHERE generation_id IN (:ids)")
+    suspend fun deleteSettings(ids: List<String>)
+
+    @Query("DELETE FROM opaque_blobs WHERE generation_id IN (:ids)")
+    suspend fun deleteOpaqueBlobs(ids: List<String>)
+
+    @Query("DELETE FROM courses WHERE generation_id IN (:ids)")
+    suspend fun deleteCourses(ids: List<String>)
+
+    @Query("DELETE FROM course_sources WHERE generation_id IN (:ids)")
+    suspend fun deleteCourseSources(ids: List<String>)
+
+    @Query("DELETE FROM course_modules WHERE generation_id IN (:ids)")
+    suspend fun deleteCourseModules(ids: List<String>)
+
+    @Query("DELETE FROM lessons WHERE generation_id IN (:ids)")
+    suspend fun deleteLessons(ids: List<String>)
+
+    @Query("DELETE FROM assessments WHERE generation_id IN (:ids)")
+    suspend fun deleteAssessments(ids: List<String>)
+
+    @Query("DELETE FROM modules WHERE generation_id IN (:ids)")
+    suspend fun deleteModules(ids: List<String>)
+
+    @Query("DELETE FROM content_blocks WHERE generation_id IN (:ids)")
+    suspend fun deleteContentBlocks(ids: List<String>)
+
+    @Query("DELETE FROM cheat_sheets WHERE generation_id IN (:ids)")
+    suspend fun deleteCheatSheets(ids: List<String>)
+
+    @Query("DELETE FROM cheat_sections WHERE generation_id IN (:ids)")
+    suspend fun deleteCheatSections(ids: List<String>)
+
+    @Query("DELETE FROM cheat_points WHERE generation_id IN (:ids)")
+    suspend fun deleteCheatPoints(ids: List<String>)
+
+    @Query("DELETE FROM course_progress WHERE generation_id IN (:ids)")
+    suspend fun deleteCourseProgress(ids: List<String>)
+
+    @Query("DELETE FROM lesson_progress WHERE generation_id IN (:ids)")
+    suspend fun deleteLessonProgress(ids: List<String>)
+
+    @Query("DELETE FROM module_progress WHERE generation_id IN (:ids)")
+    suspend fun deleteModuleProgress(ids: List<String>)
+
+    @Query(
+        "DELETE FROM checkpoint_question_stats WHERE generation_id IN (:ids)",
+    )
+    suspend fun deleteCheckpointStats(ids: List<String>)
+
+    @Query("DELETE FROM assessment_results WHERE generation_id IN (:ids)")
+    suspend fun deleteAssessmentResults(ids: List<String>)
+
+    @Query("DELETE FROM checkpoint_srs WHERE generation_id IN (:ids)")
+    suspend fun deleteCheckpointSrs(ids: List<String>)
+
+    // Profile-scoped tables (study systems + proper exams). The
+    // stored profile key is AppProfile.name for these tables.
+    @Query("DELETE FROM study_sitting_snapshot WHERE profile = :profile")
+    suspend fun deleteSittingSnapshot(profile: String)
+
+    @Query("DELETE FROM exam_attempt WHERE profile = :profile")
+    suspend fun deleteExamAttempts(profile: String)
+
+    @Query("DELETE FROM learning_path WHERE profile = :profile")
+    suspend fun deleteLearningPaths(profile: String)
+
+    @Query("DELETE FROM achievement_unlock WHERE profile = :profile")
+    suspend fun deleteAchievementUnlocks(profile: String)
+
+    @Query("DELETE FROM focus_block WHERE profile = :profile")
+    suspend fun deleteFocusBlocks(profile: String)
+
+    @Query("DELETE FROM backup_recovery_snapshot WHERE profile = :profile")
+    suspend fun deleteRecoverySnapshots(profile: String)
+
+    @Query("DELETE FROM proper_exam WHERE profile = :profile")
+    suspend fun deleteProperExams(profile: String)
+
+    @Query("DELETE FROM proper_exam_attempt WHERE profile = :profile")
+    suspend fun deleteProperExamAttempts(profile: String)
+
+    @Query("DELETE FROM generations WHERE profile_id = :profileId")
+    suspend fun deleteGenerations(profileId: String)
+
+    @Query("DELETE FROM profile_pointers WHERE profile_id = :profileId")
+    suspend fun deletePointer(profileId: String)
+
+    @Query("DELETE FROM profiles WHERE profile_id = :profileId")
+    suspend fun deleteProfile(profileId: String)
+
+    @Query(
+        "SELECT COUNT(*) FROM generations WHERE profile_id = :profileId",
+    )
+    suspend fun generationCount(profileId: String): Int
+
+    @Query("SELECT COUNT(*) FROM decks WHERE generation_id IN (:ids)")
+    suspend fun deckCount(ids: List<String>): Int
+}

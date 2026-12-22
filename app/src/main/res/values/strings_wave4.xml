@@ -13,4 +13,6 @@
     <string name="shell_study_load_error_body">Something went wrong while loading these cards from this device. Nothing has been changed. Try again, or go back.</string>
     <string name="shell_back">Back</string>
     <string name="shell_action_failed">That change could not be saved on this device. Try again.</string>
+    <string name="shell_erase_done">Local data erased from this device. Notebooks and device settings were kept.</string>
+    <string name="shell_erase_failed">The erase could not be completed, so nothing was reported as erased. Try again.</string>
 </resources>

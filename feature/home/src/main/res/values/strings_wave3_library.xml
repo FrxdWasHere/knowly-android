@@ -100,4 +100,11 @@
         <item quantity="one">%1$d deck is saved as a ZIP file holding its deck JSON, ready to import again. A deck with no cards is skipped.</item>
         <item quantity="other">%1$d decks are saved as one ZIP file holding one deck JSON each, ready to import again. A deck with no cards is skipped.</item>
     </plurals>
+    <string name="erase_title">Erase this device</string>
+    <string name="erase_body">Delete every deck, course, module, cheat sheet, exam, progress record, and restore point stored for your local profile on this device. Notebooks and device settings (theme, language, Potato Mode) stay. This cannot be undone, and it only erases this device.</string>
+    <string name="erase_button">Erase local data</string>
+    <string name="erase_confirm_title">Erase everything on this device?</string>
+    <string name="erase_confirm_body">All local decks, courses, modules, cheat sheets, exams, progress, and restore points will be deleted from this device. Notebooks and device settings stay. Export a backup first if you might want this data back.</string>
+    <string name="erase_confirm">Erase</string>
+    <string name="erase_cancel">Keep my data</string>
 </resources>

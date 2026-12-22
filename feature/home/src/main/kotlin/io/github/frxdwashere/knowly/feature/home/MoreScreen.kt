@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyConfirmDialog
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyInfoRow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyLogo
@@ -87,10 +88,14 @@ fun MoreScreen(
     onOpenFeature: (String) -> Unit = {},
     dueCount: Int = 0,
     onEditPlan: () -> Unit = {},
+    /** Device erase (#101); true only when verified erased. */
+    onEraseLocalData: suspend () -> Boolean = { false },
 ) {
     val themeChoice = themeChoiceForWire(settings.theme)
     val palette = LocalKnowlyPalette.current
     var showAbout by remember { mutableStateOf(false) }
+    var showEraseConfirm by remember { mutableStateOf(false) }
+    var erasing by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -404,6 +409,21 @@ fun MoreScreen(
                     }
                 }
             }
+            if (!isDemo) {
+                item(key = "erase-device", contentType = "settings") {
+                    KnowlyCard {
+                        KnowlySectionHeader(stringResource(R.string.erase_title))
+                        Spacer(Modifier.height(KnowlySpacing.Xs))
+                        BodyText(stringResource(R.string.erase_body))
+                        Spacer(Modifier.height(KnowlySpacing.Md))
+                        KnowlySecondaryButton(
+                            text = stringResource(R.string.erase_button),
+                            onClick = { showEraseConfirm = true },
+                            fillWidth = false,
+                        )
+                    }
+                }
+            }
             item {
                 KnowlyCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -426,6 +446,32 @@ fun MoreScreen(
                 Spacer(Modifier.height(KnowlySpacing.Xl))
             }
         }
+    }
+    if (showEraseConfirm) {
+        KnowlyConfirmDialog(
+            title = stringResource(R.string.erase_confirm_title),
+            body = stringResource(R.string.erase_confirm_body),
+            confirmText = stringResource(R.string.erase_confirm),
+            dismissText = stringResource(R.string.erase_cancel),
+            destructive = true,
+            loading = erasing,
+            confirmEnabled = !erasing,
+            onDismiss = { if (!erasing) showEraseConfirm = false },
+            onConfirm = {
+                if (!erasing) {
+                    erasing = true
+                    scope.launch {
+                        val erased = runCatching { onEraseLocalData() }
+                            .getOrDefault(false)
+                        erasing = false
+                        // On success the shell leaves More and reports
+                        // the result; on failure stay and let the
+                        // shell message explain nothing was erased.
+                        if (!erased) showEraseConfirm = false
+                    }
+                }
+            },
+        )
     }
     if (showAbout) {
         KnowlySheet(onDismiss = { showAbout = false }) {

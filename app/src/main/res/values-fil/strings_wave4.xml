@@ -13,4 +13,6 @@
     <string name="shell_study_load_error_body">May nangyaring mali habang nilo-load ang mga card na ito mula sa device. Walang nabago. Subukan ulit, o bumalik.</string>
     <string name="shell_back">Bumalik</string>
     <string name="shell_action_failed">Hindi ma-save ang pagbabagong iyon sa device na ito. Subukan ulit.</string>
+    <string name="shell_erase_done">Nabura ang local data sa device na ito. Nanatili ang mga notebook at device settings.</string>
+    <string name="shell_erase_failed">Hindi natapos ang pagbura, kaya walang iniulat na nabura. Subukan ulit.</string>
 </resources>

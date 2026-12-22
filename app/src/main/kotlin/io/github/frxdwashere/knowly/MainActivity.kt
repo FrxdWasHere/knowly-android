@@ -231,6 +231,7 @@ private data class StudyLoad(
 private enum class ShellMessage {
     EXPORT_UNAVAILABLE, EXPORT_SAVED, EXPORT_FAILED,
     SETTINGS_SAVE_FAILED, PROFILE_SWITCH_FAILED, ACTION_FAILED,
+    ERASE_DONE, ERASE_FAILED,
 }
 
 /** Branded loading surface: logo, skeleton sheet, ring spinner, label. */
@@ -476,6 +477,8 @@ private fun KnowlyShellContent(
                 ShellMessage.SETTINGS_SAVE_FAILED -> R.string.shell_settings_save_failed
                 ShellMessage.PROFILE_SWITCH_FAILED -> R.string.shell_profile_switch_failed
                 ShellMessage.ACTION_FAILED -> R.string.shell_action_failed
+                ShellMessage.ERASE_DONE -> R.string.shell_erase_done
+                ShellMessage.ERASE_FAILED -> R.string.shell_erase_failed
             },
         )
     }
@@ -485,7 +488,9 @@ private fun KnowlyShellContent(
         KnowlyToastData(
             title = text,
             status = when (pendingMessage) {
-                ShellMessage.EXPORT_SAVED -> KnowlyStatus.Success
+                ShellMessage.EXPORT_SAVED,
+                ShellMessage.ERASE_DONE,
+                -> KnowlyStatus.Success
                 ShellMessage.EXPORT_UNAVAILABLE -> KnowlyStatus.Info
                 else -> KnowlyStatus.Destructive
             },
@@ -1375,6 +1380,31 @@ private fun KnowlyShellContent(
                                     onOpenFeature = ::openFeature,
                                     dueCount = loadedLibrary.dueCount,
                                     onEditPlan = { editingPlan = true },
+                                    onEraseLocalData = {
+                                        // #101: erase every local copy,
+                                        // then leave More so in-memory
+                                        // route state (sitting
+                                        // controllers, saved-state
+                                        // snapshots) is disposed and
+                                        // cannot resurrect erased data.
+                                        val erased = try {
+                                            repository.cancelAllImports()
+                                            repository.eraseLocalProfile(profile)
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (_: Exception) {
+                                            false
+                                        }
+                                        if (erased) {
+                                            goToTab(HomeKey)
+                                            pendingMessage =
+                                                ShellMessage.ERASE_DONE
+                                        } else {
+                                            pendingMessage =
+                                                ShellMessage.ERASE_FAILED
+                                        }
+                                        erased
+                                    },
                                 )
                             }
                             entry<ImportExportKey> {

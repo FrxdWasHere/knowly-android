@@ -375,6 +375,18 @@ interface KnowlyRepository {
     /** Prune generations beyond retention; returns pruned ids. */
     suspend fun pruneGenerations(profile: AppProfile): List<String> = emptyList()
 
+    /**
+     * Erase every local copy of [profile]'s library on this device
+     * (#101): all generations including pinned restore points,
+     * structured content, proper exams, study-systems history and
+     * snapshots. Notebooks (separate file store) and device settings
+     * (theme/language/Potato/print base) are preserved, matching the
+     * web erase promise. Demo is never erasable. This is device-only:
+     * it makes no cloud claim. False when refused or unverifiable —
+     * callers must not report success on false.
+     */
+    suspend fun eraseLocalProfile(profile: AppProfile): Boolean = false
+
     // -- Structured content (courses/modules/cheat sheets) ---------------
     // Default empty/no-op implementations keep test doubles compiling;
     // RoomKnowlyRepository overrides all of them. Demo profile reads are

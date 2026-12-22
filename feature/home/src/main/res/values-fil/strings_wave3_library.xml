@@ -100,4 +100,11 @@
         <item quantity="one">Ise-save ang %1$d deck bilang ZIP file na naglalaman ng deck JSON nito, handa nang i-import ulit. Lalaktawan ang deck na walang card.</item>
         <item quantity="other">Ise-save ang %1$d deck bilang isang ZIP file na may tig-iisang deck JSON, handa nang i-import ulit. Lalaktawan ang deck na walang card.</item>
     </plurals>
+    <string name="erase_title">Burahin sa device na ito</string>
+    <string name="erase_body">Burahin ang lahat ng deck, course, module, cheat sheet, exam, progress record, at restore point ng local profile mo sa device na ito. Mananatili ang mga notebook at device settings (theme, wika, Potato Mode). Hindi ito maibabalik, at sa device na ito lang ito buburahin.</string>
+    <string name="erase_button">Burahin ang local data</string>
+    <string name="erase_confirm_title">Burahin ang lahat sa device na ito?</string>
+    <string name="erase_confirm_body">Mabubura sa device na ito ang lahat ng local deck, course, module, cheat sheet, exam, progress, at restore point. Mananatili ang mga notebook at device settings. Mag-export muna ng backup kung baka gusto mong maibalik ang data na ito.</string>
+    <string name="erase_confirm">Burahin</string>
+    <string name="erase_cancel">Panatilihin ang data ko</string>
 </resources>

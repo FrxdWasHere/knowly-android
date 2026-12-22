@@ -99,6 +99,7 @@ abstract class KnowlyDatabase : RoomDatabase() {
     abstract fun structuredDao(): StructuredDao
     abstract fun studySystemsDao(): StudySystemsDao
     abstract fun properExamDao(): ProperExamDao
+    abstract fun eraseDao(): EraseDao
 }
 
 /**
