@@ -560,6 +560,38 @@ interface SettingsDao {
     @Query("SELECT * FROM opaque_blobs WHERE generation_id = :generationId ORDER BY blob_key ASC")
     suspend fun opaqueBlobs(generationId: String): List<OpaqueBlobEntity>
 
+    /**
+     * Marker/presence check without materializing blob bodies:
+     * point lookup on the (generation_id, blob_key) primary key.
+     * Hot paths (ensureProfile/promotion) must use this instead of
+     * loading every blob — journal/templates/etc. can be megabytes.
+     */
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM opaque_blobs " +
+            "WHERE generation_id = :generationId AND blob_key = :blobKey)",
+    )
+    suspend fun opaqueBlobExists(generationId: String, blobKey: String): Boolean
+
+    /** [opaqueBlobExists] for any of [blobKeys]; bodies stay unread. */
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM opaque_blobs " +
+            "WHERE generation_id = :generationId AND blob_key IN (:blobKeys))",
+    )
+    suspend fun anyOpaqueBlobExists(
+        generationId: String,
+        blobKeys: List<String>,
+    ): Boolean
+
+    /** Only the named blobs, for callers that need a known key subset. */
+    @Query(
+        "SELECT * FROM opaque_blobs WHERE generation_id = :generationId " +
+            "AND blob_key IN (:blobKeys) ORDER BY blob_key ASC",
+    )
+    suspend fun opaqueBlobsForKeys(
+        generationId: String,
+        blobKeys: List<String>,
+    ): List<OpaqueBlobEntity>
+
     @Query(
         "DELETE FROM opaque_blobs WHERE generation_id = :generationId AND blob_key = :blobKey",
     )

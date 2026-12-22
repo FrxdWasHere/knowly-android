@@ -52,37 +52,42 @@ class RoomLibraryRepository(
     /** Live summaries; re-emits on content change and on generation swap. */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeDeckSummaries(): Flow<List<DeckSummary>> =
-        database.profileDao().observePointer(profileId).flatMapLatest { pointer ->
-            if (pointer == null) {
-                flowOf<List<DeckSummary>>(emptyList())
-            } else {
-                database.deckDao()
-                    .observeDeckSummaries(pointer.activeGenerationId, clock())
-                    .map { rows ->
-                        rows.map { row ->
-                            DeckSummary(
-                                id = DeckId(row.deckId),
-                                title = row.title,
-                                cardCount = row.cardCount,
-                                dueCount = row.dueCount,
-                            )
+        database.profileDao().observePointer(profileId)
+            // Version bumps must not resubscribe the content flow.
+            .distinctActiveGenerationIds()
+            .flatMapLatest { generationId ->
+                if (generationId == null) {
+                    flowOf<List<DeckSummary>>(emptyList())
+                } else {
+                    database.deckDao()
+                        .observeDeckSummaries(generationId, clock())
+                        .map { rows ->
+                            rows.map { row ->
+                                DeckSummary(
+                                    id = DeckId(row.deckId),
+                                    title = row.title,
+                                    cardCount = row.cardCount,
+                                    dueCount = row.dueCount,
+                                )
+                            }
                         }
-                    }
+                }
             }
-        }
 
     suspend fun activeGenerationId(): String? =
         database.profileDao().pointer(profileId)?.activeGenerationId
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeDecks(): Flow<List<DeckEntity>> =
-        database.profileDao().observePointer(profileId).flatMapLatest { pointer ->
-            if (pointer == null) {
-                flowOf<List<DeckEntity>>(emptyList())
-            } else {
-                database.deckDao().observeDecks(pointer.activeGenerationId)
+        database.profileDao().observePointer(profileId)
+            .distinctActiveGenerationIds()
+            .flatMapLatest { generationId ->
+                if (generationId == null) {
+                    flowOf<List<DeckEntity>>(emptyList())
+                } else {
+                    database.deckDao().observeDecks(generationId)
+                }
             }
-        }
 
     suspend fun deck(deckId: DeckId): DeckEntity? {
         val generationId = activeGenerationId() ?: return null
@@ -91,24 +96,28 @@ class RoomLibraryRepository(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeQuestions(deckId: DeckId): Flow<List<QuestionEntity>> =
-        database.profileDao().observePointer(profileId).flatMapLatest { pointer ->
-            if (pointer == null) {
-                flowOf<List<QuestionEntity>>(emptyList())
-            } else {
-                database.questionDao()
-                    .observeQuestions(pointer.activeGenerationId, deckId.value)
+        database.profileDao().observePointer(profileId)
+            .distinctActiveGenerationIds()
+            .flatMapLatest { generationId ->
+                if (generationId == null) {
+                    flowOf<List<QuestionEntity>>(emptyList())
+                } else {
+                    database.questionDao()
+                        .observeQuestions(generationId, deckId.value)
+                }
             }
-        }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeProgress(): Flow<ProgressEntity?> =
-        database.profileDao().observePointer(profileId).flatMapLatest { pointer ->
-            if (pointer == null) {
-                flowOf<ProgressEntity?>(null)
-            } else {
-                database.progressDao().observeProgress(pointer.activeGenerationId)
+        database.profileDao().observePointer(profileId)
+            .distinctActiveGenerationIds()
+            .flatMapLatest { generationId ->
+                if (generationId == null) {
+                    flowOf<ProgressEntity?>(null)
+                } else {
+                    database.progressDao().observeProgress(generationId)
+                }
             }
-        }
 
     /**
      * FTS4 prefix search over shadow text in the active generation only,

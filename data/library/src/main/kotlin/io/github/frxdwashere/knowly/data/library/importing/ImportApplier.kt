@@ -325,16 +325,24 @@ class ImportApplier(
             val pointer = database.profileDao().pointer(profileId)
                 ?: return@withTransaction false
             val generationId = pointer.activeGenerationId
-            val blobs = database.settingsDao().opaqueBlobs(generationId)
-            val keys = blobs.map { it.blobKey }.toSet()
+            // Presence checks only: EXISTS point lookups, never load
+            // every blob body (unrelated opaque blobs can be huge).
             val markerKey = io.github.frxdwashere.knowly.data.library
                 .mapping.BlobPromotionRegistry.PROMOTED_MARKER_KEY
-            if (markerKey in keys) return@withTransaction false
+            if (database.settingsDao()
+                    .opaqueBlobExists(generationId, markerKey)
+            ) {
+                return@withTransaction false
+            }
             val promotedKeys = listOf(
                 "state:courses", "state:courseProgress", "state:modules",
                 "state:moduleProgress", "state:cheatSheets",
             )
-            if (promotedKeys.none { it in keys }) return@withTransaction false
+            if (!database.settingsDao()
+                    .anyOpaqueBlobExists(generationId, promotedKeys)
+            ) {
+                return@withTransaction false
+            }
             val now = clock()
             questions.chunked(INSERT_CHUNK).forEach { chunk ->
                 database.questionDao()

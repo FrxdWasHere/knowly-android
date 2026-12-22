@@ -136,6 +136,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -191,6 +192,13 @@ class RoomKnowlyRepository(
     private val writeMutex = Mutex()
 
     /**
+     * Generations proven to need no legacy promotion; guarded by
+     * [writeMutex] like every promotion check. See
+     * [LegacyPromotionGate] for why generation-keying is safe.
+     */
+    private val legacyPromotionGate = LegacyPromotionGate()
+
+    /**
      * Staged previews, single-use and bound to the library state they
      * were previewed against (C2). All access is serialized by
      * [writeMutex]: staging, consuming, and cancelling.
@@ -236,32 +244,45 @@ class RoomKnowlyRepository(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeLibrary(profile: AppProfile): Flow<LibraryState> =
-        database.profileDao().observePointer(profile.profileId).flatMapLatest { pointer ->
-            if (pointer == null) {
-                flowOf(LibraryState(profile = profile, isDemo = profile == AppProfile.DEMO))
-            } else {
-                val generationId = pointer.activeGenerationId
-                combine(
-                    database.deckDao().observeDecks(generationId),
-                    database.questionDao().observeQuestionsForGeneration(generationId),
-                    database.srsDao().observeCards(generationId),
-                    database.progressDao().observeProgress(generationId),
-                    database.settingsDao().observeOpaqueBlob(
-                        generationId, "state:$PRESERVED_QUESTIONS_KEY",
-                    ),
-                ) { decks, questions, cards, progress, preservedBlob ->
-                    libraryState(
-                        profile, decks, questions, cards, progress,
-                        preservedDeckQuestions(preservedBlob?.blobJson),
-                        clock(),
+        database.profileDao().observePointer(profile.profileId)
+            // Pointer bumps (library version) must not resubscribe
+            // every content flow; only a generation swap may.
+            .distinctActiveGenerationIds()
+            .flatMapLatest { generationId ->
+                if (generationId == null) {
+                    flowOf(
+                        LibraryState(
+                            profile = profile,
+                            isDemo = profile == AppProfile.DEMO,
+                        ),
                     )
+                } else {
+                    combine(
+                        database.deckDao().observeDecks(generationId),
+                        database.questionDao()
+                            .observeQuestionsForGeneration(generationId),
+                        database.srsDao().observeCards(generationId),
+                        database.progressDao().observeProgress(generationId),
+                        database.settingsDao().observeOpaqueBlob(
+                            generationId, "state:$PRESERVED_QUESTIONS_KEY",
+                        ),
+                    ) { decks, questions, cards, progress, preservedBlob ->
+                        libraryState(
+                            profile, decks, questions, cards, progress,
+                            preservedDeckQuestions(preservedBlob?.blobJson),
+                            clock(),
+                        )
+                    }
+                        // Perf: Room re-emits on any table write
+                        // (notes, bookmarks, staged imports); an equal
+                        // LibraryState must not recompose the shell.
+                        .distinctUntilChanged()
                 }
-                    // Perf: Room re-emits on any table write (notes,
-                    // bookmarks, staged imports); an equal LibraryState
-                    // must not recompose the whole shell.
-                    .distinctUntilChanged()
             }
-        }
+            // The combine transform groups every question/card and
+            // parses the preserved-questions blob; keep it (and the
+            // equality check) off the collector's thread (Main).
+            .flowOn(Dispatchers.Default)
 
     private fun libraryState(
         profile: AppProfile,
@@ -345,21 +366,28 @@ class RoomKnowlyRepository(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeDeck(profile: AppProfile, deckId: String): Flow<Deck?> =
-        database.profileDao().observePointer(profile.profileId).flatMapLatest { pointer ->
-            if (pointer == null) {
-                flowOf<Deck?>(null)
-            } else {
-                val generationId = pointer.activeGenerationId
-                combine(
-                    database.deckDao().observeDecks(generationId)
-                        .map { decks -> decks.firstOrNull { it.deckId == deckId } },
-                    database.questionDao().observeQuestions(generationId, deckId),
-                    database.srsDao().observeCardsForDeck(generationId, deckId),
-                ) { deck, questions, cards ->
-                    deck?.toModel(questions, cards)
+        database.profileDao().observePointer(profile.profileId)
+            .distinctActiveGenerationIds()
+            .flatMapLatest { generationId ->
+                if (generationId == null) {
+                    flowOf<Deck?>(null)
+                } else {
+                    combine(
+                        database.deckDao().observeDecks(generationId)
+                            .map { decks ->
+                                decks.firstOrNull { it.deckId == deckId }
+                            },
+                        database.questionDao()
+                            .observeQuestions(generationId, deckId),
+                        database.srsDao()
+                            .observeCardsForDeck(generationId, deckId),
+                    ) { deck, questions, cards ->
+                        deck?.toModel(questions, cards)
+                    }
                 }
             }
-        }
+            // Payload parsing in toModel stays off Main.
+            .flowOn(Dispatchers.Default)
 
     /**
      * Lossless editor save. Validation first (nothing written on
@@ -1774,9 +1802,30 @@ class RoomKnowlyRepository(
     private suspend fun promoteLegacyStructuredLocked(profile: AppProfile) {
         if (profile == AppProfile.DEMO) return
         val generationId = activeGenerationId(profile) ?: return
-        val blobs = database.settingsDao().opaqueBlobs(generationId)
-            .associate { it.blobKey to it.blobJson }
-        if (BlobPromotionRegistry.PROMOTED_MARKER_KEY in blobs) return
+        // This runs on nearly every repository operation (via
+        // ensureProfileLocked, under writeMutex): never load every
+        // opaque blob just to check the marker. Gate first, then an
+        // EXISTS point lookup, then only the promoted keys' bodies.
+        if (legacyPromotionGate.isChecked(generationId)) return
+        val settingsDao = database.settingsDao()
+        if (settingsDao.opaqueBlobExists(
+                generationId,
+                BlobPromotionRegistry.PROMOTED_MARKER_KEY,
+            )
+        ) {
+            legacyPromotionGate.markChecked(generationId)
+            return
+        }
+        val blobs = settingsDao.opaqueBlobsForKeys(
+            generationId,
+            BlobPromotionRegistry.structuredFields.map { "state:$it" },
+        ).associate { it.blobKey to it.blobJson }
+        if (blobs.isEmpty()) {
+            // No legacy blobs; imports land in a new generation id,
+            // so this generation can never gain any (see gate doc).
+            legacyPromotionGate.markChecked(generationId)
+            return
+        }
         val stateFields = LinkedHashMap<String, JsonElement>()
         for (field in BlobPromotionRegistry.structuredFields) {
             val raw = blobs["state:$field"] ?: continue
@@ -1785,13 +1834,16 @@ class RoomKnowlyRepository(
             }.getOrNull() ?: continue
             stateFields[field] = parsed
         }
+        // Unparseable/failed promotion is not gate-marked: it keeps
+        // the previous retry-on-next-call behaviour.
         if (stateFields.isEmpty()) return
         val imported = structuredFromBackupState(JsonObject(stateFields))
-        applier.promoteLegacyStructured(
+        val promoted = applier.promoteLegacyStructured(
             profileId = profile.profileId,
             structured = imported.structured,
             questions = imported.questions,
         )
+        if (promoted) legacyPromotionGate.markChecked(generationId)
     }
 
     private data class StructuredSnapshot(
@@ -1926,11 +1978,11 @@ class RoomKnowlyRepository(
         profile: AppProfile,
     ): Flow<StructuredLibraryState> =
         database.profileDao().observePointer(profile.profileId)
-            .flatMapLatest { pointer ->
-                if (pointer == null) {
+            .distinctActiveGenerationIds()
+            .flatMapLatest { generationId ->
+                if (generationId == null) {
                     flowOf(StructuredLibraryState())
                 } else {
-                    val generationId = pointer.activeGenerationId
                     combine(
                         database.structuredDao().observeCourses(generationId),
                         database.structuredDao().observeModules(generationId),
@@ -1939,6 +1991,8 @@ class RoomKnowlyRepository(
                         .map { structuredLibraryState(readStructuredSnapshot(it)) }
                 }
             }
+            // Snapshot mapping stays off Main.
+            .flowOn(Dispatchers.Default)
 
     override suspend fun structuredLibrary(
         profile: AppProfile,
