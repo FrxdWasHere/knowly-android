@@ -79,39 +79,59 @@ Persistence, import dispatch, and shell routing were wired in the
   belong to their revision, each attempt placed by its paper
   stamp, and an earlier transfer is never undone (the rule in
   still-open web PR #105, implemented Android-side because carriage
-  lands with it). Live Supabase sync remains fail-closed: no fake
-  live proof, and the merge is not yet wired to a live conflict UI.
+  lands with it). `SyncEngine.resolveConflict(KEEP_BOTH)` merges
+  through an injected merger, pushes the merge bound to the
+  fetched revision, and only then applies it locally (lost CAS /
+  stale seen revision re-conflicts, local untouched; no merger =
+  fail closed). The account page shows the conflict choices only
+  when the sync gate is open; the shipped gate stays closed, so
+  there is still no live Supabase proof and none is claimed.
 - **Exam-grade questions across decks/courses**: deck and
   checkpoint/assessment questions of the 20 exam-grade types are
   preserved verbatim in the web
   `__knowlyPreservedExamQuestions` side channel on backup restore
-  instead of dropped, and round-trip on export. They do not sit in
-  deck study / checkpoint UI yet — unifying deck `QuestionType`
-  onto the 29-type payload remains the coordinated follow-up.
+  instead of dropped, and round-trip on export. They now sit:
+  reader checkpoints render them inline (`ExamQuestionPractice`,
+  same 29-type input/grading, partial credit, self-mark types
+  reveal key/rubric and never auto-pass, checkpoint stat/SRS at
+  fraction ≥ 0.5), deck detail opens an ephemeral exam-grade
+  practice paper (graded in place, no paper/attempt saved), and
+  build-from-deck/course/module pools include them. Unifying deck
+  `QuestionType` onto the 29-type payload (editors, SRS/stats as
+  first-class cards) remains the coordinated follow-up.
 - **Exam Print**: Print studio `proper-exam` kind (picker + Exams
   list Print action): sections/stimulus/table/chart, marks,
   seeded option shuffling (error-spotting/assertion fixed),
   answer lines by type, separate answer-key page behind the
-  existing toggle. Doc-theme (35) rendering is not wired; papers
-  render in the light print palette and theme ids still
-  round-trip through import/export.
+  existing toggle. All 35 doc themes render (studio picker,
+  preview, PDF, DOCX) on light paper with dark ink — chalkboard/
+  neon/terminal included; a paper's own theme applies unless the
+  studio choice overrides it. Print picker groups exams under an
+  Exams heading (duplicate Decks heading fixed).
 - **Prompt Forge Exam preset**: Exam artifact kind with the strict
   29-type question schema; returned JSON detects/previews/imports
-  through the existing exam path. Exams list links to Forge.
-- **Build from deck**: Exams list builds a 20-question paper from a
-  deck's active pool (`buildExamFromDeck`, source-stamped).
-  Course/module build entries are not wired yet.
+  through the existing exam path. Forge Exam buttons on Exams
+  list rows and reader course/module screens open Forge prefilled
+  (Exam kind, topic/subject, source preselected).
+- **Build from deck/course/module**: Exams list builds from a
+  deck's active pool, a course (section per module: lesson
+  checkpoints + quiz, final-exam section, deduped, capped) or a
+  module (checkpoints), all source-stamped and pooling preserved
+  exam-grade questions. Reader course/module Build exam saves the
+  paper and opens the sitting.
 
 ## Still open (not faked)
 
 1. Live Supabase sync/social proof (fail-closed; Fred dashboard /
-   moderation gates) and a live conflict-resolution UI over the
-   Keep both merge.
-2. **Across-app types in study UI**: deck/course/checkpoint
-   sitting, quiz engine and editors still model the original nine;
-   exam-grade questions are preserved, not yet sit-able there.
-3. Exam Print doc themes (35), Forge course/module Exam buttons,
-   build-from-course/module entries.
+   moderation gates). Merge, engine resolution and conflict UI
+   exist behind the gate; live proof does not.
+2. **Full 29-type unification**: deck/course models, quiz engine,
+   editors and SRS still model the original nine natively;
+   exam-grade questions sit via checkpoint inline / deck practice
+   / build pools, not yet as first-class cards.
+3. Device proof: Infinix lag/punch-hole verdict, TalkBack,
+   200% text, printer, stylus; Filipino native-speaker review;
+   signed release keystore.
 
 ## Verification
 
@@ -123,5 +143,10 @@ ExamSittingTest (incl. build-from-deck), `data/library`
 ProperExamMappingTest + ProperExamCarriageTest (backup round-trip,
 pre-v10 empty restore, preserved stamps/questions, Keep both
 placement + no-undo, external snapshot), `feature/create` Forge
-exam prompt test, `feature/print` ProperExamPrintTest, plus
-`ExamPaperQaTest` (Compose, androidTest).
+exam prompt test, `feature/print` ProperExamPrintTest +
+PrintDocThemeTest (35 ids, light paper, PDF/DOCX theme flow),
+`data/library` PreservedExamQuestionsTest, `core/sync`
+SyncEngineTest Keep both merge/fail-closed/stale-revision,
+reader BlockRendererTest exam-grade checkpoint, social
+sync-gate/conflict UI tests, plus `ExamPaperQaTest` (Compose,
+androidTest).

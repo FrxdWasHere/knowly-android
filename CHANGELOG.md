@@ -6,6 +6,20 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 
 ## [Unreleased]
 
+### Added
+- Print doc themes: all 35 web themes render in the print studio
+  picker, preview, PDF and DOCX on light paper; print picker
+  groups exams under their own heading.
+- Build-from-course/module Proper Exams (sectioned, deduped,
+  source-stamped) and Forge Exam buttons on Exams rows and reader
+  course/module screens, opening Forge prefilled.
+- Exam-grade questions sit: reader checkpoints render preserved
+  exam-grade questions inline with grading; deck detail opens an
+  ephemeral exam-grade practice paper.
+- Sync Keep both: engine merges and CAS-pushes the merge before
+  applying locally (fail-closed without a merger); account-page
+  conflict UI behind fail-closed gates. No live sync claimed.
+
 ### Changed
 - Web parity re-pinned to knowly main `285405b` (6.0.0); open web
   PRs #101–#105 tracked in `docs/WEB-PARITY.md`, none assumed merged.
