@@ -6,6 +6,9 @@ import io.github.frxdwashere.knowly.core.domain.SessionMode
 import io.github.frxdwashere.knowly.core.domain.SessionSummary
 import io.github.frxdwashere.knowly.core.model.Assessment
 import io.github.frxdwashere.knowly.core.model.AssessmentId
+import io.github.frxdwashere.knowly.core.model.BlockId
+import io.github.frxdwashere.knowly.core.model.BlockType
+import io.github.frxdwashere.knowly.core.model.ContentBlock
 import io.github.frxdwashere.knowly.core.model.Course
 import io.github.frxdwashere.knowly.core.model.CourseId
 import io.github.frxdwashere.knowly.core.model.CourseModule
@@ -593,6 +596,19 @@ class GatewayTest {
                             Lesson(
                                 id = LessonId("lesson-1"),
                                 title = "Cells",
+                                // A stored lesson carries content:
+                                // an empty block list seeds a blank
+                                // markdown block in the draft, which
+                                // validation refuses on save
+                                // (BLOCK_MARKDOWN_BLANK), so the
+                                // course would never reach the pools.
+                                blocks = listOf(
+                                    ContentBlock(
+                                        id = BlockId("block-1"),
+                                        type = BlockType.MARKDOWN,
+                                        markdown = "Cells.",
+                                    ),
+                                ),
                             ),
                         ),
                         quiz = Assessment(
@@ -669,20 +685,37 @@ class GatewayTest {
             assertEquals(2, quizPool.size)
             // The preserved question keeps its unknown field;
             // the authored one carries type/answer/marks.
-            assertTrue(quizPool[0].contains("\"futureField\""))
-            assertTrue(quizPool[1].contains("\"id\":\"eq-new\""))
             assertTrue(
+                "preserved quiz question: ${quizPool[0]}",
+                quizPool[0].contains("\"futureField\""),
+            )
+            assertTrue(
+                "authored quiz question: ${quizPool[1]}",
+                quizPool[1].contains("\"id\":\"eq-new\""),
+            )
+            assertTrue(
+                "authored quiz question: ${quizPool[1]}",
                 quizPool[1].contains("\"type\":\"odd-one-out\""),
             )
-            assertTrue(quizPool[1].contains("\"points\":2.5"))
-            assertFalse(quizPool[1].contains("null"))
+            assertTrue(
+                "authored quiz question: ${quizPool[1]}",
+                quizPool[1].contains("\"points\":2.5"),
+            )
+            assertFalse(
+                "authored quiz question: ${quizPool[1]}",
+                quizPool[1].contains("null"),
+            )
             val finalPool =
                 byContainer["assessment" to "final-1"]!!
             assertEquals(1, finalPool.size)
             assertTrue(
+                "authored final question: ${finalPool[0]}",
                 finalPool[0].contains("\"id\":\"eq-final-new\""),
             )
-            assertTrue(finalPool[0].contains("\"numeric\""))
+            assertTrue(
+                "authored final question: ${finalPool[0]}",
+                finalPool[0].contains("\"numeric\""),
+            )
         }
 
     @Test
