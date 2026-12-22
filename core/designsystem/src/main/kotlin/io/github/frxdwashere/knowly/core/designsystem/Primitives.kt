@@ -378,14 +378,33 @@ fun KnowlySkeletonCard(modifier: Modifier = Modifier) {
 }
 
 /**
+ * Spinner ring/arc pair. Default is the web loading panel
+ * (surface-hover ring, primary arc); a [color] override (e.g. a
+ * primary button's on-primary ink, where a primary arc would vanish
+ * into the fill) tints the arc and fades the ring from the same ink.
+ * Pure so the pairing is unit-tested.
+ */
+internal fun knowlySpinnerColors(
+    palette: KnowlyPalette,
+    color: Color?,
+): Pair<Color, Color> = if (color == null) {
+    palette.surfaceHover to palette.primary
+} else {
+    color.copy(alpha = 0.35f) to color
+}
+
+/**
  * Ring spinner (web loading panel): surface-hover ring, primary arc.
- * Keeps spinning in Potato; stills under reduced-motion.
+ * Keeps spinning in Potato; stills under reduced-motion. This is the
+ * only spinner: the stock M3 CircularProgressIndicator ignores the
+ * motion policy and reads as generic Material inside Knowly buttons.
  */
 @Composable
 fun KnowlyLoadingSpinner(
     modifier: Modifier = Modifier,
     size: Dp = 36.dp,
     contentDescription: String? = null,
+    color: Color? = null,
 ) {
     val palette = LocalKnowlyPalette.current
     val motion = LocalKnowlyMotion.current
@@ -425,16 +444,17 @@ fun KnowlyLoadingSpinner(
                 },
             ),
     ) {
+        val (ring, arc) = knowlySpinnerColors(palette, color)
         val stroke = 3.dp.toPx()
         drawArc(
-            color = palette.surfaceHover,
+            color = ring,
             startAngle = 0f,
             sweepAngle = 360f,
             useCenter = false,
             style = Stroke(width = stroke),
         )
         drawArc(
-            color = palette.primary,
+            color = arc,
             startAngle = -90f,
             sweepAngle = 100f,
             useCenter = false,
@@ -508,10 +528,31 @@ fun KnowlySwitch(
 }
 
 /**
- * Segmented control: surface-2 track (surface-hover state step in
- * dark), selected segment is a raised sheet with hairline; [coral]
- * paints the selected segment solid primary (nav-style). Each segment
- * is a 48dp target with radio semantics.
+ * Segmented track/selected fills. The track is surface-2 in both
+ * modes — in dark that equals the background, so the control is a
+ * hairline outline, never a static surface-hover grey box
+ * (surfaceHover is a state step only, see Tokens). The selected
+ * segment carries the state fill instead: raised sheet in light,
+ * the surface-hover step in dark, solid primary when [coral].
+ * Pure so the dark no-grey-box rule is unit-tested.
+ */
+internal fun knowlySegmentedTrack(palette: KnowlyPalette): Color =
+    palette.surface2
+
+internal fun knowlySegmentedSelectedFill(
+    palette: KnowlyPalette,
+    coral: Boolean,
+): Color = when {
+    coral -> palette.primary
+    palette.isDark -> palette.surfaceHover
+    else -> palette.surface
+}
+
+/**
+ * Segmented control: surface-2 track, selected segment is a raised
+ * sheet with hairline; [coral] paints the selected segment solid
+ * primary (nav-style). Each segment is a 48dp target with radio
+ * semantics.
  */
 @Composable
 fun KnowlySegmented(
@@ -528,7 +569,7 @@ fun KnowlySegmented(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(percent = 50))
-            .background(if (palette.isDark) palette.surfaceHover else palette.surface2)
+            .background(knowlySegmentedTrack(palette))
             .border(KnowlyBorder.Hairline, palette.border, RoundedCornerShape(percent = 50))
             .padding(4.dp)
             .selectableGroup(),
@@ -536,10 +577,10 @@ fun KnowlySegmented(
     ) {
         options.forEachIndexed { index, label ->
             val selected = index == selectedIndex
-            val fill = when {
-                !selected -> Color.Transparent
-                coral -> palette.primary
-                else -> palette.surface
+            val fill = if (!selected) {
+                Color.Transparent
+            } else {
+                knowlySegmentedSelectedFill(palette, coral)
             }
             val content = when {
                 !selected -> palette.mutedForeground

@@ -54,15 +54,15 @@ data class QuickTile(
 
 data class QuickGroup(val titleRes: Int, val tiles: List<QuickTile>)
 
-@Composable
-fun quickAccessGroups(dueCount: Int, isDemo: Boolean): List<QuickGroup> {
-    val dueBadge = if (dueCount > 0) {
-        stringResource(R.string.qa_due_badge, dueCount)
-    } else {
-        null
-    }
-    val demoBadge = if (isDemo) stringResource(R.string.qa_demo_badge) else null
-    return listOf(
+/**
+ * Pure tile catalogue: badges arrive pre-resolved so the caller can
+ * remember the whole list instead of rebuilding 24 tiles (and
+ * re-resolving their search text) on every search keystroke.
+ */
+fun quickAccessGroups(
+    dueBadge: String?,
+    demoBadge: String?,
+): List<QuickGroup> = listOf(
         QuickGroup(
             R.string.qa_group_create_read,
             listOf(
@@ -108,7 +108,6 @@ fun quickAccessGroups(dueCount: Int, isDemo: Boolean): List<QuickGroup> {
             ),
         ),
     )
-}
 
 /**
  * Column count for the tile grid. Three across only when each tile

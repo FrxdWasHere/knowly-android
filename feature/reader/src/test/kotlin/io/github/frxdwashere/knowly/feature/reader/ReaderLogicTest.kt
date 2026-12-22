@@ -8,6 +8,10 @@ import io.github.frxdwashere.knowly.core.model.BlockId
 import io.github.frxdwashere.knowly.core.model.BlockType
 import io.github.frxdwashere.knowly.core.model.ContentBlock
 import io.github.frxdwashere.knowly.core.model.ContentBlockData
+import io.github.frxdwashere.knowly.core.model.CheatPoint
+import io.github.frxdwashere.knowly.core.model.CheatPointId
+import io.github.frxdwashere.knowly.core.model.CheatSection
+import io.github.frxdwashere.knowly.core.model.CheatSectionId
 import io.github.frxdwashere.knowly.core.model.Course
 import io.github.frxdwashere.knowly.core.model.CourseId
 import io.github.frxdwashere.knowly.core.model.CourseModule
@@ -27,6 +31,7 @@ import io.github.frxdwashere.knowly.data.library.StructuredSearchHit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -330,6 +335,51 @@ class ReaderLogicTest {
         )
         assertEquals("1:05", formatCountdown(65_000))
         assertEquals("1:01:01", formatCountdown(3_661_000))
+    }
+
+    @Test
+    fun countdownTickWakesOncePerDisplayedSecond() {
+        // Display rounds up: 6.5s shows 0:07 until 6.0s, then 0:06.
+        assertEquals(500L, countdownTickDelayMs(6_500L))
+        assertEquals(1_000L, countdownTickDelayMs(6_000L))
+        assertEquals(1L, countdownTickDelayMs(6_001L))
+        // Never sleeps past the deadline; expired wakes at once.
+        assertEquals(250L, countdownTickDelayMs(250L))
+        assertEquals(0L, countdownTickDelayMs(0L))
+        assertEquals(0L, countdownTickDelayMs(-5L))
+    }
+
+    @Test
+    fun cheatFilterKeepsTitleMatchesWholeAndDropsEmptySections() {
+        val sections = listOf(
+            CheatSection(
+                id = CheatSectionId("s1"),
+                title = "Acids",
+                points = listOf(
+                    CheatPoint(CheatPointId("p1"), "pH below 7"),
+                    CheatPoint(CheatPointId("p2"), "Turns litmus red"),
+                ),
+            ),
+            CheatSection(
+                id = CheatSectionId("s2"),
+                title = "Bases",
+                points = listOf(
+                    CheatPoint(CheatPointId("p3"), "pH above 7"),
+                ),
+            ),
+        )
+        // Blank query: same instance, lazy list identity is stable.
+        assertSame(sections, filterCheatSections(sections, "  "))
+        // Title match keeps every point in that section only.
+        val byTitle = filterCheatSections(sections, "acid")
+        assertEquals(1, byTitle.size)
+        assertEquals(2, byTitle[0].points.size)
+        // Point match keeps only matching points, across sections.
+        val byPoint = filterCheatSections(sections, "PH")
+        assertEquals(2, byPoint.size)
+        assertEquals(listOf("p1"), byPoint[0].points.map { it.id.value })
+        assertEquals(listOf("p3"), byPoint[1].points.map { it.id.value })
+        assertTrue(filterCheatSections(sections, "zzz").isEmpty())
     }
 
     // ------------------------------------------------------------ progress

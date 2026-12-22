@@ -978,21 +978,16 @@ fun CheatSheetScreen(
             viewModel.phase == LoadPhase.NOT_FOUND || sheet == null ->
                 ReaderNotFound()
             else -> {
-                val query = filter.trim().lowercase()
-                val sections = if (query.isEmpty()) {
-                    sheet.sections
-                } else {
-                    sheet.sections.mapNotNull { section ->
-                        when {
-                            section.title.lowercase().contains(query) -> section
-                            else -> section.copy(
-                                points = section.points.filter {
-                                    it.text.lowercase().contains(query)
-                                },
-                            ).takeIf { it.points.isNotEmpty() }
-                        }
-                    }
+                // Remembered per (sheet, filter): unremembered, every
+                // recomposition (busy/message/favourite flips, not
+                // just keystrokes) lowercased every point and handed
+                // the LazyColumn a fresh sections list.
+                val sections = remember(sheet, filter) {
+                    filterCheatSections(sheet.sections, filter)
                 }
+                val bulletColor = remember(sheet.color) {
+                    parseHexColor(sheet.color)
+                } ?: LocalKnowlyPalette.current.primary
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
                 ) {
@@ -1088,9 +1083,7 @@ fun CheatSheetScreen(
                                         Row(modifier = Modifier.fillMaxWidth()) {
                                             Text(
                                                 text = "•",
-                                                color = parseHexColor(sheet.color)
-                                                    ?: LocalKnowlyPalette.current
-                                                        .primary,
+                                                color = bulletColor,
                                                 fontWeight = FontWeight.Bold,
                                                 modifier = Modifier.width(
                                                     KnowlySpacing.Md,

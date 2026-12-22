@@ -837,6 +837,53 @@ private fun AssessmentExamQuestion(
     }
 }
 
+/**
+ * Visible countdown, ticking in isolation: its state lives here so
+ * each second recomposes only this Text. Wakes once per displayed
+ * second ([countdownTickDelayMs]), never polls. Expiry itself is
+ * the screen root's deadline effect, not this composable's job —
+ * this item can be disposed by scrolling without losing the timeout.
+ */
+@Composable
+private fun AssessmentCountdown(
+    timeLimitMinutes: Double?,
+    startedAtMs: Long,
+) {
+    var nowMs by remember(startedAtMs) {
+        mutableLongStateOf(System.currentTimeMillis())
+    }
+    LaunchedEffect(timeLimitMinutes, startedAtMs) {
+        while (true) {
+            val remaining = remainingMs(
+                timeLimitMinutes, startedAtMs, System.currentTimeMillis(),
+            ) ?: return@LaunchedEffect
+            if (remaining <= 0L) {
+                nowMs = System.currentTimeMillis()
+                break
+            }
+            delay(countdownTickDelayMs(remaining))
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    remainingMs(timeLimitMinutes, startedAtMs, nowMs)?.let { remaining ->
+        Text(
+            text = stringResource(
+                R.string.reader_time_remaining,
+                formatCountdown(remaining),
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (remaining < 60_000) {
+                LocalKnowlyPalette.current.destructive
+            } else {
+                LocalKnowlyPalette.current.mutedForeground
+            },
+            modifier = Modifier.semantics {
+                liveRegion = LiveRegionMode.Polite
+            },
+        )
+    }
+}
+
 @Composable
 fun AssessmentScreen(
     repository: KnowlyRepository,
@@ -859,31 +906,30 @@ fun AssessmentScreen(
     val assessment = viewModel.assessment
     var confirmSubmit by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     val answering = viewModel.phase == AssessmentPhase.ANSWERING
     BackHandler(enabled = answering) { confirmLeave = true }
 
-    LaunchedEffect(answering, viewModel.startedAtMs) {
-        if (!answering || assessment?.timeLimitMinutes == null) {
-            return@LaunchedEffect
-        }
-        while (true) {
-            val tick = System.currentTimeMillis()
-            val remaining = remainingMs(
-                assessment.timeLimitMinutes, viewModel.startedAtMs, tick,
-            )
-            if (remaining != null && remaining <= 0L) {
-                nowMs = tick
-                viewModel.submit(fromTimeout = true)
-                break
-            }
-            // The countdown renders whole seconds; updating state
-            // twice a second recomposed the whole answering screen
-            // (question input included) for no visible change.
-            if (tick / 1_000 != nowMs / 1_000) nowMs = tick
-            delay(250)
-        }
+    // Deadline only: one sleep to expiry, no ticking state at the
+    // screen root. The visible countdown owns its own tick inside
+    // AssessmentCountdown, so a second passing recomposes that one
+    // Text — not the whole answering screen / question input (the
+    // old root nowMs state did, 1x/s, after a 250ms poll loop).
+    // This effect stays at the root so expiry still fires when the
+    // progress item is scrolled out of the LazyColumn.
+    LaunchedEffect(
+        answering,
+        viewModel.startedAtMs,
+        assessment?.timeLimitMinutes,
+    ) {
+        if (!answering) return@LaunchedEffect
+        val remaining = remainingMs(
+            assessment?.timeLimitMinutes,
+            viewModel.startedAtMs,
+            System.currentTimeMillis(),
+        ) ?: return@LaunchedEffect
+        if (remaining > 0L) delay(remaining)
+        viewModel.submit(fromTimeout = true)
     }
 
     ReaderScaffold(
@@ -981,28 +1027,11 @@ fun AssessmentScreen(
                                 (viewModel.index + 1).toDouble() /
                                     viewModel.totalCount,
                             )
-                            remainingMs(
-                                assessment.timeLimitMinutes,
-                                viewModel.startedAtMs,
-                                nowMs,
-                            )?.let { remaining ->
-                                Text(
-                                    text = stringResource(
-                                        R.string.reader_time_remaining,
-                                        formatCountdown(remaining),
-                                    ),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (remaining < 60_000) {
-                                        LocalKnowlyPalette.current.destructive
-                                    } else {
-                                        LocalKnowlyPalette.current
-                                            .mutedForeground
-                                    },
-                                    modifier = Modifier.semantics {
-                                        liveRegion = LiveRegionMode.Polite
-                                    },
-                                )
-                            }
+                            AssessmentCountdown(
+                                timeLimitMinutes = assessment
+                                    .timeLimitMinutes,
+                                startedAtMs = viewModel.startedAtMs,
+                            )
                         }
                     }
                     if (presented != null) {

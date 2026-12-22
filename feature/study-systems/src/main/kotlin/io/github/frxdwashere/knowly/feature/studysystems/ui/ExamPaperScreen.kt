@@ -11,12 +11,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,11 +40,13 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEyebrow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyKpi
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyMinTarget
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyOptionRow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyOptionState
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextField
+import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.domain.decodeCompoundAnswer
 import io.github.frxdwashere.knowly.core.domain.decodePairAnswer
 import io.github.frxdwashere.knowly.core.domain.encodeCompoundAnswer
@@ -386,6 +390,9 @@ private fun ExamPaperQuestionItem(
                     ),
                     style = MaterialTheme.typography.labelMedium,
                 )
+                // Paper slider, not stock M3: coral thumb/track,
+                // hairline inactive track, no tick dots, 48dp target.
+                val palette = LocalKnowlyPalette.current
                 Slider(
                     value = selfMarkFraction.toFloat(),
                     onValueChange = { onSelfMark(question.id, it.toDouble()) },
@@ -394,12 +401,32 @@ private fun ExamPaperQuestionItem(
                     // whole paper on every movement event.
                     steps = 19,
                     enabled = !reviewStale,
-                    modifier = Modifier.semantics {
-                        contentDescription = strings.selfMark.format(
-                            formatMarks(selfMarkFraction * question.points),
-                            formatMarks(question.points),
-                        )
-                    },
+                    colors = SliderDefaults.colors(
+                        thumbColor = palette.primary,
+                        activeTrackColor = palette.primary,
+                        inactiveTrackColor = palette.border,
+                        activeTickColor = androidx.compose.ui.graphics
+                            .Color.Transparent,
+                        inactiveTickColor = androidx.compose.ui.graphics
+                            .Color.Transparent,
+                        disabledThumbColor = palette.mutedForeground,
+                        disabledActiveTrackColor = palette.mutedForeground,
+                        disabledInactiveTrackColor = palette.border,
+                        disabledActiveTickColor = androidx.compose.ui
+                            .graphics.Color.Transparent,
+                        disabledInactiveTickColor = androidx.compose.ui
+                            .graphics.Color.Transparent,
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = KnowlyMinTarget)
+                        .semantics {
+                            contentDescription = strings.selfMark.format(
+                                formatMarks(
+                                    selfMarkFraction * question.points,
+                                ),
+                                formatMarks(question.points),
+                            )
+                        },
                 )
             }
         }

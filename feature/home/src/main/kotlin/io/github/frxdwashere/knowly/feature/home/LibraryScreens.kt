@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,17 +34,16 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyConfirmDialog
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyDeckRow
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyDialog
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEyebrow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyKpi
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
-import io.github.frxdwashere.knowly.core.designsystem.KnowlyRadius
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySearchField
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextField
-import androidx.compose.material3.AlertDialog
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.model.Deck
@@ -112,7 +110,6 @@ fun LibraryScreen(
             selection.prune(deckIds)
         }
     }
-    val palette = LocalKnowlyPalette.current
     val selectedDecks = remember(decks, selection) {
         decks.filter { selection.isSelected(it.id.value) }
     }
@@ -317,53 +314,37 @@ fun LibraryScreen(
     if (showTagDialog && selection.hasSelection) {
         var draft by remember { mutableStateOf("") }
         val normalized = normalizeBulkTag(draft)
-        // Paper sheet, not stock M3 surfaceContainerHigh/Sheet radius
-        // (matches KnowlyConfirmDialog).
-        AlertDialog(
-            onDismissRequest = { showTagDialog = false },
-            containerColor = palette.surface,
-            shape = RoundedCornerShape(KnowlyRadius.Dialog),
-            tonalElevation = 0.dp,
-            title = { Text(stringResource(R.string.w3l_bulk_tag_title)) },
-            text = {
-                Column {
-                    BodyText(
-                        pluralStringResource(
-                            R.plurals.w3l_bulk_tag_body,
-                            selection.count,
-                            selection.count,
-                        ),
-                    )
-                    Spacer(Modifier.height(KnowlySpacing.Sm))
-                    KnowlyTextField(
-                        value = draft,
-                        onValueChange = { draft = it },
-                        label = stringResource(R.string.w3l_bulk_tag_label),
-                    )
+        // Paper dialog, not stock M3 AlertDialog (generic tonal
+        // surface + squeezed button row for long EN/FIL labels).
+        KnowlyDialog(
+            title = stringResource(R.string.w3l_bulk_tag_title),
+            confirmText = stringResource(R.string.w3l_bulk_tag_save),
+            dismissText = stringResource(R.string.w2_cancel),
+            confirmEnabled = normalized != null,
+            closeContentDescription = stringResource(R.string.w5_close),
+            onConfirm = {
+                if (normalized != null) {
+                    onBulkAddTag(selection.selectedIds.toList(), normalized)
+                    showTagDialog = false
+                    selection = selection.exit()
                 }
             },
-            confirmButton = {
-                KnowlyPrimaryButton(
-                    text = stringResource(R.string.w3l_bulk_tag_save),
-                    onClick = {
-                        if (normalized != null) {
-                            onBulkAddTag(selection.selectedIds.toList(), normalized)
-                            showTagDialog = false
-                            selection = selection.exit()
-                        }
-                    },
-                    enabled = normalized != null,
-                    fillWidth = false,
-                )
-            },
-            dismissButton = {
-                KnowlySecondaryButton(
-                    text = stringResource(R.string.w2_cancel),
-                    onClick = { showTagDialog = false },
-                    fillWidth = false,
-                )
-            },
-        )
+            onDismiss = { showTagDialog = false },
+        ) {
+            BodyText(
+                pluralStringResource(
+                    R.plurals.w3l_bulk_tag_body,
+                    selection.count,
+                    selection.count,
+                ),
+            )
+            Spacer(Modifier.height(KnowlySpacing.Sm))
+            KnowlyTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                label = stringResource(R.string.w3l_bulk_tag_label),
+            )
+        }
     }
     if (showDuplicateDialog && selection.hasSelection) {
         val copySuffix = stringResource(R.string.w3l_bulk_copy_suffix)
@@ -893,47 +874,28 @@ fun DeckDetailScreen(
     }
     noteTarget?.let { (questionId, initial) ->
         var draft by remember(questionId) { mutableStateOf(initial) }
-        AlertDialog(
-            onDismissRequest = { noteTarget = null },
-            containerColor = palette.surface,
-            shape = RoundedCornerShape(KnowlyRadius.Dialog),
-            tonalElevation = 0.dp,
-            title = { Text(stringResource(R.string.w2_note_label)) },
-            text = {
-                KnowlyTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    label = stringResource(R.string.w2_note_label),
-                )
+        KnowlyDialog(
+            title = stringResource(R.string.w2_note_label),
+            confirmText = stringResource(R.string.w2_note_save),
+            dismissText = stringResource(R.string.w2_cancel),
+            extraText = stringResource(R.string.w2_note_clear),
+            closeContentDescription = stringResource(R.string.w5_close),
+            onConfirm = {
+                onSaveNote(questionId, draft)
+                noteTarget = null
             },
-            confirmButton = {
-                KnowlyPrimaryButton(
-                    text = stringResource(R.string.w2_note_save),
-                    onClick = {
-                        onSaveNote(questionId, draft)
-                        noteTarget = null
-                    },
-                    fillWidth = false,
-                )
+            onExtra = {
+                onSaveNote(questionId, null)
+                noteTarget = null
             },
-            dismissButton = {
-                Column {
-                    KnowlySecondaryButton(
-                        text = stringResource(R.string.w2_note_clear),
-                        onClick = {
-                            onSaveNote(questionId, null)
-                            noteTarget = null
-                        },
-                        fillWidth = false,
-                    )
-                    KnowlySecondaryButton(
-                        text = stringResource(R.string.w2_cancel),
-                        onClick = { noteTarget = null },
-                        fillWidth = false,
-                    )
-                }
-            },
-        )
+            onDismiss = { noteTarget = null },
+        ) {
+            KnowlyTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                label = stringResource(R.string.w2_note_label),
+            )
+        }
     }
     val exportDeck = deck
     if (showExportReview && exportDeck != null && !isDemo) {

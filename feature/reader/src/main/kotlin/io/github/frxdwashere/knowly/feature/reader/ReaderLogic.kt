@@ -7,6 +7,7 @@ import io.github.frxdwashere.knowly.core.domain.grade
 import io.github.frxdwashere.knowly.core.domain.gradeExamQuestionFraction
 import io.github.frxdwashere.knowly.core.model.Assessment
 import io.github.frxdwashere.knowly.core.model.BlockType
+import io.github.frxdwashere.knowly.core.model.CheatSection
 import io.github.frxdwashere.knowly.core.model.ContentBlock
 import io.github.frxdwashere.knowly.core.model.Course
 import io.github.frxdwashere.knowly.core.model.ExamQuestion
@@ -322,6 +323,44 @@ fun remainingMs(
         ?: return null
     val deadline = startedAtMs + (limit * 60_000).toLong()
     return (deadline - nowMs).coerceAtLeast(0L)
+}
+
+/**
+ * Sleep until the displayed countdown second next changes (or the
+ * deadline itself, whichever is sooner), so the timer wakes once
+ * per visible second instead of polling 4x/s. [formatCountdown]
+ * rounds up, so the display flips when remaining crosses a whole
+ * second boundary from above.
+ */
+fun countdownTickDelayMs(remainingMs: Long): Long {
+    if (remainingMs <= 0L) return 0L
+    val toNextDisplayedSecond = (remainingMs - 1L) % 1_000L + 1L
+    return minOf(toNextDisplayedSecond, remainingMs)
+}
+
+/**
+ * Cheat-sheet filter: a section whose title matches keeps all its
+ * points; otherwise only matching points survive and empty sections
+ * drop. Blank query returns [sections] itself (stable identity for
+ * the lazy list). Pure so the screen can remember it per keystroke
+ * instead of lowercasing every point on every recomposition.
+ */
+fun filterCheatSections(
+    sections: List<CheatSection>,
+    query: String,
+): List<CheatSection> {
+    val needle = query.trim().lowercase()
+    if (needle.isEmpty()) return sections
+    return sections.mapNotNull { section ->
+        when {
+            section.title.lowercase().contains(needle) -> section
+            else -> section.copy(
+                points = section.points.filter {
+                    it.text.lowercase().contains(needle)
+                },
+            ).takeIf { it.points.isNotEmpty() }
+        }
+    }
 }
 
 /** `m:ss` / `h:mm:ss` countdown text. */

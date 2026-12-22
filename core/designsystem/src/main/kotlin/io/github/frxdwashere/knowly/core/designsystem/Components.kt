@@ -31,7 +31,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -375,11 +374,9 @@ fun KnowlyButton(
             contentPadding = PaddingValues(horizontal = size.horizontalPadding),
         ) {
             if (loading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    color = content,
-                    strokeWidth = 2.dp,
-                )
+                // Paper ring, not stock M3: stills under
+                // reduced-motion and tints from the button ink.
+                KnowlyLoadingSpinner(size = 18.dp, color = content)
                 Spacer(Modifier.width(KnowlySpacing.Xs))
             } else if (leadingIcon != null) {
                 KnowlyIcon(
@@ -626,26 +623,22 @@ fun KnowlyProgressIndicator(
 }
 
 /**
- * Confirmation dialog, web anatomy: 18dp sheet (28 is the sheet radius),
- * 24dp interior, display title, round quiet close, pill actions —
- * stacked on narrow widths, end-aligned row otherwise — over a flat
- * black-40/55 scrim. Focus moves to the title on open (TalkBack and
- * keyboard start at the question). [destructive] paints the confirm
- * action destructive; [loading] keeps the dialog open with a spinner
- * confirm. [closeContentDescription] localises the close button.
+ * Paper dialog shell, web anatomy: 18dp sheet (28 is the sheet
+ * radius), 24dp interior, display title, round quiet close, flat
+ * black-40/55 scrim, hairline in both modes. Focus moves to the
+ * title on open (TalkBack and keyboard start at the question).
+ * Content scrolls so 200% text / long FIL copy never clips the
+ * actions. This replaces stock M3 AlertDialog everywhere: its
+ * default width, tonal surface and button-row layout read as
+ * generic Material and squeezed long EN/FIL action labels.
  */
 @Composable
-fun KnowlyConfirmDialog(
+private fun KnowlyDialogShell(
     title: String,
-    body: String,
-    confirmText: String,
-    dismissText: String,
-    onConfirm: () -> Unit,
     onDismiss: () -> Unit,
-    confirmEnabled: Boolean = true,
-    destructive: Boolean = false,
-    loading: Boolean = false,
-    closeContentDescription: String? = null,
+    closeContentDescription: String?,
+    dismissible: Boolean,
+    content: @Composable () -> Unit,
 ) {
     val palette = LocalKnowlyPalette.current
     val motion = LocalKnowlyMotion.current
@@ -654,10 +647,10 @@ fun KnowlyConfirmDialog(
         runCatching { titleFocus.requestFocus() }
     }
     Dialog(
-        onDismissRequest = { if (!loading) onDismiss() },
+        onDismissRequest = { if (dismissible) onDismiss() },
         properties = DialogProperties(
-            dismissOnBackPress = !loading,
-            dismissOnClickOutside = !loading,
+            dismissOnBackPress = dismissible,
+            dismissOnClickOutside = dismissible,
             usePlatformDefaultWidth = false,
         ),
     ) {
@@ -700,73 +693,189 @@ fun KnowlyConfirmDialog(
                                 icon = KnowlyIcons.X,
                                 contentDescription = closeContentDescription,
                                 onClick = onDismiss,
-                                enabled = !loading,
+                                enabled = dismissible,
                                 tint = palette.mutedForeground,
                             )
                         }
                     }
                     Spacer(Modifier.height(KnowlySpacing.Sm))
-                    Text(
-                        text = body,
-                        style = KnowlyTextStyles.Description,
-                        color = palette.mutedForeground,
-                    )
-                    Spacer(Modifier.height(KnowlySpacing.Xl))
-                    BoxWithConstraints {
-                        if (maxWidth < 360.dp) {
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-                            ) {
-                                KnowlyButton(
-                                    text = confirmText,
-                                    onClick = onConfirm,
-                                    variant = if (destructive) {
-                                        KnowlyButtonVariant.Destructive
-                                    } else {
-                                        KnowlyButtonVariant.Primary
-                                    },
-                                    enabled = confirmEnabled,
-                                    loading = loading,
-                                    fillWidth = true,
-                                )
-                                KnowlyButton(
-                                    text = dismissText,
-                                    onClick = onDismiss,
-                                    variant = KnowlyButtonVariant.Ghost,
-                                    enabled = !loading,
-                                    fillWidth = true,
-                                )
-                            }
-                        } else {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                KnowlyButton(
-                                    text = dismissText,
-                                    onClick = onDismiss,
-                                    variant = KnowlyButtonVariant.Ghost,
-                                    enabled = !loading,
-                                )
-                                Spacer(Modifier.width(KnowlySpacing.Xs))
-                                KnowlyButton(
-                                    text = confirmText,
-                                    onClick = onConfirm,
-                                    variant = if (destructive) {
-                                        KnowlyButtonVariant.Destructive
-                                    } else {
-                                        KnowlyButtonVariant.Primary
-                                    },
-                                    enabled = confirmEnabled,
-                                    loading = loading,
-                                )
-                            }
-                        }
-                    }
+                    content()
                 }
             }
         }
+    }
+}
+
+/**
+ * Dialog actions: pill confirm + quiet dismiss (plus an optional
+ * outline [extraText] action, e.g. Clear in the note editor),
+ * stacked full-width on narrow widths so long EN/FIL labels never
+ * squeeze, end-aligned row otherwise.
+ */
+@Composable
+private fun KnowlyDialogActions(
+    confirmText: String,
+    dismissText: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    confirmEnabled: Boolean,
+    destructive: Boolean,
+    loading: Boolean,
+    extraText: String? = null,
+    onExtra: (() -> Unit)? = null,
+) {
+    val confirmVariant = if (destructive) {
+        KnowlyButtonVariant.Destructive
+    } else {
+        KnowlyButtonVariant.Primary
+    }
+    BoxWithConstraints {
+        if (maxWidth < 360.dp) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+            ) {
+                KnowlyButton(
+                    text = confirmText,
+                    onClick = onConfirm,
+                    variant = confirmVariant,
+                    enabled = confirmEnabled,
+                    loading = loading,
+                    fillWidth = true,
+                )
+                if (extraText != null && onExtra != null) {
+                    KnowlyButton(
+                        text = extraText,
+                        onClick = onExtra,
+                        variant = KnowlyButtonVariant.Outline,
+                        enabled = !loading,
+                        fillWidth = true,
+                    )
+                }
+                KnowlyButton(
+                    text = dismissText,
+                    onClick = onDismiss,
+                    variant = KnowlyButtonVariant.Ghost,
+                    enabled = !loading,
+                    fillWidth = true,
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                KnowlyButton(
+                    text = dismissText,
+                    onClick = onDismiss,
+                    variant = KnowlyButtonVariant.Ghost,
+                    enabled = !loading,
+                )
+                if (extraText != null && onExtra != null) {
+                    Spacer(Modifier.width(KnowlySpacing.Xs))
+                    KnowlyButton(
+                        text = extraText,
+                        onClick = onExtra,
+                        variant = KnowlyButtonVariant.Outline,
+                        enabled = !loading,
+                    )
+                }
+                Spacer(Modifier.width(KnowlySpacing.Xs))
+                KnowlyButton(
+                    text = confirmText,
+                    onClick = onConfirm,
+                    variant = confirmVariant,
+                    enabled = confirmEnabled,
+                    loading = loading,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Confirmation dialog on the paper shell. [destructive] paints the
+ * confirm action destructive; [loading] keeps the dialog open with
+ * a spinner confirm. [closeContentDescription] localises the close
+ * button.
+ */
+@Composable
+fun KnowlyConfirmDialog(
+    title: String,
+    body: String,
+    confirmText: String,
+    dismissText: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    confirmEnabled: Boolean = true,
+    destructive: Boolean = false,
+    loading: Boolean = false,
+    closeContentDescription: String? = null,
+) {
+    val palette = LocalKnowlyPalette.current
+    KnowlyDialogShell(
+        title = title,
+        onDismiss = onDismiss,
+        closeContentDescription = closeContentDescription,
+        dismissible = !loading,
+    ) {
+        Text(
+            text = body,
+            style = KnowlyTextStyles.Description,
+            color = palette.mutedForeground,
+        )
+        Spacer(Modifier.height(KnowlySpacing.Xl))
+        KnowlyDialogActions(
+            confirmText = confirmText,
+            dismissText = dismissText,
+            onConfirm = onConfirm,
+            onDismiss = onDismiss,
+            confirmEnabled = confirmEnabled,
+            destructive = destructive,
+            loading = loading,
+        )
+    }
+}
+
+/**
+ * Paper dialog with caller content (e.g. a text field) between the
+ * title and the standard actions — the AlertDialog replacement for
+ * editors. [extraText]/[onExtra] add a third outline action.
+ */
+@Composable
+fun KnowlyDialog(
+    title: String,
+    confirmText: String,
+    dismissText: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    confirmEnabled: Boolean = true,
+    destructive: Boolean = false,
+    loading: Boolean = false,
+    closeContentDescription: String? = null,
+    extraText: String? = null,
+    onExtra: (() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    KnowlyDialogShell(
+        title = title,
+        onDismiss = onDismiss,
+        closeContentDescription = closeContentDescription,
+        dismissible = !loading,
+    ) {
+        content()
+        Spacer(Modifier.height(KnowlySpacing.Xl))
+        KnowlyDialogActions(
+            confirmText = confirmText,
+            dismissText = dismissText,
+            onConfirm = onConfirm,
+            onDismiss = onDismiss,
+            confirmEnabled = confirmEnabled,
+            destructive = destructive,
+            loading = loading,
+            extraText = extraText,
+            onExtra = onExtra,
+        )
     }
 }
 

@@ -461,9 +461,10 @@ private fun SidebarSearchField(
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .clip(shape)
-            .background(
-                if (palette.isDark) palette.surfaceHover else palette.surface2,
-            )
+            // surface2 in both modes: in dark it equals the
+            // background, so the field is its hairline, not a
+            // static surface-hover grey box (state step only).
+            .background(palette.surface2)
             .border(
                 width = if (focused) {
                     KnowlyBorder.Focus

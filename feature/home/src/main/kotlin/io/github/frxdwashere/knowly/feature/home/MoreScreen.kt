@@ -99,19 +99,37 @@ fun MoreScreen(
     var query by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val groups = quickAccessGroups(dueCount = dueCount, isDemo = isDemo)
-    // Resolve tile text for search filtering (title + subtitle).
-    val resolved = groups.map { group ->
-        group to group.tiles.map { tile ->
-            tile to (stringResource(tile.titleRes) + " " +
-                stringResource(tile.subtitleRes)).lowercase()
+    val dueBadge = if (dueCount > 0) {
+        stringResource(R.string.qa_due_badge, dueCount)
+    } else {
+        null
+    }
+    val demoBadge = if (isDemo) stringResource(R.string.qa_demo_badge) else null
+    val groups = remember(dueBadge, demoBadge) {
+        quickAccessGroups(dueBadge = dueBadge, demoBadge = demoBadge)
+    }
+    // Resolve tile search text once per locale, not per recomposition:
+    // every keystroke used to re-resolve + lowercase all 24 tiles'
+    // title/subtitle and re-lowercase the query once per tile.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val locale = androidx.compose.ui.platform.LocalConfiguration
+        .current.locales[0]
+    val resolved = remember(groups, locale) {
+        groups.map { group ->
+            group to group.tiles.map { tile ->
+                tile to (context.getString(tile.titleRes) + " " +
+                    context.getString(tile.subtitleRes)).lowercase(locale)
+            }
         }
     }
-    val visibleGroups = resolved.mapNotNull { (group, tiles) ->
-        val kept = tiles.filter { (_, text) ->
-            query.isBlank() || query.lowercase() in text
-        }.map { it.first }
-        if (kept.isEmpty()) null else group.copy(tiles = kept)
+    val visibleGroups = remember(resolved, query, locale) {
+        val needle = query.trim().lowercase(locale)
+        resolved.mapNotNull { (group, tiles) ->
+            val kept = tiles.filter { (_, text) ->
+                needle.isEmpty() || needle in text
+            }.map { it.first }
+            if (kept.isEmpty()) null else group.copy(tiles = kept)
+        }
     }
     val fontScale = LocalDensity.current.fontScale
     val focusManager = LocalFocusManager.current
