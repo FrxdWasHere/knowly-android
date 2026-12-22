@@ -527,7 +527,7 @@ class GatewayTest {
             finalExam = null,
         )
         val result = gateway.saveCourse(AppProfile.LOCAL, edited, 5L)
-        assertTrue(result is SaveResult.Saved)
+        assertTrue("saveCourse result: $result", result is SaveResult.Saved)
         val byContainer = repo.replacedPools.associate {
             (it.first to it.second) to it.third
         }
