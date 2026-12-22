@@ -28,7 +28,13 @@ object ForgePromptBuilder {
         kindRules(request.kind).forEach { out.appendLine("- $it") }
         out.appendLine()
         out.appendLine("QUESTION OBJECT (used wherever questions appear)")
-        out.appendLine(QUESTION_SCHEMA)
+        out.appendLine(
+            if (request.kind == ArtifactKind.EXAM) {
+                EXAM_QUESTION_SCHEMA
+            } else {
+                QUESTION_SCHEMA
+            },
+        )
         out.appendLine()
         out.appendLine(schemaTitle(request.kind))
         out.appendLine(schema(request.kind))
@@ -131,6 +137,9 @@ object ForgePromptBuilder {
             ArtifactKind.CHEAT_SHEET ->
                 "Create a Knowly cheat sheet (dense one-page revision " +
                     "sections) about: $topic"
+            ArtifactKind.EXAM ->
+                "Create a Knowly Proper Exam (a simulated exam paper " +
+                    "with sections, marks and a timer) about: $topic"
         }
     }
 
@@ -185,6 +194,26 @@ object ForgePromptBuilder {
                     "each with 5-8 points (maximum 15 per section)."
                 lines += "Points are dense revision facts: formulas, dates, " +
                     "definitions, contrasts. No filler, no full paragraphs."
+            }
+            ArtifactKind.EXAM -> {
+                lines += "Exactly ${request.targetCount} questions across " +
+                    "2-4 sections, grouped by skill (e.g. recall, " +
+                    "application, analysis). Every question carries " +
+                    "\"points\" (marks); harder questions are worth more."
+                lines += difficultyLine(request.difficulty)
+                lines += "Use a genuine exam mix across ALL 29 types " +
+                    "where the material supports them — passage/cloze/" +
+                    "case/source sets, table and chart reading, " +
+                    "multi-part, computation, error spotting, sentence " +
+                    "correction, assertion-reason, diagram labelling, " +
+                    "odd-one-out, ranking, two-tier, confidence MC and " +
+                    "grid selection alongside the original nine. " +
+                    "Include at most 2 self-marked long answers " +
+                    "(short-response / essay / practical-task), each " +
+                    "with a rubric or checklist."
+                lines += "Set \"timeLimitMinutes\" realistically for " +
+                    "the question count and \"passingScore\" between " +
+                    "50 and 75."
             }
         }
         lines += "Teach the lesson, do not quiz trivia about the source " +
@@ -255,6 +284,23 @@ object ForgePromptBuilder {
                 "validator rejects the file instead of trimming it.",
             "Each point is an object {\"text\": \"...\"} with non-blank text.",
         )
+        ArtifactKind.EXAM -> listOf(
+            "At most 50 sections and 2000 questions; section and " +
+                "question ids, when present, are unique.",
+            "\"points\" is a positive number on every question; " +
+                "\"passingScore\" is 0-100; \"timeLimitMinutes\", " +
+                "when present, is positive.",
+            "Self-marked types (short-response, essay, " +
+                "practical-task) need a \"rubric\" (or \"checklist\" " +
+                "for practical-task) whose points sum sensibly; the " +
+                "app never auto-passes writing it cannot judge.",
+            "Stimulus payloads belong to their type only: " +
+                "\"stimulusTable\" on table-interpretation, " +
+                "\"stimulusChart\" on chart-reading, \"numeric\" on " +
+                "computation, \"parts\" on multi-part, \"grid\" on " +
+                "grid-selection, \"tier2\" on two-tier, " +
+                "\"assertion\"+\"reason\" on assertion-reason.",
+        )
     }
 
     private fun schemaTitle(kind: ArtifactKind): String = when (kind) {
@@ -262,6 +308,7 @@ object ForgePromptBuilder {
         ArtifactKind.MODULE -> "MODULE OBJECT"
         ArtifactKind.COURSE -> "COURSE OBJECT"
         ArtifactKind.CHEAT_SHEET -> "CHEAT SHEET OBJECT"
+        ArtifactKind.EXAM -> "EXAM OBJECT"
     }
 
     private fun schema(kind: ArtifactKind): String = when (kind) {
@@ -269,6 +316,7 @@ object ForgePromptBuilder {
         ArtifactKind.MODULE -> MODULE_SCHEMA
         ArtifactKind.COURSE -> COURSE_SCHEMA
         ArtifactKind.CHEAT_SHEET -> CHEAT_SHEET_SCHEMA
+        ArtifactKind.EXAM -> EXAM_SCHEMA
     }
 
     private const val QUESTION_SCHEMA: String = """{
@@ -369,6 +417,82 @@ Only include isSTEM / needsEquations / needsGraphs when true."""
     ...
   ]
 }"""
+
+    private const val EXAM_SCHEMA: String = """{
+  "title": "exam title",
+  "subject": "subject",
+  "description": "optional one-line description",
+  "tags": ["optional"],
+  "instructions": "candidate instructions printed on the paper",
+  "timeLimitMinutes": 60,
+  "passingScore": 60,
+  "sections": [
+    {
+      "title": "Section A",
+      "instructions": "optional section instructions",
+      "stimulus": "optional shared passage/source printed above the items",
+      "questions": [ QUESTION, ... ]
+    }
+  ]
+}"""
+
+    private const val EXAM_QUESTION_SCHEMA: String = """{
+  "id": "optional-short-unique-id",
+  "type": "flashcard | multiple-choice | multiple-select | true-false | fill-blank | short-answer | ordering | matching | word-bank | passage-set | cloze-passage | table-interpretation | chart-reading | multi-part | computation | error-spotting | sentence-correction | assertion-reason | case-set | source-analysis | diagram-labelling | odd-one-out | ranking | two-tier | confidence-mc | grid-selection | short-response | essay | practical-task",
+  "question": "the prompt (fill-blank / word-bank / cloze use ___ for each blank)",
+  "answer": "canonical answer (see per-type rules below)",
+  "difficulty": "easy | medium | hard",
+  "points": 1,
+  "options": ["choice types only"],
+  "correctOptions": ["multiple-select / grid-selection correct subset"],
+  "items": ["ordering / ranking: items in the CORRECT order"],
+  "pairs": [{"left": "matching / diagram-labelling", "right": "its match"}],
+  "blanks": ["word-bank / cloze-passage: answers in blank order"],
+  "wordBank": ["word-bank only: blanks plus at least 2 distractors"],
+  "stimulus": "passage-set / cloze-passage / case-set / source-analysis text",
+  "stimulusTable": {"columns": ["..."], "rows": [["..."]]},
+  "stimulusChart": {"chartType": "bar | line | pie", "labels": ["..."], "values": [1, 2], "unit": "optional"},
+  "numeric": {"value": 42, "tolerance": 0.5, "unit": "optional"},
+  "parts": [{"id": "a", "label": "(a)", "question": "...", "answer": "...", "options": ["optional"], "points": 1}],
+  "assertion": "assertion-reason only",
+  "reason": "assertion-reason only",
+  "diagram": "diagram-labelling only: text description of the diagram",
+  "grid": {"rows": ["..."], "columns": ["..."], "correct": ["Row × Column"]},
+  "rubric": [{"criterion": "...", "points": 2}],
+  "checklist": [{"step": "...", "points": 1}],
+  "tier2": {"question": "why?", "options": ["..."], "answer": "exact option"},
+  "explanation": "optional: why the answer is right (odd-one-out: the justification)",
+  "hint": "optional hint",
+  "concept": "optional concept tag",
+  "tags": ["optional"],
+  "tutor": {
+    "simple": "optional plain-language restatement",
+    "whyCorrect": "REQUIRED on multiple-choice / multiple-select / true-false ONLY; FORBIDDEN (delete the key) on every other type",
+    "whyWrong": [{"option": "exact text of an incorrect option", "why": "why it is wrong"}],
+    "mnemonic": "optional",
+    "example": "optional worked example"
+  }
+}
+Only include the payload fields your type uses; delete every other key.
+Per-type rules:
+- multiple-choice / passage-set / table-interpretation / chart-reading / case-set / source-analysis / odd-one-out / confidence-mc: at least 2 options; "answer" exactly matches one option. Stimulus types carry their passage/table/chart/source in "stimulus" / "stimulusTable" / "stimulusChart".
+- multiple-select: 3-6 options, at least 2 correctOptions, at least 1 incorrect; "answer" is the JSON array string of correctOptions.
+- true-false: "answer" is "true" or "false"; "options" is exactly ["true","false"].
+- fill-blank: at least one ___; "answer" is the missing text.
+- short-answer / flashcard: "answer" is the expected text / card back.
+- ordering / ranking: at least 2 items in correct order; "answer" is items joined with " | ".
+- matching / diagram-labelling: at least 2 pairs; "answer" is "L => R" pairs joined with " | ". Diagram-labelling also needs "diagram".
+- word-bank / cloze-passage: ___ count equals blanks count; "answer" is blanks joined with " | ". Word-bank also needs wordBank with at least 2 extra distractors; cloze carries the passage in "stimulus".
+- multi-part: at least 2 parts, each with its own answer; "answer" is the part answers joined with " | ".
+- computation: "numeric" with the exact value (tolerance/unit optional); "answer" is the value as text.
+- error-spotting: options are the sentence segments; "answer" is the segment containing the error.
+- sentence-correction: "answer" is the fully corrected sentence.
+- assertion-reason: "assertion" and "reason" plus options exactly the five verdicts: "Both true, and the reason correctly explains the assertion", "Both true, but the reason does not explain the assertion", "Assertion true, reason false", "Assertion false, reason true", "Both false". "answer" is one verdict exactly.
+- two-tier: tier 1 is a multiple-choice question; "tier2" asks why, with its own options and exact answer.
+- grid-selection: "grid" rows/columns; "correct" lists "Row × Column" cells; "answer" is those cells joined with " | ".
+- short-response / essay: "rubric" criteria with points; "answer" is a model answer.
+- practical-task: "checklist" steps with points; "answer" summarises the expected outcome.
+- tutor.whyWrong: on multiple-choice / multiple-select / true-false, cover EVERY incorrect option exactly once. On other types, delete whyWrong and whyCorrect entirely."""
 
     private const val BLOCK_SCHEMA: String = """Each block is one object with a "type". Fields allowed per type (anything else is an error):
 - markdown / example: {"type", "markdown", "highlightedText"?, "title"?}

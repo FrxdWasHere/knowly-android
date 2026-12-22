@@ -271,6 +271,9 @@ private fun CreateHub(
                             ?: gateway.loadCheatSheetDraft(profile, id)
                         draft?.let { Destination.CheatSheet(slot, it) }
                     }
+                    // Exams are Forge/import artifacts, not draft
+                    // editor content; they live in Library -> Exams.
+                    ArtifactKind.EXAM -> null
                 }
                 if (destination != null) {
                     onOpen(destination)
@@ -295,6 +298,7 @@ private fun CreateHub(
                 ?.let { Destination.Course(envelope.draftId, it) }
             ArtifactKind.CHEAT_SHEET -> envelope.decodeCheatSheet()
                 ?.let { Destination.CheatSheet(envelope.draftId, it) }
+            ArtifactKind.EXAM -> null
             null -> null
         }
         if (destination != null) onOpen(destination)
@@ -635,6 +639,7 @@ private fun kindLabel(kind: ArtifactKind?): String = stringResource(
         ArtifactKind.MODULE -> R.string.cr_kind_module
         ArtifactKind.COURSE -> R.string.cr_kind_course
         ArtifactKind.CHEAT_SHEET -> R.string.cr_kind_cheat_sheet
+        ArtifactKind.EXAM -> R.string.cr_kind_exam
         null -> R.string.cr_kind_unknown
     },
 )

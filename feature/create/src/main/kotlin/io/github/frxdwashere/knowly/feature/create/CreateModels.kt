@@ -30,7 +30,7 @@ import kotlinx.serialization.Serializable
  * surface asks the author to write JSON.
  */
 
-enum class ArtifactKind { DECK, MODULE, COURSE, CHEAT_SHEET }
+enum class ArtifactKind { DECK, MODULE, COURSE, CHEAT_SHEET, EXAM }
 
 fun newLocalId(prefix: String): String = "$prefix-${UUID.randomUUID()}"
 

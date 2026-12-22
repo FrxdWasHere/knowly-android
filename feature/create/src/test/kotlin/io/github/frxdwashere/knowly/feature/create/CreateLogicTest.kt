@@ -437,6 +437,35 @@ class ForgePromptTest {
     }
 
     @Test
+    fun examPromptCarriesAll29Types() {
+        val prompt = ForgePromptBuilder.build(
+            ForgeRequest(
+                kind = ArtifactKind.EXAM,
+                topic = "Cell biology",
+                targetCount = 30,
+            ),
+        )
+        assertTrue(prompt.contains("Proper Exam"))
+        assertTrue(prompt.contains("Exactly 30 questions"))
+        assertTrue(prompt.contains("EXAM OBJECT"))
+        assertTrue(prompt.contains("\"sections\""))
+        assertTrue(prompt.contains("\"timeLimitMinutes\""))
+        for (type in listOf(
+            "passage-set", "cloze-passage", "table-interpretation",
+            "chart-reading", "multi-part", "computation",
+            "error-spotting", "sentence-correction", "assertion-reason",
+            "case-set", "source-analysis", "diagram-labelling",
+            "odd-one-out", "ranking", "two-tier", "confidence-mc",
+            "grid-selection", "short-response", "essay",
+            "practical-task",
+        )) {
+            assertTrue(type, prompt.contains(type))
+        }
+        assertTrue(prompt.contains("rubric"))
+        assertTrue(prompt.contains("NEVER use JSON null"))
+    }
+
+    @Test
     fun learningPathOnlyWhenRequested() {
         val with = ForgePromptBuilder.build(
             ForgeRequest(kind = ArtifactKind.DECK, includeLearningPath = true),

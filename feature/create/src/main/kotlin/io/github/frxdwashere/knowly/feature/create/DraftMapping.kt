@@ -876,6 +876,7 @@ fun authoredFileName(kind: ArtifactKind, title: String): String {
         ArtifactKind.MODULE -> "module"
         ArtifactKind.COURSE -> "course"
         ArtifactKind.CHEAT_SHEET -> "cheat-sheet"
+        ArtifactKind.EXAM -> "exam"
     }
     return "$prefix-$slug.json"
 }

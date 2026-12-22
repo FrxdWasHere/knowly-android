@@ -203,6 +203,8 @@ internal fun ForgeScreen(
                             stringResource(R.string.cr_kind_course),
                         ArtifactKind.CHEAT_SHEET.name to
                             stringResource(R.string.cr_kind_cheat_sheet),
+                        ArtifactKind.EXAM.name to
+                            stringResource(R.string.cr_kind_exam),
                     ),
                     selected = request.kind.name,
                     onSelect = {
@@ -213,6 +215,7 @@ internal fun ForgeScreen(
                                 ArtifactKind.MODULE -> 24
                                 ArtifactKind.COURSE -> 8
                                 ArtifactKind.CHEAT_SHEET -> 6
+                                ArtifactKind.EXAM -> 30
                             },
                         )
                     },
@@ -266,6 +269,8 @@ internal fun ForgeScreen(
                             ArtifactKind.COURSE -> R.string.cr_forge_count_lessons
                             ArtifactKind.CHEAT_SHEET ->
                                 R.string.cr_forge_count_sections
+                            ArtifactKind.EXAM ->
+                                R.string.cr_forge_count_questions
                         },
                     ),
                 )
@@ -661,6 +666,7 @@ private fun countOptions(kind: ArtifactKind): List<Pair<String, String>> {
         ArtifactKind.MODULE -> listOf(12, 20, 24, 30, 40)
         ArtifactKind.COURSE -> listOf(4, 6, 8, 12, 16)
         ArtifactKind.CHEAT_SHEET -> listOf(4, 6, 8, 10, 12)
+        ArtifactKind.EXAM -> listOf(10, 20, 30, 40, 50, 60)
     }
     return counts.map { it.toString() to it.toString() }
 }
@@ -828,6 +834,7 @@ private fun ForgeAnalysisCard(
                 ArtifactKind.COURSE -> preview.detected == DetectedKind.COURSE
                 ArtifactKind.CHEAT_SHEET ->
                     preview.detected == DetectedKind.CHEAT_SHEET
+                ArtifactKind.EXAM -> preview.detected == DetectedKind.EXAM
             }
             if (!kindMatches && !analysis.isBackup) {
                 StatusMessage(
