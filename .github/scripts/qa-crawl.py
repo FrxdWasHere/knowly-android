@@ -145,13 +145,18 @@ def swipe_down(height):
     time.sleep(1)
 
 
-def scroll_aligned(label, top=170, attempts=16):
+def scroll_aligned(label, top=170, attempts=28):
     """Scroll so `label` rests near the top of the viewport.
 
     Tile-grid proof frames must not be captured mid-row: a row
     sliced by the scroll viewport edge reads as clipping even when
-    the layout is fine (dab15c9 04-more.png). Slow swipes only, so
-    no fling carries the list past the alignment point.
+    the layout is fine (dab15c9 04-more.png). Slow, capped swipes
+    only: one full-delta swipe for a far-below group (Account and
+    settings sits ~1200px below the Library tools frame) flings
+    past the alignment point and then oscillates around it until
+    the attempt budget runs out (e74d53c crawl failure, layout
+    itself fine in 118-more-tiles-tools.png). Cap each step so the
+    list settles where the swipe ends, and re-measure every time.
     """
     for _ in range(attempts):
         nodes = dump_nodes()
@@ -163,12 +168,13 @@ def scroll_aligned(label, top=170, attempts=16):
         delta = bounds[1] - top
         if abs(delta) <= 40:
             return True
+        step = max(-480, min(480, delta))
         # Direction-aware start point, clear of the search field
         # that sits mid-viewport at the More top and eats drags.
-        start = int(height * (0.80 if delta > 0 else 0.35))
-        end = max(240, min(height - 240, start - delta))
+        start = int(height * (0.80 if step > 0 else 0.35))
+        end = max(240, min(height - 240, start - step))
         adb("shell", "input", "swipe", "500", str(start),
-            "500", str(end), "800")
+            "500", str(end), "900")
         time.sleep(1)
     nodes = dump_nodes()
     bounds = find(nodes, label)
