@@ -323,7 +323,7 @@ class ProperExamCarriageTest {
         val blocks = staged.structured.blocks
         assertEquals(1, blocks.size)
         assertTrue(
-            blocks.single().payloadJson.contains("\"c1\""),
+            blocks.single().payloadJson!!.contains("\"c1\""),
         )
     }
 
