@@ -3,7 +3,9 @@ package io.github.frxdwashere.knowly.feature.studysystems
 import io.github.frxdwashere.knowly.core.domain.SessionMode
 import io.github.frxdwashere.knowly.core.domain.SessionSummary
 import io.github.frxdwashere.knowly.core.model.Deck
+import io.github.frxdwashere.knowly.core.model.DeckId
 import io.github.frxdwashere.knowly.core.model.Progress
+import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.data.library.AppProfile
 import io.github.frxdwashere.knowly.data.library.KnowlyRepository
 import kotlinx.coroutines.flow.first
@@ -22,7 +24,17 @@ import kotlinx.coroutines.flow.first
  * persistence and must not be presented as such. INTEGRATION.md
  * carries the exact Room spec for the data owner.
  */
-data class StudyLibrary(val decks: List<Deck>, val progress: Progress) {
+data class StudyLibrary(
+    val decks: List<Deck>,
+    val progress: Progress,
+    /**
+     * Preserved exam-grade deck questions (identity only; state
+     * joins by question id — see [ExamGradeCardRef]). Stats and
+     * achievements must receive these or their counts are
+     * native-only while the library summaries include the pool.
+     */
+    val examGrade: List<ExamGradeCardRef> = emptyList(),
+) {
     val cards: List<StudyCard> get() = decks.toStudyCards()
 }
 
@@ -125,7 +137,13 @@ class KnowlyStudySystemsRepository(
         val decks = library.decks.mapNotNull { summary ->
             repository.deck(profile, summary.id.value)
         }
-        return StudyLibrary(decks, library.progress)
+        val deckIds = decks.mapTo(HashSet()) { it.id }
+        val examGrade = repository.preservedExamQuestions(
+            profile, container = "deck",
+        ).map {
+            ExamGradeCardRef(DeckId(it.containerId), QuestionId(it.question.id))
+        }.filter { it.deckId in deckIds }
+        return StudyLibrary(decks, library.progress, examGrade)
     }
 
     override suspend fun commitSitting(

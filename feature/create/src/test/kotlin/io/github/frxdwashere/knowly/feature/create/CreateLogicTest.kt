@@ -546,6 +546,64 @@ class ForgeReturnTest {
     }
 
     @Test
+    fun previewCountsPreservedExamGradePool() {
+        // Exam-grade questions stage through the preserved side
+        // channel, not the DTO question list; the preview counts
+        // the whole pool the import will land.
+        val computation = """
+            {"id":"eq1","type":"computation",
+             "question":"180 km in 2.5 h. Speed?",
+             "numeric":{"value":72,"tolerance":0.5,"unit":"km/h"},
+             "points":2}
+        """.trimIndent()
+        val deck = ForgeAnalyzer.analyze(
+            """
+            {"title":"Math","subject":"Math","questions":[
+              {"type":"multiple-choice","question":"2+2?","answer":"4",
+               "options":["3","4"],"difficulty":"easy",
+               "tutor":{"whyCorrect":"Two plus two.",
+                        "whyWrong":[{"option":"3","why":"Too small."}]}},
+              $computation
+            ]}
+            """.trimIndent(),
+        )
+        assertTrue(deck.canImport)
+        assertEquals(2, deck.preview?.questionCount)
+        assertEquals(
+            mapOf("multiple-choice" to 1, "computation" to 1),
+            deck.preview?.questionTypes,
+        )
+
+        val module = ForgeAnalyzer.analyze(
+            """
+            {"title":"M","difficulty":2,
+             "blocks":[{"type":"checkpoint","questionId":"eq1"}],
+             "questions":[$computation]}
+            """.trimIndent(),
+        )
+        assertEquals(1, module.preview?.questionCount)
+        assertEquals(
+            mapOf("computation" to 1), module.preview?.questionTypes,
+        )
+
+        val course = ForgeAnalyzer.analyze(
+            """
+            {"title":"C","modules":[
+              {"title":"Mod","lessons":[
+                {"title":"L",
+                 "blocks":[{"type":"checkpoint","questionId":"eq1"}],
+                 "questions":[$computation]}],
+               "quiz":{"title":"Quiz","questions":[$computation]}}],
+             "finalExam":{"title":"Final","questions":[$computation]}}
+            """.trimIndent(),
+        )
+        assertEquals(3, course.preview?.questionCount)
+        assertEquals(
+            mapOf("computation" to 3), course.preview?.questionTypes,
+        )
+    }
+
+    @Test
     fun noJsonIsHonest() {
         val analysis = ForgeAnalyzer.analyze("I cannot do that.")
         assertNull(analysis.extracted)

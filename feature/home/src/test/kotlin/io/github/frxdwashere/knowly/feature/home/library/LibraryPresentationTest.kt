@@ -164,4 +164,33 @@ class LibraryPresentationTest {
         assertEquals(1, counts.suspended)
         assertEquals(1, counts.mastered)
     }
+
+    @Test
+    fun `deck detail counts include preserved exam-grade questions`() {
+        fun question(id: String) = Question(
+            id = QuestionId(id),
+            type = QuestionType.FLASHCARD,
+            question = "Q$id",
+            answer = "A$id",
+        )
+        val deck = Deck(
+            id = DeckId("d1"),
+            title = "Biology",
+            questions = listOf(question("q1"), question("q2")),
+            masteredIds = setOf(QuestionId("eq1")),
+            bookmarks = setOf(QuestionId("eq2"), QuestionId("gone")),
+            suspended = setOf(QuestionId("q2"), QuestionId("eq2")),
+        )
+        val counts = deckDetailCounts(
+            deck,
+            examGradeIds = setOf(QuestionId("eq1"), QuestionId("eq2")),
+        )
+        // Total and flag tallies cover both pools; active stays
+        // native-only (it gates the native study session).
+        assertEquals(4, counts.total)
+        assertEquals(1, counts.active)
+        assertEquals(1, counts.bookmarked)
+        assertEquals(2, counts.suspended)
+        assertEquals(1, counts.mastered)
+    }
 }

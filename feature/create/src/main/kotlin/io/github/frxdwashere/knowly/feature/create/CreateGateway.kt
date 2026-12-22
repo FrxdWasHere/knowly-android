@@ -4,6 +4,7 @@ import io.github.frxdwashere.knowly.core.contracts.ValidationError
 import io.github.frxdwashere.knowly.core.model.CheatSheetId
 import io.github.frxdwashere.knowly.core.model.CourseId
 import io.github.frxdwashere.knowly.core.model.ModuleId
+import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.data.library.AppProfile
 import io.github.frxdwashere.knowly.data.library.DeckUpdateResult
 import io.github.frxdwashere.knowly.data.library.ImportOutcome
@@ -569,12 +570,26 @@ class RepositoryCreateGateway(
         profile: AppProfile,
         library: LibraryState,
     ): Int {
+        // The gate is every question in the deck mastered — native
+        // plus the preserved exam-grade pool, whose mastered flag
+        // rides in the deck's mastered set by question id (the join
+        // deck detail uses). Native-only counting both missed
+        // exam-only decks and unlocked decks whose exam-grade
+        // questions were still unmastered. Summary cardCount
+        // already includes the pool, so it stays the cheap skip.
+        val examIdsByDeck = repository.preservedExamQuestions(
+            profile, container = "deck",
+        ).groupBy({ it.containerId }, { it.question.id })
         var mastered = 0
         for (summary in library.decks) {
             if (summary.cardCount == 0) continue
             val deck = repository.deck(profile, summary.id.value) ?: continue
-            if (deck.questions.isNotEmpty() &&
-                deck.masteredIds.size >= deck.questions.size
+            val nativeIds = deck.questions.mapTo(HashSet()) { it.id.value }
+            val ids = nativeIds +
+                examIdsByDeck[summary.id.value].orEmpty()
+                    .filter { it !in nativeIds }
+            if (ids.isNotEmpty() &&
+                ids.all { QuestionId(it) in deck.masteredIds }
             ) {
                 mastered++
             }

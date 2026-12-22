@@ -1,6 +1,7 @@
 package io.github.frxdwashere.knowly.feature.home.library
 
 import io.github.frxdwashere.knowly.core.model.Deck
+import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.data.library.DeckSummary
 import io.github.frxdwashere.knowly.data.library.LibraryState
 import io.github.frxdwashere.knowly.data.library.SearchResult
@@ -110,10 +111,21 @@ data class DeckDetailCounts(
     val mastered: Int,
 )
 
-fun deckDetailCounts(deck: Deck): DeckDetailCounts {
-    val ids = deck.questions.mapTo(HashSet()) { it.id }
+/**
+ * [examGradeIds] are the deck's preserved exam-grade questions,
+ * which live outside [Deck.questions]: they count toward the total
+ * and the bookmarked/suspended/mastered tallies (their flag state
+ * rides in the same deck sets), but not [DeckDetailCounts.active],
+ * which gates the native-type study session — exam-grade practice
+ * is its own entry point.
+ */
+fun deckDetailCounts(
+    deck: Deck,
+    examGradeIds: Set<QuestionId> = emptySet(),
+): DeckDetailCounts {
+    val ids = deck.questions.mapTo(HashSet()) { it.id } + examGradeIds
     return DeckDetailCounts(
-        total = deck.questions.size,
+        total = ids.size,
         active = deck.activeQuestions.size,
         // Prune defensively: state sets should already be pruned by the
         // data layer, but a stale id must not inflate the header counts.

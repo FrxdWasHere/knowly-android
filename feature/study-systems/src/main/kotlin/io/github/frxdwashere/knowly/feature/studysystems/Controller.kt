@@ -214,7 +214,7 @@ class StudySystemsController(
         )
         committedSessionId = state.sessionId
         val library = load()
-        val fresh = newlyUnlocked(progress, library.decks)
+        val fresh = newlyUnlocked(progress, library.decks, library.examGrade)
         if (fresh.isNotEmpty()) {
             repository.store.recordAchievementUnlocks(profile, fresh, nowMs)
         }

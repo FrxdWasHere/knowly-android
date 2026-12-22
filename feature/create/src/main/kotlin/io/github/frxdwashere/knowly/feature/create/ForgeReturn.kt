@@ -215,21 +215,32 @@ object ForgeAnalyzer {
         val course = result.course
         val cheatSheet = result.cheatSheet
         val exam = result.exam
+        // Exam-grade questions in a pool stage through the DTOs'
+        // preserved side channel, not `questions`; the preview must
+        // count the whole authored pool the import will land, or a
+        // deck/module/course of exam-grade questions previews as
+        // empty. (Proper Exam papers carry all 29 types natively.)
         return when {
             deck != null -> ForgePreview(
                 detected = detected,
                 title = deck.title,
-                questionCount = deck.questions.size,
-                questionTypes = deck.questions
-                    .groupingBy { it.type.wireName }.eachCount(),
+                questionCount = deck.questions.size +
+                    deck.preservedExamQuestions.size,
+                questionTypes = typeCounts(
+                    deck.questions.map { it.type.wireName },
+                    deck.preservedExamQuestions,
+                ),
             )
             module != null -> ForgePreview(
                 detected = detected,
                 title = module.title,
-                questionCount = module.questions.size,
+                questionCount = module.questions.size +
+                    module.preservedExamQuestions.size,
                 blockCount = module.blocks.size,
-                questionTypes = module.questions
-                    .groupingBy { it.type.wireName }.eachCount(),
+                questionTypes = typeCounts(
+                    module.questions.map { it.type.wireName },
+                    module.preservedExamQuestions,
+                ),
             )
             course != null -> {
                 val lessons = course.modules.flatMap { it.lessons }
@@ -237,15 +248,21 @@ object ForgeAnalyzer {
                     course.modules.mapNotNull { it.quiz }
                         .flatMap { it.questions } +
                     (course.finalExam?.questions ?: emptyList())
+                val preserved = lessons.flatMap { it.preservedExamQuestions } +
+                    course.modules.mapNotNull { it.quiz }
+                        .flatMap { it.preservedExamQuestions } +
+                    (course.finalExam?.preservedExamQuestions ?: emptyList())
                 ForgePreview(
                     detected = detected,
                     title = course.title,
-                    questionCount = questions.size,
+                    questionCount = questions.size + preserved.size,
                     blockCount = lessons.sumOf { it.blocks.size },
                     lessonCount = lessons.size,
                     moduleCount = course.modules.size,
-                    questionTypes = questions
-                        .groupingBy { it.type.wireName }.eachCount(),
+                    questionTypes = typeCounts(
+                        questions.map { it.type.wireName },
+                        preserved,
+                    ),
                 )
             }
             exam != null -> ForgePreview(
@@ -264,5 +281,24 @@ object ForgeAnalyzer {
             )
             else -> ForgePreview(detected = detected, title = "")
         }
+    }
+
+    /**
+     * Type breakdown over the whole pool: native wire names plus
+     * each preserved question's authored `type`. A preserved entry
+     * without a readable type still counts, under "unknown", so the
+     * breakdown always sums to the preview question count.
+     */
+    private fun typeCounts(
+        nativeTypes: List<String>,
+        preserved: List<JsonObject>,
+    ): Map<String, Int> {
+        val preservedTypes = preserved.map { entry ->
+            (entry["type"] as? JsonPrimitive)
+                ?.takeIf { it.isString }?.content
+                ?.takeIf { it.isNotBlank() } ?: "unknown"
+        }
+        return (nativeTypes + preservedTypes)
+            .groupingBy { it }.eachCount()
     }
 }

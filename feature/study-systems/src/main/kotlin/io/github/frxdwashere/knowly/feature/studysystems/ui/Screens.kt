@@ -102,7 +102,12 @@ fun StudySystemsHub(
     onOpen: (StudySurface) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val stats = remember(library, nowMs) { libraryStats(library.decks, library.progress, nowMs) }
+    val stats = remember(library, nowMs) {
+        libraryStats(
+            library.decks, library.progress, nowMs,
+            examGrade = library.examGrade,
+        )
+    }
     LazyColumn(
         modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
         verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),

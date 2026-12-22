@@ -100,6 +100,82 @@ class PathAchievementsRepositoryTest {
         assertEquals(List(7) { 0 }, none.forecast7Days)
     }
 
+    @Test fun statsIncludePreservedExamGradePool() {
+        // Native a (due, weak) + b (new); preserved eq1 mastered/
+        // bookmarked with a future SRS row, eq2 suspended. State
+        // joins by question id from the deck's sets/SRS map.
+        val d = deck(
+            questions = listOf(mc("a"), mc("b")),
+            srs = mapOf(
+                "a" to srs(lapses = 4, dueMs = now - 1_000, streak = 0),
+                "eq1" to srs(dueMs = now + 100_000),
+            ),
+            mastered = setOf("eq1"),
+            bookmarks = setOf("eq1"),
+            suspended = setOf("eq2"),
+        )
+        val deckId = d.id
+        val stats = libraryStats(
+            listOf(d), progressWithConcepts(), now,
+            examGrade = listOf(
+                ExamGradeCardRef(deckId, QuestionId("eq1")),
+                ExamGradeCardRef(deckId, QuestionId("eq2")),
+                // Duplicate, native-id collision, and unknown-deck
+                // refs must not inflate the counts.
+                ExamGradeCardRef(deckId, QuestionId("eq1")),
+                ExamGradeCardRef(deckId, QuestionId("a")),
+                ExamGradeCardRef(
+                    io.github.frxdwashere.knowly.core.model.DeckId("gone"),
+                    QuestionId("eq9"),
+                ),
+            ),
+        )
+        assertEquals(4, stats.cardCount)
+        assertEquals(2, stats.dueCount) // a + new b; eq1 future, eq2 suspended
+        assertEquals(1, stats.newCount) // b only; eq2 new but suspended
+        assertEquals(1, stats.masteredCount)
+        assertEquals(1, stats.bookmarkedCount)
+        assertEquals(1, stats.suspendedCount)
+        assertEquals(4, stats.stageCounts.values.sum())
+        val subject = stats.subjects.single()
+        assertEquals(4, subject.cards)
+        assertEquals(2, subject.due)
+        assertEquals(1, subject.mastered)
+    }
+
+    @Test fun deckMasterGateIncludesExamGradePool() {
+        val mixed = deck(
+            id = "mixed", questions = listOf(mc("a")), mastered = setOf("a"),
+        )
+        val mixedRefs = listOf(
+            ExamGradeCardRef(mixed.id, QuestionId("eq1")),
+        )
+        // Native all mastered but exam-grade not: gate stays shut.
+        val blocked = evaluateAchievements(Progress(), listOf(mixed), mixedRefs)
+            .associateBy { it.id }
+        assertEquals(0L, blocked.getValue("deck-master").current)
+        assertTrue(!blocked.getValue("deck-master").unlocked)
+
+        val full = deck(
+            id = "mixed", questions = listOf(mc("a")),
+            mastered = setOf("a", "eq1"),
+        )
+        val unlocked = evaluateAchievements(Progress(), listOf(full), mixedRefs)
+            .associateBy { it.id }
+        assertTrue(unlocked.getValue("deck-master").unlocked)
+
+        // A deck of only exam-grade questions can master.
+        val examOnly = deck(
+            id = "exam-only", questions = emptyList(),
+            mastered = setOf("eq1"),
+        )
+        val examOnlyStates = evaluateAchievements(
+            Progress(), listOf(examOnly),
+            listOf(ExamGradeCardRef(examOnly.id, QuestionId("eq1"))),
+        ).associateBy { it.id }
+        assertTrue(examOnlyStates.getValue("deck-master").unlocked)
+    }
+
     @Test fun stringsCoverBothLanguages() {
         assertEquals(StudyStrings.EN, StudyStrings.forTag("en"))
         assertEquals(StudyStrings.FIL, StudyStrings.forTag("fil"))

@@ -25,10 +25,13 @@ import io.github.frxdwashere.knowly.core.model.NumericAnswer
 import io.github.frxdwashere.knowly.core.model.StudyModule
 import io.github.frxdwashere.knowly.core.model.DeckId
 import io.github.frxdwashere.knowly.core.model.Progress
+import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.QuestionId
+import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.core.model.SrsCard
 import io.github.frxdwashere.knowly.data.library.AppProfile
 import io.github.frxdwashere.knowly.data.library.DeckContentUpdate
+import io.github.frxdwashere.knowly.data.library.DeckSummary
 import io.github.frxdwashere.knowly.data.library.DeckUpdateResult
 import io.github.frxdwashere.knowly.data.library.ExportPayload
 import io.github.frxdwashere.knowly.data.library.ImportOutcome
@@ -139,6 +142,7 @@ private class FakeRepository(
         mutableListOf<Triple<String, String, List<String>>>()
     var replaceSucceeds: Boolean = true
     var preserved: List<PreservedExamQuestion> = emptyList()
+    var deckFixtures: Map<String, Deck> = emptyMap()
     var courseFixture: Course? = null
     var examFixture: Exam? = null
     var savedExam: Exam? = null
@@ -165,7 +169,8 @@ private class FakeRepository(
         flowOf(LibraryState(profile, profile == AppProfile.DEMO))
 
     override suspend fun ensureProfile(profile: AppProfile, demoSeedJson: String?) = Unit
-    override suspend fun deck(profile: AppProfile, deckId: String): Deck? = null
+    override suspend fun deck(profile: AppProfile, deckId: String): Deck? =
+        deckFixtures[deckId]
     override fun observeDeck(profile: AppProfile, deckId: String): Flow<Deck?> =
         flowOf(null)
     override suspend fun reviewQueue(
@@ -439,6 +444,58 @@ class GatewayTest {
             "\"question\":\"6 * 8?\",\"answer\":\"48\"," +
             "\"numeric\":{\"value\":48}}",
     )
+
+    @Test
+    fun masteredDeckCountIncludesPreservedPool() = runBlocking {
+        fun native(id: String) = Question(
+            id = QuestionId(id),
+            type = QuestionType.MULTIPLE_CHOICE,
+            question = "Q $id?", answer = "A",
+            options = listOf("A", "B"),
+        )
+        fun deck(
+            id: String,
+            questions: List<Question>,
+            mastered: Set<String>,
+        ) = Deck(
+            id = DeckId(id), title = id, questions = questions,
+            masteredIds = mastered.map { QuestionId(it) }.toSet(),
+        )
+        val repo = FakeRepository()
+        // mixed: native mastered, exam-grade not -> not mastered.
+        // examOnly: no native questions, pool mastered -> mastered.
+        // full: native + pool all mastered -> mastered.
+        // empty: no questions at all -> never mastered.
+        repo.deckFixtures = mapOf(
+            "mixed" to deck("mixed", listOf(native("a")), setOf("a")),
+            "examOnly" to deck("examOnly", emptyList(), setOf("eq-1")),
+            "full" to deck(
+                "full", listOf(native("b")), setOf("b", "eq-2"),
+            ),
+            "empty" to deck("empty", emptyList(), emptySet()),
+        )
+        repo.preserved = listOf(
+            preserved("deck", "mixed", "eq-0"),
+            preserved("deck", "examOnly", "eq-1"),
+            preserved("deck", "full", "eq-2"),
+            // Other containers never gate a deck.
+            preserved("module", "mixed", "eq-9"),
+        )
+        val library = LibraryState(
+            profile = AppProfile.LOCAL, isDemo = false,
+            decks = listOf(
+                DeckSummary(DeckId("mixed"), "mixed", cardCount = 2, dueCount = 0),
+                DeckSummary(DeckId("examOnly"), "examOnly", cardCount = 1, dueCount = 0),
+                DeckSummary(DeckId("full"), "full", cardCount = 2, dueCount = 0),
+                DeckSummary(DeckId("empty"), "empty", cardCount = 0, dueCount = 0),
+            ),
+        )
+        val gateway = RepositoryCreateGateway(repo)
+        assertEquals(
+            2,
+            gateway.masteredDeckCount(AppProfile.LOCAL, library),
+        )
+    }
 
     @Test
     fun moduleSaveReplacesExamCheckpointPool() = runBlocking {

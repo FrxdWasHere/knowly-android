@@ -1644,19 +1644,21 @@ private fun KnowlyShellContent(
                                 var deckRetry by rememberSaveable(key.deckId) {
                                     mutableStateOf(0)
                                 }
-                                var examGradeCount by remember(
+                                var examGradeIds by remember(
                                     key.deckId, profile,
-                                ) { mutableStateOf(0) }
+                                ) { mutableStateOf<Set<QuestionId>>(emptySet()) }
                                 LaunchedEffect(key.deckId, profile) {
-                                    examGradeCount = try {
+                                    examGradeIds = try {
                                         repository.preservedExamQuestions(
                                             profile, container = "deck",
                                             containerId = key.deckId,
-                                        ).size
+                                        ).mapTo(HashSet()) {
+                                            QuestionId(it.question.id)
+                                        }
                                     } catch (e: CancellationException) {
                                         throw e
                                     } catch (e: Exception) {
-                                        0
+                                        emptySet()
                                     }
                                 }
                                 LaunchedEffect(key.deckId, profile, deckRetry) {
@@ -1766,7 +1768,7 @@ private fun KnowlyShellContent(
                                     onPrintDeck = { deckId ->
                                         push(PrintKey("deck", deckId))
                                     },
-                                    examGradeCount = examGradeCount,
+                                    examGradeIds = examGradeIds,
                                     onExamGradePractice = { deckId ->
                                         push(
                                             ExamPracticeKey(

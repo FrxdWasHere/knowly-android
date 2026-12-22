@@ -1,9 +1,14 @@
 package io.github.frxdwashere.knowly.feature.studysystems
 
+import io.github.frxdwashere.knowly.core.domain.cardStage
 import io.github.frxdwashere.knowly.core.domain.currentStreak
+import io.github.frxdwashere.knowly.core.domain.isDue
 import io.github.frxdwashere.knowly.core.domain.levelFromXp
 import io.github.frxdwashere.knowly.core.model.Deck
+import io.github.frxdwashere.knowly.core.model.DeckId
 import io.github.frxdwashere.knowly.core.model.Progress
+import io.github.frxdwashere.knowly.core.model.QuestionId
+import io.github.frxdwashere.knowly.core.model.SrsCard
 import io.github.frxdwashere.knowly.core.model.SrsStage
 import java.time.Instant
 import java.time.ZoneId
@@ -42,8 +47,38 @@ data class AchievementState(
         if (target <= 0) 1.0 else (current.toDouble() / target).coerceIn(0.0, 1.0)
 }
 
+/**
+ * Identity of one preserved exam-grade deck question. The question
+ * itself lives in the preserved pool blob, outside [Deck.questions];
+ * its study state rides in the owning deck's SRS map and flag sets
+ * keyed by [questionId] — the same join deck detail uses — so stats
+ * and the deck-master gate only need the identity, never a second
+ * copy of the state that could drift from the deck's.
+ */
+data class ExamGradeCardRef(val deckId: DeckId, val questionId: QuestionId)
+
+/**
+ * Exam-grade refs that actually add cards to [deck]: de-duplicated,
+ * and never re-counting an id the deck already holds natively (an
+ * authored pool's ids are unique, so a collision is the same
+ * question, not a second card).
+ */
+private fun Deck.examGradeIds(
+    examGrade: List<ExamGradeCardRef>,
+): Set<QuestionId> {
+    val nativeIds = questions.mapTo(HashSet()) { it.id }
+    return examGrade.asSequence()
+        .filter { it.deckId == id }
+        .map { it.questionId }
+        .filter { it !in nativeIds }
+        .toSet()
+}
+
 private fun achievementCurrent(
-    id: String, progress: Progress, decks: List<Deck>,
+    id: String,
+    progress: Progress,
+    decks: List<Deck>,
+    examGrade: List<ExamGradeCardRef>,
 ): Long = when (id) {
     "first-deck" -> decks.size.toLong()
     "hundred", "thousand" -> progress.totalAnswered.coerceAtLeast(0).toLong()
@@ -52,9 +87,12 @@ private fun achievementCurrent(
         .coerceAtLeast(0).toLong()
     "night-owl" -> if (progress.nightOwl) 1 else 0
     "early-bird" -> if (progress.earlyBird) 1 else 0
+    // Every question in the deck — native plus preserved exam-grade
+    // — mastered. A deck of only exam-grade questions can master;
+    // unmastered exam-grade questions block the unlock.
     "deck-master" -> decks.count { deck ->
-        deck.questions.isNotEmpty() &&
-            deck.questions.all { it.id in deck.masteredIds }
+        val ids = deck.questions.map { it.id } + deck.examGradeIds(examGrade)
+        ids.isNotEmpty() && ids.all { it in deck.masteredIds }
     }.toLong()
     "quiz-master" -> progress.quizzesCompleted.coerceAtLeast(0).toLong()
     "recall-expert" -> if (progress.bestAccuracy.isFinite())
@@ -63,10 +101,14 @@ private fun achievementCurrent(
     else -> 0
 }
 
-fun evaluateAchievements(progress: Progress, decks: List<Deck>): List<AchievementState> {
+fun evaluateAchievements(
+    progress: Progress,
+    decks: List<Deck>,
+    examGrade: List<ExamGradeCardRef> = emptyList(),
+): List<AchievementState> {
     val recorded = progress.unlockedAchievements.toSet()
     return ACHIEVEMENTS.map { def ->
-        val current = achievementCurrent(def.id, progress, decks)
+        val current = achievementCurrent(def.id, progress, decks, examGrade)
         AchievementState(
             id = def.id, current = current, target = def.target,
             unlocked = def.id in recorded || current >= def.target,
@@ -75,9 +117,13 @@ fun evaluateAchievements(progress: Progress, decks: List<Deck>): List<Achievemen
 }
 
 /** Ids earned now but not yet recorded — safe to call repeatedly. */
-fun newlyUnlocked(progress: Progress, decks: List<Deck>): List<String> {
+fun newlyUnlocked(
+    progress: Progress,
+    decks: List<Deck>,
+    examGrade: List<ExamGradeCardRef> = emptyList(),
+): List<String> {
     val recorded = progress.unlockedAchievements.toSet()
-    return evaluateAchievements(progress, decks)
+    return evaluateAchievements(progress, decks, examGrade)
         .filter { it.unlocked && it.id !in recorded }.map { it.id }
 }
 
@@ -111,14 +157,53 @@ data class LibraryStats(
     val forecast7Days: List<Int>,
 )
 
+/** One card as stats see it, native or preserved exam-grade. */
+private data class StatRow(
+    val subject: String,
+    val srs: SrsCard?,
+    val bookmarked: Boolean,
+    val suspended: Boolean,
+    val mastered: Boolean,
+) {
+    val stage: SrsStage get() = cardStage(srs)
+    val isNew: Boolean get() = srs == null || srs.reps <= 0
+    fun isDueAt(nowMs: Long): Boolean = !suspended && isDue(srs, nowMs)
+}
+
+/**
+ * Library-wide stats over native deck questions plus the preserved
+ * exam-grade pool ([examGrade], deck container only). Exam-grade
+ * cards join their deck's SRS/flag state by question id, exactly as
+ * deck detail counts them; refs to a deck not in [decks] are
+ * excluded everywhere, matching the library summaries. Callers that
+ * cannot supply the pool get native-only counts, so composition
+ * roots should pass `StudyLibrary.examGrade`.
+ */
 fun libraryStats(
     decks: List<Deck>,
     progress: Progress,
     nowMs: Long,
     dailyNewCardCap: Int = 20,
     zoneId: ZoneId = ZoneId.systemDefault(),
+    examGrade: List<ExamGradeCardRef> = emptyList(),
 ): LibraryStats {
-    val cards = decks.toStudyCards()
+    val cards = decks.flatMap { deck ->
+        deck.questions.map { q ->
+            StatRow(
+                subject = deck.subject, srs = deck.srs[q.id],
+                bookmarked = q.id in deck.bookmarks,
+                suspended = q.id in deck.suspended,
+                mastered = q.id in deck.masteredIds,
+            )
+        } + deck.examGradeIds(examGrade).map { questionId ->
+            StatRow(
+                subject = deck.subject, srs = deck.srs[questionId],
+                bookmarked = questionId in deck.bookmarks,
+                suspended = questionId in deck.suspended,
+                mastered = questionId in deck.masteredIds,
+            )
+        }
+    }
     val level = levelFromXp(progress.lifetimeXp)
     val answered = progress.totalAnswered.coerceAtLeast(0)
     // #109 forecast: local-calendar day buckets (DST-safe, never

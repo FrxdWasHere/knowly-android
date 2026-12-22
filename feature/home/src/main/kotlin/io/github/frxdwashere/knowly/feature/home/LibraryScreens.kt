@@ -545,10 +545,15 @@ fun DeckDetailScreen(
     onToggleFavorite: (Boolean) -> Unit = {},
     onSaveNote: (QuestionId, String?) -> Unit = { _, _ -> },
     onPrintDeck: (String) -> Unit = {},
-    /** Preserved exam-grade questions in this deck (web 20 types). */
-    examGradeCount: Int = 0,
+    /** Preserved exam-grade question ids in this deck (web 20 types). */
+    examGradeIds: Set<QuestionId> = emptySet(),
     onExamGradePractice: (String) -> Unit = {},
 ) {
+    val examGradeCount = examGradeIds.size
+    // Header/export counts include the preserved exam-grade pool.
+    val detailCounts = remember(deck, examGradeIds) {
+        deck?.let { deckDetailCounts(it, examGradeIds) }
+    }
     var showExportReview by remember { mutableStateOf(false) }
     var noteTarget by remember { mutableStateOf<Pair<QuestionId, String>?>(null) }
     var visibleQuestions by remember(deck?.id) { mutableIntStateOf(50) }
@@ -604,9 +609,8 @@ fun DeckDetailScreen(
                 }
                 else -> {
                     item(key = "detail-summary", contentType = "detail-summary") {
-                        // HashSet of every question id: compute once
-                        // per deck, not per recomposition.
-                        val counts = remember(deck) { deckDetailCounts(deck) }
+                        val counts = detailCounts
+                            ?: deckDetailCounts(deck, examGradeIds)
                         KnowlyCard(contentPadding = PaddingValues(KnowlySpacing.Md)) {
                             KnowlyChip(
                                 text = stringResource(
@@ -669,7 +673,12 @@ fun DeckDetailScreen(
                                     leadingIcon = KnowlyIcons.Play,
                                 )
                                 Spacer(Modifier.height(KnowlySpacing.Sm))
-                            } else {
+                            } else if (counts.total == 0 ||
+                                examGradeCount == 0
+                            ) {
+                                // Exam-grade-only decks skip this:
+                                // the practice button below is the
+                                // entry point, not "no active cards".
                                 BodyText(
                                     stringResource(
                                         if (counts.total == 0) {
@@ -904,7 +913,7 @@ fun DeckDetailScreen(
             body = stringResource(
                 R.string.w4_detail_export_review_body,
                 exportDeck.title,
-                exportDeck.questions.size,
+                detailCounts?.total ?: exportDeck.questions.size,
             ),
             confirmText = stringResource(R.string.w4_export_choose_place),
             dismissText = stringResource(R.string.w4_cancel),
