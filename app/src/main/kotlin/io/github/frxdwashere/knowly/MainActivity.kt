@@ -806,6 +806,13 @@ private fun KnowlyShellContent(
     var authBusy by remember { mutableStateOf(false) }
     var authError by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingAuthChoice by rememberSaveable { mutableStateOf<String?>(null) }
+    // A reset deep link signed the user in; the password-entry
+    // screen owns the window until the new password is set or the
+    // reset is cancelled. Saveable so process death mid-reset
+    // returns to the entry screen (startup restore re-proves the
+    // session; the repository's recent-auth window still applies).
+    var passwordResetPending by rememberSaveable { mutableStateOf(false) }
+    var resetLinkSentEmail by rememberSaveable { mutableStateOf<String?>(null) }
     val authErrorText = authError?.let { failure ->
         stringResource(
             when (failure) {
@@ -817,6 +824,9 @@ private fun KnowlyShellContent(
                 AuthFailure.RATE_LIMITED.name -> R.string.auth_error_rate
                 AuthFailure.NETWORK.name -> R.string.auth_error_network
                 AuthFailure.GATE_CLOSED.name -> R.string.auth_error_gate
+                AuthFailure.REAUTH_REQUIRED.name -> R.string.auth_error_reauth
+                AuthFailure.SESSION_EXPIRED.name ->
+                    R.string.auth_error_session_expired
                 "DEMO_REFUSED" -> R.string.auth_error_demo
                 "LINK_REJECTED" -> R.string.auth_error_link
                 else -> R.string.auth_error_unknown
@@ -830,6 +840,7 @@ private fun KnowlyShellContent(
         error = authErrorText,
         awaitingConfirmationEmail =
             (authState as? AuthState.AwaitingConfirmation)?.email,
+        resetLinkSentEmail = resetLinkSentEmail,
     )
 
     fun beginAuthFlow(): Boolean {
@@ -896,6 +907,61 @@ private fun KnowlyShellContent(
             authGateway.signUp(email, password, confirm)
         }
 
+    // Forgot password: request the reset email and stay on the
+    // login page. The link returns as a deep link; only then does
+    // the password-entry screen appear. Copy stays
+    // enumeration-safe ("if an account exists…").
+    fun forgotPassword(email: String) {
+        if (authBusy || !beginAuthFlow()) return
+        authBusy = true
+        authError = null
+        scope.launch {
+            try {
+                authGateway.requestPasswordReset(email)
+                resetLinkSentEmail = email
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AuthException) {
+                authError = e.failure.name
+            } catch (e: Exception) {
+                authError = AuthFailure.UNKNOWN.name
+            } finally {
+                authBusy = false
+            }
+        }
+    }
+
+    // Complete the reset: set the new password on the reset-link
+    // session, then straight to the dashboard as an existing
+    // account (login-first preserved — the link came from the
+    // login flow, and the account was proved by mailbox control).
+    fun submitNewPassword(newPassword: String, confirm: String) {
+        if (authBusy) return
+        authBusy = true
+        authError = null
+        scope.launch {
+            try {
+                authGateway.changePassword(newPassword, confirm)
+                passwordResetPending = false
+                resetLinkSentEmail = null
+                pendingAuthChoice = null
+                chooseEntry(EntryChoice.EXISTING_ACCOUNT, AppProfile.LOCAL)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AuthException) {
+                // REAUTH_REQUIRED (recent-auth window lapsed) and
+                // SESSION_EXPIRED stay on the entry screen with the
+                // reason shown; cancel signs out to login for a
+                // fresh link. Weak/mismatch likewise retry here.
+                authError = e.failure.name
+            } catch (e: Exception) {
+                authError = AuthFailure.UNKNOWN.name
+            } finally {
+                authBusy = false
+            }
+        }
+    }
+
     fun signOutAccount(everywhere: Boolean) {
         scope.launch {
             try {
@@ -910,26 +976,91 @@ private fun KnowlyShellContent(
                 pendingMessage = ShellMessage.ACTION_FAILED
             }
             pendingAuthChoice = null
+            passwordResetPending = false
+            resetLinkSentEmail = null
             // Back to login-first; local library stays on device.
             chooseEntry(EntryChoice.SIGNED_OUT, AppProfile.LOCAL)
         }
     }
 
-    // Returning signed-in user with no entry choice stored (e.g.
-    // session restored after reinstall of settings): existing
-    // account, straight to dashboard. No network.
-    var restoreChecked by rememberSaveable { mutableStateOf(false) }
+    fun cancelPasswordReset() {
+        passwordResetPending = false
+        resetLinkSentEmail = null
+        authError = null
+        // Sign the reset-link session out; never let a half-finished
+        // reset silently become a normal signed-in session.
+        signOutAccount(everywhere = false)
+    }
+
+    // Startup session proof, once per process: restore the stored
+    // session (no network) and refresh it if the access token
+    // expired, so a returning signed-in user is re-proved instead
+    // of the account surface reading signed-out. Only account /
+    // no-choice entries restore (local/demo/signed-out never
+    // resurrect account state); a pending password reset always
+    // does, so its entry screen survives process death. Offline
+    // refresh failure keeps the session and the stored destination
+    // — the local library never waits on the network. A session
+    // proved revoked/corrupt routes an account entry back to
+    // login-first, exactly like a sign-out.
+    var startupAuthChecked by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(settings.entryChoice) {
-        if (restoreChecked) return@LaunchedEffect
-        restoreChecked = true
+        if (startupAuthChecked) return@LaunchedEffect
+        startupAuthChecked = true
+        // Cold start from an email link: the deep-link handler owns
+        // routing this launch. Startup proof routing underneath it
+        // could land a SIGNED_OUT choice over the session the link
+        // is exchanging; next launch proves as usual.
+        if (deepLink != null) return@LaunchedEffect
+        val choice = EntryChoice.fromStored(settings.entryChoice)
         if (
-            authGateway.isConfigured &&
-            settings.entryChoice.isBlank() &&
-            authGateway.beginAccountFlow(ProfileKind.LOCAL)
+            !authGateway.isConfigured ||
+            !startupRestoreWanted(choice, passwordResetPending) ||
+            !authGateway.beginAccountFlow(ProfileKind.LOCAL)
         ) {
-            authGateway.restore()
-            if (authGateway.state.value is AuthState.SignedIn) {
+            return@LaunchedEffect
+        }
+        authGateway.restore()
+        if (authGateway.state.value is AuthState.SignedIn) {
+            try {
+                authGateway.refreshIfNeeded()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AuthException) {
+                // SESSION_EXPIRED: the repository already cleared
+                // the session into ReauthRequired, routed below.
+                // NETWORK/rate-limit: session kept, try again next
+                // launch; no startup error banner for being offline.
+                Unit
+            } catch (e: Exception) {
+                Unit
+            }
+        }
+        val state = authGateway.state.value
+        when (
+            startupAuthRoute(
+                choice = choice,
+                onboardingDone = settings.onboardingDone,
+                signedIn = state is AuthState.SignedIn,
+                reauthRequired = state is AuthState.ReauthRequired,
+                passwordResetPending = passwordResetPending,
+            )
+        ) {
+            StartupAuthRoute.EXISTING_TO_DASHBOARD ->
                 chooseEntry(EntryChoice.EXISTING_ACCOUNT, AppProfile.LOCAL)
+            StartupAuthRoute.SIGNED_OUT_TO_LOGIN -> {
+                authError = AuthFailure.SESSION_EXPIRED.name
+                chooseEntry(EntryChoice.SIGNED_OUT, AppProfile.LOCAL)
+            }
+            StartupAuthRoute.STAY -> {
+                if (passwordResetPending && state !is AuthState.SignedIn) {
+                    // Reset session is gone (expired/cleared while
+                    // the process was dead): the entry screen has
+                    // nothing to set a password on. Back to login
+                    // with the link reason; a fresh link restarts it.
+                    passwordResetPending = false
+                    authError = "LINK_REJECTED"
+                }
             }
         }
     }
@@ -951,6 +1082,15 @@ private fun KnowlyShellContent(
                             ?: EntryChoice.NEW_ACCOUNT
                         pendingAuthChoice = null
                         chooseEntry(choice, AppProfile.LOCAL)
+                    } else {
+                        // Reset link: exchanging the code signed the
+                        // user in, but the reset is not done until a
+                        // new password is set. The entry screen owns
+                        // the window from here (submit -> dashboard
+                        // as existing account; cancel -> sign out
+                        // to login).
+                        resetLinkSentEmail = null
+                        passwordResetPending = true
                     }
                 }
                 is CallbackResult.Rejected -> authError = "LINK_REJECTED"
@@ -976,7 +1116,7 @@ private fun KnowlyShellContent(
         editingPlan = editingPlan,
     )
     val navVisible = sidebarVisible(current) && loadedLibrary != null &&
-        destination == EntryDestination.DASHBOARD
+        destination == EntryDestination.DASHBOARD && !passwordResetPending
     // Sidebar expand/collapse choice: -1 = follow window width,
     // 0 = rail, 1 = expanded. Saveable so rotation/process death keep
     // the user's form; the width default re-applies only if untouched.
@@ -1026,6 +1166,7 @@ private fun KnowlyShellContent(
         destination = destination,
         libraryLoaded = loadedLibrary != null,
         profileEnsured = ensuredProfile == profile,
+        passwordResetPending = passwordResetPending,
     )
     val bottomInset = WindowInsets.navigationBars.asPaddingValues()
         .calculateBottomPadding()
@@ -1114,6 +1255,17 @@ private fun KnowlyShellContent(
             ) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when {
+                // Password entry after a reset link owns the window
+                // ahead of every entry destination until the new
+                // password is set or the reset is cancelled.
+                passwordResetPending -> {
+                    PasswordResetRoute(
+                        auth = authSurface,
+                        onSubmitNewPassword = ::submitNewPassword,
+                        onCancelPasswordReset = ::cancelPasswordReset,
+                    )
+                }
+
                 // Login page first (Fred's entry ruling): it shows as
                 // soon as settings load, while the library keeps
                 // loading behind it. Choosing local/demo/new routes
@@ -1130,6 +1282,7 @@ private fun KnowlyShellContent(
                         },
                         onCreateAccount = ::createAccount,
                         onSignInExisting = ::signInExisting,
+                        onForgotPassword = ::forgotPassword,
                     )
                 }
 
@@ -1933,6 +2086,7 @@ private fun KnowlyShellContent(
                                     onChooseProfile = { switchProfile(it) },
                                     onCreateAccount = ::createAccount,
                                     onSignInExisting = ::signInExisting,
+                                    onForgotPassword = ::forgotPassword,
                                     onSignOut = { signOutAccount(false) },
                                 )
                             }
@@ -2009,6 +2163,7 @@ private fun KnowlyShellContent(
                         destination = destination,
                         libraryLoaded = loadedLibrary != null,
                         switchingProfile = switchingTo != null,
+                        passwordResetPending = passwordResetPending,
                     )
                 ) {
                     KnowlyBanner(

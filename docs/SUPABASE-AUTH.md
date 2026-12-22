@@ -125,12 +125,15 @@ only.
   anonymous probe above is the ceiling without credentials: it cannot
   prove email delivery, the redirect allowlist actually matching, or
   PKCE exchange against the live project.
-- Shell completion of the reset flow: exchanging a reset code signs
-  the user in, but no UI yet collects the new password
-  (`AccountAuthGateway.changePassword` is wired and tested; the
-  screen is not). Likewise session restore only runs when no entry
-  choice is stored, and nothing calls `refreshIfNeeded` yet — a
-  returning signed-in user is not re-proved at startup.
+- Shell reset/startup completion is wired but not device-proven:
+  the login page requests the reset email ("Forgot your
+  password?"), an accepted reset link opens the password-entry
+  screen (`changePassword`; submit routes to the dashboard as an
+  existing account, cancel signs the reset session out to login),
+  and startup restores + `refreshIfNeeded`-proves the stored
+  session for account/no-choice entries (revoked/corrupt routes
+  back to login-first; offline keeps the session). None of this
+  has run against the live project or on a device yet.
 - Account deletion RPC (`delete_my_account`) existence/completeness.
 - Everything data-shaped: RLS/grants, sync, social, realtime — still
   gated on the authorization harness.

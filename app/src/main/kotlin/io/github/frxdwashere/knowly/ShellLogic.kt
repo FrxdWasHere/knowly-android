@@ -152,9 +152,10 @@ internal fun demoBannerVisible(
     destination: EntryDestination,
     libraryLoaded: Boolean,
     switchingProfile: Boolean,
+    passwordResetPending: Boolean = false,
 ): Boolean = isDemo && current == HomeKey &&
     destination == EntryDestination.DASHBOARD &&
-    libraryLoaded && !switchingProfile
+    libraryLoaded && !switchingProfile && !passwordResetPending
 
 /**
  * Login and onboarding are full-bleed surfaces: when either is the
@@ -171,8 +172,73 @@ internal fun entryFullBleed(
     destination: EntryDestination,
     libraryLoaded: Boolean,
     profileEnsured: Boolean,
-): Boolean = when (destination) {
+    passwordResetPending: Boolean = false,
+): Boolean = if (passwordResetPending) {
+    // The password-entry screen after a reset link owns the whole
+    // window exactly like login, whatever entry destination sits
+    // underneath it (the link can land on any of them).
+    true
+} else when (destination) {
     EntryDestination.LOGIN -> true
     EntryDestination.ONBOARDING -> libraryLoaded && profileEnsured
     EntryDestination.DASHBOARD -> false
+}
+
+/**
+ * Startup session proof. A stored session is restored (no network)
+ * and refreshed if its access token expired, so a returning
+ * signed-in user is re-proved instead of the account surface
+ * silently reading signed-out and a revoked refresh token going
+ * unnoticed. Only entry choices that imply an account (or no choice
+ * yet) restore: a local/demo/signed-out choice must not resurrect
+ * account state the user walked away from. A pending password reset
+ * always restores — its session came from the reset link, whatever
+ * choice was stored when the link was requested, and the
+ * password-entry screen needs it live after process death.
+ */
+internal fun startupRestoreWanted(
+    choice: EntryChoice,
+    passwordResetPending: Boolean,
+): Boolean = passwordResetPending || choice == EntryChoice.NONE ||
+    choice == EntryChoice.EXISTING_ACCOUNT ||
+    choice == EntryChoice.NEW_ACCOUNT
+
+/** Where startup auth proof sends the shell, if anywhere. */
+internal enum class StartupAuthRoute {
+    /** Leave the entry destination exactly as stored. */
+    STAY,
+
+    /** Proved session, no choice stored: existing account, dashboard. */
+    EXISTING_TO_DASHBOARD,
+
+    /** Session proved dead: back to login first, like a sign-out. */
+    SIGNED_OUT_TO_LOGIN,
+}
+
+internal fun startupAuthRoute(
+    choice: EntryChoice,
+    onboardingDone: Boolean,
+    signedIn: Boolean,
+    reauthRequired: Boolean,
+    passwordResetPending: Boolean,
+): StartupAuthRoute = when {
+    // The password-entry screen owns routing until the new password
+    // is set or the reset is cancelled (which signs out to login).
+    passwordResetPending -> StartupAuthRoute.STAY
+    // Returning signed-in user with no entry choice stored (e.g.
+    // session restored after reinstall of settings): existing
+    // account, straight to dashboard. An already-onboarded install
+    // with no choice is an upgrade-path local user — a stray session
+    // never reroutes them.
+    signedIn && choice == EntryChoice.NONE && !onboardingDone ->
+        StartupAuthRoute.EXISTING_TO_DASHBOARD
+    // The stored session proved corrupt/revoked at startup: an
+    // account entry choice no longer has an account behind it, so
+    // login first again. Local/demo choices never restore, and a
+    // no-choice install keeps its stored destination.
+    reauthRequired &&
+        (choice == EntryChoice.EXISTING_ACCOUNT ||
+            choice == EntryChoice.NEW_ACCOUNT) ->
+        StartupAuthRoute.SIGNED_OUT_TO_LOGIN
+    else -> StartupAuthRoute.STAY
 }

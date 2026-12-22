@@ -22,6 +22,8 @@
     <string name="auth_error_demo">Hindi available ang sign-in mula sa demo. Magpatuloy muna gamit ang local account, tapos mag-sign in.</string>
     <string name="auth_error_link">Hindi magamit ang sign-in link na iyon. Maaaring expired na ito o nabuksan na — mag-sign in ulit para sa bago.</string>
     <string name="auth_error_unknown">May nangyaring mali sa pag-sign in mo. Subukan ulit.</string>
+    <string name="auth_error_reauth">Para sa kaligtasan mo, masyado nang luma ang link session na iyon para magtakda ng password. Kanselahin, mag-sign in ulit, at humingi ng bagong reset link.</string>
+    <string name="auth_error_session_expired">Nag-expire o binawi ang sign-in mo. Mag-sign in ulit — hindi nagalaw ang aklatan mo sa device na ito.</string>
     <string name="exams_title">Proper Exams</string>
     <string name="exams_eyebrow">Simulated papers</string>
     <string name="exams_description">Sumagot ng buong papel na parang totoong exam — mga section, marka, timer, at marking na may partial credit.</string>

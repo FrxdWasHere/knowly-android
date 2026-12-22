@@ -91,6 +91,8 @@ data class AccountUiState(
     val authError: String? = null,
     /** Sign-up accepted, mailbox confirmation outstanding for this email. */
     val awaitingConfirmationEmail: String? = null,
+    /** Password-reset link requested for this email; mailbox next. */
+    val resetLinkSentEmail: String? = null,
     /**
      * Sync gate open (config + SYNC feature gate + signed in).
      * Fail-closed by construction: the shell passes false until
@@ -125,6 +127,25 @@ data class AccountCallbacks(
      * while gated.
      */
     val onSignInExisting: (email: String, password: String) -> Unit = { _, _ -> },
+    /**
+     * Forgot-password submit from the login page. The shell requests
+     * the reset email; the link returns as a deep link and the shell
+     * then shows [PasswordResetScreen]. Never fired while gated.
+     */
+    val onForgotPassword: (email: String) -> Unit = {},
+    /**
+     * New-password submit on [PasswordResetScreen] after a reset
+     * link signed the user in. Passwords pass through once and are
+     * never stored in state.
+     */
+    val onSubmitNewPassword: (newPassword: String, confirm: String) -> Unit =
+        { _, _ -> },
+    /**
+     * Abandon the reset: the shell signs the reset-link session out
+     * and returns to the login page, so a half-finished reset never
+     * silently becomes a normal signed-in session.
+     */
+    val onCancelPasswordReset: () -> Unit = {},
     /** Conflict choice; only fired when the sync gate is open. */
     val onSyncChoice: (ConflictChoice) -> Unit = {},
     val onSignOut: () -> Unit = {},
@@ -598,6 +619,17 @@ fun LoginScreen(
                 size = KnowlyControlSize.Large,
                 modifier = Modifier.testTag("login_account_cta"),
             )
+            if (!createAccount) {
+                KnowlyButton(
+                    text = stringResource(R.string.login_forgot_cta),
+                    onClick = { callbacks.onForgotPassword(email.trim()) },
+                    variant = KnowlyButtonVariant.Link,
+                    enabled = state.gateOpen && !state.authBusy &&
+                        CredentialPolicy.isEmailShapeValid(email),
+                    fillWidth = true,
+                    modifier = Modifier.testTag("login_forgot_cta"),
+                )
+            }
             if (!state.gateOpen) {
                 KnowlyBanner(
                     title = stringResource(R.string.account_gated_title),
@@ -617,6 +649,18 @@ fun LoginScreen(
                     status = KnowlyStatus.Info,
                     icon = KnowlyIcons.ShieldCheck,
                     modifier = Modifier.testTag("login_awaiting_confirmation"),
+                )
+            }
+            state.resetLinkSentEmail?.let { resetEmail ->
+                KnowlyBanner(
+                    title = stringResource(R.string.login_reset_sent_title),
+                    body = stringResource(
+                        R.string.login_reset_sent_body,
+                        resetEmail,
+                    ),
+                    status = KnowlyStatus.Info,
+                    icon = KnowlyIcons.ShieldCheck,
+                    modifier = Modifier.testTag("login_reset_sent"),
                 )
             }
             state.authError?.let { error ->
@@ -664,6 +708,152 @@ fun LoginScreen(
                 text = stringResource(R.string.login_no_social),
                 style = KnowlyTextStyles.Meta,
                 color = palette.mutedForeground,
+            )
+        }
+    }
+}
+
+/**
+ * Password-entry screen completing a password-reset deep link:
+ * exchanging the reset code already signed the user in, and this
+ * collects the new password (the repository enforces the
+ * recent-auth window and confirmation match). It owns the whole
+ * window like the login page until the password is set — routing
+ * then goes straight to the dashboard as an existing account — or
+ * the reset is cancelled, which signs the reset-link session out
+ * back to login. Password fields are plain `remember`, never
+ * saveable: a new password must not land in saved instance state.
+ */
+@Composable
+fun PasswordResetScreen(
+    state: AccountUiState,
+    callbacks: AccountCallbacks = AccountCallbacks(),
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalKnowlyPalette.current
+    var newPassword by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    val formValid = !state.authBusy &&
+        CredentialPolicy.passwordProblem(newPassword) == null &&
+        newPassword == confirm
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(palette.background)
+            .windowInsetsPadding(
+                WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
+            )
+            .verticalScroll(rememberScrollState())
+            .testTag("password_reset_screen"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        LoginHero()
+        Column(
+            modifier = Modifier
+                .offset(y = (-KnowlySpacing.Xl))
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .clip(
+                    RoundedCornerShape(
+                        topStart = KnowlyRadius.Sheet,
+                        topEnd = KnowlyRadius.Sheet,
+                    ),
+                )
+                .background(palette.background)
+                .windowInsetsPadding(
+                    WindowInsets.navigationBars
+                        .union(WindowInsets.displayCutout),
+                )
+                .padding(
+                    start = KnowlySpacing.GutterCompact,
+                    end = KnowlySpacing.GutterCompact,
+                    top = KnowlySpacing.Lg,
+                    bottom = KnowlySpacing.Xl,
+                )
+                .testTag("password_reset_sheet"),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+        ) {
+            Text(
+                text = stringResource(R.string.password_reset_headline),
+                style = KnowlyTextStyles.PageTitleCompact,
+                color = palette.foreground,
+            )
+            Text(
+                text = if (state.signedInEmail != null) {
+                    stringResource(
+                        R.string.password_reset_sub_email,
+                        state.signedInEmail,
+                    )
+                } else {
+                    stringResource(R.string.password_reset_sub)
+                },
+                style = KnowlyTextStyles.Description,
+                color = palette.mutedForeground,
+            )
+            KnowlyTextField(
+                value = newPassword,
+                onValueChange = { newPassword = it },
+                label = stringResource(R.string.password_reset_new_label),
+                placeholder = stringResource(
+                    R.string.password_reset_new_placeholder,
+                ),
+                enabled = !state.authBusy,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                ),
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth()
+                    .testTag("password_reset_new_field"),
+            )
+            KnowlyTextField(
+                value = confirm,
+                onValueChange = { confirm = it },
+                label = stringResource(R.string.login_confirm_label),
+                placeholder = stringResource(
+                    R.string.login_confirm_placeholder,
+                ),
+                enabled = !state.authBusy,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                ),
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth()
+                    .testTag("password_reset_confirm_field"),
+            )
+            KnowlyPrimaryButton(
+                text = stringResource(R.string.password_reset_cta),
+                onClick = {
+                    callbacks.onSubmitNewPassword(newPassword, confirm)
+                },
+                enabled = formValid,
+                loading = state.authBusy,
+                size = KnowlyControlSize.Large,
+                modifier = Modifier.testTag("password_reset_cta"),
+            )
+            state.authError?.let { error ->
+                KnowlyBanner(
+                    title = stringResource(R.string.password_reset_error_title),
+                    body = error,
+                    status = KnowlyStatus.Destructive,
+                    icon = KnowlyIcons.TriangleAlert,
+                    modifier = Modifier.testTag("password_reset_error"),
+                )
+            }
+            KnowlyButton(
+                text = stringResource(R.string.password_reset_cancel),
+                onClick = callbacks.onCancelPasswordReset,
+                variant = KnowlyButtonVariant.Outline,
+                enabled = !state.authBusy,
+                fillWidth = true,
+                modifier = Modifier.testTag("password_reset_cancel"),
+            )
+            Text(
+                text = stringResource(R.string.password_reset_cancel_note),
+                style = KnowlyTextStyles.Meta,
+                color = palette.mutedForeground,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }

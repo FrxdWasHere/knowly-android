@@ -165,6 +165,17 @@ class ShellLogicTest {
         assertFalse(visible(libraryLoaded = false))
         assertFalse(visible(switchingProfile = true))
         assertFalse(visible(isDemo = false))
+        // Never over the password-entry screen.
+        assertFalse(
+            demoBannerVisible(
+                isDemo = true,
+                current = HomeKey,
+                destination = EntryDestination.DASHBOARD,
+                libraryLoaded = true,
+                switchingProfile = false,
+                passwordResetPending = true,
+            ),
+        )
     }
 
     @Test fun entryFullBleedOnlyWhenItIsTheVisibleBranch() {
@@ -178,5 +189,137 @@ class ShellLogicTest {
         assertFalse(entryFullBleed(EntryDestination.ONBOARDING, true, false))
         // Normal shell on the dashboard.
         assertFalse(entryFullBleed(EntryDestination.DASHBOARD, true, true))
+        // Password entry after a reset link owns the window ahead
+        // of whatever destination sits underneath it.
+        for (destination in EntryDestination.entries) {
+            assertTrue(
+                entryFullBleed(
+                    destination,
+                    libraryLoaded = false,
+                    profileEnsured = false,
+                    passwordResetPending = true,
+                ),
+            )
+        }
+    }
+
+    @Test fun startupRestoreOnlyForAccountOrNoChoiceOrReset() {
+        // Account entries and no-choice installs re-prove the
+        // stored session at startup.
+        for (choice in listOf(
+            EntryChoice.NONE,
+            EntryChoice.EXISTING_ACCOUNT,
+            EntryChoice.NEW_ACCOUNT,
+        )) {
+            assertTrue(
+                "$choice restores",
+                startupRestoreWanted(choice, passwordResetPending = false),
+            )
+        }
+        // Local/demo/signed-out choices never resurrect account
+        // state the user walked away from.
+        for (choice in listOf(
+            EntryChoice.LOCAL, EntryChoice.DEMO, EntryChoice.SIGNED_OUT,
+        )) {
+            assertFalse(
+                "$choice does not restore",
+                startupRestoreWanted(choice, passwordResetPending = false),
+            )
+        }
+        // A pending password reset always restores: its session
+        // came from the reset link, whatever choice was stored.
+        for (choice in EntryChoice.entries) {
+            assertTrue(
+                "$choice with reset pending restores",
+                startupRestoreWanted(choice, passwordResetPending = true),
+            )
+        }
+    }
+
+    @Test fun startupAuthRouteKeepsLoginFirst() {
+        fun route(
+            choice: EntryChoice,
+            onboardingDone: Boolean = true,
+            signedIn: Boolean = false,
+            reauthRequired: Boolean = false,
+            passwordResetPending: Boolean = false,
+        ) = startupAuthRoute(
+            choice, onboardingDone, signedIn, reauthRequired,
+            passwordResetPending,
+        )
+
+        // Proved session, no choice, onboarding not done: existing
+        // account straight to dashboard (pre-existing behaviour).
+        assertEquals(
+            StartupAuthRoute.EXISTING_TO_DASHBOARD,
+            route(
+                EntryChoice.NONE,
+                onboardingDone = false,
+                signedIn = true,
+            ),
+        )
+        // Upgrade-path local user (onboarded, no choice): a stray
+        // session never reroutes them, live or dead.
+        assertEquals(
+            StartupAuthRoute.STAY,
+            route(EntryChoice.NONE, signedIn = true),
+        )
+        assertEquals(
+            StartupAuthRoute.STAY,
+            route(EntryChoice.NONE, reauthRequired = true),
+        )
+        // Returning account user, session live (incl. offline
+        // refresh failure, which keeps SignedIn): stay put.
+        assertEquals(
+            StartupAuthRoute.STAY,
+            route(EntryChoice.EXISTING_ACCOUNT, signedIn = true),
+        )
+        assertEquals(
+            StartupAuthRoute.STAY,
+            route(
+                EntryChoice.NEW_ACCOUNT,
+                onboardingDone = false,
+                signedIn = true,
+            ),
+        )
+        // Session proved revoked/corrupt: account entries go back
+        // to login first, like a sign-out.
+        assertEquals(
+            StartupAuthRoute.SIGNED_OUT_TO_LOGIN,
+            route(EntryChoice.EXISTING_ACCOUNT, reauthRequired = true),
+        )
+        assertEquals(
+            StartupAuthRoute.SIGNED_OUT_TO_LOGIN,
+            route(
+                EntryChoice.NEW_ACCOUNT,
+                onboardingDone = false,
+                reauthRequired = true,
+            ),
+        )
+        // No session at all changes nothing (login-first already
+        // governs the no-choice/signed-out destinations).
+        assertEquals(StartupAuthRoute.STAY, route(EntryChoice.NONE))
+        assertEquals(
+            StartupAuthRoute.STAY,
+            route(EntryChoice.EXISTING_ACCOUNT),
+        )
+        // The password-entry screen owns routing while a reset is
+        // pending, whatever startup proof found.
+        assertEquals(
+            StartupAuthRoute.STAY,
+            route(
+                EntryChoice.SIGNED_OUT,
+                signedIn = true,
+                passwordResetPending = true,
+            ),
+        )
+        assertEquals(
+            StartupAuthRoute.STAY,
+            route(
+                EntryChoice.EXISTING_ACCOUNT,
+                reauthRequired = true,
+                passwordResetPending = true,
+            ),
+        )
     }
 }

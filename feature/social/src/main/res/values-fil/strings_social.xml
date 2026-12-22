@@ -120,4 +120,16 @@
     <string name="login_awaiting_title">Tingnan ang email mo</string>
     <string name="login_awaiting_body">Nagpadala kami ng confirmation link sa %1$s. Buksan ito sa device na ito para tapusin ang paggawa ng account mo, tapos i-set up ang study plan mo.</string>
     <string name="login_error_title">Hindi ka ma-sign in</string>
+    <string name="login_forgot_cta">Nakalimutan mo ang password mo?</string>
+    <string name="login_reset_sent_title">Tingnan ang email mo</string>
+    <string name="login_reset_sent_body">Kung may account para sa %1$s, nagpadala kami ng password-reset link doon. Buksan ito sa device na ito para magtakda ng bagong password.</string>
+    <string name="password_reset_headline">Magtakda ng bagong password.</string>
+    <string name="password_reset_sub">Na-sign in ka ng reset link mo. Pumili ng bagong password para matapos — hindi bababa sa 8 character.</string>
+    <string name="password_reset_sub_email">Na-sign in ka ng reset link mo bilang %1$s. Pumili ng bagong password para matapos — hindi bababa sa 8 character.</string>
+    <string name="password_reset_new_label">Bagong password</string>
+    <string name="password_reset_new_placeholder">Ang bago mong password</string>
+    <string name="password_reset_cta">Itakda ang bagong password</string>
+    <string name="password_reset_error_title">Hindi maitakda ang password mo</string>
+    <string name="password_reset_cancel">Kanselahin at mag-sign out</string>
+    <string name="password_reset_cancel_note">Ang pagkansela ay magsa-sign out sa reset session na ito at babalik sa login page. Mananatili ang aklatan mo sa device na ito.</string>
 </resources>

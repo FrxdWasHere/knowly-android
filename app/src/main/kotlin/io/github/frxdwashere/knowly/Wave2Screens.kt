@@ -67,6 +67,7 @@ import io.github.frxdwashere.knowly.feature.social.AccountScreen
 import io.github.frxdwashere.knowly.feature.social.AccountCallbacks
 import io.github.frxdwashere.knowly.feature.social.AccountUiState
 import io.github.frxdwashere.knowly.feature.social.LoginScreen
+import io.github.frxdwashere.knowly.feature.social.PasswordResetScreen
 import io.github.frxdwashere.knowly.feature.social.SocialScreen
 import io.github.frxdwashere.knowly.feature.social.SocialUiState
 import io.github.frxdwashere.knowly.feature.studysystems.ExamAttemptRecord
@@ -1008,6 +1009,7 @@ internal data class AuthSurfaceState(
     val busy: Boolean = false,
     val error: String? = null,
     val awaitingConfirmationEmail: String? = null,
+    val resetLinkSentEmail: String? = null,
 )
 
 private fun AppProfile.kind(): ProfileKind =
@@ -1027,6 +1029,7 @@ internal fun EntryLoginRoute(
     onExploreDemo: () -> Unit,
     onCreateAccount: (String, String, String) -> Unit,
     onSignInExisting: (String, String) -> Unit,
+    onForgotPassword: (String) -> Unit = {},
 ) {
     LoginScreen(
         state = AccountUiState(
@@ -1035,12 +1038,40 @@ internal fun EntryLoginRoute(
             authBusy = auth.busy,
             authError = auth.error,
             awaitingConfirmationEmail = auth.awaitingConfirmationEmail,
+            resetLinkSentEmail = auth.resetLinkSentEmail,
         ),
         callbacks = AccountCallbacks(
             onLocalAccount = onLocalAccount,
             onExploreDemo = onExploreDemo,
             onCreateAccount = onCreateAccount,
             onSignInExisting = onSignInExisting,
+            onForgotPassword = onForgotPassword,
+        ),
+    )
+}
+
+/**
+ * Password-entry surface after a reset deep link signed the user
+ * in. Full-bleed like login; the shell routes to the dashboard as
+ * an existing account once the new password is set, or signs the
+ * reset session out to login on cancel.
+ */
+@Composable
+internal fun PasswordResetRoute(
+    auth: AuthSurfaceState,
+    onSubmitNewPassword: (String, String) -> Unit,
+    onCancelPasswordReset: () -> Unit,
+) {
+    PasswordResetScreen(
+        state = AccountUiState(
+            gateOpen = auth.gateOpen,
+            signedInEmail = auth.signedInEmail,
+            authBusy = auth.busy,
+            authError = auth.error,
+        ),
+        callbacks = AccountCallbacks(
+            onSubmitNewPassword = onSubmitNewPassword,
+            onCancelPasswordReset = onCancelPasswordReset,
         ),
     )
 }
@@ -1053,6 +1084,7 @@ internal fun AccountRoute(
     onChooseProfile: (AppProfile) -> Unit = {},
     onCreateAccount: (String, String, String) -> Unit = { _, _, _ -> },
     onSignInExisting: (String, String) -> Unit = { _, _ -> },
+    onForgotPassword: (String) -> Unit = {},
     onSignOut: () -> Unit = {},
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -1070,6 +1102,7 @@ internal fun AccountRoute(
                 authBusy = auth.busy,
                 authError = auth.error,
                 awaitingConfirmationEmail = auth.awaitingConfirmationEmail,
+                resetLinkSentEmail = auth.resetLinkSentEmail,
             ),
             callbacks = AccountCallbacks(
                 // Explicit profile choice, never a blind toggle:
@@ -1078,6 +1111,7 @@ internal fun AccountRoute(
                 onExploreDemo = { onChooseProfile(AppProfile.DEMO) },
                 onCreateAccount = onCreateAccount,
                 onSignInExisting = onSignInExisting,
+                onForgotPassword = onForgotPassword,
                 onSignOut = onSignOut,
                 onSignOutEverywhere = onSignOut,
             ),

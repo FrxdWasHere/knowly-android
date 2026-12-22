@@ -22,6 +22,8 @@
     <string name="auth_error_demo">Sign-in is not available from the demo. Continue with a local account first, then sign in.</string>
     <string name="auth_error_link">That sign-in link could not be used. It may have expired or already been opened — sign in again to get a fresh one.</string>
     <string name="auth_error_unknown">Something went wrong signing you in. Try again.</string>
+    <string name="auth_error_reauth">For your safety, that link session is too old to set a password. Cancel, sign in again, and request a fresh reset link.</string>
+    <string name="auth_error_session_expired">Your sign-in expired or was revoked. Sign in again — your library on this device is untouched.</string>
     <string name="exams_title">Proper Exams</string>
     <string name="exams_eyebrow">Simulated papers</string>
     <string name="exams_description">Sit a full paper under exam conditions — sections, marks, a timer, and marking with partial credit.</string>

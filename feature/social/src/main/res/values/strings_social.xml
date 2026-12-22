@@ -120,4 +120,16 @@
     <string name="login_awaiting_title">Check your email</string>
     <string name="login_awaiting_body">We sent a confirmation link to %1$s. Open it on this device to finish creating your account, then set up your study plan.</string>
     <string name="login_error_title">Could not sign you in</string>
+    <string name="login_forgot_cta">Forgot your password?</string>
+    <string name="login_reset_sent_title">Check your email</string>
+    <string name="login_reset_sent_body">If an account exists for %1$s, we sent a password-reset link there. Open it on this device to set a new password.</string>
+    <string name="password_reset_headline">Set a new password.</string>
+    <string name="password_reset_sub">Your reset link signed you in. Choose a new password to finish — at least 8 characters.</string>
+    <string name="password_reset_sub_email">Your reset link signed you in as %1$s. Choose a new password to finish — at least 8 characters.</string>
+    <string name="password_reset_new_label">New password</string>
+    <string name="password_reset_new_placeholder">Your new password</string>
+    <string name="password_reset_cta">Set new password</string>
+    <string name="password_reset_error_title">Could not set your password</string>
+    <string name="password_reset_cancel">Cancel and sign out</string>
+    <string name="password_reset_cancel_note">Cancelling signs this reset session out and returns to the login page. Your library on this device stays put.</string>
 </resources>

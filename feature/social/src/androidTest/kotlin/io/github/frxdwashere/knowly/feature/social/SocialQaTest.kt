@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -350,6 +351,74 @@ class SocialQaTest {
             rule.onAllNodesWithText("Friends").fetchSemanticsNodes().isEmpty(),
         )
         captureNonBlank()
+    }
+
+    @Test
+    fun passwordReset_submitGatedUntilValidAndCancelFires() {
+        var submitted: Pair<String, String>? = null
+        var cancels = 0
+        rule.setContent {
+            KnowlyTheme {
+                PasswordResetScreen(
+                    state = AccountUiState(
+                        gateOpen = true,
+                        signedInEmail = "learner@example.com",
+                    ),
+                    callbacks = AccountCallbacks(
+                        onSubmitNewPassword = { new, confirm ->
+                            submitted = new to confirm
+                        },
+                        onCancelPasswordReset = { cancels++ },
+                    ),
+                )
+            }
+        }
+        assertShown("Set a new password.")
+        assertShown("learner@example.com", substring = true)
+        // Too short, then mismatched: submit stays gated.
+        rule.onNodeWithTag("password_reset_new_field")
+            .performScrollTo().performTextInput("short")
+        rule.onNodeWithTag("password_reset_confirm_field")
+            .performScrollTo().performTextInput("short")
+        click("Set new password")
+        assertEquals(null, submitted)
+        rule.onNodeWithTag("password_reset_new_field")
+            .performScrollTo().performTextInput("-but-longer-123")
+        click("Set new password")
+        assertEquals(null, submitted)
+        // Matching confirm opens the gate.
+        rule.onNodeWithTag("password_reset_confirm_field")
+            .performScrollTo().performTextInput("-but-longer-123")
+        click("Set new password")
+        assertEquals(
+            "short-but-longer-123" to "short-but-longer-123",
+            submitted,
+        )
+        click("Cancel and sign out")
+        assertEquals(1, cancels)
+    }
+
+    @Test
+    fun login_forgotPasswordFiresWithEmailAndResetSentShows() {
+        var forgotFor: String? = null
+        rule.setContent {
+            KnowlyTheme {
+                LoginScreen(
+                    state = AccountUiState(
+                        gateOpen = true,
+                        resetLinkSentEmail = "learner@example.com",
+                    ),
+                    callbacks = AccountCallbacks(
+                        onForgotPassword = { forgotFor = it },
+                    ),
+                )
+            }
+        }
+        assertShown("password-reset link", substring = true)
+        rule.onNodeWithTag("login_email_field")
+            .performScrollTo().performTextInput("learner@example.com")
+        click("Forgot your password?")
+        assertEquals("learner@example.com", forgotFor)
     }
 
     @Test
