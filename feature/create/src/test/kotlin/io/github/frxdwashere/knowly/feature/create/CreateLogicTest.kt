@@ -851,4 +851,149 @@ class ExamQuestionDraftTest {
             },
         )
     }
+
+    @Test
+    fun assessmentPoolOffersOnlyTheTwentyExamGradeTypes() {
+        // The preserved side channel rejects the nine native
+        // types on save, so the assessment add flow (like every
+        // pool) offers exactly the 20 exam-grade wires; the
+        // native nine are authored in the regular pool above it.
+        assertEquals(20, EXAM_GRADE_TYPE_WIRES.size)
+        assertEquals(20, EXAM_GRADE_TYPE_WIRES.distinct().size)
+        val native = listOf(
+            "multiple-choice", "multiple-select", "true-false",
+            "fill-blank", "short-answer", "flashcard", "matching",
+            "ordering", "word-bank",
+        )
+        assertTrue(EXAM_GRADE_TYPE_WIRES.none { it in native })
+        // Every offered type seeds an editable payload form.
+        EXAM_GRADE_TYPE_WIRES.forEach { wire ->
+            val seeded = ExamQuestionDraft(payloadLoaded = true)
+                .seededExamPayload(wire)
+            assertEquals(wire, seeded.type)
+            assertTrue(seeded.payloadLoaded)
+        }
+    }
+
+    @Test
+    fun newlyAuthoredAssessmentExamQuestionValidatesAndSerializes() {
+        // Exactly what the assessment editor's add button creates,
+        // then filled in through the payload form.
+        val authored = ExamQuestionDraft(payloadLoaded = true)
+            .seededExamPayload("odd-one-out")
+            .copy(
+                id = "eq-new",
+                question = "Which is the odd one out?",
+                options = listOf("Apple", "Banana", "Rock", "Mango"),
+                answer = "Rock",
+                points = "2.5",
+            )
+        val course = CourseDraft(
+            title = "Science",
+            modules = listOf(
+                CourseModuleDraft(
+                    title = "Unit 1",
+                    lessons = listOf(
+                        LessonDraft(
+                            title = "Cells",
+                            blocks = listOf(
+                                BlockDraft(
+                                    type = "markdown",
+                                    markdown = "Hi.",
+                                ),
+                            ),
+                        ),
+                    ),
+                    quiz = AssessmentDraft(
+                        title = "Quiz",
+                        examQuestions = listOf(authored),
+                        examQuestionsLoaded = true,
+                    ),
+                ),
+            ),
+            finalExam = AssessmentDraft(
+                title = "Final exam",
+                examQuestions = listOf(
+                    authored.copy(id = "eq-final"),
+                ),
+                examQuestionsLoaded = true,
+            ),
+        )
+        assertTrue(validateCourse(course).errors().isEmpty())
+        val raw = authored.toRawJson()
+        assertTrue(raw.contains("\"type\":\"odd-one-out\""))
+        assertTrue(raw.contains("\"answer\":\"Rock\""))
+        assertTrue(raw.contains("\"points\":2.5"))
+        assertTrue(raw.contains("\"options\""))
+        // Blank optional fields never emit null/empty.
+        assertFalse(raw.contains("null"))
+    }
+
+    @Test
+    fun assessmentExamQuestionStrictValidation() {
+        fun courseWith(exam: ExamQuestionDraft) = CourseDraft(
+            title = "Science",
+            modules = listOf(
+                CourseModuleDraft(
+                    title = "Unit 1",
+                    lessons = listOf(
+                        LessonDraft(
+                            title = "Cells",
+                            blocks = listOf(
+                                BlockDraft(
+                                    type = "markdown",
+                                    markdown = "Hi.",
+                                ),
+                            ),
+                        ),
+                    ),
+                    quiz = AssessmentDraft(
+                        title = "Quiz",
+                        questions = listOf(
+                            QuestionDraft(
+                                id = "native-1",
+                                type = "flashcard",
+                                question = "Q?",
+                                answer = "A",
+                            ),
+                        ),
+                        examQuestions = listOf(exam),
+                        examQuestionsLoaded = true,
+                    ),
+                ),
+            ),
+        )
+        // A native nine type can never enter the preserved pool.
+        val native = ExamQuestionDraft(
+            id = "eq-native", type = "multiple-choice",
+            question = "2 + 2?", answer = "4",
+            options = listOf("3", "4"), payloadLoaded = true,
+        )
+        assertTrue(
+            validateCourse(courseWith(native)).any {
+                it.code == DraftIssueCode.CONTENT_VALUE_INVALID &&
+                    it.path.contains("exam-grade")
+            },
+        )
+        // A freshly seeded but unfilled payload is refused, not
+        // silently saved blank.
+        val unfilled = ExamQuestionDraft(payloadLoaded = true)
+            .seededExamPayload("grid-selection")
+            .copy(question = "Pick the cells.")
+        assertTrue(
+            validateCourse(courseWith(unfilled)).errors()
+                .isNotEmpty(),
+        )
+        // Ids stay unique across the native + exam-grade pools.
+        val duplicate = ExamQuestionDraft(
+            id = "native-1", type = "computation",
+            question = "1 + 1?", answer = "2",
+            numericValue = "2", payloadLoaded = true,
+        )
+        assertTrue(
+            validateCourse(courseWith(duplicate)).any {
+                it.code == DraftIssueCode.DUPLICATE_QUESTION
+            },
+        )
+    }
 }

@@ -579,6 +579,113 @@ class GatewayTest {
     }
 
     @Test
+    fun courseSaveAuthorsNewAssessmentExamQuestionsLosslessly() =
+        runBlocking {
+            val repo = FakeRepository()
+            repo.courseFixture = Course(
+                id = CourseId("course-1"),
+                title = "Science",
+                modules = listOf(
+                    CourseModule(
+                        id = CourseModuleId("cm-1"),
+                        title = "Unit 1",
+                        lessons = listOf(
+                            Lesson(
+                                id = LessonId("lesson-1"),
+                                title = "Cells",
+                            ),
+                        ),
+                        quiz = Assessment(
+                            id = AssessmentId("quiz-1"),
+                            title = "Quiz",
+                        ),
+                    ),
+                ),
+                finalExam = Assessment(
+                    id = AssessmentId("final-1"),
+                    title = "Final",
+                ),
+            )
+            // One preserved quiz question carrying an unknown
+            // future field; the final exam pool starts empty.
+            repo.preserved = listOf(
+                preserved("assessment", "quiz-1", "eq-q").copy(
+                    rawJson = "{\"id\":\"eq-q\"," +
+                        "\"type\":\"computation\"," +
+                        "\"question\":\"6 * 8?\"," +
+                        "\"answer\":\"48\"," +
+                        "\"numeric\":{\"value\":48}," +
+                        "\"futureField\":{\"keep\":true}}",
+                ),
+            )
+            val gateway = RepositoryCreateGateway(repo)
+            val draft = gateway.loadCourseDraft(
+                AppProfile.LOCAL, "course-1",
+            )!!
+            val quiz = draft.modules[0].quiz!!
+            assertTrue(quiz.examQuestionsLoaded)
+            assertTrue(draft.finalExam!!.examQuestionsLoaded)
+            // Author one new question into each assessment pool,
+            // exactly as the editor's add button seeds it.
+            val newQuizQuestion = ExamQuestionDraft(
+                id = "eq-new", payloadLoaded = true,
+            ).seededExamPayload("odd-one-out").copy(
+                question = "Which is the odd one out?",
+                options = listOf("Apple", "Banana", "Rock", "Mango"),
+                answer = "Rock",
+                points = "2.5",
+            )
+            val newFinalQuestion = ExamQuestionDraft(
+                id = "eq-final-new", payloadLoaded = true,
+            ).seededExamPayload("computation").copy(
+                question = "7 * 6?",
+                answer = "42",
+                numericValue = "42",
+            )
+            val edited = draft.copy(
+                modules = draft.modules.map { module ->
+                    module.copy(
+                        quiz = quiz.copy(
+                            examQuestions =
+                                quiz.examQuestions + newQuizQuestion,
+                        ),
+                    )
+                },
+                finalExam = draft.finalExam!!.copy(
+                    examQuestions = listOf(newFinalQuestion),
+                ),
+            )
+            val result = gateway.saveCourse(
+                AppProfile.LOCAL, edited, 5L,
+            )
+            assertTrue(
+                "saveCourse result: $result",
+                result is SaveResult.Saved,
+            )
+            val byContainer = repo.replacedPools.associate {
+                (it.first to it.second) to it.third
+            }
+            val quizPool = byContainer["assessment" to "quiz-1"]!!
+            assertEquals(2, quizPool.size)
+            // The preserved question keeps its unknown field;
+            // the authored one carries type/answer/marks.
+            assertTrue(quizPool[0].contains("\"futureField\""))
+            assertTrue(quizPool[1].contains("\"id\":\"eq-new\""))
+            assertTrue(
+                quizPool[1].contains("\"type\":\"odd-one-out\""),
+            )
+            assertTrue(quizPool[1].contains("\"points\":2.5"))
+            assertFalse(quizPool[1].contains("null"))
+            val finalPool =
+                byContainer["assessment" to "final-1"]!!
+            assertEquals(1, finalPool.size)
+            assertTrue(
+                finalPool[0].contains("\"id\":\"eq-final-new\""),
+            )
+            assertTrue(finalPool[0].contains("\"numeric\""))
+        }
+
+    @Test
     fun moduleLoadCarriesExamCheckpointPool() = runBlocking {
         val repo = FakeRepository()
         repo.moduleFixture = StudyModule(

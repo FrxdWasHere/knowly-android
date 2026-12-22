@@ -196,9 +196,10 @@ internal fun SaveResult.errorText(): String? = when (this) {
  * One exam-grade pool (deck / module checkpoint / lesson
  * checkpoint / assessment). [onChange] always marks the pool
  * loaded in the caller, so a save may authoritatively replace it.
- * [allowAdd] is false for assessments: preserved questions are
- * editable/deletable there, but new ones are not authored into a
- * surface that does not sit them directly.
+ * [allowAdd] is false only when the pool was never loaded (a
+ * recovered pre-pool draft): adding there would let the save
+ * replace a stored pool the author never saw. Preserved
+ * questions stay editable/deletable either way.
  */
 @Composable
 internal fun ExamPoolEditor(
@@ -1236,6 +1237,10 @@ internal fun CourseEditor(
                             draft = draft.copy(
                                 finalExam = AssessmentDraft(
                                     title = "Final exam",
+                                    // Fresh id: the empty exam-grade
+                                    // pool is authoritative, so new
+                                    // questions may be authored now.
+                                    examQuestionsLoaded = true,
                                 ),
                             )
                         },
@@ -1385,7 +1390,11 @@ private fun CourseModuleEditor(
                 onClick = {
                     onChange(
                         module.copy(
-                            quiz = AssessmentDraft(title = "Module quiz"),
+                            quiz = AssessmentDraft(
+                                title = "Module quiz",
+                                // Fresh id: see final-exam creation.
+                                examQuestionsLoaded = true,
+                            ),
                         ),
                     )
                 },
@@ -1524,21 +1533,32 @@ private fun AssessmentEditor(
             onChange = { onChange(assessment.copy(questions = it)) },
             addText = stringResource(R.string.cr_add_question),
         )
-        if (assessment.examQuestions.isNotEmpty()) {
-            ExamPoolEditor(
-                examQuestions = assessment.examQuestions,
-                body = stringResource(R.string.cr_exam_assessment_body),
-                allowAdd = false,
-                onChange = {
-                    onChange(
-                        assessment.copy(
-                            examQuestions = it,
-                            examQuestionsLoaded = true,
-                        ),
-                    )
+        // Always shown, even empty: new exam-grade questions are
+        // authored here (20 pool types, same payload editor as
+        // every other pool) and sit with the assessment. Adding
+        // is gated on the stored pool having been loaded, so a
+        // recovered pre-pool draft can never replace questions
+        // it never saw; a brand-new assessment is created with
+        // the pool marked loaded (fresh id, empty pool).
+        ExamPoolEditor(
+            examQuestions = assessment.examQuestions,
+            body = stringResource(
+                if (assessment.examQuestionsLoaded) {
+                    R.string.cr_exam_assessment_body
+                } else {
+                    R.string.cr_exam_assessment_unloaded_note
                 },
-            )
-        }
+            ),
+            allowAdd = assessment.examQuestionsLoaded,
+            onChange = {
+                onChange(
+                    assessment.copy(
+                        examQuestions = it,
+                        examQuestionsLoaded = true,
+                    ),
+                )
+            },
+        )
         KnowlyButton(
             text = stringResource(R.string.cr_remove_assessment),
             onClick = onRemove,

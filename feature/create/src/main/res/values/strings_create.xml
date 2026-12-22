@@ -527,7 +527,8 @@
     <string name="cr_exam_options">Options (one per line, optional)</string>
     <string name="cr_exam_correct_options">Correct options (one per line, optional)</string>
     <string name="cr_exam_checkpoint_body">The 20 exam-grade types, as checkpoints. Point a checkpoint block at one and it sits inline in the reader with grading and SRS. Marks and structured parts (rubrics, grids, passages, tables, charts) edit here too.</string>
-    <string name="cr_exam_assessment_body">Exam-grade questions preserved from an import. They sit through build-from-course exams; edit marks and structured parts here, or delete them.</string>
+    <string name="cr_exam_assessment_body">The 20 exam-grade types. They sit with this assessment (weighted marks, partial credit) and in build-from-course exams. Marks and structured parts (rubrics, grids, passages, tables, charts) edit here too.</string>
+    <string name="cr_exam_assessment_unloaded_note">This recovered draft never loaded the stored exam-grade questions, so adding is paused here. Save and reopen the course to add new ones; nothing stored is cleared.</string>
     <string name="cr_checkpoint_exam_option">%1$d. Exam-grade · %2$s</string>
     <string name="cr_new_exam">New exam paper</string>
     <string name="cr_new_exam_body">A Proper Exam: sections, instructions, marks and all 29 question types.</string>

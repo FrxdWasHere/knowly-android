@@ -209,9 +209,9 @@ Not implemented / not proven — never faked:
   add/edit/delete/reorder exam-grade questions (type + shared
   fields, structured payload preserved verbatim, strict-validated
   on save; checkpoint blocks can reference them and they sit
-  inline), and preserved assessment questions are
-  editable/deletable (new assessment exam-grade questions are not
-  authored there, but assessments now sit their preserved pool
+  inline), and assessment questions add/edit/delete/reorder
+  exam-grade questions like other pools (20 exam-grade types;
+  native nine authored in the regular pool), and assessments sit their pool
   directly — weighted marks, partial credit, post-submit self-mark
   for written items — as well as through build-from-course exams). Removed lessons/assessments
   clear their pools on course save; a recovered draft that never

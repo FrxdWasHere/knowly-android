@@ -527,7 +527,8 @@
     <string name="cr_exam_options">Mga option (isa bawat linya, opsyonal)</string>
     <string name="cr_exam_correct_options">Tamang mga option (isa bawat linya, opsyonal)</string>
     <string name="cr_exam_checkpoint_body">Ang 20 exam-grade na uri, bilang checkpoint. Ituro ang isang checkpoint block sa isa at uupo ito sa reader na may grading at SRS. Dito rin ini-edit ang marks at structured parts (rubrics, grids, passages, tables, charts).</string>
-    <string name="cr_exam_assessment_body">Mga exam-grade na tanong na napanatili mula sa import. Uupo sila sa build-from-course exams; dito i-edit ang marks at structured parts, o burahin sila.</string>
+    <string name="cr_exam_assessment_body">Ang 20 exam-grade na uri. Uupo sila kasama ng assessment na ito (weighted marks, partial credit) at sa build-from-course exams. Dito rin ini-edit ang marks at structured parts (rubrics, grids, passages, tables, charts).</string>
+    <string name="cr_exam_assessment_unloaded_note">Hindi na-load ng recovered draft na ito ang naka-store na exam-grade na mga tanong, kaya naka-pause ang pagdagdag dito. I-save at buksan ulit ang course para magdagdag; walang naka-store na mabubura.</string>
     <string name="cr_checkpoint_exam_option">%1$d. Exam-grade · %2$s</string>
     <string name="cr_new_exam">Bagong exam paper</string>
     <string name="cr_new_exam_body">Isang Proper Exam: mga section, instructions, marks at lahat ng 29 na uri ng tanong.</string>

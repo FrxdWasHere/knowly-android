@@ -498,8 +498,9 @@ data class AssessmentDraft(
     /** Edited as text; blank = no time limit. */
     val timeLimitMinutes: String = "",
     val questions: List<QuestionDraft> = emptyList(),
-    /** Preserved exam-grade questions (container `assessment`),
-     * loaded for edit/delete; see gateway save. */
+    /** Exam-grade questions (container `assessment`): preserved
+     * ones loaded for edit/delete plus new ones authored in the
+     * assessment editor; see gateway save. */
     val examQuestions: List<ExamQuestionDraft> = emptyList(),
     /** See [DeckDraft.examQuestionsLoaded]. */
     val examQuestionsLoaded: Boolean = false,
