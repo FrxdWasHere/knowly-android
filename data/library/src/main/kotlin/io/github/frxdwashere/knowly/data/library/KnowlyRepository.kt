@@ -487,8 +487,8 @@ interface KnowlyRepository {
         profile: AppProfile,
         courseId: CourseId,
         assessmentId: String,
-        score: Int,
-        total: Int,
+        score: Double,
+        total: Double,
     ): CourseProgress? = null
 
     suspend fun setCourseFavorite(

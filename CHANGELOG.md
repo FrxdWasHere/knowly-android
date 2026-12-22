@@ -7,6 +7,14 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Assessment exam-grade direct sitting: a course quiz/final exam now
+  sits its preserved exam-grade pool directly after the regular
+  questions (all 20 exam-grade types through the Proper Exam input),
+  weighted by item points with partial credit; short-response/essay
+  items self-mark against the answer key/rubric after submit before
+  the result is saved once (earned/possible marks, not just counts).
+  Course-detail assessment counts include the exam-grade pool, and an
+  exam-grade-only assessment is sit-able.
 - Course/module checkpoint exam-grade editors: module and lesson
   checkpoint pools edit/add/delete/reorder the 20 exam-grade types
   (checkpoint blocks can point at them; they sit inline with SRS),

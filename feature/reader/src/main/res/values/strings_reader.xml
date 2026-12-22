@@ -200,6 +200,17 @@
     <string name="reader_start_assessment">Start</string>
     <string name="reader_assessment_intro">%1$d questions. Passing score %2$d%%. Answers are checked when you submit, not as you go.</string>
 
+    <string name="reader_score_marks">You scored %1$s of %2$s marks (%3$d%%).</string>
+    <string name="reader_partly_correct">Partly correct</string>
+    <string name="reader_marks_earned">%1$s of %2$s marks</string>
+    <string name="reader_self_mark_title">Mark your written answers</string>
+    <string name="reader_self_mark_body">Compare each answer with the answer key and rubric, then mark yourself honestly. Your result is saved after this step.</string>
+    <string name="reader_self_mark_finish">Finish grading</string>
+    <string name="reader_self_mark_got">Got it</string>
+    <string name="reader_self_mark_partly">Partly</string>
+    <string name="reader_self_mark_missed">Missed it</string>
+    <string name="reader_answer_key">Answer key</string>
+
     <!-- Cheat sheet -->
     <string name="reader_cheat_sheet">Cheat sheet</string>
     <string name="reader_cheat_filter_label">Filter points</string>

@@ -763,6 +763,8 @@ fun CourseDetailScreen(
                         item(key = "quiz:${quiz.id.value}") {
                             AssessmentRow(
                                 assessment = quiz,
+                                examQuestionCount = viewModel
+                                    .assessmentExamCounts[quiz.id.value] ?: 0,
                                 label = stringResource(R.string.reader_quiz),
                                 bestPercentage = viewModel.progress
                                     ?.bestPercentage(quiz.id),
@@ -781,6 +783,8 @@ fun CourseDetailScreen(
                     item(key = "final:${exam.id.value}") {
                         AssessmentRow(
                             assessment = exam,
+                            examQuestionCount = viewModel
+                                .assessmentExamCounts[exam.id.value] ?: 0,
                             label = stringResource(R.string.reader_final_exam),
                             bestPercentage = viewModel.progress
                                 ?.bestPercentage(exam.id),
@@ -887,6 +891,7 @@ fun CourseDetailScreen(
 @Composable
 private fun AssessmentRow(
     assessment: Assessment,
+    examQuestionCount: Int = 0,
     label: String,
     bestPercentage: Double?,
     onClick: () -> Unit,
@@ -894,7 +899,7 @@ private fun AssessmentRow(
     val meta = listOfNotNull(
         stringResource(
             R.string.reader_assessment_meta,
-            assessment.questions.size,
+            assessment.questions.size + examQuestionCount,
             assessment.passingScore.roundToInt(),
         ),
         wholeMinutes(assessment.timeLimitMinutes)?.let {

@@ -2152,10 +2152,15 @@ class RoomKnowlyRepository(
         profile: AppProfile,
         courseId: CourseId,
         assessmentId: String,
-        score: Int,
-        total: Int,
+        score: Double,
+        total: Double,
     ): CourseProgress? = writeMutex.withLock {
         if (profile == AppProfile.DEMO) return@withLock null
+        if (!score.isFinite() || !total.isFinite() ||
+            score < 0.0 || total < 0.0 || score > total
+        ) {
+            return@withLock null
+        }
         ensureProfileLocked(profile)
         promoteLegacyStructuredLocked(profile)
         val generationId = activeGenerationId(profile) ?: return@withLock null
@@ -2164,7 +2169,7 @@ class RoomKnowlyRepository(
             ?: CourseProgress(courseId = courseId, startedAtMs = clock())
         val now = clock()
         val percentage = if (total > 0) {
-            score.toDouble() * 100.0 / total.toDouble()
+            score * 100.0 / total
         } else {
             0.0
         }
@@ -2180,8 +2185,8 @@ class RoomKnowlyRepository(
                         ?.size ?: 0),
                 assessmentId = AssessmentId(assessmentId),
                 createdAtMs = now,
-                score = score.toDouble(),
-                total = total.toDouble(),
+                score = score,
+                total = total,
                 percentage = percentage,
                 passed = passingScore?.let { percentage >= it } ?: (percentage >= 80.0),
             ),

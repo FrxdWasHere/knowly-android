@@ -200,6 +200,17 @@
     <string name="reader_start_assessment">Simulan</string>
     <string name="reader_assessment_intro">%1$d tanong. Kailangang iskor %2$d%%. Sinusuri ang mga sagot kapag isinumite mo, hindi habang sumasagot ka.</string>
 
+    <string name="reader_score_marks">Nakakuha ka ng %1$s sa %2$s marka (%3$d%%).</string>
+    <string name="reader_partly_correct">Bahagyang tama</string>
+    <string name="reader_marks_earned">%1$s sa %2$s marka</string>
+    <string name="reader_self_mark_title">Markahan ang mga isinulat mong sagot</string>
+    <string name="reader_self_mark_body">Ihambing ang bawat sagot sa susing sagot at rubric, tapos markahan ang sarili nang tapat. Ise-save ang resulta mo pagkatapos ng hakbang na ito.</string>
+    <string name="reader_self_mark_finish">Tapusin ang pagmamarka</string>
+    <string name="reader_self_mark_got">Nakuha ko</string>
+    <string name="reader_self_mark_partly">Bahagya</string>
+    <string name="reader_self_mark_missed">Hindi ko nakuha</string>
+    <string name="reader_answer_key">Susing sagot</string>
+
     <!-- Cheat sheet -->
     <string name="reader_cheat_sheet">Cheat sheet</string>
     <string name="reader_cheat_filter_label">I-filter ang mga punto</string>

@@ -50,6 +50,8 @@ import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.model.CourseId
 import io.github.frxdwashere.knowly.core.model.LessonId
 import io.github.frxdwashere.knowly.core.model.ModuleId
+import io.github.frxdwashere.knowly.core.domain.examDisplayAnswer
+import io.github.frxdwashere.knowly.core.model.ExamQuestion
 import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.ReadingStatus
 import io.github.frxdwashere.knowly.data.library.AppProfile
@@ -743,6 +745,63 @@ fun ModuleReaderScreen(
 
 // ------------------------------------------------------------ assessment
 
+private fun formatAssessmentMarks(value: Double): String =
+    if (value == value.toLong().toDouble()) {
+        value.toLong().toString()
+    } else {
+        value.toString()
+    }
+
+@Composable
+private fun AssessmentExamQuestion(
+    question: ExamQuestion,
+    seed: Int,
+    value: String,
+    enabled: Boolean,
+    revealed: Boolean,
+    onChange: (String) -> Unit,
+) {
+    val filipino = androidx.compose.ui.platform.LocalConfiguration
+        .current.locales[0].language.startsWith("fil")
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+        MarkdownText(markdown = question.question)
+        io.github.frxdwashere.knowly.feature.studysystems.ui
+            .ExamQuestionAnswerInput(
+                question = question,
+                seed = seed,
+                value = value,
+                enabled = enabled,
+                revealed = revealed,
+                onChange = onChange,
+                strings = if (filipino) {
+                    io.github.frxdwashere.knowly.feature.studysystems
+                        .ui.ExamPaperStrings.Filipino
+                } else {
+                    io.github.frxdwashere.knowly.feature.studysystems
+                        .ui.ExamPaperStrings.English
+                },
+            )
+        question.hint?.takeIf { it.isNotBlank() && !revealed }?.let { hint ->
+            var shown by remember(question.id) { mutableStateOf(false) }
+            if (shown) {
+                Text(
+                    text = stringResource(R.string.reader_hint_label) +
+                        ": " + hint,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LocalKnowlyPalette.current.mutedForeground,
+                )
+            } else {
+                io.github.frxdwashere.knowly.core.designsystem.KnowlyButton(
+                    text = stringResource(R.string.reader_show_hint),
+                    variant = io.github.frxdwashere.knowly.core
+                        .designsystem.KnowlyButtonVariant.Ghost,
+                    onClick = { shown = true },
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun AssessmentScreen(
     repository: KnowlyRepository,
@@ -805,7 +864,7 @@ fun AssessmentScreen(
             )
             viewModel.phase == AssessmentPhase.NOT_FOUND || assessment == null ->
                 ReaderNotFound()
-            assessment.questions.isEmpty() -> KnowlyCard {
+            viewModel.totalCount == 0 -> KnowlyCard {
                 Text(
                     text = stringResource(R.string.reader_assessment_empty_title),
                     style = MaterialTheme.typography.titleMedium,
@@ -833,7 +892,7 @@ fun AssessmentScreen(
                         Text(
                             text = stringResource(
                                 R.string.reader_assessment_intro,
-                                assessment.questions.size,
+                                viewModel.totalCount,
                                 assessment.passingScore.roundToInt(),
                             ),
                             style = MaterialTheme.typography.bodyLarge,
@@ -873,14 +932,14 @@ fun AssessmentScreen(
                                 text = stringResource(
                                     R.string.reader_question_of,
                                     viewModel.index + 1,
-                                    assessment.questions.size,
+                                    viewModel.totalCount,
                                 ),
                                 style = MaterialTheme.typography.titleSmall,
                                 modifier = Modifier.semantics { heading() },
                             )
                             ReaderProgressRow(
                                 (viewModel.index + 1).toDouble() /
-                                    assessment.questions.size,
+                                    viewModel.totalCount,
                             )
                             remainingMs(
                                 assessment.timeLimitMinutes,
@@ -924,6 +983,30 @@ fun AssessmentScreen(
                                 AssessmentHint(presented.question)
                             }
                         }
+                    } else {
+                        val examIndex = viewModel.index -
+                            assessment.questions.size
+                        val examQuestion = viewModel.examQuestions
+                            .getOrNull(examIndex)
+                        if (examQuestion != null) {
+                            item(key = "exam:${examQuestion.id}") {
+                                AssessmentExamQuestion(
+                                    question = examQuestion,
+                                    seed = viewModel.seed +
+                                        examIndex * 1_000_003,
+                                    value = viewModel.examAnswers[
+                                        examQuestion.id
+                                    ] ?: "",
+                                    enabled = true,
+                                    revealed = false,
+                                    onChange = { given ->
+                                        viewModel.updateExamAnswer(
+                                            examQuestion.id, given,
+                                        )
+                                    },
+                                )
+                            }
+                        }
                     }
                     item(key = "nav") {
                         Row(
@@ -941,7 +1024,7 @@ fun AssessmentScreen(
                                 },
                             )
                             if (viewModel.index <
-                                assessment.questions.lastIndex
+                                viewModel.totalCount - 1
                             ) {
                                 KnowlyPrimaryButton(
                                     text = stringResource(R.string.reader_next),
@@ -959,6 +1042,8 @@ fun AssessmentScreen(
                                     onClick = {
                                         if (unansweredCount(
                                                 assessment, viewModel.drafts,
+                                                viewModel.examQuestions,
+                                                viewModel.examAnswers,
                                             ) > 0
                                         ) {
                                             confirmSubmit = true
@@ -969,6 +1054,110 @@ fun AssessmentScreen(
                                 )
                             }
                         }
+                    }
+                    item { Spacer(Modifier.height(KnowlySpacing.Xl)) }
+                }
+            }
+            viewModel.phase == AssessmentPhase.SELF_MARK -> {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+                ) {
+                    item(key = "self-mark-heading") {
+                        Column(
+                            verticalArrangement =
+                                Arrangement.spacedBy(KnowlySpacing.Sm),
+                            modifier = Modifier.semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.reader_self_mark_title,
+                                ),
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.reader_self_mark_body,
+                                ),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        }
+                    }
+                    itemsIndexed(
+                        viewModel.selfMarkQuestions,
+                        key = { _, q -> "self-mark:${q.id}" },
+                    ) { _, question ->
+                        KnowlyCard {
+                            MarkdownText(markdown = question.question)
+                            Spacer(Modifier.height(KnowlySpacing.Xs))
+                            Text(
+                                text = stringResource(
+                                    R.string.reader_your_answer,
+                                    viewModel.examAnswers[question.id]
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?: stringResource(
+                                            R.string.reader_no_answer,
+                                        ),
+                                ),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            Spacer(Modifier.height(KnowlySpacing.Xs))
+                            KnowlyEyebrow(
+                                text = stringResource(
+                                    R.string.reader_answer_key,
+                                ),
+                            )
+                            val key = examDisplayAnswer(question)
+                            if (key.isNotBlank()) {
+                                MarkdownText(markdown = key)
+                            }
+                            question.rubric.forEach { criterion ->
+                                Text(
+                                    text = "• ${criterion.criterion} " +
+                                        "[${formatAssessmentMarks(criterion.points)}]",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                            question.explanation
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let { MarkdownText(markdown = it) }
+                            Spacer(Modifier.height(KnowlySpacing.Sm))
+                            Row(
+                                horizontalArrangement = Arrangement
+                                    .spacedBy(KnowlySpacing.Xs),
+                            ) {
+                                listOf(
+                                    R.string.reader_self_mark_got to 1.0,
+                                    R.string.reader_self_mark_partly to 0.5,
+                                    R.string.reader_self_mark_missed to 0.0,
+                                ).forEach { (label, mark) ->
+                                    KnowlyChip(
+                                        text = stringResource(label),
+                                        selected = viewModel
+                                            .selfMarks[question.id] == mark,
+                                        onClick = {
+                                            viewModel.selfMark(
+                                                question.id, mark,
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item(key = "self-mark-finish") {
+                        KnowlyPrimaryButton(
+                            text = stringResource(
+                                R.string.reader_self_mark_finish,
+                            ),
+                            enabled = viewModel.selfMarkQuestions.all {
+                                it.id in viewModel.selfMarks
+                            },
+                            onClick = viewModel::finishSelfMark,
+                        )
                     }
                     item { Spacer(Modifier.height(KnowlySpacing.Xl)) }
                 }
@@ -1013,12 +1202,30 @@ fun AssessmentScreen(
                                     modifier = Modifier.semantics { heading() },
                                 )
                                 Text(
-                                    text = stringResource(
-                                        R.string.reader_score_result,
-                                        outcome.score,
-                                        outcome.total,
-                                        outcome.percentage.roundToInt(),
-                                    ),
+                                    text = if (
+                                        outcome.earnedMarks ==
+                                        outcome.score.toDouble() &&
+                                        outcome.possibleMarks ==
+                                        outcome.total.toDouble()
+                                    ) {
+                                        stringResource(
+                                            R.string.reader_score_result,
+                                            outcome.score,
+                                            outcome.total,
+                                            outcome.percentage.roundToInt(),
+                                        )
+                                    } else {
+                                        stringResource(
+                                            R.string.reader_score_marks,
+                                            formatAssessmentMarks(
+                                                outcome.earnedMarks,
+                                            ),
+                                            formatAssessmentMarks(
+                                                outcome.possibleMarks,
+                                            ),
+                                            outcome.percentage.roundToInt(),
+                                        )
+                                    },
                                     style = MaterialTheme.typography.bodyLarge,
                                 )
                                 Text(
@@ -1111,7 +1318,7 @@ fun AssessmentScreen(
                                 text = stringResource(
                                     R.string.reader_question_of,
                                     index + 1,
-                                    assessment.questions.size,
+                                    viewModel.totalCount,
                                 ) + " · " + stringResource(
                                     if (correct) {
                                         R.string.reader_correct
@@ -1166,6 +1373,89 @@ fun AssessmentScreen(
                                 }
                         }
                     }
+                    itemsIndexed(
+                        viewModel.examQuestions,
+                        key = { _, q -> "review-exam:${q.id}" },
+                    ) { examIndex, question ->
+                        val index = assessment.questions.size + examIndex
+                        val fraction = outcome?.fractionByIndex
+                            ?.getOrNull(index) ?: 0.0
+                        val correct = fraction >= 1.0
+                        KnowlyCard {
+                            Text(
+                                text = stringResource(
+                                    R.string.reader_question_of,
+                                    index + 1,
+                                    viewModel.totalCount,
+                                ) + " · " + stringResource(
+                                    when {
+                                        correct -> R.string.reader_correct
+                                        fraction > 0.0 ->
+                                            R.string.reader_partly_correct
+                                        else -> R.string.reader_incorrect
+                                    },
+                                ) + " · " + stringResource(
+                                    R.string.reader_marks_earned,
+                                    formatAssessmentMarks(
+                                        fraction * question.points,
+                                    ),
+                                    formatAssessmentMarks(question.points),
+                                ),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = when {
+                                    correct ->
+                                        LocalKnowlyPalette.current.success
+                                    fraction > 0.0 ->
+                                        LocalKnowlyPalette.current.warning
+                                    else ->
+                                        LocalKnowlyPalette.current.destructive
+                                },
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Spacer(Modifier.height(KnowlySpacing.Xs))
+                            AssessmentExamQuestion(
+                                question = question,
+                                seed = viewModel.seed +
+                                    examIndex * 1_000_003,
+                                value = viewModel.examAnswers[question.id]
+                                    ?: "",
+                                enabled = false,
+                                revealed = true,
+                                onChange = {},
+                            )
+                            Spacer(Modifier.height(KnowlySpacing.Xs))
+                            Text(
+                                text = stringResource(
+                                    R.string.reader_your_answer,
+                                    viewModel.examAnswers[question.id]
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?: stringResource(
+                                            R.string.reader_no_answer,
+                                        ),
+                                ),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            if (!correct) {
+                                val key = examDisplayAnswer(question)
+                                if (key.isNotBlank()) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.reader_correct_answer,
+                                            key,
+                                        ),
+                                        style = MaterialTheme.typography
+                                            .bodyLarge,
+                                    )
+                                }
+                            }
+                            question.explanation
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let { explanation ->
+                                    Spacer(Modifier.height(KnowlySpacing.Xs))
+                                    MarkdownText(markdown = explanation)
+                                }
+                        }
+                    }
                     item { Spacer(Modifier.height(KnowlySpacing.Xl)) }
                 }
             }
@@ -1177,8 +1467,11 @@ fun AssessmentScreen(
             title = stringResource(R.string.reader_submit_confirm_title),
             body = stringResource(
                 R.string.reader_submit_confirm_body,
-                unansweredCount(assessment, viewModel.drafts),
-                assessment.questions.size,
+                unansweredCount(
+                    assessment, viewModel.drafts,
+                    viewModel.examQuestions, viewModel.examAnswers,
+                ),
+                viewModel.totalCount,
             ),
             confirmText = stringResource(R.string.reader_submit),
             dismissText = stringResource(R.string.reader_cancel),

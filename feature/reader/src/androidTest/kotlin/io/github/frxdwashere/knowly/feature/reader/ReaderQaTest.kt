@@ -53,6 +53,9 @@ import io.github.frxdwashere.knowly.core.model.CourseModuleId
 import io.github.frxdwashere.knowly.core.model.CourseProgress
 import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.DeckId
+import io.github.frxdwashere.knowly.core.model.ExamQuestion
+import io.github.frxdwashere.knowly.core.model.ExamQuestionType
+import io.github.frxdwashere.knowly.core.model.NumericAnswer
 import io.github.frxdwashere.knowly.core.model.Lesson
 import io.github.frxdwashere.knowly.core.model.LessonId
 import io.github.frxdwashere.knowly.core.model.MatchPair
@@ -73,6 +76,7 @@ import io.github.frxdwashere.knowly.data.library.ImportPreview
 import io.github.frxdwashere.knowly.data.library.ImportSourceKind
 import io.github.frxdwashere.knowly.data.library.KnowlyRepository
 import io.github.frxdwashere.knowly.data.library.LibraryState
+import io.github.frxdwashere.knowly.data.library.backup.PreservedExamQuestion
 import io.github.frxdwashere.knowly.data.library.ModuleSummary
 import io.github.frxdwashere.knowly.data.library.ReviewItem
 import io.github.frxdwashere.knowly.data.library.SearchResult
@@ -219,6 +223,8 @@ class ReaderQaTest {
         var savedNotes: String? = null
         var checkpointAnswers = 0
         var assessmentResults = 0
+        var lastAssessmentScore = -1.0
+        var lastAssessmentTotal = -1.0
 
         override fun observeLibrary(profile: AppProfile): Flow<LibraryState> =
             flowOf(LibraryState(profile, isDemo = false))
@@ -339,11 +345,46 @@ class ReaderQaTest {
             checkpointAnswers++
             return ModuleProgress(moduleId = moduleId)
         }
+        override suspend fun preservedExamQuestions(
+            profile: AppProfile, container: String?, containerId: String?,
+        ): List<PreservedExamQuestion> =
+            if (container == "assessment" && containerId == "quiz-1") {
+                listOf(
+                    PreservedExamQuestion(
+                        container = "assessment",
+                        containerId = "quiz-1",
+                        question = ExamQuestion(
+                            id = "calc-1",
+                            type = ExamQuestionType.COMPUTATION,
+                            question = "6 x 12?",
+                            answer = "72",
+                            numeric = NumericAnswer(value = 72.0),
+                            points = 2.0,
+                        ),
+                    ),
+                    PreservedExamQuestion(
+                        container = "assessment",
+                        containerId = "quiz-1",
+                        question = ExamQuestion(
+                            id = "essay-1",
+                            type = ExamQuestionType.ESSAY,
+                            question = "Explain the powerhouse.",
+                            answer = "Mitochondria make ATP.",
+                            points = 2.0,
+                        ),
+                    ),
+                )
+            } else {
+                emptyList()
+            }
+
         override suspend fun recordAssessmentResult(
             profile: AppProfile, courseId: CourseId, assessmentId: String,
-            score: Int, total: Int,
+            score: Double, total: Double,
         ): CourseProgress? {
             assessmentResults++
+            lastAssessmentScore = score
+            lastAssessmentTotal = total
             return CourseProgress(courseId = courseId)
         }
         override suspend fun setCourseFavorite(
@@ -755,26 +796,38 @@ class ReaderQaTest {
         )
         waitShown("Cells quiz")
         click("Start")
-        waitShown("Question 1 of 2")
+        // 2 regular + 2 preserved exam-grade sat directly.
+        waitShown("Question 1 of 4")
         click("Beta")
         click("Next")
-        waitShown("Question 2 of 2")
+        waitShown("Question 2 of 4")
         click("Previous")
-        waitShown("Question 1 of 2")
+        waitShown("Question 1 of 4")
         click("Next")
-        // Submit with Q2 unanswered -> confirm dialog -> submit.
-        click("Submit")
-        waitShown("Submit your answers?")
-        click("Cancel")
         click("True")
+        click("Next")
+        waitShown("Question 3 of 4")
+        waitShown("6 x 12?")
+        rule.onNode(hasSetTextAction()).performTextInput("72")
+        click("Next")
+        waitShown("Question 4 of 4")
+        rule.onNode(hasSetTextAction())
+            .performTextInput("Mitochondria make ATP.")
         click("Submit")
-        waitShown("You scored 2 of 2", substring = true)
+        // Essay is self-marked after submit, before saving.
+        waitShown("Mark your written answers")
+        click("Partly")
+        click("Finish grading")
+        // 1 + 1 + 2 (computation) + 1 (half essay) = 5 of 6 marks.
+        waitShown("You scored 5 of 6 marks", substring = true)
         waitShown("Passed")
         rule.waitUntil(timeoutMillis = 5_000) { repo.assessmentResults >= 1 }
+        assertEquals(5.0, repo.lastAssessmentScore, 0.001)
+        assertEquals(6.0, repo.lastAssessmentTotal, 0.001)
         click("Retake")
         // Retake restarts answering immediately (viewModel.start),
         // it does not return to the intro Start screen.
-        waitShown("Question 1 of 2")
+        waitShown("Question 1 of 4")
     }
 
     @Test
@@ -782,11 +835,11 @@ class ReaderQaTest {
         setRoot(initial = ReaderDestination.Assessment("course-1", "quiz-1"))
         waitShown("Cells quiz")
         click("Start")
-        waitShown("Question 1 of 2")
+        waitShown("Question 1 of 4")
         click("Back")
         waitShown("Leave this assessment?")
         click("Cancel")
-        waitShown("Question 1 of 2")
+        waitShown("Question 1 of 4")
         click("Back")
         waitShown("Leave this assessment?")
         click("Leave")

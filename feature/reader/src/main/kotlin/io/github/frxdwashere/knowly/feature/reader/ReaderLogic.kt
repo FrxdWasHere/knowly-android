@@ -2,11 +2,15 @@ package io.github.frxdwashere.knowly.feature.reader
 
 import io.github.frxdwashere.knowly.core.domain.AnswerSubmission
 import io.github.frxdwashere.knowly.core.domain.PresentedQuestion
+import io.github.frxdwashere.knowly.core.domain.exactMarks
 import io.github.frxdwashere.knowly.core.domain.grade
+import io.github.frxdwashere.knowly.core.domain.gradeExamQuestionFraction
 import io.github.frxdwashere.knowly.core.model.Assessment
 import io.github.frxdwashere.knowly.core.model.BlockType
 import io.github.frxdwashere.knowly.core.model.ContentBlock
 import io.github.frxdwashere.knowly.core.model.Course
+import io.github.frxdwashere.knowly.core.model.ExamQuestion
+import io.github.frxdwashere.knowly.core.model.ExamQuestionType
 import io.github.frxdwashere.knowly.core.model.MatchPair
 import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.QuestionType
@@ -196,43 +200,117 @@ fun List<String>.moved(index: Int, delta: Int): List<String> {
 
 /** Outcome of a submitted assessment attempt. */
 data class AssessmentOutcome(
+    /** Items at/above half marks (legacy count for display/tests). */
     val score: Int,
+    /** Total items sat (regular + exam-grade). */
     val total: Int,
     val percentage: Double,
     val passed: Boolean,
-    /** Per-question correctness, in assessment order. */
+    /** Per-question correctness (>= half marks), in sitting order. */
     val correctByIndex: List<Boolean>,
+    /** Weighted marks earned (regular = 1, exam-grade = its points). */
+    val earnedMarks: Double = score.toDouble(),
+    val possibleMarks: Double = total.toDouble(),
+    /** Earned fraction 0-1 per item, in sitting order. */
+    val fractionByIndex: List<Double> = correctByIndex.map {
+        if (it) 1.0 else 0.0
+    },
 )
 
 /**
- * Grade a whole assessment. Unanswered/incomplete drafts grade wrong
- * (fail-closed, matching domain grading); there is no partial credit.
+ * Whether an exam-grade item needs an honest self-mark after submit
+ * before it can be graded. Flashcard self-grades inline (got/missed)
+ * and a practical checklist auto-grades from ticked steps; short
+ * response / essay (and a checklist-less practical) never auto-pass.
+ */
+fun examQuestionNeedsSelfMark(question: ExamQuestion): Boolean =
+    when (question.type) {
+        ExamQuestionType.SHORT_RESPONSE, ExamQuestionType.ESSAY -> true
+        ExamQuestionType.PRACTICAL_TASK -> question.checklist.isEmpty()
+        else -> false
+    }
+
+/** Earned fraction for one exam-grade assessment answer. */
+fun gradeAssessmentExamQuestion(
+    question: ExamQuestion,
+    given: String,
+    selfMarkFraction: Double? = null,
+): Double {
+    if (given.isBlank()) return 0.0
+    if (question.type == ExamQuestionType.FLASHCARD) {
+        return when (given.trim().lowercase()) {
+            "got-it" -> 1.0
+            else -> 0.0
+        }
+    }
+    return gradeExamQuestionFraction(question, given, selfMarkFraction)
+        .coerceIn(0.0, 1.0)
+}
+
+/**
+ * Grade a whole assessment sitting: the regular nine-type questions
+ * first (1 mark each, no partial credit), then the assessment's
+ * preserved exam-grade pool sat directly (weighted by each item's
+ * points, partial credit from the Proper Exam grader, self-marked
+ * types only via [selfMarks]). Unanswered/incomplete drafts grade
+ * wrong (fail-closed). Percentage/pass use weighted marks.
  */
 fun gradeAssessment(
     assessment: Assessment,
     drafts: List<AnswerDraft>,
+    examQuestions: List<ExamQuestion> = emptyList(),
+    examAnswers: Map<String, String> = emptyMap(),
+    selfMarks: Map<String, Double> = emptyMap(),
 ): AssessmentOutcome {
-    val correct = assessment.questions.mapIndexed { index, question ->
+    val regularFractions = assessment.questions.mapIndexed { index, question ->
         val submission = drafts.getOrNull(index)?.submission(question)
-        submission != null && grade(question, submission).correct
+        if (submission != null && grade(question, submission).correct) {
+            1.0
+        } else {
+            0.0
+        }
     }
-    val score = correct.count { it }
-    val total = assessment.questions.size
-    val percentage = if (total == 0) 0.0 else score * 100.0 / total
+    val examFractions = examQuestions.map { question ->
+        gradeAssessmentExamQuestion(
+            question,
+            examAnswers[question.id] ?: "",
+            selfMarks[question.id],
+        )
+    }
+    val fractions = regularFractions + examFractions
+    val earned = exactMarks(
+        regularFractions.sum() + examQuestions.indices.sumOf { i ->
+            examFractions[i] * examQuestions[i].points.coerceAtLeast(0.0)
+        },
+    )
+    val possible = exactMarks(
+        assessment.questions.size.toDouble() +
+            examQuestions.sumOf { it.points.coerceAtLeast(0.0) },
+    )
+    val percentage = if (possible <= 0.0) 0.0 else earned * 100.0 / possible
+    val correct = fractions.map { it >= 0.5 }
     return AssessmentOutcome(
-        score = score,
-        total = total,
+        score = correct.count { it },
+        total = fractions.size,
         percentage = percentage,
-        passed = total > 0 && percentage >= assessment.passingScore,
+        passed = possible > 0.0 && percentage >= assessment.passingScore,
         correctByIndex = correct,
+        earnedMarks = earned,
+        possibleMarks = possible,
+        fractionByIndex = fractions,
     )
 }
 
 /** Questions with no complete draft (submit-confirmation count). */
-fun unansweredCount(assessment: Assessment, drafts: List<AnswerDraft>): Int =
+fun unansweredCount(
+    assessment: Assessment,
+    drafts: List<AnswerDraft>,
+    examQuestions: List<ExamQuestion> = emptyList(),
+    examAnswers: Map<String, String> = emptyMap(),
+): Int =
     assessment.questions.indices.count { index ->
         drafts.getOrNull(index)?.isReady(assessment.questions[index]) != true
-    }
+    } + examQuestions.count { examAnswers[it.id].isNullOrBlank() }
 
 /** Remaining time for a timed assessment; null when untimed. */
 fun remainingMs(

@@ -216,6 +216,9 @@ class CourseDetailViewModel(
         private set
     var busy by mutableStateOf(false)
         private set
+    /** Preserved exam-grade question count per assessment id. */
+    var assessmentExamCounts by mutableStateOf<Map<String, Int>>(emptyMap())
+        private set
 
     init {
         load()
@@ -230,6 +233,9 @@ class CourseDetailViewModel(
                 return@launch
             }
             course = loaded
+            assessmentExamCounts = repository.preservedExamQuestions(
+                profile, container = "assessment",
+            ).groupingBy { it.containerId }.eachCount()
             progress = repository.courseProgress(profile, courseId)
             phase = LoadPhase.READY
         }
@@ -776,7 +782,9 @@ class CheatSheetViewModel(
 
 // ------------------------------------------------------------ assessment
 
-enum class AssessmentPhase { LOADING, INTRO, ANSWERING, SUBMITTED, NOT_FOUND, FAILED }
+enum class AssessmentPhase {
+    LOADING, INTRO, ANSWERING, SELF_MARK, SUBMITTED, NOT_FOUND, FAILED,
+}
 
 class AssessmentViewModel(
     private val repository: KnowlyRepository,
@@ -794,6 +802,17 @@ class AssessmentViewModel(
         private set
     var presented by mutableStateOf<List<PresentedQuestion>>(emptyList())
         private set
+    /** Preserved exam-grade pool sat directly after the regular items. */
+    var examQuestions by mutableStateOf<List<ExamQuestion>>(emptyList())
+        private set
+    var examAnswers by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+    var selfMarks by mutableStateOf<Map<String, Double>>(emptyMap())
+        private set
+    var seed by mutableStateOf(0)
+        private set
+    val totalCount: Int
+        get() = (assessment?.questions?.size ?: 0) + examQuestions.size
     var drafts by mutableStateOf<List<AnswerDraft>>(emptyList())
         private set
     var index by mutableStateOf(0)
@@ -824,6 +843,11 @@ class AssessmentViewModel(
             }
             courseTitle = course.title
             assessment = found
+            examQuestions = repository.preservedExamQuestions(
+                profile, container = "assessment",
+                containerId = assessmentId,
+            ).map { it.question }
+                .distinctBy { it.id }
             phase = AssessmentPhase.INTRO
         }
     }
@@ -839,11 +863,13 @@ class AssessmentViewModel(
     /** Start (or retake) with a fresh presentation seed per attempt. */
     fun start(nowMs: Long = System.currentTimeMillis()) {
         val current = assessment ?: return
-        val seed = (nowMs xor assessmentId.hashCode().toLong()).toInt()
+        seed = (nowMs xor assessmentId.hashCode().toLong()).toInt()
         presented = current.questions.mapIndexed { questionIndex, question ->
             present(question, seed + questionIndex * SEED_STRIDE)
         }
         drafts = presented.map(::draftFor)
+        examAnswers = emptyMap()
+        selfMarks = emptyMap()
         index = 0
         outcome = null
         resultSaved = null
@@ -859,16 +885,55 @@ class AssessmentViewModel(
         }
     }
 
+    fun updateExamAnswer(questionId: String, given: String) {
+        if (phase != AssessmentPhase.ANSWERING) return
+        examAnswers = examAnswers + (questionId to given)
+    }
+
     fun goTo(nextIndex: Int) {
-        if (presented.isEmpty()) return
-        index = nextIndex.coerceIn(0, presented.lastIndex)
+        if (totalCount == 0) return
+        index = nextIndex.coerceIn(0, totalCount - 1)
+    }
+
+    /** Items awaiting an honest self-mark after submit. */
+    val selfMarkQuestions: List<ExamQuestion>
+        get() = examQuestions.filter {
+            examQuestionNeedsSelfMark(it) &&
+                !examAnswers[it.id].isNullOrBlank()
+        }
+
+    fun selfMark(questionId: String, fraction: Double) {
+        if (phase != AssessmentPhase.SELF_MARK) return
+        selfMarks = selfMarks +
+            (questionId to fraction.coerceIn(0.0, 1.0))
+    }
+
+    /** Finish grading after self-marking; saves the result once. */
+    fun finishSelfMark() {
+        if (phase != AssessmentPhase.SELF_MARK) return
+        if (selfMarkQuestions.any { it.id !in selfMarks }) return
+        val current = assessment ?: return
+        val result = gradeAssessment(
+            current, drafts, examQuestions, examAnswers, selfMarks,
+        )
+        outcome = result
+        phase = AssessmentPhase.SUBMITTED
+        saveResult(result)
     }
 
     fun submit(fromTimeout: Boolean = false) {
         val current = assessment ?: return
         if (phase != AssessmentPhase.ANSWERING) return
         timedOut = fromTimeout
-        val result = gradeAssessment(current, drafts)
+        if (selfMarkQuestions.isNotEmpty()) {
+            // Answer keys are revealed only now; grading/saving wait
+            // for the honest self-marks so history is appended once.
+            phase = AssessmentPhase.SELF_MARK
+            return
+        }
+        val result = gradeAssessment(
+            current, drafts, examQuestions, examAnswers, selfMarks,
+        )
         outcome = result
         phase = AssessmentPhase.SUBMITTED
         saveResult(result)
@@ -888,7 +953,8 @@ class AssessmentViewModel(
         }
         launch {
             val updated = repository.recordAssessmentResult(
-                profile, courseId, assessmentId, result.score, result.total,
+                profile, courseId, assessmentId,
+                result.earnedMarks, result.possibleMarks,
             )
             resultSaved = updated != null
             if (updated == null) message = ReaderMessage.SAVE_FAILED

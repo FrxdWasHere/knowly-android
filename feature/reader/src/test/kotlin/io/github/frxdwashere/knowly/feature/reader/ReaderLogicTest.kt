@@ -11,6 +11,9 @@ import io.github.frxdwashere.knowly.core.model.ContentBlockData
 import io.github.frxdwashere.knowly.core.model.Course
 import io.github.frxdwashere.knowly.core.model.CourseId
 import io.github.frxdwashere.knowly.core.model.CourseModule
+import io.github.frxdwashere.knowly.core.model.ExamQuestion
+import io.github.frxdwashere.knowly.core.model.ExamQuestionType
+import io.github.frxdwashere.knowly.core.model.NumericAnswer
 import io.github.frxdwashere.knowly.core.model.CourseModuleId
 import io.github.frxdwashere.knowly.core.model.Lesson
 import io.github.frxdwashere.knowly.core.model.LessonId
@@ -236,6 +239,83 @@ class ReaderLogicTest {
         assertTrue(outcome.passed)
         assertEquals(listOf(true, true, true, false), outcome.correctByIndex)
         assertEquals(1, unansweredCount(assessment, drafts))
+    }
+
+    @Test
+    fun assessmentExamGradeDirectWeightedPartialAndSelfMark() {
+        val assessment = Assessment(
+            id = AssessmentId("quiz"),
+            title = "Quiz",
+            questions = listOf(
+                question(QuestionType.MULTIPLE_CHOICE, answer = "B"),
+            ),
+            passingScore = 50.0,
+        )
+        val computation = ExamQuestion(
+            id = "calc",
+            type = ExamQuestionType.COMPUTATION,
+            question = "6 x 12?",
+            answer = "72",
+            numeric = NumericAnswer(value = 72.0),
+            points = 2.0,
+        )
+        val essay = ExamQuestion(
+            id = "essay",
+            type = ExamQuestionType.ESSAY,
+            question = "Explain cells.",
+            answer = "Model answer",
+            points = 4.0,
+        )
+        val flashcard = ExamQuestion(
+            id = "card",
+            type = ExamQuestionType.FLASHCARD,
+            question = "Powerhouse?",
+            answer = "Mitochondria",
+            points = 1.0,
+        )
+        val exam = listOf(computation, essay, flashcard)
+        assertTrue(examQuestionNeedsSelfMark(essay))
+        assertFalse(examQuestionNeedsSelfMark(flashcard))
+        assertEquals(
+            2,
+            unansweredCount(
+                assessment,
+                listOf(AnswerDraft(text = "B")),
+                exam,
+                mapOf("calc" to "72"),
+            ),
+        )
+        // No self-mark yet: essay earns nothing (never auto-passed).
+        val unmarked = gradeAssessment(
+            assessment,
+            listOf(AnswerDraft(text = "B")),
+            exam,
+            mapOf("calc" to "72", "essay" to "Cells...", "card" to "got-it"),
+        )
+        assertEquals(4.0, unmarked.earnedMarks, 0.001)
+        assertEquals(8.0, unmarked.possibleMarks, 0.001)
+        assertEquals(50.0, unmarked.percentage, 0.001)
+        assertTrue(unmarked.passed)
+        assertEquals(4, unmarked.total)
+        // Half self-mark adds 2 of the essay's 4 marks.
+        val marked = gradeAssessment(
+            assessment,
+            listOf(AnswerDraft(text = "B")),
+            exam,
+            mapOf("calc" to "72", "essay" to "Cells...", "card" to "missed-it"),
+            selfMarks = mapOf("essay" to 0.5),
+        )
+        assertEquals(5.0, marked.earnedMarks, 0.001)
+        assertEquals(listOf(1.0, 1.0, 0.5, 0.0), marked.fractionByIndex)
+        // Exam-only assessment (no regular questions) still sits.
+        val examOnly = gradeAssessment(
+            assessment.copy(questions = emptyList()),
+            emptyList(),
+            listOf(computation),
+            mapOf("calc" to "72"),
+        )
+        assertEquals(100.0, examOnly.percentage, 0.001)
+        assertTrue(examOnly.passed)
     }
 
     @Test

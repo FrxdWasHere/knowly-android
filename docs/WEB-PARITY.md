@@ -141,8 +141,9 @@ Not implemented / not proven — never faked:
   on save; checkpoint blocks can reference them and they sit
   inline), and preserved assessment questions are
   editable/deletable (new assessment exam-grade questions are not
-  authored there — assessments do not sit them directly; they sit
-  through build-from-course exams). Removed lessons/assessments
+  authored there, but assessments now sit their preserved pool
+  directly — weighted marks, partial credit, post-submit self-mark
+  for written items — as well as through build-from-course exams). Removed lessons/assessments
   clear their pools on course save; a recovered draft that never
   loaded a stored pool cannot clear it. Deck exam-grade questions
   join Daily Review queues/counts under the shared new-card cap,

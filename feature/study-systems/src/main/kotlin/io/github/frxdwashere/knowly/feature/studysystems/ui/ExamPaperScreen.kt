@@ -50,7 +50,9 @@ import io.github.frxdwashere.knowly.core.domain.encodeJsonStringArray
 import io.github.frxdwashere.knowly.core.domain.encodePairAnswer
 import io.github.frxdwashere.knowly.core.domain.examDisplayAnswer
 import io.github.frxdwashere.knowly.core.model.ASSERTION_REASON_VERDICTS
+import io.github.frxdwashere.knowly.core.model.Exam
 import io.github.frxdwashere.knowly.core.model.ExamQuestion
+import io.github.frxdwashere.knowly.core.model.ExamSection
 import io.github.frxdwashere.knowly.core.model.ExamQuestionType
 import io.github.frxdwashere.knowly.core.model.MatchPair
 import io.github.frxdwashere.knowly.feature.studysystems.ExamSittingState
@@ -985,3 +987,64 @@ private fun parseJsonStrings(value: String): List<String> {
 
 private fun parseJsonInts(value: String): List<Int> =
     Regex("-?\\d+").findAll(value).map { it.value.toInt() }.toList()
+
+
+/**
+ * Public single-question input for hosts outside a Proper Exam paper
+ * (e.g. a course assessment sitting its preserved exam-grade pool
+ * directly). Same 29-type input, presentation shuffle and serialised
+ * answer strings as the paper; the host owns the answer value and
+ * grading. [seed] must stay stable for one sitting so options do not
+ * reshuffle between recompositions.
+ */
+@Composable
+fun ExamQuestionAnswerInput(
+    question: ExamQuestion,
+    seed: Int,
+    value: String,
+    enabled: Boolean,
+    revealed: Boolean,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    strings: ExamPaperStrings = ExamPaperStrings.English,
+) {
+    val state = remember(question, seed) {
+        ExamSittingState(
+            exam = Exam(
+                id = "assessment:${question.id}",
+                title = question.question,
+                sections = listOf(
+                    ExamSection(
+                        id = "assessment",
+                        title = "Assessment",
+                        questions = listOf(question),
+                    ),
+                ),
+            ),
+            seed = seed,
+            startedAt = 0L,
+        )
+    }
+    // Ranking displays the presented order as the current answer, so
+    // a blank value would silently grade the displayed order as no
+    // answer. Materialise it once the question is answerable.
+    LaunchedEffect(question.id, seed, enabled) {
+        if (enabled && !revealed &&
+            question.type == ExamQuestionType.RANKING &&
+            value.isBlank() && question.items.isNotEmpty()
+        ) {
+            onChange(encodeCompoundAnswer(state.presentedItems(question)))
+        }
+    }
+    Column(modifier = modifier.fillMaxWidth()) {
+        ExamQuestionInput(
+            state = state,
+            question = question,
+            value = value,
+            enabled = enabled,
+            revealed = revealed,
+            strings = strings,
+            onChange = onChange,
+        )
+    }
+}
