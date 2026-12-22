@@ -5,6 +5,7 @@ import io.github.frxdwashere.knowly.core.navigation.AccountKey
 import io.github.frxdwashere.knowly.core.navigation.CreateKey
 import io.github.frxdwashere.knowly.core.navigation.DeckDetailKey
 import io.github.frxdwashere.knowly.core.navigation.ExamPaperKey
+import io.github.frxdwashere.knowly.core.navigation.ExamPracticeKey
 import io.github.frxdwashere.knowly.core.navigation.ExamsKey
 import io.github.frxdwashere.knowly.core.navigation.HomeKey
 import io.github.frxdwashere.knowly.core.navigation.ImportExportKey
@@ -17,6 +18,12 @@ import io.github.frxdwashere.knowly.core.navigation.SocialKey
 import io.github.frxdwashere.knowly.core.navigation.StudySystemsKey
 import io.github.frxdwashere.knowly.core.navigation.ReviewKey
 import io.github.frxdwashere.knowly.core.navigation.StudyKey
+import io.github.frxdwashere.knowly.feature.reader.ReaderAssessmentKey
+import io.github.frxdwashere.knowly.feature.reader.ReaderCheatSheetKey
+import io.github.frxdwashere.knowly.feature.reader.ReaderCourseKey
+import io.github.frxdwashere.knowly.feature.reader.ReaderLessonKey
+import io.github.frxdwashere.knowly.feature.reader.ReaderLibraryKey
+import io.github.frxdwashere.knowly.feature.reader.ReaderModuleKey
 
 /**
  * Pure shell navigation decisions (Wave 4 H10/H13, M14), unit-tested in
@@ -41,7 +48,9 @@ internal fun selectedTabFor(key: NavKey?): NavKey = when (key) {
     is StudyKey, is StudySystemsKey -> ReviewKey
     ReviewKey -> ReviewKey
     LibraryKey, is CreateKey, NotebooksKey, is NotebookEditorKey, is PrintKey,
-    ExamsKey, is ExamPaperKey -> LibraryKey
+    ExamsKey, is ExamPaperKey, is ExamPracticeKey, ReaderLibraryKey,
+    is ReaderCourseKey, is ReaderLessonKey, is ReaderModuleKey,
+    is ReaderCheatSheetKey, is ReaderAssessmentKey -> LibraryKey
     ImportExportKey -> ImportExportKey
     MoreKey, AccountKey, SocialKey -> MoreKey
     else -> HomeKey

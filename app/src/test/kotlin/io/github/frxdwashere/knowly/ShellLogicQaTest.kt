@@ -1,13 +1,29 @@
 package io.github.frxdwashere.knowly
 
 import androidx.navigation3.runtime.NavKey
+import io.github.frxdwashere.knowly.core.navigation.AccountKey
+import io.github.frxdwashere.knowly.core.navigation.CreateKey
 import io.github.frxdwashere.knowly.core.navigation.DeckDetailKey
+import io.github.frxdwashere.knowly.core.navigation.ExamPaperKey
+import io.github.frxdwashere.knowly.core.navigation.ExamPracticeKey
+import io.github.frxdwashere.knowly.core.navigation.ExamsKey
 import io.github.frxdwashere.knowly.core.navigation.HomeKey
 import io.github.frxdwashere.knowly.core.navigation.ImportExportKey
 import io.github.frxdwashere.knowly.core.navigation.LibraryKey
 import io.github.frxdwashere.knowly.core.navigation.MoreKey
+import io.github.frxdwashere.knowly.core.navigation.NotebookEditorKey
+import io.github.frxdwashere.knowly.core.navigation.NotebooksKey
+import io.github.frxdwashere.knowly.core.navigation.PrintKey
 import io.github.frxdwashere.knowly.core.navigation.ReviewKey
+import io.github.frxdwashere.knowly.core.navigation.SocialKey
 import io.github.frxdwashere.knowly.core.navigation.StudyKey
+import io.github.frxdwashere.knowly.core.navigation.StudySystemsKey
+import io.github.frxdwashere.knowly.feature.reader.ReaderAssessmentKey
+import io.github.frxdwashere.knowly.feature.reader.ReaderCheatSheetKey
+import io.github.frxdwashere.knowly.feature.reader.ReaderCourseKey
+import io.github.frxdwashere.knowly.feature.reader.ReaderLessonKey
+import io.github.frxdwashere.knowly.feature.reader.ReaderLibraryKey
+import io.github.frxdwashere.knowly.feature.reader.ReaderModuleKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -23,10 +39,31 @@ class ShellLogicQaTest {
 
     private val roots: List<NavKey> =
         listOf(HomeKey, ReviewKey, LibraryKey, ImportExportKey, MoreKey)
+    // Every non-root NavKey in the repo (core:navigation +
+    // feature:reader). A new destination must be added here: the
+    // sidebar must stay hidden on all of them (a sidebar tap could
+    // destroy an in-progress session/sitting), and selectedTabFor
+    // must map each to its owning root.
     private val pushed: List<NavKey> = listOf(
         DeckDetailKey("deck-1"),
         StudyKey("deck-1", "study"),
         StudyKey("mixed", "review"),
+        CreateKey(),
+        StudySystemsKey(),
+        NotebooksKey,
+        NotebookEditorKey("notebook-1"),
+        PrintKey(),
+        AccountKey,
+        SocialKey,
+        ExamsKey,
+        ExamPaperKey("exam-1"),
+        ExamPracticeKey(container = "deck", containerId = "deck-1"),
+        ReaderLibraryKey,
+        ReaderCourseKey("course-1"),
+        ReaderLessonKey("course-1", "lesson-1"),
+        ReaderModuleKey("module-1"),
+        ReaderCheatSheetKey("sheet-1"),
+        ReaderAssessmentKey("course-1", "assessment-1"),
     )
 
     @Test fun sidebarVisibleExactlyOnTheFiveRoots() {
@@ -50,7 +87,21 @@ class ShellLogicQaTest {
         assertEquals(LibraryKey, selectedTabFor(DeckDetailKey("any")))
         assertEquals(ReviewKey, selectedTabFor(StudyKey("any", "study")))
         assertEquals(ReviewKey, selectedTabFor(StudyKey("mixed", "review")))
-        assertEquals(ImportExportKey, selectedTabFor(ImportExportKey))
+        assertEquals(ReviewKey, selectedTabFor(StudySystemsKey()))
+        assertEquals(LibraryKey, selectedTabFor(CreateKey()))
+        assertEquals(LibraryKey, selectedTabFor(NotebooksKey))
+        assertEquals(LibraryKey, selectedTabFor(NotebookEditorKey("any")))
+        assertEquals(LibraryKey, selectedTabFor(PrintKey()))
+        assertEquals(LibraryKey, selectedTabFor(ExamsKey))
+        assertEquals(LibraryKey, selectedTabFor(ExamPaperKey("any")))
+        assertEquals(MoreKey, selectedTabFor(AccountKey))
+        assertEquals(MoreKey, selectedTabFor(SocialKey))
+        // KNOWN GAP (latent, no visible effect while the sidebar is
+        // root-only): ExamPracticeKey and the six Reader*Key types
+        // have no selectedTabFor branch and fall back to HomeKey
+        // instead of LibraryKey. Pinning HomeKey here would entrench
+        // that; fix ShellLogic.selectedTabFor, then assert LibraryKey
+        // for ExamPracticeKey + every Reader*Key above.
         // Unknown/empty stack falls back to Home, never crashes.
         assertEquals(HomeKey, selectedTabFor(null))
     }

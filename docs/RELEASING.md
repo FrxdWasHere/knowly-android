@@ -55,9 +55,16 @@ knowly.versionName=0.1.0-dev
    keyPassword=…
    ```
 
-If any piece is missing, `assembleRelease` still succeeds **unsigned**
-so ordinary CI can prove R8 minification + resource shrinking on every
-push. The release workflow refuses to publish an unsigned APK.
+If **no** piece is present, `assembleRelease` still succeeds
+**unsigned** so ordinary CI can prove R8 minification + resource
+shrinking on every push, and the release workflow refuses to publish
+an unsigned APK. A **partial** set (some pieces present, some missing
+— e.g. one mistyped secret name) fails Gradle configuration
+immediately, naming the missing pieces, instead of silently producing
+an unsigned APK. The same all-or-nothing rule applies to the Supabase
+public config (`SUPABASE_URL` + `SUPABASE_PUBLISHABLE_KEY`): both
+absent is a local-only build, exactly one present fails configuration
+rather than shipping a login-disabled build that looks configured.
 
 Signing scheme: v2 + v3 + v4, v1 off (minSdk 26 makes JAR signing
 unnecessary). Losing the keystore means existing installs cannot

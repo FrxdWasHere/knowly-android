@@ -15,9 +15,12 @@ plugins {
 //   KNOWLY_KEYSTORE_PASSWORD / storePassword
 //   KNOWLY_KEY_ALIAS / keyAlias
 //   KNOWLY_KEY_PASSWORD / keyPassword
-// When any piece is missing the release build is left unsigned so CI
+// When NO piece is present the release build is left unsigned so CI
 // can still prove R8/resource shrinking; the release workflow refuses
-// to publish an unsigned APK. Never commit a keystore or password:
+// to publish an unsigned APK. A PARTIAL set is always a mistake (a
+// mistyped secret/property name) and fails configuration below
+// instead of silently producing an unsigned "release" APK that only
+// the publish step would catch. Never commit a keystore or password:
 // .gitignore covers *.keystore, *.jks, and keystore.properties.
 val keystorePropsFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {
@@ -34,12 +37,30 @@ val releaseStorePassword =
     signingValue("KNOWLY_KEYSTORE_PASSWORD", "storePassword")
 val releaseKeyAlias = signingValue("KNOWLY_KEY_ALIAS", "keyAlias")
 val releaseKeyPassword = signingValue("KNOWLY_KEY_PASSWORD", "keyPassword")
-val hasReleaseSigning = listOf(
-    releaseStoreFile,
-    releaseStorePassword,
-    releaseKeyAlias,
-    releaseKeyPassword,
-).all { it != null }
+val releaseSigningPieces = listOf(
+    "KNOWLY_KEYSTORE_PATH/storeFile" to releaseStoreFile,
+    "KNOWLY_KEYSTORE_PASSWORD/storePassword" to releaseStorePassword,
+    "KNOWLY_KEY_ALIAS/keyAlias" to releaseKeyAlias,
+    "KNOWLY_KEY_PASSWORD/keyPassword" to releaseKeyPassword,
+)
+val hasReleaseSigning = releaseSigningPieces.all { it.second != null }
+if (!hasReleaseSigning && releaseSigningPieces.any { it.second != null }) {
+    // Names only, never values.
+    val missing = releaseSigningPieces
+        .filter { it.second == null }
+        .joinToString(", ") { it.first }
+    throw GradleException(
+        "Partial release signing config: missing $missing. Supply " +
+            "all four pieces for a signed release, or none for the " +
+            "unsigned CI R8 proof (docs/RELEASING.md).",
+    )
+}
+if (hasReleaseSigning && !file(releaseStoreFile!!).isFile) {
+    throw GradleException(
+        "Release keystore file does not exist: $releaseStoreFile " +
+            "(KNOWLY_KEYSTORE_PATH/storeFile).",
+    )
+}
 
 // Supabase public client config for optional account login
 // (docs/SUPABASE-AUTH.md). Only the project URL + publishable/anon key
@@ -69,6 +90,22 @@ fun javaStringLiteral(value: String): String =
 val supabaseUrl = supabaseValue("SUPABASE_URL", "knowly.supabaseUrl")
 val supabasePublishableKey =
     supabaseValue("SUPABASE_PUBLISHABLE_KEY", "knowly.supabasePublishableKey")
+// Both absent = local-only by design. Exactly one present is always
+// a misconfiguration (e.g. one Actions variable renamed): fail
+// configuration instead of silently shipping a login-disabled build
+// that looks configured. Names only, never values.
+if (supabaseUrl.isEmpty() != supabasePublishableKey.isEmpty()) {
+    val missing = if (supabaseUrl.isEmpty()) {
+        "SUPABASE_URL/knowly.supabaseUrl"
+    } else {
+        "SUPABASE_PUBLISHABLE_KEY/knowly.supabasePublishableKey"
+    }
+    throw GradleException(
+        "Partial Supabase config: missing $missing. Supply both " +
+            "values for account login, or neither for a local-only " +
+            "build (docs/SUPABASE-AUTH.md).",
+    )
+}
 
 android {
     namespace = "io.github.frxdwashere.knowly"

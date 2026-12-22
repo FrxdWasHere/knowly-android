@@ -1,5 +1,6 @@
 package io.github.frxdwashere.knowly
 
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
@@ -35,6 +36,28 @@ class OnboardingScreensTest {
     private fun captureNonBlank() {
         val image = rule.onRoot().captureToImage()
         assertTrue(image.width > 0 && image.height > 0)
+        // Size alone passes a blank/single-colour render (the exact
+        // failure this helper is named for). Sample a grid and
+        // require several distinct colours: background, text and
+        // controls/art can never collapse to one flat fill.
+        val bitmap = image.asAndroidBitmap()
+        val colors = mutableSetOf<Int>()
+        val stepX = maxOf(1, bitmap.width / 64)
+        val stepY = maxOf(1, bitmap.height / 64)
+        var y = 0
+        while (y < bitmap.height) {
+            var x = 0
+            while (x < bitmap.width) {
+                colors += bitmap.getPixel(x, y)
+                x += stepX
+            }
+            y += stepY
+        }
+        assertTrue(
+            "capture looks blank: only ${colors.size} distinct " +
+                "sampled colour(s)",
+            colors.size >= 4,
+        )
     }
 
     private fun clickTag(tag: String) {
