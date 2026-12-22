@@ -738,12 +738,11 @@ class HomeQaTest {
             }
         }
         click("Prepare backup to review")
-        rule.waitUntil(timeoutMillis = 5_000) {
-            rule.onAllNodesWithText(
-                "No backup is available to export",
-                substring = true,
-            ).fetchSemanticsNodes().isNotEmpty()
-        }
+        // The error card is inserted at the top of the LazyColumn
+        // while the list is scrolled down to the export section, so
+        // it is not composed yet: a plain semantics waitUntil never
+        // sees it. assertShown scrolls the list to it (and waits).
+        assertShown("No backup is available to export", substring = true)
         assertShown("Something went wrong")
         click("Dismiss")
         rule.waitForIdle()

@@ -56,7 +56,8 @@ class LoginScreensTest {
     private fun typeInto(tag: String, text: String) {
         rule.onNodeWithTag(tag).performScrollTo()
         rule.onAllNodes(
-            hasSetTextAction() and hasAnyAncestor(hasTestTag(tag)),
+            hasSetTextAction() and
+                (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))),
         ).onFirst().performTextInput(text)
         rule.waitForIdle()
     }
@@ -64,7 +65,8 @@ class LoginScreensTest {
     private fun replaceInto(tag: String, text: String) {
         rule.onNodeWithTag(tag).performScrollTo()
         rule.onAllNodes(
-            hasSetTextAction() and hasAnyAncestor(hasTestTag(tag)),
+            hasSetTextAction() and
+                (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))),
         ).onFirst().performTextReplacement(text)
         rule.waitForIdle()
     }
@@ -182,8 +184,11 @@ class LoginScreensTest {
         )
     }
 
+    // positionInRoot, not boundsInRoot: bounds are clipped to the
+    // root, so a node below the fold reports zero/edge bounds and
+    // every order comparison against it fails.
     private fun topOf(tag: String): Float =
-        rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top
+        rule.onNodeWithTag(tag).fetchSemanticsNode().positionInRoot.y
 
     @Test
     fun gatedLogin_startPanelLeads_noFakeSocialButtons() {
@@ -200,6 +205,8 @@ class LoginScreensTest {
         rule.onNodeWithTag("login_start_panel").assertExists()
         assertTrue(topOf("login_local_cta") < topOf("login_email_field"))
         assertTrue(topOf("login_demo_cta") < topOf("login_email_field"))
+        rule.onNodeWithTag("login_local_cta").assertIsDisplayed()
+        rule.onNodeWithTag("login_demo_cta").assertIsDisplayed()
         // No social sign-in Knowly cannot honour.
         rule.onNodeWithText("Sign in with Google").assertDoesNotExist()
         rule.onNodeWithText("Sign in with Facebook").assertDoesNotExist()
@@ -215,6 +222,7 @@ class LoginScreensTest {
         }
         assertTrue(topOf("login_email_field") < topOf("login_local_cta"))
         rule.onNodeWithTag("login_start_panel").assertExists()
+        rule.onNodeWithTag("login_account_cta").assertIsDisplayed()
     }
 
     @Test

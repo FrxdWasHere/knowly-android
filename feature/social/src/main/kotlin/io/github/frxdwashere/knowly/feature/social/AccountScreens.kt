@@ -596,7 +596,8 @@ fun LoginScreen(
                 placeholder = stringResource(R.string.login_email_placeholder),
                 enabled = state.gateOpen && !state.authBusy,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                modifier = Modifier.fillMaxWidth().testTag("login_email_field"),
+                modifier = Modifier.fillMaxWidth(),
+                fieldTestTag = "login_email_field",
             )
             KnowlyTextField(
                 value = password,
@@ -606,7 +607,8 @@ fun LoginScreen(
                 enabled = state.gateOpen && !state.authBusy,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth().testTag("login_password_field"),
+                modifier = Modifier.fillMaxWidth(),
+                fieldTestTag = "login_password_field",
             )
             if (createAccount) {
                 KnowlyTextField(
@@ -619,11 +621,10 @@ fun LoginScreen(
                         keyboardType = KeyboardType.Password,
                     ),
                     visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
-                        .testTag("login_confirm_field"),
+                    modifier = Modifier.fillMaxWidth(),
+                    fieldTestTag = "login_confirm_field",
                 )
             }
-            Spacer(Modifier.height(KnowlySpacing.Xs))
             KnowlyPrimaryButton(
                 text = stringResource(
                     if (createAccount) {
@@ -741,11 +742,11 @@ fun LoginScreen(
                 .padding(
                     start = KnowlySpacing.GutterCompact,
                     end = KnowlySpacing.GutterCompact,
-                    top = KnowlySpacing.Lg,
+                    top = KnowlySpacing.Md,
                     bottom = KnowlySpacing.Xl,
                 )
                 .testTag("login_sheet"),
-            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
         ) {
             Text(
                 text = stringResource(R.string.login_headline),
@@ -840,11 +841,11 @@ fun PasswordResetScreen(
                 .padding(
                     start = KnowlySpacing.GutterCompact,
                     end = KnowlySpacing.GutterCompact,
-                    top = KnowlySpacing.Lg,
+                    top = KnowlySpacing.Md,
                     bottom = KnowlySpacing.Xl,
                 )
                 .testTag("password_reset_sheet"),
-            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
         ) {
             Text(
                 text = stringResource(R.string.password_reset_headline),
@@ -875,8 +876,8 @@ fun PasswordResetScreen(
                     keyboardType = KeyboardType.Password,
                 ),
                 visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth()
-                    .testTag("password_reset_new_field"),
+                modifier = Modifier.fillMaxWidth(),
+                fieldTestTag = "password_reset_new_field",
             )
             KnowlyTextField(
                 value = confirm,
@@ -890,8 +891,8 @@ fun PasswordResetScreen(
                     keyboardType = KeyboardType.Password,
                 ),
                 visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth()
-                    .testTag("password_reset_confirm_field"),
+                modifier = Modifier.fillMaxWidth(),
+                fieldTestTag = "password_reset_confirm_field",
             )
             KnowlyPrimaryButton(
                 text = stringResource(R.string.password_reset_cta),
@@ -1039,7 +1040,9 @@ private fun LoginHero() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(300.dp)
+            // Sized so the sheet's leading CTA starts above the
+            // fold on a small phone; 300dp buried it.
+            .height(216.dp)
             .background(palette.blockCoral)
             .testTag("login_hero"),
         contentAlignment = Alignment.Center,
@@ -1147,20 +1150,20 @@ private fun LoginHero() {
                     WindowInsets.displayCutout
                         .only(WindowInsetsSides.Horizontal),
                 )
-                .padding(bottom = KnowlySpacing.Xl),
+                .padding(bottom = KnowlySpacing.Md),
         ) {
             Box(
                 modifier = Modifier
-                    .size(104.dp)
+                    .size(80.dp)
                     .clip(CircleShape)
                     .background(Color.White)
                     .border(2.dp, palette.ink, CircleShape)
                     .testTag("login_hero_stamp"),
                 contentAlignment = Alignment.Center,
             ) {
-                KnowlyLogo(size = 72.dp)
+                KnowlyLogo(size = 54.dp)
             }
-            Spacer(Modifier.height(KnowlySpacing.Sm))
+            Spacer(Modifier.height(KnowlySpacing.Xs))
             Text(
                 text = stringResource(R.string.login_brand),
                 style = KnowlyTextStyles.PageTitleCompact,
