@@ -690,6 +690,13 @@ internal fun ExamQuestionEditor(
     onDelete: () -> Unit,
     typeWires: List<String> = EXAM_GRADE_TYPE_WIRES,
     onDuplicate: (() -> Unit)? = null,
+    /** Exam-paper only: (section index, label) for every section
+     * this question can move to — all sections except its own.
+     * Empty with a non-null [onMoveToSection] means the paper has
+     * a single section, so a hint is shown instead of chips.
+     * Checkpoint-pool editors pass neither and show nothing. */
+    sectionMoveTargets: List<Pair<Int, String>> = emptyList(),
+    onMoveToSection: ((Int) -> Unit)? = null,
 ) {
     var showTutor by remember(draft.id) { mutableStateOf(false) }
     var showMeta by remember(draft.id) { mutableStateOf(false) }
@@ -777,6 +784,45 @@ internal fun ExamQuestionEditor(
                         onClick = onDuplicate,
                         variant = KnowlyButtonVariant.Ghost,
                         size = KnowlyControlSize.Small,
+                    )
+                }
+            }
+            if (onMoveToSection != null) {
+                if (sectionMoveTargets.isEmpty()) {
+                    Text(
+                        text = stringResource(
+                            R.string.cr_exam_move_to_section_single,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LocalKnowlyPalette.current
+                            .mutedForeground,
+                    )
+                } else {
+                    // No chip is ever "selected": tapping one moves
+                    // the question to the end of that section (see
+                    // moveExamQuestion); marks/payload are untouched.
+                    ChipRow(
+                        options = sectionMoveTargets.map {
+                            (sectionIndex, label) ->
+                            sectionIndex.toString() to label
+                        },
+                        selected = "",
+                        onSelect = { value ->
+                            value.toIntOrNull()
+                                ?.let(onMoveToSection)
+                        },
+                        label = stringResource(
+                            R.string.cr_exam_move_to_section,
+                        ),
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string
+                                .cr_exam_move_to_section_supporting,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LocalKnowlyPalette.current
+                            .mutedForeground,
                     )
                 }
             }

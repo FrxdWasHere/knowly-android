@@ -28,6 +28,7 @@ import io.github.frxdwashere.knowly.feature.create.SaveResult
 import io.github.frxdwashere.knowly.feature.create.errors
 import io.github.frxdwashere.knowly.feature.create.examNumberText
 import io.github.frxdwashere.knowly.feature.create.isSavedSuccess
+import io.github.frxdwashere.knowly.feature.create.moveExamQuestion
 import io.github.frxdwashere.knowly.feature.create.newLocalId
 import io.github.frxdwashere.knowly.feature.create.parsedExamNumber
 import io.github.frxdwashere.knowly.feature.create.seededExamPayload
@@ -303,6 +304,25 @@ internal fun ExamPaperEditor(
                 },
             ) { questionIndex ->
                 val question = section.questions[questionIndex]
+                // Every other section is a move target, labelled by
+                // position and title so duplicate titles stay
+                // distinguishable. Empty on a single-section paper,
+                // which shows the add-a-section hint instead.
+                val moveTargets = mutableListOf<Pair<Int, String>>()
+                for (targetIndex in draft.sections.indices) {
+                    if (targetIndex == sectionIndex) continue
+                    val number = stringResource(
+                        R.string.cr_section_number, targetIndex + 1,
+                    )
+                    val targetTitle = draft.sections[targetIndex]
+                        .title.trim()
+                    moveTargets += targetIndex to
+                        if (targetTitle.isBlank()) {
+                            number
+                        } else {
+                            "$number · $targetTitle"
+                        }
+                }
                 ExamQuestionEditor(
                     draft = question,
                     index = questionIndex,
@@ -357,6 +377,17 @@ internal fun ExamPaperEditor(
                                     .also { it.add(questionIndex + 1, copy) },
                             )
                         }
+                    },
+                    sectionMoveTargets = moveTargets,
+                    onMoveToSection = { targetIndex ->
+                        // Relocates the draft as-is (id, marks,
+                        // payload, rawJson); autosave and debounced
+                        // validation pick the new draft up as usual.
+                        draft = draft.moveExamQuestion(
+                            fromSectionIndex = sectionIndex,
+                            questionIndex = questionIndex,
+                            toSectionIndex = targetIndex,
+                        )
                     },
                 )
             }

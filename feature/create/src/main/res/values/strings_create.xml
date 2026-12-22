@@ -596,4 +596,7 @@
     <string name="cr_exam_tier2_question">Tier 2 question</string>
     <string name="cr_exam_tier2_options">Tier 2 options (one per line)</string>
     <string name="cr_exam_tier2_answer">Tier 2 correct answer</string>
+    <string name="cr_exam_move_to_section">Move to section</string>
+    <string name="cr_exam_move_to_section_supporting">Goes to the end of that section. Marks, answer and payload stay unchanged.</string>
+    <string name="cr_exam_move_to_section_single">Add another section to move this question there.</string>
 </resources>

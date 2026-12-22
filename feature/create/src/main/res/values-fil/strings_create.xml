@@ -596,4 +596,7 @@
     <string name="cr_exam_tier2_question">Tier 2 na tanong</string>
     <string name="cr_exam_tier2_options">Mga Tier 2 option (isa bawat linya)</string>
     <string name="cr_exam_tier2_answer">Tamang Tier 2 na sagot</string>
+    <string name="cr_exam_move_to_section">Ilipat sa section</string>
+    <string name="cr_exam_move_to_section_supporting">Mapupunta sa dulo ng section na iyon. Mananatili ang marks, sagot at payload.</string>
+    <string name="cr_exam_move_to_section_single">Magdagdag ng isa pang section para mailipat doon ang tanong na ito.</string>
 </resources>
