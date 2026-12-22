@@ -88,7 +88,7 @@ object PrintSvg {
         if (bytes.size > MAX_SVG_SOURCE_BYTES) return false
         if (isGzip(bytes)) return true
         val head = decodeText(bytes.copyOf(min(bytes.size, 8192)))
-            .trimStart('﻿', ' ', '\t', '\r', '\n')
+            .trimStart('\uFEFF', ' ', '\t', '\r', '\n')
         if (!head.startsWith("<")) return false
         val lower = head.lowercase()
         val svgAt = lower.indexOf("<svg")
@@ -163,11 +163,11 @@ object PrintSvg {
     private fun decodeText(bytes: ByteArray): String = when {
         bytes.size >= 2 && bytes[0] == 0xFF.toByte() &&
             bytes[1] == 0xFE.toByte() ->
-            String(bytes, Charsets.UTF_16LE).removePrefix("﻿")
+            String(bytes, Charsets.UTF_16LE).removePrefix("\uFEFF")
         bytes.size >= 2 && bytes[0] == 0xFE.toByte() &&
             bytes[1] == 0xFF.toByte() ->
-            String(bytes, Charsets.UTF_16BE).removePrefix("﻿")
-        else -> String(bytes, Charsets.UTF_8).removePrefix("﻿")
+            String(bytes, Charsets.UTF_16BE).removePrefix("\uFEFF")
+        else -> String(bytes, Charsets.UTF_8).removePrefix("\uFEFF")
     }
 }
 
