@@ -115,6 +115,7 @@ private class FakeRepository(
     var updatedProfile: AppProfile? = null
     var updatedDeckId: String? = null
     var deckUpdate: DeckContentUpdate? = null
+    var replacedExamRaw: List<String>? = null
 
     override fun observeLibrary(profile: AppProfile): Flow<LibraryState> =
         flowOf(LibraryState(profile, profile == AppProfile.DEMO))
@@ -165,6 +166,16 @@ private class FakeRepository(
         updatedDeckId = deckId
         deckUpdate = update
         return updateResult
+    }
+
+    override suspend fun replacePreservedExamQuestions(
+        profile: AppProfile,
+        container: String,
+        containerId: String,
+        rawQuestions: List<String>,
+    ): Boolean {
+        replacedExamRaw = rawQuestions
+        return true
     }
 
     override suspend fun cancelImport(previewId: String) {
