@@ -4,21 +4,31 @@
 > start of every Android wave. Android parity targets **merged** web
 > main; open PRs are tracked, never assumed merged.
 
-## Current pin (re-checked 2026-12-22, this wave)
+## Current pin (re-checked 2026-12-23)
 
-- Web main: `7c394068814996782558e873dfc89bd34c82a165`.
-  #111–#113 merged since the `37df680` pin; #114–#116 are open
-  and tracked only, never assumed merged:
-  - #114 `d78a738` — two columns across flowing Print Studio
-    subdivisions. **Tracked, not ported** (Android already has a
-    shared 1/2-column option honoured by pagination; revisit when
-    it merges for exam/DOCX column details).
-  - #115 `ca45b63` — flattened printer-safe PDF mode for
-    spooler-crashing decks. **Tracked, not ported** (Android PDF
-    is already a small vector file; no flattened mode claimed).
-  - #116 `f8d08dd` — typable cards per page, answer-only backs
-    at 6+. **Tracked, not ported** (Android has no N-up duplex
-    flashcard grid yet; see below).
+- Web main: `58874a7`, merged through PR #116, no open PRs.
+  #114–#116 merged since the `7c39406` pin and are backported
+  Android-side (commit `db4d8a1`):
+  - #114 — two columns across flowing Print Studio
+    subdivisions. **Backported:** level-1 headings, compact
+    cover and exam header stay full-width while the flow below
+    columns; DOCX exports a continuous two-column section after
+    the full-width cover/title prefix; columns/cover controls
+    hide in flashcard mode, where the N-up grid is the column
+    layout (`PrintBackport114To116Test`).
+  - #115 — flattened printer-safe PDF mode for
+    spooler-crashing decks. **Backported:** vector vs flattened
+    export-mode selector at 150/200/300 DPI, >60-page hint, one
+    opaque JPEG per sheet with no fonts in the PDF,
+    `-flattened` filename, honoured by share/save/system print
+    (`FlattenedPdf.kt`, `PdfExportMode` in `PrintModels.kt`).
+  - #116 — typable cards per page, answer-only backs
+    at 6+. **Backported:** typable cards-per-page (commit on
+    blur/Done, clamped to the sheet-area ceiling, 1 below A5)
+    drives real N-up fronts/mirrored-backs sheet pairs in
+    pagination; backs are answer-only at 6+ in
+    preview/PDF/DOCX/system print (`FlashcardSheetLayout.kt`).
+    All three settings persist; EN/FIL strings in parity.
 - #111 `f17d111` — remove "Content clipped" banner from flashcard
   print. **Already equivalent, verified:** Android never had the
   banner; oversized flashcards split per line and flow across
@@ -36,9 +46,14 @@
   no duplication), renders an explanatory sheet instead of
   refusing an empty pool, caps unicode filenames, and is
   cancellable per sheet with a double-tap export guard +
-  Cancel in the studio. Not ported: embedded KaTeX fonts,
-  raster faces, image embedding (images still print as labelled
-  placeholders), duplex/N-up imposition.
+  Cancel in the studio. Since then, images embed for real in
+  preview/PDF/DOCX/flattened sheets (`PrintImageLoader.kt`,
+  `PrintImages.kt`; `PrintImageEmbeddingTest`), including SVG
+  rasterization and question-prompt images (`PrintSvg.kt`;
+  `PrintSvgPromptImageTest`), and duplex/N-up imposition landed
+  with #116 above. Not ported: embedded KaTeX fonts and
+  device-font raster faces for scripts with no WinAnsi
+  equivalent (those still print as the visible counted `?`).
 - #113 `7c39406` — flashcard selection: random N or cards N..N.
   **Backported:** deck print gains a Flashcards subdivision
   (picker entry + studio mode chips); subset (all/due/missed/
@@ -124,9 +139,9 @@
     lapse; interval labels use the configured learning step.
     Already equivalent: zero-answered sessions, suspended cards
     excluded from deck-built exams, timed-out completion by
-    question key. Not present on Android (not claimed): the web
-    exam-readiness planner and amend-grade SRS restoration — there
-    is no Android surface for either yet.
+    question key. The web exam-readiness planner and amend-grade
+    SRS restoration, absent when #109 landed, have since been
+    built (see Android state below).
 
 
 ## Android state against this pin
@@ -147,7 +162,12 @@ selection-export import, Prompt Forge shared brief + source
 picker, print base settings, 6.0 compact density tokens (sidebar
 248/72, gutters 16/20/24, card 16/20, PageHeader 32/28),
 notebooks/media/print (incl. flashcard subset/type/selection
-#113 and vector-PDF transliteration/cancellation #112),
+#113, vector-PDF transliteration/cancellation #112, two-column
+flow / flattened printer-safe PDF / typable cards-per-page with
+N-up mirrored backs #114–#116, and real image embedding incl.
+SVG rasterization and question-prompt images), a Proper Exam
+paper editor (new/edit papers, exam-grade payload editing for
+all 29 types, move questions between sections),
 study systems, EN/FIL, device erase (#101),
 Phase 11 semantics (#109), exam-readiness planner (Review: exam
 date + daily pace persisted device-locally, shared-budget verdict,
@@ -176,8 +196,12 @@ Not implemented / not proven — never faked:
   gates clear.
 - **Full 29-type unification (remaining)**: the deck question model
   still models the original nine types natively (exam-grade lives
-  in the preserved side channel). Editors now cover every
-  container: deck, module checkpoint, and lesson checkpoint pools
+  in the preserved side channel) — the 29 types are first-class
+  on exam papers, in sittings, and in SRS, but the deck wire
+  model itself is not yet unified onto the 29-type payload.
+  Editors now cover every container: exam papers (payload
+  editing for all 29 types, move between sections), deck, module
+  checkpoint, and lesson checkpoint pools
   add/edit/delete/reorder exam-grade questions (type + shared
   fields, structured payload preserved verbatim, strict-validated
   on save; checkpoint blocks can reference them and they sit
@@ -196,19 +220,16 @@ Not implemented / not proven — never faked:
   (lag/punch-hole), TalkBack/200%-text/printer/stylus proof,
   Filipino native-speaker review.
 
-## Estimate (2026-12-22, after #111–#113 wave)
+## Estimate
 
-Rough, split by what is actually proven — implemented ≠ tested ≠
-device-verified:
-
-| Area | Implemented | Tested (unit/CI emulator) | Unverified |
-|---|---|---|---|
-| Local/offline features | ~90% | ~80% | device/perf proof |
-| UI/design parity | ~78% | ~63% | Fred phone verdict |
-| Performance | ~66% | ~56% | Infinix frame proof |
-| Account/sync/social | ~45% | ~30% | live Supabase proof |
-| Release readiness | ~60% | ~55% | signing keystore |
-
-Overall ~79% to true full parity after the flashcard-selection
-backport. The remainder is mostly live backend proof, device
-proof, N-up duplex flashcard imposition, and final polish.
+The 2026-12-22 estimate table (overall ~79% after the
+#111–#113 wave) is **superseded and removed**: it predates the
+#114–#116 print backport, print image/SVG embedding, the exam
+paper editor, and the shell/sidebar instrumentation wave
+(182 androidTest `@Test`s across 8 modules, verified by
+`scripts/qa/check_instrumentation_coverage.py`), and its
+remainder list named N-up duplex imposition, which has since
+landed. No replacement percentage is claimed here until the
+split (implemented / tested / device-verified) is recounted;
+the unproven remainder is still mostly live backend proof,
+physical-device proof, and final polish.

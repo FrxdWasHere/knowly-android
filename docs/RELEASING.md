@@ -148,7 +148,10 @@ Both files are attached to the GitHub Release.
 ## Release checklist
 
 1. `main` is green in CI (build, unit tests, lint, `assembleRelease`,
-   API 26 emulator smoke).
+   perf-pattern + instrumentation-coverage + release-metadata +
+   SBOM licence gates, and the API 26 emulator job running all
+   eight modules' `connectedDebugAndroidTest` tasks plus the QA
+   crawl — 182 instrumentation tests at last count).
 2. Bump `knowly.versionCode` (+1) and set `knowly.versionName` to the
    release version (drop `-dev`) in `gradle.properties`.
 3. Update `CHANGELOG.md`: move Unreleased entries under
@@ -159,8 +162,9 @@ Both files are attached to the GitHub Release.
 5. Commit, tag `v<version>`, push the tag. The release workflow
    (`.github/workflows/release.yml`) then:
    - verifies tag ↔ versionName ↔ CHANGELOG section
-     (`verify_release_metadata.py --tag`),
-   - runs unit tests + lint,
+     (`verify_release_metadata.py --tag`) and the fixture corpus
+     hashes (`fixtures/verify_manifest.py`),
+   - runs unit tests + lint (`lintRelease`),
    - builds the signed release APK from the Actions secrets,
    - verifies the signature with `apksigner` (certificate report
      attached to the release) and the APK badging itself

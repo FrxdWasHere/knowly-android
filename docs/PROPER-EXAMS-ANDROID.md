@@ -77,9 +77,9 @@ Persistence, import dispatch, and shell routing were wired in the
   `mergeConflictSnapshots` for decks + exams: unseen papers copy
   as-is, divergent same-id papers copy only when unseen attempts
   belong to their revision, each attempt placed by its paper
-  stamp, and an earlier transfer is never undone (the rule in
-  still-open web PR #105, implemented Android-side because carriage
-  lands with it). `SyncEngine.resolveConflict(KEEP_BOTH)` merges
+  stamp, and an earlier transfer is never undone (the web
+  PR #105 rule, since merged; implemented Android-side because
+  carriage lands with it). `SyncEngine.resolveConflict(KEEP_BOTH)` merges
   through an injected merger, pushes the merge bound to the
   fetched revision, and only then applies it locally (lost CAS /
   stale seen revision re-conflicts, local untouched; no merger =
@@ -113,6 +113,13 @@ Persistence, import dispatch, and shell routing were wired in the
   through the existing exam path. Forge Exam buttons on Exams
   list rows and reader course/module screens open Forge prefilled
   (Exam kind, topic/subject, source preselected).
+- **Exam paper editor** (`feature/create` `ExamPaperEditor.kt` +
+  `ExamPaperMapping.kt`/`ExamPaperValidation.kt`): create/edit
+  papers end-to-end from the Create hub — instructions, passing
+  score, time limit, sections — with exam-grade payload editing
+  for all 29 types and move-question-between-sections
+  (`ExamSectionMove.kt`), saved through `repository.saveExam`,
+  never the import pipeline.
 - **Build from deck/course/module**: Exams list builds from a
   deck's active pool, a course (section per module: lesson
   checkpoints + quiz, final-exam section, deduped, capped) or a
@@ -125,10 +132,15 @@ Persistence, import dispatch, and shell routing were wired in the
 1. Live Supabase sync/social proof (fail-closed; Fred dashboard /
    moderation gates). Merge, engine resolution and conflict UI
    exist behind the gate; live proof does not.
-2. **Full 29-type unification**: deck/course models, quiz engine,
-   editors and SRS still model the original nine natively;
-   exam-grade questions sit via checkpoint inline / deck practice
-   / build pools, not yet as first-class cards.
+2. **Full 29-type unification (remaining)**: the deck wire model
+   still models the original nine natively, with exam-grade
+   questions in the preserved side channel. Everything around
+   that model now treats all 29 as first-class: exam paper
+   editor (payload editing, section moves), deck/module/lesson
+   checkpoint and assessment editors, sitting/grading, SRS
+   (deck practice, Daily Review, checkpoint commit), planner
+   counts, and print. Unifying the deck model itself onto the
+   29-type payload is the coordinated follow-up that remains.
 3. Device proof: Infinix lag/punch-hole verdict, TalkBack,
    200% text, printer, stylus; Filipino native-speaker review;
    signed release keystore.
@@ -148,5 +160,7 @@ PrintDocThemeTest (35 ids, light paper, PDF/DOCX theme flow),
 `data/library` PreservedExamQuestionsTest, `core/sync`
 SyncEngineTest Keep both merge/fail-closed/stale-revision,
 reader BlockRendererTest exam-grade checkpoint, social
-sync-gate/conflict UI tests, plus `ExamPaperQaTest` (Compose,
-androidTest).
+sync-gate/conflict UI tests, `feature/create` ExamPaperTest +
+ExamSectionMoveTest (29-type payload editing, section moves),
+plus `ExamPaperQaTest` (Compose, androidTest; 182 androidTest
+tests total across 8 modules).

@@ -47,6 +47,14 @@ Fake transports are the debug/test default. Repositories accept
 `allowFakeTransportWithoutEvidence = true` only for fakes; never set
 it with a live transport.
 
+## Wiring (done — historical checklist below)
+
+`:core:identity`, `:core:sync`, and `:feature:social` are in
+`settings.gradle.kts` and depended on by `:app`; login-first
+entry is wired with ACCOUNT login fail-closed behind build-time
+config (docs/SUPABASE-AUTH.md), while sync/social data features
+stay gated as described above.
+
 ## Wiring the integrator must do (not done here, by design)
 
 1. `settings.gradle.kts`: add

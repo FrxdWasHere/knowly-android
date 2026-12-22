@@ -7,6 +7,26 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Web #114–#116 backported (web main `58874a7`, merged through
+  #116, no open PRs): two-column Print Studio flow (full-width
+  headings/cover/exam header, continuous two-column DOCX
+  section), flattened printer-safe PDF mode (150/200/300 DPI,
+  one opaque JPEG per sheet, no fonts), and typable
+  cards-per-page driving N-up flashcard fronts/mirrored backs
+  with answer-only backs at 6+. Print images now embed for
+  real in preview/PDF/DOCX/flattened sheets, including SVG
+  rasterization and question-prompt images.
+- Proper Exam paper editor: create/edit papers end-to-end,
+  exam-grade payload editing for all 29 question types, and
+  move questions between sections.
+- Shell/sidebar navigation instrumentation; 182 androidTest
+  tests across 8 modules (incl. `:app`), wired into CI behind
+  the instrumentation-coverage gate.
+- Performance: flat list-row cards (incl. deck rows) with gated
+  shadow/press layers, lazy editor pools with debounced
+  validation, aggregate library observation without payload
+  loads for counts, EXISTS marker checks and Default-dispatcher
+  library flows.
 - Release notices now cover bundled assets outside Maven: the
   generated SBOM and `THIRD-PARTY-NOTICES.md` include the OFL-1.1
   Space Grotesk / DM Sans / JetBrains Mono fonts and the vendored
@@ -23,8 +43,7 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 - Performance: UI flows collect lifecycle-aware
   (`collectAsStateWithLifecycle`, CI-gated against regression) and
   Library/Reader list sorting/filtering is memoised instead of
-  re-running per recomposition. Web re-checked: main still
-  `7c39406`, #114–#116 open and tracked only, nothing merged to port.
+  re-running per recomposition.
 - Web #113 flashcard selection: deck print gains a Flashcards
   subdivision with subset (all/due/missed/bookmarked) and
   question-type filters, then How many — all, random N under a
@@ -96,9 +115,9 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
   conflict UI behind fail-closed gates. No live sync claimed.
 
 ### Changed
-- Web parity re-pinned to knowly main `7c39406` (#111–#113
-  backported); open web PRs #114–#116 tracked in
-  `docs/WEB-PARITY.md`, none assumed merged.
+- Web parity re-pinned to knowly main `58874a7` (#111–#116
+  merged and backported, no open PRs; see
+  `docs/WEB-PARITY.md`).
 - 6.0 compact density tokens (web PR #99): gutters 16/20/24, card
   padding 16/20, PageHeader 32/28, tighter section/dialog spacing.
 - Login CTA shadow no longer clips at the sheet edge; login hero is

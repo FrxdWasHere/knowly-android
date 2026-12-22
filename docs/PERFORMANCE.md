@@ -62,9 +62,9 @@ exists, and what still needs the physical device.
   sitting. The assessment countdown updates state only when the
   displayed second changes (was twice a second).
 
-- **Lifecycle-aware flow collection**: all seven UI
-  `collectAsState` sites (auth state, study-systems library/sitting,
-  notebooks library/editor/recorder, productivity store) now use
+- **Lifecycle-aware flow collection**: UI flow collection
+  (11 `collectAsStateWithLifecycle` sites at last count, zero
+  plain `collectAsState` in main sources) now uses
   `collectAsStateWithLifecycle`, so collection — and the
   recompositions it drives — stops while the app is below STARTED
   instead of running in the background. A CI gate
@@ -77,6 +77,16 @@ exists, and what still needs the physical device.
   so search keystrokes and selection toggles no longer re-sort or
   re-filter the whole library per recomposition.
 
+- **Flat list rows / gated shadow layers**: list-row cards
+  (incl. `KnowlyDeckRow`) use a Flat variant, and card/surface
+  shadow + press layers are gated instead of always composed —
+  scrolling lists no longer pay per-row shadow/press cost.
+- **Editor and library derivation costs**: editor pools are
+  lazy with 300 ms validation debounce and a memoised Forge
+  filter; library counts come from an aggregate
+  `observeLibrary` projection (no payload loads for counts),
+  marker checks use EXISTS, and library flows run
+  `distinctUntilChanged` + `flowOn(Default)`.
 - **Reader image blocks decode to display size and cache**: image
   blocks decoded the full-size original (a 4000×3000 photo is a
   ~48 MB bitmap for a sub-1,600 px slot), the content/file path

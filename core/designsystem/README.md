@@ -50,10 +50,11 @@ passes them. Inside the theme, read:
   `KnowlySnackbar` / `KnowlyToastHost`, `KnowlyBanner`, `KnowlyEmptyState`
   (dashed), `KnowlySkeleton` / `KnowlySkeletonLines` / `KnowlySkeletonCard`,
   `KnowlyLoadingSpinner`.
-- Shell: `KnowlyNavBar` (floating sheet, solid coral active, due badge),
-  `KnowlyNavRail`. Place the bar inset 12dp, bottom safe-area + 12; pad
-  content by bar height + 24. Stop using `primaryContainer` for nav/demo
-  chrome — it is now a wash/state colour, not a tonal pill.
+- Shell: `KnowlySidebar` (rail or expanded labelled sheet, search/
+  groups, due badge; Import is its own item). There is no bottom
+  bar / `KnowlyNavBar` in the shipped shell. Stop using
+  `primaryContainer` for nav/demo chrome — it is now a wash/state
+  colour, not a tonal pill.
 - Icons: `KnowlyIcons.*` (59 vendored Lucide vectors, ISC; licence in
   `src/main/assets/licenses/lucide-ISC.txt`) via `KnowlyIcon`. No Unicode
   glyph icons.

@@ -36,8 +36,9 @@ at 50% opacity, which WCAG exempts for inactive components.
 
 Keyboard / D-pad input focus shows a 2dp ring in the palette `ring`
 colour (`core/designsystem/FocusRing.kt`, `rememberKnowlyFocus`):
-buttons, icon buttons, chips, switches, segmented control, nav bar /
-rail items, cards, option rows, and text fields. This is input focus
+buttons, icon buttons, chips, switches, segmented control, sidebar
+rail/sheet items (there is no bottom bar), cards, option rows, and
+text fields. This is input focus
 only (`onFocusChanged`); touch and TalkBack accessibility focus do
 not draw it, so titles never get the red box touch focus once caused.
 Selection is never colour-only: marker icon, semibold text, and
@@ -59,7 +60,9 @@ semantics state (`selected` / `toggleableState`) all carry it.
 
 ## Localisation (EN / FIL)
 
-- 1,318 strings + 9 plurals per locale at last audit (2026-12-20);
+- 1,883 strings + 13 plurals per locale at last count
+  (2026-12-23, EN and FIL in exact parity; the systematic audit
+  below was 2026-12-20 at 1,318 strings);
   key parity and format-placeholder parity are exact, and lint
   `MissingTranslation` is a release gate (`lintRelease` in the
   release workflow, `checkReleaseBuilds` in `app/build.gradle.kts`).
@@ -85,7 +88,7 @@ semantics state (`selected` / `toggleableState`) all carry it.
   formal Filipino. A native-speaker read-through of the full corpus
   is still outstanding; the audit was systematic (parity,
   placeholders, terminology, pluralisation, untranslated strings),
-  not a line-by-line literary review of all 1,318 strings.
+  not a line-by-line literary review of the full corpus.
 
 ## Potato Mode proof
 

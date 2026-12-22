@@ -28,10 +28,18 @@ order:
    `knowly.supabasePublishableKey` (e.g. in `~/.gradle/gradle.properties`
    or `-P` flags — never in the repo's `gradle.properties`).
 
-Absent, blank, half, or invalid config compiles in as empty/invalid and
-login is **fail-closed**: no transport is constructed, no account UI
-should render (`AccountAuthGateway.isConfigured == false`), every auth
-operation throws `GATE_CLOSED`, and zero network requests are made.
+Both values absent/blank compiles in as empty and login is
+**fail-closed**: no transport is constructed, every auth
+operation throws `GATE_CLOSED`, and zero network requests are
+made. Exactly one value present is a misconfiguration and
+fails Gradle configuration outright (all-or-nothing, naming
+the missing piece — see `app/build.gradle.kts`); an invalid
+pair that compiles in is rejected at runtime by `CloudConfig`
+and the app boots local-only. The login page itself still
+renders first (login-first entry): while gated it leads with
+the local/demo start panel and an honest gated note, with the
+account form disabled — "gated" never means a blank or absent
+entry screen, and local/demo study needs no account.
 
 ## What opens, what stays gated
 

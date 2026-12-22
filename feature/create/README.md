@@ -6,14 +6,21 @@ stats. Bound
 Edition design system, EN + FIL strings (`cr_` prefix), a11y
 (headings, live regions, 48dp targets, icon+text errors).
 
+## Integration (done — historical record below)
+
+Wired: `:feature:create` is in `settings.gradle.kts`, `:app`
+depends on it, and the shell routes `CreateKey` to
+`CreateRoute(...)`. There is no bottom nav; navigation is the
+sidebar (Import is its own sidebar item). The original
+integration checklist is retained below as history.
+
 ## Integration needed (not done here by design)
 
 1. `settings.gradle.kts`: add `include(":feature:create")`.
 2. `:app` dependencies: `implementation(project(":feature:create"))`.
 3. Navigation: add a route key (e.g. `CreateKey` in
    `:core:navigation`) and an entry in the shell that calls
-   `CreateRoute(...)`. Decide where Create lives in the IA
-   (bottom nav vs More/Library action) — the slice does not presume.
+   `CreateRoute(...)`. (Resolved: sidebar shell, no bottom nav.)
 4. Composition root supplies app-private stores:
 
    ```kotlin

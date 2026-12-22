@@ -1,8 +1,11 @@
 # feature/study-systems — integration spec (Wave 2)
 
-Status: module code + tests complete in isolation. **Not wired into the
-app yet** — this slice was forbidden from editing `app/`, `feature/home`,
-`core/designsystem`, `data/`, the Gradle root or `settings.gradle.kts`.
+Status: **wired into the app** (`:feature:study-systems` is in
+`settings.gradle.kts`, `:app` depends on it, routes exist in
+`:core:navigation`). The text below is the original Wave 2
+integration spec, retained as history — its "not wired yet"
+framing and wiring checklist are superseded. Originally: module
+code + tests complete in isolation, not wired into the app yet.
 Nothing here is fake data: every surface runs on real decks/SRS/progress
 through the existing `KnowlyRepository`. The one non-shipped piece is
 `InMemoryStudySystemsStore` (tests/preview only), behind

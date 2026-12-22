@@ -1,16 +1,25 @@
 # Knowly for Android
 
 Native Android Knowly: turn your own study material into active recall and
-measurable progress — offline first, no account required, no AI inside the
-app, no ads, no analytics, no subscriptions.
+measurable progress — offline first, no account required to study (the
+login page comes first; local/demo choices there need no account), no AI
+inside the app, no ads, no analytics, no subscriptions.
 
-> Status: **pre-release development.** The offline study loop
-> (import → library → study → Review/SRS → export), reader, create/Forge,
-> study systems, notebooks, and print surfaces are built and covered by
-> unit tests, lint, an R8 release assemble, and an API 26 emulator smoke
-> in CI. Account login is wired fail-closed behind build-time
-> Supabase public config (docs/SUPABASE-AUTH.md); sync/social surfaces
-> stay gated until live-backend evidence exists. Nothing here is a signed release yet; see
+> Status: **pre-release development** (web parity pin `58874a7`,
+> merged through PR #116, no open PRs; see `docs/WEB-PARITY.md`).
+> The offline study loop (import → library → study → Review/SRS →
+> export), sidebar shell with its own Import item, login-first entry
+> (new/local/demo → onboarding, existing account → dashboard),
+> reader, create/Forge, study systems, notebooks, Proper Exams with
+> all 29 question types (exam paper editor included), and print
+> (two-column flow, flattened printer-safe PDF, typable
+> cards-per-page N-up flashcards, real image/SVG embedding) are
+> built and covered by unit tests, lint, an R8 release assemble,
+> and 182 instrumentation tests across 8 modules on the API 26
+> emulator in CI. Account login is wired fail-closed behind
+> build-time Supabase public config (docs/SUPABASE-AUTH.md);
+> sync/social surfaces stay gated until live-backend evidence
+> exists. Nothing here is a signed release yet; see
 > `docs/RELEASING.md`.
 
 ## Principles
@@ -19,7 +28,7 @@ app, no ads, no analytics, no subscriptions.
   without an account or a network connection.
 - **Native, no WebView shell.** Kotlin + Jetpack Compose + Material 3,
   single Activity, minimum Android 8.0 / API 26.
-- **No AI inside Knowly.** Prompt Forge (later release) creates prompts for
+- **No AI inside Knowly.** Prompt Forge creates prompts for
   an external LLM you choose and validates returned JSON locally.
 - **Paper & Ink, Bound Edition.** Warm paper or night canvas, hairlines,
   one coral accent, cards 18dp, dark surfaces match the background exactly
@@ -33,9 +42,13 @@ app, no ads, no analytics, no subscriptions.
 
 Phase 0 Prove → **0.1 Study** (offline deck study) → 0.2 Read (structured
 content) → 0.3 Create (editors, Prompt Forge) → 0.4 Sync (optional account)
-→ 0.5 Social → 0.6 Notebooks/Media/Print (gated) → 1.0 only if earlier
+→ 0.5 Social → 0.6 Notebooks/Media/Print → 1.0 only if earlier
 releases prove value and maintainability. Each release is independently
-useful; no placeholder tabs or dead buttons.
+useful; no placeholder tabs or dead buttons. The ladder is release
+sequencing, not feature absence: in this pre-release tree the Read,
+Create, Notebooks, and Print surfaces are already built ahead of
+their ladder rungs, while Sync/Social live paths stay gated behind
+live-backend evidence.
 
 ## Building
 
