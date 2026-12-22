@@ -1039,6 +1039,11 @@ internal fun AccountRoute(
             state = AccountUiState(
                 profileKind = profile.kind(),
                 gateOpen = auth.gateOpen,
+                // Fail-closed: live sync is not wired/proven yet,
+                // so the sync card shows honest off copy and the
+                // conflict choices stay unreachable.
+                syncGateOpen = false,
+                syncConflictPending = false,
                 signedInEmail = auth.signedInEmail,
                 authBusy = auth.busy,
                 authError = auth.error,

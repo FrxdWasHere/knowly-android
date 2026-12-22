@@ -181,21 +181,72 @@ class SyncEngineTest {
     }
 
     @Test
-    fun `keep both exports local aside then takes remote`() = runBlocking {
+    fun `keep both merges pushes merge then applies it`() = runBlocking {
         val engine = engine()
         engine.push(libraryV2, null)
         var exported: String? = null
         var applied: String? = null
+        val merged =
+            """{"decks":[{"title":"Biology","cards":[1,2,3,4]},""" +
+                """{"title":"Biology (from other device)","cards":[1,2,3]}]}"""
         val result = engine.resolveConflict(
             ConflictChoice.KEEP_BOTH, libraryV1,
             remoteRevision = null,
             exportLocalAside = { exported = it },
             applyRemote = { applied = it },
+            mergeKeepBoth = { mine, theirs ->
+                assertEquals(libraryV1, mine)
+                assertEquals(libraryV2, theirs)
+                merged
+            },
         )
-        assertTrue(result is SyncResult.Pulled)
+        assertTrue(result is SyncResult.Pushed)
         assertEquals(libraryV1, exported)
-        assertEquals(libraryV2, applied)
+        assertEquals(merged, applied)
         assertEquals(libraryV1, recovery.latest(AccountId("acct-1")))
+        // The merge is what the cloud now holds.
+        var pulled: String? = null
+        engine.pull(currentLocalJson = { "{}" }, apply = { pulled = it })
+        assertEquals(merged, pulled)
+    }
+
+    @Test
+    fun `keep both without merger fails closed`() = runBlocking {
+        val engine = engine()
+        engine.push(libraryV2, null)
+        var applied: String? = null
+        try {
+            engine.resolveConflict(
+                ConflictChoice.KEEP_BOTH, libraryV1,
+                remoteRevision = null,
+                applyRemote = { applied = it },
+            )
+            fail("keep-both without merger must fail closed")
+        } catch (expected: SyncTransportException) {
+            // expected
+        }
+        assertNull(applied)
+        // Cloud still holds v2, untouched.
+        var pulled: String? = null
+        engine.pull(currentLocalJson = { "{}" }, apply = { pulled = it })
+        assertEquals(libraryV2, pulled)
+    }
+
+    @Test
+    fun `keep both with stale seen revision re-conflicts`() = runBlocking {
+        val engine = engine()
+        val first = engine.push(libraryV1, null) as SyncResult.Pushed
+        now += 1_000
+        engine.push(libraryV2, first.revision)
+        var applied: String? = null
+        val result = engine.resolveConflict(
+            ConflictChoice.KEEP_BOTH, libraryV1,
+            remoteRevision = first.revision,
+            applyRemote = { applied = it },
+            mergeKeepBoth = { _, _ -> libraryV1 },
+        )
+        assertTrue(result is SyncResult.Conflict)
+        assertNull(applied)
     }
 
     @Test

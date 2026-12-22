@@ -91,6 +91,17 @@ data class AccountUiState(
     val authError: String? = null,
     /** Sign-up accepted, mailbox confirmation outstanding for this email. */
     val awaitingConfirmationEmail: String? = null,
+    /**
+     * Sync gate open (config + SYNC feature gate + signed in).
+     * Fail-closed by construction: the shell passes false until
+     * live sync is wired and proven, so conflict choices are
+     * unreachable in the shipped default.
+     */
+    val syncGateOpen: Boolean = false,
+    /** A CAS conflict is waiting for the user's choice. */
+    val syncConflictPending: Boolean = false,
+    /** Conflict resolution in flight: choices lock. */
+    val syncBusy: Boolean = false,
     val deletionUnproven: Boolean = false,
     val deletionNeedsReauth: Boolean = false,
     val deleting: Boolean = false,
@@ -114,6 +125,8 @@ data class AccountCallbacks(
      * while gated.
      */
     val onSignInExisting: (email: String, password: String) -> Unit = { _, _ -> },
+    /** Conflict choice; only fired when the sync gate is open. */
+    val onSyncChoice: (ConflictChoice) -> Unit = {},
     val onSignOut: () -> Unit = {},
     val onSignOutEverywhere: () -> Unit = {},
     /** Password is re-proved by the repository; never stored in state. */
@@ -162,6 +175,8 @@ fun AccountScreen(
                 )
             }
         }
+
+        SyncSection(state = state, callbacks = callbacks)
 
         if (state.deletionUnproven) {
             KnowlyBanner(
@@ -320,6 +335,21 @@ fun SyncConflictScreen(
             title = stringResource(R.string.sync_conflict_title),
             eyebrow = stringResource(R.string.sync_status_title),
         )
+        SyncConflictChoices(onChoice = onChoice, enabled = true)
+    }
+}
+
+/** The three conflict choices; Keep both merges both libraries. */
+@Composable
+fun SyncConflictChoices(
+    onChoice: (ConflictChoice) -> Unit,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+    ) {
         Text(
             text = stringResource(R.string.sync_conflict_body),
             style = KnowlyTextStyles.Description,
@@ -328,6 +358,7 @@ fun SyncConflictScreen(
         KnowlyButton(
             text = stringResource(R.string.sync_conflict_keep_both),
             onClick = { onChoice(ConflictChoice.KEEP_BOTH) },
+            enabled = enabled,
             fillWidth = true,
             modifier = Modifier.testTag("conflict_keep_both"),
         )
@@ -335,6 +366,7 @@ fun SyncConflictScreen(
             text = stringResource(R.string.sync_conflict_take_cloud),
             onClick = { onChoice(ConflictChoice.TAKE_REMOTE) },
             variant = KnowlyButtonVariant.Outline,
+            enabled = enabled,
             fillWidth = true,
             modifier = Modifier.testTag("conflict_take_cloud"),
         )
@@ -342,9 +374,57 @@ fun SyncConflictScreen(
             text = stringResource(R.string.sync_conflict_keep_mine),
             onClick = { onChoice(ConflictChoice.KEEP_LOCAL_FORCE) },
             variant = KnowlyButtonVariant.Ghost,
+            enabled = enabled,
             fillWidth = true,
             modifier = Modifier.testTag("conflict_keep_mine"),
         )
+    }
+}
+
+/**
+ * Sync status on the account page. Gate closed (shipped default):
+ * honest off copy, no choices. Gate open + conflict pending: the
+ * Keep both / cloud / mine choices, locked while resolving.
+ */
+@Composable
+fun SyncSection(
+    state: AccountUiState,
+    callbacks: AccountCallbacks,
+    modifier: Modifier = Modifier,
+) {
+    KnowlyCard(
+        modifier = modifier.testTag(
+            if (state.syncGateOpen) "sync_card" else "sync_gated_card",
+        ),
+    ) {
+        Text(
+            text = stringResource(R.string.sync_status_title),
+            style = KnowlyTextStyles.CardTitle,
+        )
+        Spacer(Modifier.height(KnowlySpacing.Xs))
+        when {
+            !state.syncGateOpen -> Text(
+                text = stringResource(R.string.sync_status_off_body),
+                style = KnowlyTextStyles.Meta,
+                color = LocalKnowlyPalette.current.mutedForeground,
+            )
+            state.syncConflictPending -> {
+                Text(
+                    text = stringResource(R.string.sync_conflict_title),
+                    style = KnowlyTextStyles.Stem,
+                )
+                Spacer(Modifier.height(KnowlySpacing.Sm))
+                SyncConflictChoices(
+                    onChoice = callbacks.onSyncChoice,
+                    enabled = !state.syncBusy,
+                )
+            }
+            else -> Text(
+                text = stringResource(R.string.sync_status_ready_body),
+                style = KnowlyTextStyles.Meta,
+                color = LocalKnowlyPalette.current.mutedForeground,
+            )
+        }
     }
 }
 

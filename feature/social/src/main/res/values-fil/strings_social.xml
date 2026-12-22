@@ -89,11 +89,12 @@
     <string name="account_delete_unproven_body">Hindi napatunayan ng Knowly na nabura ang account mo, kaya walang iniulat na nabura. Suriin ang connection mo at subukan ulit, o makipag-ugnayan sa support.</string>
     <string name="account_delete_reauth_body">Para sa kaligtasan mo, mag-sign in ulit bago burahin ang account mo.</string>
     <string name="sync_conflict_title">Nagbago ang aklatan mo sa dalawang lugar</string>
-    <string name="sync_conflict_body">Naunang nag-sync ang ibang device, kaya walang na-overwrite. Piliin kung ano ang itatago. May recovery copy ng aklatan ng device na ito bago may palitan.</string>
+    <string name="sync_conflict_body">Naunang nag-sync ang ibang device, kaya walang na-overwrite. Pinagsasama ng Itago ang dalawa ang dalawang aklatan, kinokopya ang mga deck at exam ng ibang device. May recovery copy ng aklatan ng device na ito bago may palitan.</string>
     <string name="sync_conflict_keep_mine">Itago ang aklatan ng device na ito</string>
     <string name="sync_conflict_take_cloud">Gamitin ang cloud aklatan</string>
-    <string name="sync_conflict_keep_both">I-export ang sa akin, tapos gamitin ang cloud</string>
+    <string name="sync_conflict_keep_both">Itago ang dalawang aklatan</string>
     <string name="sync_status_title">Sync</string>
+    <string name="sync_status_ready_body">Naka-on ang sync. Ibinabahagi ang aklatan mo sa iba mong device.</string>
     <string name="sync_status_off_body">Naka-off ang sync. Nananatili ang aklatan mo sa device na ito.</string>
     <string name="social_blocked_label">Naka-block</string>
     <string name="login_headline">Panatilihing nagliliyab.</string>

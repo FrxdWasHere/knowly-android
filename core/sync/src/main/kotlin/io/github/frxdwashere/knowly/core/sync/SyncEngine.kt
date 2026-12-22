@@ -174,57 +174,87 @@ class SyncEngine(
         apply: (String) -> Unit,
     ): SyncResult {
         val session = requireSyncAccess()
-        val remote = transport.fetchSnapshot(session.accountId, session.accessToken)
+        return when (val fetched = fetchValidatedRemote(session)) {
+            is FetchedRemote.Refused -> SyncResult.Refused(fetched.reason)
+            is FetchedRemote.Valid -> applyPulled(
+                session, fetched.json, fetched.revision,
+                currentLocalJson, apply,
+            )
+        }
+    }
+
+    private sealed interface FetchedRemote {
+        data class Valid(val json: String, val revision: Revision) :
+            FetchedRemote
+        data class Refused(val reason: String) : FetchedRemote
+    }
+
+    /**
+     * Fetch + validate the remote snapshot without applying it.
+     * Corrupt/unknown remotes refuse; local data is never touched.
+     */
+    private suspend fun fetchValidatedRemote(
+        session: Session,
+    ): FetchedRemote {
+        val remote = transport.fetchSnapshot(
+            session.accountId, session.accessToken,
+        )
         checkIdentity(session.accountId)
-        val json: String
-        val revision: Revision
-        when (remote) {
-            RemoteSnapshot.Empty -> return SyncResult.Refused("no cloud snapshot yet")
-            is RemoteSnapshot.Unknown ->
-                return SyncResult.Refused("unknown sync envelope: ${remote.detail}")
-            is RemoteSnapshot.Plain -> {
-                json = remote.json
-                revision = remote.revision
-            }
+        return when (remote) {
+            RemoteSnapshot.Empty ->
+                FetchedRemote.Refused("no cloud snapshot yet")
+            is RemoteSnapshot.Unknown -> FetchedRemote.Refused(
+                "unknown sync envelope: ${remote.detail}",
+            )
+            is RemoteSnapshot.Plain ->
+                FetchedRemote.Valid(remote.json, remote.revision)
             is RemoteSnapshot.Inline -> {
-                val chunks = remote.base64Chunks.map { SyncCodec.fromBase64(it) }
-                json = decodeOrRefuse(remote.manifest, chunks)
-                    ?: return SyncResult.Refused("inline snapshot failed validation")
-                revision = remote.revision
+                val chunks = remote.base64Chunks.map {
+                    SyncCodec.fromBase64(it)
+                }
+                val json = decodeOrRefuse(remote.manifest, chunks)
+                    ?: return FetchedRemote.Refused(
+                        "inline snapshot failed validation",
+                    )
+                FetchedRemote.Valid(json, remote.revision)
             }
             is RemoteSnapshot.Chunked -> {
                 var chunks = transport.downloadChunks(
-                    session.accountId, remote.manifest.generation, session.accessToken,
+                    session.accountId, remote.manifest.generation,
+                    session.accessToken,
                 )
                 checkIdentity(session.accountId)
                 var decoded = decodeOrRefuse(remote.manifest, chunks)
                 if (decoded == null) {
-                    // One re-read retry: a concurrent flip+prune race can
-                    // change the generation mid-download (web contract).
+                    // One re-read retry: a concurrent flip+prune race
+                    // can change the generation mid-download.
                     val reread = transport.fetchSnapshot(
                         session.accountId, session.accessToken,
                     )
                     if (reread is RemoteSnapshot.Chunked &&
-                        reread.manifest.generation != remote.manifest.generation
+                        reread.manifest.generation !=
+                        remote.manifest.generation
                     ) {
                         chunks = transport.downloadChunks(
                             session.accountId,
                             reread.manifest.generation,
                             session.accessToken,
                         )
+                        checkIdentity(session.accountId)
                         decoded = decodeOrRefuse(reread.manifest, chunks)
                         if (decoded != null) {
-                            return applyPulled(session, decoded, reread.revision,
-                                currentLocalJson, apply)
+                            return FetchedRemote.Valid(
+                                decoded, reread.revision,
+                            )
                         }
                     }
-                    return SyncResult.Refused("chunked snapshot failed validation")
+                    return FetchedRemote.Refused(
+                        "chunked snapshot failed validation",
+                    )
                 }
-                json = decoded
-                revision = remote.revision
+                FetchedRemote.Valid(decoded, remote.revision)
             }
         }
-        return applyPulled(session, json, revision, currentLocalJson, apply)
     }
 
     private fun applyPulled(
@@ -251,7 +281,12 @@ class SyncEngine(
     /**
      * Explicit conflict resolution. Force paths require the exact
      * remote revision the user saw; take-remote keeps a recovery
-     * snapshot; keep-both exports local aside first.
+     * snapshot. Keep-both merges both libraries through
+     * [mergeKeepBoth] (mine, theirs) -> merged, pushes the merge
+     * bound to the fetched remote revision, and only then applies
+     * it locally; a lost CAS returns Conflict with local untouched.
+     * Without a merger keep-both fails closed — it never silently
+     * degrades to export-aside + take-remote.
      */
     suspend fun resolveConflict(
         choice: ConflictChoice,
@@ -259,6 +294,7 @@ class SyncEngine(
         remoteRevision: Revision?,
         exportLocalAside: (String) -> Unit = {},
         applyRemote: (String) -> Unit = {},
+        mergeKeepBoth: ((mine: String, theirs: String) -> String)? = null,
     ): SyncResult = when (choice) {
         ConflictChoice.KEEP_LOCAL_FORCE -> {
             val session = requireSyncAccess()
@@ -303,8 +339,46 @@ class SyncEngine(
         ConflictChoice.TAKE_REMOTE ->
             pull(currentLocalJson = { localJson }, apply = applyRemote)
         ConflictChoice.KEEP_BOTH -> {
-            exportLocalAside(localJson)
-            pull(currentLocalJson = { localJson }, apply = applyRemote)
+            val merger = mergeKeepBoth ?: throw SyncTransportException(
+                "keep-both merger not configured; refusing to " +
+                    "degrade to export-aside + take-remote",
+            )
+            val session = requireSyncAccess()
+            when (val fetched = fetchValidatedRemote(session)) {
+                is FetchedRemote.Refused ->
+                    SyncResult.Refused(fetched.reason)
+                is FetchedRemote.Valid -> {
+                    if (remoteRevision != null &&
+                        fetched.revision != remoteRevision
+                    ) {
+                        // Remote moved since the user saw it: show
+                        // the conflict again, merge nothing.
+                        SyncResult.Conflict(fetched.revision)
+                    } else {
+                        exportLocalAside(localJson)
+                        recoveryStore.save(
+                            session.accountId, localJson, clock(),
+                        )
+                        val merged = merger(
+                            SyncGuards.stripDeviceLocal(localJson),
+                            fetched.json,
+                        )
+                        val pushed = push(
+                            merged,
+                            expectedRevision = fetched.revision,
+                            options = PushOptions(
+                                // User explicitly chose keep-both.
+                                allowShrink = true,
+                            ),
+                        )
+                        if (pushed is SyncResult.Pushed) {
+                            checkIdentity(session.accountId)
+                            applyRemote(merged)
+                        }
+                        pushed
+                    }
+                }
+            }
         }
     }
 

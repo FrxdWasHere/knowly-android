@@ -89,11 +89,12 @@
     <string name="account_delete_unproven_body">Knowly could not prove your account was deleted, so nothing was reported as erased. Check your connection and try again, or contact support.</string>
     <string name="account_delete_reauth_body">For your safety, sign in again before deleting your account.</string>
     <string name="sync_conflict_title">Your library changed in two places</string>
-    <string name="sync_conflict_body">Another device synced first, so nothing was overwritten. Choose what to keep. A recovery copy of this device\'s library is saved before anything is replaced.</string>
+    <string name="sync_conflict_body">Another device synced first, so nothing was overwritten. Keep both merges the two libraries, copying the other device\'s decks and exams in. A recovery copy of this device\'s library is saved before anything is replaced.</string>
     <string name="sync_conflict_keep_mine">Keep this device\'s library</string>
     <string name="sync_conflict_take_cloud">Use the cloud library</string>
-    <string name="sync_conflict_keep_both">Export mine, then use cloud</string>
+    <string name="sync_conflict_keep_both">Keep both libraries</string>
     <string name="sync_status_title">Sync</string>
+    <string name="sync_status_ready_body">Sync is on. Your library is shared with your other devices.</string>
     <string name="sync_status_off_body">Sync is off. Your library stays on this device.</string>
     <string name="social_blocked_label">Blocked</string>
     <string name="login_headline">Keep the flame going.</string>

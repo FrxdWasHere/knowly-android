@@ -126,6 +126,57 @@ class SocialScreensTest {
     }
 
     @Test
+    fun syncGateClosedShowsOffCopyAndNoChoices() {
+        rule.setContent {
+            KnowlyTheme {
+                AccountScreen(
+                    state = AccountUiState(
+                        gateOpen = true,
+                        signedInEmail = "learner@example.com",
+                        syncGateOpen = false,
+                        syncConflictPending = true,
+                    ),
+                )
+            }
+        }
+        rule.onNodeWithTag("sync_gated_card")
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("conflict_keep_both").assertDoesNotExist()
+        rule.onNodeWithTag("conflict_take_cloud").assertDoesNotExist()
+        rule.onNodeWithTag("conflict_keep_mine").assertDoesNotExist()
+    }
+
+    @Test
+    fun syncGateOpenConflictOffersKeepBoth() {
+        val choices =
+            mutableListOf<io.github.frxdwashere.knowly.core.sync.ConflictChoice>()
+        rule.setContent {
+            KnowlyTheme {
+                AccountScreen(
+                    state = AccountUiState(
+                        gateOpen = true,
+                        signedInEmail = "learner@example.com",
+                        syncGateOpen = true,
+                        syncConflictPending = true,
+                    ),
+                    callbacks = AccountCallbacks(
+                        onSyncChoice = { choices += it },
+                    ),
+                )
+            }
+        }
+        rule.onNodeWithTag("conflict_keep_both")
+            .performScrollTo().performClick()
+        assertEquals(
+            listOf(
+                io.github.frxdwashere.knowly.core.sync
+                    .ConflictChoice.KEEP_BOTH,
+            ),
+            choices,
+        )
+    }
+
+    @Test
     fun conflictScreenOffersAllThreeChoices() {
         val choices = mutableListOf<io.github.frxdwashere.knowly.core.sync.ConflictChoice>()
         rule.setContent {
