@@ -243,19 +243,36 @@ fun KnowlySidebar(
             .width(if (overlay) KnowlySidebarWidths.Expanded else width)
             .then(
                 if (overlay) {
+                    // Layer gating: still (Potato/reduced-motion)
+                    // pins the slide at rest, and Potato zeroes the
+                    // float elevation — neither identity layer is
+                    // allocated; the clip always applies.
+                    val shadowElevation = motion.elevation(
+                        KnowlyElevation.Float,
+                        palette.isDark,
+                    )
                     Modifier
-                        .graphicsLayer {
-                            val direction = if (rtl) 1f else -1f
-                            translationX = direction *
-                                (1f - slide.value) *
-                                KnowlySidebarWidths.Expanded.toPx()
-                        }
-                        .shadow(
-                            elevation = motion.elevation(
-                                KnowlyElevation.Float,
-                                palette.isDark,
-                            ),
-                            shape = sheetShape,
+                        .then(
+                            if (motion.still) {
+                                Modifier
+                            } else {
+                                Modifier.graphicsLayer {
+                                    val direction = if (rtl) 1f else -1f
+                                    translationX = direction *
+                                        (1f - slide.value) *
+                                        KnowlySidebarWidths.Expanded.toPx()
+                                }
+                            },
+                        )
+                        .then(
+                            if (shadowElevation > 0.dp) {
+                                Modifier.shadow(
+                                    elevation = shadowElevation,
+                                    shape = sheetShape,
+                                )
+                            } else {
+                                Modifier
+                            },
                         )
                         .clip(sheetShape)
                 } else {

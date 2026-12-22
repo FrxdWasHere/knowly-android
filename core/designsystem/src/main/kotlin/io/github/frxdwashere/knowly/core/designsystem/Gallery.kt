@@ -78,6 +78,10 @@ fun KnowlyDesignSystemGallery(modifier: Modifier = Modifier) {
             Spacer(Modifier.height(KnowlySpacing.Sm))
             KnowlyProgressIndicator(progress = { 0.62f }, contentDescription = "Progress")
         }
+        KnowlyCard(variant = KnowlyCardVariant.Flat) {
+            Text(text = "Flat list card", style = KnowlyTextStyles.CardTitle)
+            Text(text = "Sheet fill, hairline, no shadow layer — for list rows.", style = KnowlyTextStyles.Meta, color = palette.mutedForeground)
+        }
         KnowlyCard(variant = KnowlyCardVariant.Quiet) {
             Text(text = "Quiet well", style = KnowlyTextStyles.CardTitle)
             Text(text = "Recessed grouping, no elevation.", style = KnowlyTextStyles.Meta, color = palette.mutedForeground)

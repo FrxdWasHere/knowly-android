@@ -32,14 +32,12 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -150,7 +148,7 @@ fun KnowlyChip(
     }
     Row(
         modifier = chipModifier
-            .alpha(if (enabled) 1f else 0.5f)
+            .knowlyDisabledAlpha(enabled)
             .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -231,7 +229,7 @@ fun KnowlyBlockTile(
     content: @Composable () -> Unit,
 ) {
     val palette = LocalKnowlyPalette.current
-    Surface(
+    KnowlyGatedSurface(
         modifier = modifier,
         shape = RoundedCornerShape(KnowlyRadius.Card),
         color = palette.blockColors[Math.floorMod(blockIndex, palette.blockColors.size)],
@@ -326,10 +324,27 @@ fun KnowlySkeleton(
     Box(
         modifier = modifier
             .height(height)
-            // Layer-phase alpha read: pulse without recomposing.
-            .graphicsLayer { alpha = alphaState?.value ?: 0.7f }
+            .then(
+                if (alphaState != null) {
+                    // Layer-phase alpha read: pulse without recomposing.
+                    Modifier.graphicsLayer { alpha = alphaState.value }
+                } else {
+                    // Still (Potato/reduced-motion): bake the resting
+                    // 0.7 into the fill below instead of holding an
+                    // alpha<1 layer (offscreen saveLayer) per bar.
+                    Modifier
+                },
+            )
             .clip(RoundedCornerShape(KnowlyRadius.Md))
-            .background(palette.surfaceHover)
+            .background(
+                if (alphaState != null) {
+                    palette.surfaceHover
+                } else {
+                    palette.surfaceHover.copy(
+                        alpha = palette.surfaceHover.alpha * 0.7f,
+                    )
+                },
+            )
             .clearAndSetSemantics { },
     )
 }
@@ -391,7 +406,14 @@ fun KnowlyLoadingSpinner(
     Canvas(
         modifier = modifier
             .size(size)
-            .graphicsLayer { rotationZ = rotationState?.value ?: 0f }
+            .then(
+                if (rotationState != null) {
+                    Modifier.graphicsLayer { rotationZ = rotationState.value }
+                } else {
+                    // Reduced-motion: rotation pinned at 0, no layer.
+                    Modifier
+                },
+            )
             .then(
                 if (contentDescription != null) {
                     Modifier.semantics {
@@ -447,7 +469,7 @@ fun KnowlySwitch(
     Box(
         modifier = modifier
             .size(width = KnowlyMinTarget, height = KnowlyMinTarget)
-            .alpha(if (enabled) 1f else 0.5f)
+            .knowlyDisabledAlpha(enabled)
             .then(focus.modifier(RoundedCornerShape(percent = 50), palette.ring))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -603,7 +625,7 @@ fun KnowlyBanner(
         KnowlyStatus.Info -> KnowlyIcons.Info
         KnowlyStatus.Neutral -> KnowlyIcons.Info
     }
-    Surface(
+    KnowlyGatedSurface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(KnowlyRadius.Card),
         color = container,

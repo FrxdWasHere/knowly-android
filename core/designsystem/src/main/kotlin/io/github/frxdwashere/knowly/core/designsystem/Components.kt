@@ -33,7 +33,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,7 +42,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.TransformOrigin
@@ -79,15 +77,60 @@ import kotlinx.coroutines.launch
 /** Minimum interactive target everywhere (ruling: 48dp, superseding web 44px). */
 val KnowlyMinTarget = 48.dp
 
-/** Card anatomy: floating sheet, recessed quiet well, or outline only. */
-enum class KnowlyCardVariant { Sheet, Quiet, Outline }
+/** Card anatomy: floating sheet, flat sheet, recessed quiet well, or outline only. */
+enum class KnowlyCardVariant {
+    /** Sheet fill + hairline + sheet shadow (light). Hero/standalone cards. */
+    Sheet,
+
+    /**
+     * Sheet fill + hairline, never a shadow layer. For list items:
+     * a per-item shadow RenderNode in a scrolling list is pure cost,
+     * and the hairline already carries the edge. Identical to [Sheet]
+     * in dark/Potato, where Sheet is already flat.
+     */
+    Flat,
+    Quiet,
+    Outline,
+}
+
+/**
+ * Which expensive layers one card pays for. [pressLayer] is the
+ * press-settle graphicsLayer; [shadowElevation] > 0 routes through
+ * the M3 shadow layer, 0 paints as a plain clipped box
+ * (see KnowlyGatedSurface). Pure so the gating matrix is unit-tested.
+ */
+internal data class KnowlyCardLayers(
+    val pressLayer: Boolean,
+    val shadowElevation: Dp,
+)
+
+internal fun knowlyCardLayers(
+    variant: KnowlyCardVariant,
+    elevation: KnowlyElevation,
+    clickable: Boolean,
+    motion: KnowlyMotionPolicy,
+    isDark: Boolean,
+): KnowlyCardLayers = KnowlyCardLayers(
+    // A non-clickable card never presses, and a still (Potato /
+    // reduced-motion) card's press scale is pinned at 1f: either way
+    // the layer would be identity for its whole lifetime.
+    pressLayer = clickable && !motion.still,
+    shadowElevation = if (variant == KnowlyCardVariant.Sheet) {
+        motion.elevation(elevation, isDark)
+    } else {
+        0.dp
+    },
+)
 
 /**
  * Bound Edition card: 18dp sheet, 1dp hairline in BOTH modes (web keeps
  * `--border` in dark; only the fill matches the background), layered
  * sheet elevation in light, flat in dark, flattened by Potato. Clickable
  * cards press-settle (0.98) with a primary-tinted ripple; keyboard focus
- * gets a 2dp primary outline.
+ * gets a 2dp primary outline. Use [KnowlyCardVariant.Flat] for list
+ * items so scrolling rows carry no shadow layer; press/shadow layers
+ * are gated off entirely when they cannot change a pixel (see
+ * [knowlyCardLayers]).
  */
 @Composable
 fun KnowlyCard(
@@ -104,17 +147,29 @@ fun KnowlyCard(
     val motion = LocalKnowlyMotion.current
     var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    // State (not delegated) so the press animation is read in the
-    // layer phase only — no recomposition per animation frame.
-    val scaleState = animateFloatAsState(
-        targetValue = if (pressed && onClick != null) motion.pressScale else 1f,
-        animationSpec = tween(motion.duration(KnowlyMotion.FAST_MS), easing = KnowlyMotion.EaseOutPaper),
-        label = "cardPressScale",
+    val layers = knowlyCardLayers(
+        variant = variant,
+        elevation = elevation,
+        clickable = onClick != null,
+        motion = motion,
+        isDark = palette.isDark,
     )
     var cardModifier = modifier
     if (fillWidth) cardModifier = cardModifier.fillMaxWidth()
-    cardModifier = cardModifier.graphicsLayer { scaleX = scaleState.value; scaleY = scaleState.value }
+    if (layers.pressLayer) {
+        val pressed by interaction.collectIsPressedAsState()
+        // State (not delegated) so the press animation is read in the
+        // layer phase only — no recomposition per animation frame.
+        val scaleState = animateFloatAsState(
+            targetValue = if (pressed) motion.pressScale else 1f,
+            animationSpec = tween(motion.duration(KnowlyMotion.FAST_MS), easing = KnowlyMotion.EaseOutPaper),
+            label = "cardPressScale",
+        )
+        cardModifier = cardModifier.graphicsLayer {
+            scaleX = scaleState.value
+            scaleY = scaleState.value
+        }
+    }
     if (onClick != null) {
         cardModifier = cardModifier
             .heightIn(min = KnowlyMinTarget)
@@ -132,11 +187,11 @@ fun KnowlyCard(
         }
     }
     val fill = when (variant) {
-        KnowlyCardVariant.Sheet -> palette.surface
+        KnowlyCardVariant.Sheet, KnowlyCardVariant.Flat -> palette.surface
         KnowlyCardVariant.Quiet -> palette.surface2
         KnowlyCardVariant.Outline -> Color.Transparent
     }
-    Surface(
+    KnowlyGatedSurface(
         modifier = cardModifier,
         shape = RoundedCornerShape(KnowlyRadius.Card),
         color = fill,
@@ -145,11 +200,7 @@ fun KnowlyCard(
             width = if (focused) KnowlyBorder.Focus else KnowlyBorder.Hairline,
             color = if (focused) palette.primary else palette.border,
         ),
-        shadowElevation = if (variant == KnowlyCardVariant.Sheet) {
-            motion.elevation(elevation, palette.isDark)
-        } else {
-            0.dp
-        },
+        shadowElevation = layers.shadowElevation,
     ) {
         Column(modifier = Modifier.padding(contentPadding)) { content() }
     }
@@ -289,7 +340,7 @@ fun KnowlyButton(
         .onFocusChanged { focus.focused = it.isFocused }
         .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
         .heightIn(min = size.height)
-        .alpha(if (enabled) 1f else 0.5f)
+        .knowlyDisabledAlpha(enabled)
         .then(
             if (loading && loadingContentDescription != null) {
                 Modifier.semantics { stateDescription = loadingContentDescription }
@@ -468,16 +519,23 @@ fun KnowlyIconButton(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val focus = rememberKnowlyFocus()
-    val scaleState = animateFloatAsState(
-        targetValue = if (pressed) motion.pressScale else 1f,
-        animationSpec = tween(motion.duration(KnowlyMotion.FAST_MS), easing = KnowlyMotion.EaseOutPaper),
-        label = "iconButtonPressScale",
-    )
+    // Press layer only when the scale can move: still (Potato /
+    // reduced-motion) pins it at 1f, an identity layer per button.
+    val pressModifier = if (motion.still) {
+        Modifier
+    } else {
+        val scaleState = animateFloatAsState(
+            targetValue = if (pressed) motion.pressScale else 1f,
+            animationSpec = tween(motion.duration(KnowlyMotion.FAST_MS), easing = KnowlyMotion.EaseOutPaper),
+            label = "iconButtonPressScale",
+        )
+        Modifier.graphicsLayer { scaleX = scaleState.value; scaleY = scaleState.value }
+    }
     Box(
         modifier = modifier
             .size(KnowlyMinTarget)
-            .graphicsLayer { scaleX = scaleState.value; scaleY = scaleState.value }
-            .alpha(if (enabled) 1f else 0.5f)
+            .then(pressModifier)
+            .knowlyDisabledAlpha(enabled)
             .clip(CircleShape)
             .background(if (pressed) palette.surfaceHover else containerColor)
             .then(focus.modifier(CircleShape, palette.ring))
@@ -610,7 +668,7 @@ fun KnowlyConfirmDialog(
                 .padding(horizontal = KnowlySpacing.Lg),
             contentAlignment = Alignment.Center,
         ) {
-            Surface(
+            KnowlyGatedSurface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 480.dp),
@@ -871,7 +929,7 @@ fun KnowlyOptionRow(
         selected -> palette.primary
         else -> palette.mutedForeground
     }
-    Surface(
+    KnowlyGatedSurface(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)

@@ -28,7 +28,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -109,7 +108,7 @@ fun KnowlyTextField(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 52.dp)
-                .alpha(if (enabled) 1f else 0.5f)
+                .knowlyDisabledAlpha(enabled)
                 .drawBehind {
                     if (halo != Color.Transparent) {
                         drawRoundRect(

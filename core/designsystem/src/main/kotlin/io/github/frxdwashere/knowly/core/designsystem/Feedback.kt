@@ -25,7 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -63,7 +62,7 @@ fun KnowlySheet(
                 .padding(KnowlySpacing.SheetInset),
             contentAlignment = Alignment.BottomCenter,
         ) {
-            Surface(
+            KnowlyGatedSurface(
                 modifier = modifier
                     .fillMaxWidth()
                     .widthIn(max = 640.dp)
@@ -133,7 +132,7 @@ fun KnowlyToast(
         KnowlyStatus.Info -> KnowlyIcons.Info
         KnowlyStatus.Neutral -> null
     }
-    Surface(
+    KnowlyGatedSurface(
         modifier = modifier
             .fillMaxWidth()
             .widthIn(max = 480.dp)
