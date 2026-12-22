@@ -31,9 +31,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -67,6 +65,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyConfirmDialog
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyDialog
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyElevation
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEmptyState
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIconButton
@@ -77,6 +76,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyRadius
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySearchField
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySlider
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextField
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyMotion
@@ -231,42 +231,22 @@ fun NotebookLibraryScreen(
     }
     renameTarget?.let { meta ->
         var title by remember(meta.id) { mutableStateOf(meta.title) }
-        // Paper sheet, not stock M3 (matches KnowlyConfirmDialog).
-        AlertDialog(
-            onDismissRequest = { renameTarget = null },
-            containerColor = LocalKnowlyPalette.current.surface,
-            shape = RoundedCornerShape(KnowlyRadius.Dialog),
-            tonalElevation = 0.dp,
-            title = { Text(stringResource(R.string.nb_rename)) },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                ) {
-                    KnowlyTextField(
-                        value = title,
-                        onValueChange = { title = it },
-                        label = stringResource(R.string.nb_title_label),
-                    )
-                }
+        KnowlyDialog(
+            title = stringResource(R.string.nb_rename),
+            confirmText = stringResource(R.string.nb_save),
+            dismissText = stringResource(R.string.nb_cancel),
+            onConfirm = {
+                renameTarget = null
+                scope.launch { library.rename(meta.id, title) }
             },
-            confirmButton = {
-                KnowlyPrimaryButton(
-                    text = stringResource(R.string.nb_save),
-                    onClick = {
-                        renameTarget = null
-                        scope.launch { library.rename(meta.id, title) }
-                    },
-                    fillWidth = false,
-                )
-            },
-            dismissButton = {
-                KnowlySecondaryButton(
-                    text = stringResource(R.string.nb_cancel),
-                    onClick = { renameTarget = null },
-                    fillWidth = false,
-                )
-            },
-        )
+            onDismiss = { renameTarget = null },
+        ) {
+            KnowlyTextField(
+                value = title,
+                onValueChange = { title = it },
+                label = stringResource(R.string.nb_title_label),
+            )
+        }
     }
     deleteTarget?.let { meta ->
         KnowlyConfirmDialog(
@@ -791,7 +771,7 @@ fun NotebookEditorScreen(
                     style = MaterialTheme.typography.labelMedium,
                 )
                 val strokeWidthDescription = stringResource(R.string.nb_width)
-                Slider(
+                KnowlySlider(
                     value = state.strokeWidth.toFloat(),
                     onValueChange = { controller.setStrokeWidth(it.toDouble()) },
                     valueRange = 1f..16f,
@@ -1151,95 +1131,80 @@ private fun ElementEditDialog(
     var transcript by remember(element.id) {
         mutableStateOf((element as? NoteElement.AudioBox)?.transcript.orEmpty())
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = LocalKnowlyPalette.current.surface,
-        shape = RoundedCornerShape(KnowlyRadius.Dialog),
-        tonalElevation = 0.dp,
-        title = { Text(stringResource(R.string.nb_edit_element)) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
-            ) {
+    KnowlyDialog(
+        title = stringResource(R.string.nb_edit_element),
+        confirmText = stringResource(R.string.nb_save),
+        dismissText = stringResource(R.string.nb_cancel),
+        onConfirm = {
+            onSave(
+                when (element) {
+                    is NoteElement.TextBox -> element.copy(text = text)
+                    is NoteElement.Sticky -> element.copy(text = text)
+                    is NoteElement.Tape -> element.copy(label = text.ifBlank { null })
+                    is NoteElement.AudioBox -> element.copy(
+                        label = text.ifBlank { element.label },
+                        transcript = transcript.ifBlank { null },
+                    )
+                    is NoteElement.ImageBox -> element.copy(alt = text.ifBlank { null })
+                    else -> element
+                },
+            )
+        },
+        onDismiss = onDismiss,
+    ) {
+        // Shell scrolls; no nested verticalScroll here.
+        Column(
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+        ) {
+            KnowlyTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = stringResource(
+                    when (element) {
+                        is NoteElement.Tape, is NoteElement.AudioBox -> R.string.nb_label_label
+                        else -> R.string.nb_text_label
+                    },
+                ),
+                singleLine = false,
+                minLines = 3,
+            )
+            if (element is NoteElement.AudioBox) {
                 KnowlyTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    label = stringResource(
-                        when (element) {
-                            is NoteElement.Tape, is NoteElement.AudioBox -> R.string.nb_label_label
-                            else -> R.string.nb_text_label
-                        },
-                    ),
+                    value = transcript,
+                    onValueChange = { transcript = it },
+                    label = stringResource(R.string.nb_transcript_label),
                     singleLine = false,
                     minLines = 3,
                 )
-                if (element is NoteElement.AudioBox) {
-                    KnowlyTextField(
-                        value = transcript,
-                        onValueChange = { transcript = it },
-                        label = stringResource(R.string.nb_transcript_label),
-                        singleLine = false,
-                        minLines = 3,
-                    )
-                }
-                if (element is NoteElement.Sticky || element is NoteElement.Tape) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs)) {
-                        HIGHLIGHTER_COLORS.forEach { color ->
-                            ColorSwatch(
-                                color = color,
-                                selected = when (element) {
-                                    is NoteElement.Sticky -> element.color == color
-                                    is NoteElement.Tape -> element.color == color
-                                    else -> false
-                                },
-                                contentDescription = stringResource(R.string.nb_color, color),
-                                onClick = {
-                                    onSave(
-                                        when (element) {
-                                            is NoteElement.Sticky ->
-                                                element.copy(text = text, color = color)
-                                            is NoteElement.Tape ->
-                                                element.copy(label = text.ifBlank { null }, color = color)
-                                            else -> element
-                                        },
-                                    )
-                                },
-                            )
-                        }
+            }
+            if (element is NoteElement.Sticky || element is NoteElement.Tape) {
+                Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs)) {
+                    HIGHLIGHTER_COLORS.forEach { color ->
+                        ColorSwatch(
+                            color = color,
+                            selected = when (element) {
+                                is NoteElement.Sticky -> element.color == color
+                                is NoteElement.Tape -> element.color == color
+                                else -> false
+                            },
+                            contentDescription = stringResource(R.string.nb_color, color),
+                            onClick = {
+                                onSave(
+                                    when (element) {
+                                        is NoteElement.Sticky ->
+                                            element.copy(text = text, color = color)
+                                        is NoteElement.Tape ->
+                                            element.copy(label = text.ifBlank { null }, color = color)
+                                        else -> element
+                                    },
+                                )
+                            },
+                        )
                     }
                 }
             }
-        },
-        confirmButton = {
-            KnowlyPrimaryButton(
-                text = stringResource(R.string.nb_save),
-                onClick = {
-                    onSave(
-                        when (element) {
-                            is NoteElement.TextBox -> element.copy(text = text)
-                            is NoteElement.Sticky -> element.copy(text = text)
-                            is NoteElement.Tape -> element.copy(label = text.ifBlank { null })
-                            is NoteElement.AudioBox -> element.copy(
-                                label = text.ifBlank { element.label },
-                                transcript = transcript.ifBlank { null },
-                            )
-                            is NoteElement.ImageBox -> element.copy(alt = text.ifBlank { null })
-                            else -> element
-                        },
-                    )
-                },
-                fillWidth = false,
-            )
-        },
-        dismissButton = {
-            KnowlySecondaryButton(
-                text = stringResource(R.string.nb_cancel),
-                onClick = onDismiss,
-                fillWidth = false,
-            )
-        },
-    )
+        }
+    }
 }
 
 private fun boxedElementForTool(

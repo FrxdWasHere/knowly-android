@@ -32,6 +32,8 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -525,6 +527,44 @@ fun KnowlySwitch(
             )
         }
     }
+}
+
+/**
+ * Paper slider: coral thumb/active track, hairline inactive track
+ * (never the stock M3 grey box in dark), no tick dots, 48dp target.
+ * The only slider: stock M3 defaults read as generic Material and
+ * their grey inactive track breaks the dark no-grey-box rule.
+ */
+@Composable
+fun KnowlySlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    steps: Int = 0,
+    enabled: Boolean = true,
+) {
+    val palette = LocalKnowlyPalette.current
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.heightIn(min = KnowlyMinTarget),
+        valueRange = valueRange,
+        steps = steps,
+        enabled = enabled,
+        colors = SliderDefaults.colors(
+            thumbColor = palette.primary,
+            activeTrackColor = palette.primary,
+            inactiveTrackColor = palette.border,
+            activeTickColor = Color.Transparent,
+            inactiveTickColor = Color.Transparent,
+            disabledThumbColor = palette.mutedForeground,
+            disabledActiveTrackColor = palette.mutedForeground,
+            disabledInactiveTrackColor = palette.border,
+            disabledActiveTickColor = Color.Transparent,
+            disabledInactiveTickColor = Color.Transparent,
+        ),
+    )
 }
 
 /**

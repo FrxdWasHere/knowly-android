@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -202,7 +203,10 @@ fun KnowlySidebar(
     val groups = remember(items, visibleIndices) {
         knowlyNavGroups(items, visibleIndices)
     }
-    val width by animateDpAsState(
+    // Layout-phase width read (below): reading the animated width in
+    // composition recomposed the whole rail/sheet every frame of the
+    // expand/collapse; the measure pass is the only consumer.
+    val widthState = animateDpAsState(
         targetValue = if (expanded) {
             KnowlySidebarWidths.Expanded
         } else {
@@ -240,7 +244,22 @@ fun KnowlySidebar(
     Row(
         modifier = modifier
             .fillMaxHeight()
-            .width(if (overlay) KnowlySidebarWidths.Expanded else width)
+            .then(
+                if (overlay) {
+                    Modifier.width(KnowlySidebarWidths.Expanded)
+                } else {
+                    Modifier.layout { measurable, constraints ->
+                        val target = widthState.value.roundToPx()
+                            .coerceIn(constraints.minWidth, constraints.maxWidth)
+                        val placeable = measurable.measure(
+                            constraints.copy(minWidth = target, maxWidth = target),
+                        )
+                        layout(placeable.width, placeable.height) {
+                            placeable.placeRelative(0, 0)
+                        }
+                    }
+                },
+            )
             .then(
                 if (overlay) {
                     // Layer gating: still (Potato/reduced-motion)

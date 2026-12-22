@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -657,6 +658,10 @@ private fun KnowlyDialogShell(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                // Text-field dialogs (library tag, notebook rename)
+                // must ride above the keyboard, like the notebook
+                // create sheet already did.
+                .imePadding()
                 .background(palette.scrim)
                 .padding(horizontal = KnowlySpacing.Lg),
             contentAlignment = Alignment.Center,

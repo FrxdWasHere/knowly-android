@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,6 +67,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySlider
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySwitch
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextField
@@ -580,7 +580,7 @@ fun PrintStudioScreen(
                 " · ${formatPt(options.bodyPt)} pt",
         )
         val exactFontDescription = stringResource(R.string.pr_font_size_exact)
-        Slider(
+        KnowlySlider(
             value = options.bodyPt.toFloat().coerceIn(8f, 16f),
             onValueChange = { value ->
                 val stepped = (value * 2).toInt() / 2.0
@@ -631,7 +631,7 @@ fun PrintStudioScreen(
         val spacingDescription = stringResource(
             R.string.pr_spacing_desc, options.spacingPercent,
         )
-        Slider(
+        KnowlySlider(
             value = options.spacingPercent.toFloat(),
             onValueChange = { value ->
                 val stepped = (value / PrintOptions.SPACING_STEP).toInt() *
@@ -643,6 +643,8 @@ fun PrintStudioScreen(
                 )
             },
             valueRange = PrintOptions.SPACING_MIN.toFloat()..PrintOptions.SPACING_MAX.toFloat(),
+            steps = (PrintOptions.SPACING_MAX - PrintOptions.SPACING_MIN) /
+                PrintOptions.SPACING_STEP - 1,
             modifier = Modifier.semantics {
                 contentDescription = spacingDescription
             },
@@ -707,7 +709,7 @@ fun PrintStudioScreen(
         val answerLinesDescription = stringResource(
             R.string.pr_answer_lines_desc, options.answerLines,
         )
-        Slider(
+        KnowlySlider(
             value = options.answerLines.toFloat(),
             onValueChange = { options = options.copy(answerLines = it.toInt().coerceIn(0, 8)) },
             valueRange = 0f..8f,
