@@ -72,8 +72,9 @@ class PreservedExamQuestionsTest {
 
     @Test
     fun `filters by container and owner, tolerant of junk`() {
+        // q-comp plus its distinct same-id copy, kept as q-comp-2.
         assertEquals(
-            1,
+            2,
             parsePreservedExamQuestions(blob, "deck", "deck-1").size,
         )
         assertEquals(
