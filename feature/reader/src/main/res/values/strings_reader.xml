@@ -34,6 +34,8 @@
     <string name="reader_favorite_add">Add to favourites</string>
     <string name="reader_favorite_remove">Remove from favourites</string>
     <string name="reader_favorite">Favourite</string>
+    <string name="reader_build_exam">Build exam</string>
+    <string name="reader_forge_exam">Forge exam</string>
     <string name="reader_export">Export</string>
     <string name="reader_export_failed">Export failed. The file was not created.</string>
     <string name="reader_delete">Delete</string>

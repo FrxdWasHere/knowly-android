@@ -42,8 +42,20 @@ data object ImportExportKey : NavKey
 const val MIXED_DECK_ID: String = "mixed"
 
 /** Wave 2 destinations. Reader keys live in :feature:reader. */
+/**
+ * Create / Forge. With [forgeKind] set (an ArtifactKind name, e.g.
+ * "EXAM") the route opens straight in Prompt Forge prefilled:
+ * topic/subject from the source course/module/deck and that source
+ * preselected in the source picker ([forgeSourceKey] is a
+ * ForgeSourceOption key, "COURSE:<id>" / "MODULE:<id>").
+ */
 @Serializable
-data object CreateKey : NavKey
+data class CreateKey(
+    val forgeKind: String = "",
+    val forgeTopic: String = "",
+    val forgeSubject: String = "",
+    val forgeSourceKey: String = "",
+) : NavKey
 
 /** Study-systems hub/surface; [surface] is a StudySurface name or "HUB". */
 @Serializable

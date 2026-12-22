@@ -375,3 +375,33 @@ fun ReaderDetailActions(
 fun ReaderPrimaryAction(text: String, onClick: () -> Unit) {
     KnowlyPrimaryButton(text = text, onClick = onClick)
 }
+
+/** Build-exam / Forge-exam buttons on course and module screens. */
+@Composable
+fun ReaderExamActions(
+    onBuildExam: () -> Unit,
+    onForgeExam: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+    ) {
+        Box(modifier = Modifier.weight(1f)) {
+            io.github.frxdwashere.knowly.core.designsystem
+                .KnowlySecondaryButton(
+                    text = stringResource(R.string.reader_build_exam),
+                    leadingIcon = KnowlyIcons.ListChecks,
+                    onClick = onBuildExam,
+                )
+        }
+        Box(modifier = Modifier.weight(1f)) {
+            io.github.frxdwashere.knowly.core.designsystem
+                .KnowlySecondaryButton(
+                    text = stringResource(R.string.reader_forge_exam),
+                    leadingIcon = KnowlyIcons.Sparkles,
+                    onClick = onForgeExam,
+                )
+        }
+    }
+}

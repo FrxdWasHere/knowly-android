@@ -549,6 +549,26 @@ fun ModuleReaderScreen(
                                 },
                                 onDelete = { confirmDelete = true },
                             )
+                            if (!viewModel.isDemo) {
+                                ReaderExamActions(
+                                    onBuildExam = {
+                                        callbacks.onBuildExam(
+                                            "module",
+                                            module.id.value,
+                                            module.title,
+                                            module.subject,
+                                        )
+                                    },
+                                    onForgeExam = {
+                                        callbacks.onForgeExam(
+                                            "module",
+                                            module.id.value,
+                                            module.title,
+                                            module.subject,
+                                        )
+                                    },
+                                )
+                            }
                             BookmarkedBlocksRow(
                                 bookmarkedBlockIds = progress?.bookmarks
                                     .orEmpty(),

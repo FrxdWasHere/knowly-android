@@ -71,6 +71,24 @@ data class ReaderCallbacks(
     val onNavigate: (ReaderDestination) -> Unit,
     val onOpenDeck: (deckId: String) -> Unit = {},
     val onShareExport: ((ExportPayload) -> Unit)? = null,
+    /**
+     * Course/module Exam buttons (web): build a Proper Exam from
+     * this course/module's questions and sit it, or open Prompt
+     * Forge prefilled to generate one from it. Kind is
+     * "course" | "module".
+     */
+    val onBuildExam: (
+        kind: String,
+        id: String,
+        title: String,
+        subject: String,
+    ) -> Unit = { _, _, _, _ -> },
+    val onForgeExam: (
+        kind: String,
+        id: String,
+        title: String,
+        subject: String,
+    ) -> Unit = { _, _, _, _ -> },
 )
 
 /** Default export sharing: system share sheet with the JSON payload. */

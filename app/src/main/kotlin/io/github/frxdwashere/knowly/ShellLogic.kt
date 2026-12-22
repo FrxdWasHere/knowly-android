@@ -40,7 +40,7 @@ internal fun selectedTabFor(key: NavKey?): NavKey = when (key) {
     is DeckDetailKey -> LibraryKey
     is StudyKey, is StudySystemsKey -> ReviewKey
     ReviewKey -> ReviewKey
-    LibraryKey, CreateKey, NotebooksKey, is NotebookEditorKey, is PrintKey,
+    LibraryKey, is CreateKey, NotebooksKey, is NotebookEditorKey, is PrintKey,
     ExamsKey, is ExamPaperKey -> LibraryKey
     ImportExportKey -> ImportExportKey
     MoreKey, AccountKey, SocialKey -> MoreKey

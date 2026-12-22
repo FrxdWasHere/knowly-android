@@ -127,7 +127,9 @@ import io.github.frxdwashere.knowly.data.library.KnowlyRepository
 import io.github.frxdwashere.knowly.data.library.LibraryState
 import io.github.frxdwashere.knowly.data.library.SearchResult
 import io.github.frxdwashere.knowly.data.library.db.KnowlyDatabase
+import io.github.frxdwashere.knowly.feature.create.ArtifactKind
 import io.github.frxdwashere.knowly.feature.create.FileDraftStore
+import io.github.frxdwashere.knowly.feature.create.ForgeRequest
 import io.github.frxdwashere.knowly.feature.create.ForgeNotebookSources
 import io.github.frxdwashere.knowly.feature.create.ForgeSourceKind
 import io.github.frxdwashere.knowly.feature.create.ForgeSourceMaterial
@@ -638,7 +640,7 @@ private fun KnowlyShellContent(
         }
         push(
             when (route) {
-                FeatureRoute.CREATE -> CreateKey
+                FeatureRoute.CREATE -> CreateKey()
                 FeatureRoute.STUDY -> StudySystemsKey()
                 FeatureRoute.NOTEBOOKS -> NotebooksKey
                 FeatureRoute.PRINT -> PrintKey()
@@ -648,6 +650,46 @@ private fun KnowlyShellContent(
                 else -> ReaderLibraryKey
             },
         )
+    }
+
+    // Course/module/deck Exam buttons: Forge opens Prompt Forge
+    // prefilled with that source selected; Build saves a paper
+    // from its questions and opens the sitting.
+    fun forgeExamFrom(
+        kind: String,
+        id: String,
+        title: String,
+        subject: String,
+    ) {
+        val sourceKind = when (kind) {
+            "course" -> "COURSE"
+            "module" -> "MODULE"
+            else -> "DECK"
+        }
+        push(
+            CreateKey(
+                forgeKind = ArtifactKind.EXAM.name,
+                forgeTopic = title,
+                forgeSubject = subject,
+                forgeSourceKey = "$sourceKind:$id",
+            ),
+        )
+    }
+    fun buildExamFrom(kind: String, id: String) {
+        scope.launch {
+            val examId = try {
+                buildAndSaveExamFrom(repository, profile, kind, id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (examId != null) {
+                push(ExamPaperKey(examId))
+            } else {
+                pendingMessage = ShellMessage.ACTION_FAILED
+            }
+        }
     }
 
     var switchingTo by remember { mutableStateOf<AppProfile?>(null) }
@@ -1626,9 +1668,17 @@ private fun KnowlyShellContent(
                                     profile = profile,
                                     onExit = { goBack() },
                                     onOpenDeck = { push(DeckDetailKey(it)) },
+                                    onBuildExam = { kind, id, _, _ ->
+                                        buildExamFrom(kind, id)
+                                    },
+                                    onForgeExam = { kind, id, title, subject ->
+                                        forgeExamFrom(
+                                            kind, id, title, subject,
+                                        )
+                                    },
                                 )
                             }
-                            entry<CreateKey> {
+                            entry<CreateKey> { key ->
                                 val filesDir = LocalContext.current.filesDir
                                 val profileDir = remember(filesDir, profile) {
                                     File(filesDir, "create-" + profile.name.lowercase())
@@ -1647,6 +1697,28 @@ private fun KnowlyShellContent(
                                         )
                                     },
                                     onBack = { goBack() },
+                                    initialForgeRequest =
+                                        if (key.forgeKind.isNotBlank()) {
+                                            ForgeRequest(
+                                                kind = runCatching {
+                                                    ArtifactKind.valueOf(
+                                                        key.forgeKind,
+                                                    )
+                                                }.getOrDefault(
+                                                    ArtifactKind.EXAM,
+                                                ),
+                                                topic = key.forgeTopic,
+                                                subject = key.forgeSubject,
+                                                targetCount = 30,
+                                            )
+                                        } else {
+                                            null
+                                        },
+                                    initialForgeSourceKeys =
+                                        listOfNotNull(
+                                            key.forgeSourceKey
+                                                .takeIf { it.isNotBlank() },
+                                        ),
                                     // Forge source picker (#98): notebooks
                                     // live in the file store Wave2Screens
                                     // uses (filesDir/notebooks-<profile>).
@@ -1752,7 +1824,12 @@ private fun KnowlyShellContent(
                                     onPrint = {
                                         push(PrintKey("proper-exam", it))
                                     },
-                                    onForge = { push(CreateKey) },
+                                    onForge = { push(CreateKey()) },
+                                    onForgeExam = { kind, id, title, subject ->
+                                        forgeExamFrom(
+                                            kind, id, title, subject,
+                                        )
+                                    },
                                     onMessage = { ok ->
                                         if (!ok) {
                                             pendingMessage =

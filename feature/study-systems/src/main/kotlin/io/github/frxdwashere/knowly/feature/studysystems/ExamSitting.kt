@@ -5,7 +5,9 @@ import io.github.frxdwashere.knowly.core.domain.Mulberry32
 import io.github.frxdwashere.knowly.core.domain.gradeExam
 import io.github.frxdwashere.knowly.core.domain.regradeExamAttempt
 import io.github.frxdwashere.knowly.core.domain.seededShuffled
+import io.github.frxdwashere.knowly.core.model.Course
 import io.github.frxdwashere.knowly.core.model.Deck
+import io.github.frxdwashere.knowly.core.model.StudyModule
 import io.github.frxdwashere.knowly.core.model.Difficulty
 import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.Exam
@@ -277,8 +279,11 @@ fun buildExamFromDeck(
     seed: Int,
     examId: String,
     nowMs: Long = 0L,
+    /** Preserved exam-grade questions belonging to this deck. */
+    examGradePool: List<ExamQuestion> = emptyList(),
 ): Exam? {
-    val pool = deck.activeQuestions.map { it.toExamQuestion() }
+    val pool = deck.activeQuestions.map { it.toExamQuestion() } +
+        examGradePool.filter { it.type.examGrade }
     if (pool.isEmpty()) return null
     return buildExamFromQuestions(
         title = "${deck.title} — Exam",
@@ -296,6 +301,161 @@ fun buildExamFromDeck(
             title = deck.title,
         ),
         nowMs = nowMs,
+    )
+}
+
+/**
+ * Course -> Proper Exam entry (web Course -> Exam): one section per
+ * course module, pooling that module's lesson checkpoint questions
+ * and quiz questions, plus a final section for the course final
+ * exam pool when present. [examGradePool] carries preserved
+ * exam-grade questions for the course's lessons/assessments; they
+ * join the section of the module that owns their container when
+ * [examGradeSection] maps them, else the last section. Seeded
+ * shuffle inside each section, total capped at [count], fresh
+ * question ids, source-stamped. Null when the course has no
+ * questions at all — never an empty paper.
+ */
+fun buildExamFromCourse(
+    course: Course,
+    count: Int = 30,
+    seed: Int,
+    examId: String,
+    nowMs: Long = 0L,
+    examGradePool: List<ExamQuestion> = emptyList(),
+): Exam? {
+    val seen = mutableSetOf<String>()
+    fun fresh(pool: List<ExamQuestion>): List<ExamQuestion> =
+        pool.filter { seen.add(it.id) }
+    val sectionPools = mutableListOf<Pair<String, List<ExamQuestion>>>()
+    for (module in course.modules) {
+        val pool = fresh(
+            module.lessons.flatMap { lesson ->
+                lesson.questions.map { it.toExamQuestion() }
+            } + (module.quiz?.questions.orEmpty()
+                .map { it.toExamQuestion() }),
+        )
+        if (pool.isNotEmpty()) sectionPools += module.title to pool
+    }
+    val finalPool = fresh(
+        course.finalExam?.questions.orEmpty()
+            .map { it.toExamQuestion() },
+    )
+    if (finalPool.isNotEmpty()) {
+        sectionPools += (course.finalExam?.title ?: "Final exam") to
+            finalPool
+    }
+    val preserved = fresh(
+        examGradePool.filter { it.type.examGrade },
+    )
+    if (preserved.isNotEmpty()) {
+        if (sectionPools.isEmpty()) {
+            sectionPools += "Section A" to preserved
+        } else {
+            val (title, pool) = sectionPools.last()
+            sectionPools[sectionPools.lastIndex] =
+                title to (pool + preserved)
+        }
+    }
+    return buildSectionedExam(
+        title = "${course.title} — Exam",
+        subject = course.subject,
+        sectionPools = sectionPools,
+        count = count,
+        seed = seed,
+        examId = examId,
+        source = ExamSource(
+            kind = ExamSourceKind.COURSE,
+            id = course.id.value,
+            title = course.title,
+        ),
+        nowMs = nowMs,
+    )
+}
+
+/**
+ * Module -> Proper Exam entry (web Module -> Exam): the module's
+ * checkpoint questions plus its preserved exam-grade questions as
+ * a one-section paper, source-stamped. Null when empty.
+ */
+fun buildExamFromModule(
+    module: StudyModule,
+    count: Int = 20,
+    seed: Int,
+    examId: String,
+    nowMs: Long = 0L,
+    examGradePool: List<ExamQuestion> = emptyList(),
+): Exam? {
+    val seen = mutableSetOf<String>()
+    val pool = (module.questions.map { it.toExamQuestion() } +
+        examGradePool.filter { it.type.examGrade })
+        .filter { seen.add(it.id) }
+    return buildSectionedExam(
+        title = "${module.title} — Exam",
+        subject = module.subject,
+        sectionPools = listOf("Section A" to pool),
+        count = count,
+        seed = seed,
+        examId = examId,
+        source = ExamSource(
+            kind = ExamSourceKind.MODULE,
+            id = module.id.value,
+            title = module.title,
+        ),
+        nowMs = nowMs,
+    )
+}
+
+/**
+ * Shared sectioned builder: seeded shuffle per section, sections
+ * filled in order until [count] questions are picked (later
+ * sections drop out once the cap is hit, never an empty section),
+ * fresh ids across the whole paper, 2 minutes per question.
+ */
+private fun buildSectionedExam(
+    title: String,
+    subject: String,
+    sectionPools: List<Pair<String, List<ExamQuestion>>>,
+    count: Int,
+    seed: Int,
+    examId: String,
+    source: ExamSource,
+    nowMs: Long,
+): Exam? {
+    val cap = minOf(MAX_EXAM_QUESTIONS, maxOf(1, count))
+    var remaining = cap
+    var questionIndex = 0
+    val sections = mutableListOf<ExamSection>()
+    for ((index, pair) in sectionPools.withIndex()) {
+        if (remaining <= 0) break
+        val (sectionTitle, pool) = pair
+        if (pool.isEmpty()) continue
+        val picked = pool.seededShuffled(seed + index * 7919)
+            .take(remaining)
+            .map { q ->
+                questionIndex++
+                q.copy(id = "$examId-q$questionIndex")
+            }
+        remaining -= picked.size
+        sections += ExamSection(
+            id = "$examId-section-${index + 1}",
+            title = sectionTitle.take(200),
+            questions = picked,
+        )
+    }
+    if (sections.isEmpty()) return null
+    val total = sections.sumOf { it.questions.size }
+    return Exam(
+        id = examId,
+        title = title.take(500),
+        subject = subject.take(200),
+        instructions =
+            "Answer every question. Write clearly. The total marks for each question are shown beside it.",
+        timeLimitMinutes = (total * 2).toDouble(),
+        sections = sections,
+        source = source,
+        createdAt = nowMs,
+        updatedAt = nowMs,
     )
 }
 

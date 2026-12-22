@@ -77,11 +77,17 @@ internal fun ForgeScreen(
     onBack: () -> Unit,
     onImported: () -> Unit,
     notebookSources: ForgeNotebookSources? = null,
+    /** Prefill (e.g. Forge an Exam from a course/module). */
+    initialRequest: ForgeRequest? = null,
+    /** Source-picker keys preselected for [initialRequest]. */
+    initialSourceKeys: List<String> = emptyList(),
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    var request by remember { mutableStateOf(ForgeRequest()) }
+    var request by remember(initialRequest) {
+        mutableStateOf(initialRequest ?: ForgeRequest())
+    }
     var prompt by remember { mutableStateOf("") }
     var copied by remember { mutableStateOf(false) }
     var reply by remember { mutableStateOf("") }
@@ -96,7 +102,9 @@ internal fun ForgeScreen(
     var error by remember { mutableStateOf<String?>(null) }
     // Source picker (#98): null options = still loading.
     var sourceOptions by remember { mutableStateOf<List<ForgeSourceOption>?>(null) }
-    var selectedSourceKeys by remember { mutableStateOf<List<String>>(emptyList()) }
+    var selectedSourceKeys by remember(initialSourceKeys) {
+        mutableStateOf(initialSourceKeys)
+    }
     var sourceQuery by remember { mutableStateOf("") }
     var sourceFilter by remember { mutableStateOf("ALL") }
     var building by remember { mutableStateOf(false) }

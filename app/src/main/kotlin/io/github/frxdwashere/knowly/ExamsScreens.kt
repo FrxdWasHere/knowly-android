@@ -28,13 +28,17 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
+import io.github.frxdwashere.knowly.core.model.CourseId
 import io.github.frxdwashere.knowly.core.model.Exam
+import io.github.frxdwashere.knowly.core.model.ModuleId
 import io.github.frxdwashere.knowly.core.model.ExamAttempt
 import io.github.frxdwashere.knowly.core.model.examBestPercentage
 import io.github.frxdwashere.knowly.data.library.AppProfile
 import io.github.frxdwashere.knowly.data.library.KnowlyRepository
 import io.github.frxdwashere.knowly.feature.studysystems.ExamSittingState
+import io.github.frxdwashere.knowly.feature.studysystems.buildExamFromCourse
 import io.github.frxdwashere.knowly.feature.studysystems.buildExamFromDeck
+import io.github.frxdwashere.knowly.feature.studysystems.buildExamFromModule
 import io.github.frxdwashere.knowly.feature.studysystems.buildSampleExam
 import io.github.frxdwashere.knowly.feature.studysystems.ui.ExamPaperScreen
 import io.github.frxdwashere.knowly.feature.studysystems.ui.ExamPaperStrings
@@ -67,6 +71,13 @@ internal fun ExamsListScreen(
     onImport: () -> Unit,
     onPrint: (String) -> Unit = {},
     onForge: () -> Unit = {},
+    /** Forge an Exam prefilled from a course/module/deck source. */
+    onForgeExam: (
+        kind: String,
+        id: String,
+        title: String,
+        subject: String,
+    ) -> Unit = { _, _, _, _ -> },
     onMessage: (Boolean) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -74,7 +85,13 @@ internal fun ExamsListScreen(
     var reload by remember(profile) { mutableStateOf(0) }
     var confirmDeleteId by remember(profile) { mutableStateOf<String?>(null) }
     var deckChoices by remember(profile) {
-        mutableStateOf<List<Pair<String, String>>>(emptyList())
+        mutableStateOf<List<Triple<String, String, String>>>(emptyList())
+    }
+    var courseChoices by remember(profile) {
+        mutableStateOf<List<Triple<String, String, String>>>(emptyList())
+    }
+    var moduleChoices by remember(profile) {
+        mutableStateOf<List<Triple<String, String, String>>>(emptyList())
     }
 
     LaunchedEffect(profile, reload) {
@@ -99,7 +116,14 @@ internal fun ExamsListScreen(
                 deckChoices = repository.observeLibrary(profile)
                     .first().decks
                     .filter { it.cardCount > 0 }
-                    .map { it.id.value to it.title }
+                    .map { Triple(it.id.value, it.title, it.subject) }
+                val structured = repository.structuredLibrary(profile)
+                courseChoices = structured.courses
+                    .filterNot { it.archived }
+                    .map { Triple(it.id.value, it.title, it.subject) }
+                moduleChoices = structured.modules
+                    .filterNot { it.archived }
+                    .map { Triple(it.id.value, it.title, it.subject) }
             }
         } catch (e: CancellationException) {
             throw e
@@ -137,57 +161,83 @@ internal fun ExamsListScreen(
                         fillWidth = false,
                     )
                 }
-                if (deckChoices.isNotEmpty()) {
+                // Build-from entries (web Deck/Course/Module ->
+                // Exam) with a Forge Exam button beside each:
+                // build pools existing questions (incl. preserved
+                // exam-grade), Forge prefills Prompt Forge with
+                // this source selected.
+                val buildSections = listOf(
+                    Triple(
+                        "deck",
+                        R.string.exams_build_from_deck,
+                        deckChoices,
+                    ),
+                    Triple(
+                        "course",
+                        R.string.exams_build_from_course,
+                        courseChoices,
+                    ),
+                    Triple(
+                        "module",
+                        R.string.exams_build_from_module,
+                        moduleChoices,
+                    ),
+                )
+                for ((kind, headingRes, choices) in buildSections) {
+                    if (choices.isEmpty()) continue
                     Spacer(Modifier.height(KnowlySpacing.Sm))
                     Text(
-                        stringResource(R.string.exams_build_from_deck),
+                        stringResource(headingRes),
                         style = MaterialTheme.typography.titleSmall,
                     )
                     Spacer(Modifier.height(KnowlySpacing.Xs))
-                    deckChoices.take(6).forEach { (deckId, title) ->
-                        KnowlySecondaryButton(
-                            text = stringResource(
-                                R.string.exams_build_deck,
-                                title,
-                            ),
-                            onClick = {
-                                scope.launch {
-                                    val ok = try {
-                                        val deck = repository.deck(
-                                            profile,
-                                            deckId,
-                                        )
-                                        val now =
-                                            System.currentTimeMillis()
-                                        val built = deck?.let {
-                                            buildExamFromDeck(
-                                                deck = it,
-                                                count = 20,
-                                                seed = (now and
-                                                    0x7fffffff).toInt(),
-                                                examId = "exam-" +
-                                                    UUID.randomUUID(),
-                                                nowMs = now,
-                                            )
+                    choices.take(6).forEach { (sourceId, title, subject) ->
+                        Row(
+                            horizontalArrangement =
+                                Arrangement.spacedBy(KnowlySpacing.Xs),
+                        ) {
+                            KnowlySecondaryButton(
+                                text = stringResource(
+                                    R.string.exams_build_deck,
+                                    title,
+                                ),
+                                onClick = {
+                                    scope.launch {
+                                        val ok = try {
+                                            buildAndSaveExamFrom(
+                                                repository = repository,
+                                                profile = profile,
+                                                kind = kind,
+                                                sourceId = sourceId,
+                                            ) != null
+                                        } catch (
+                                            e: CancellationException
+                                        ) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            false
                                         }
-                                        built != null &&
-                                            repository.saveExam(
-                                                profile,
-                                                built,
-                                            )
-                                    } catch (
-                                        e: CancellationException
-                                    ) {
-                                        throw e
-                                    } catch (e: Exception) {
-                                        false
+                                        onMessage(ok)
+                                        if (ok) reload++
                                     }
-                                    onMessage(ok)
-                                    if (ok) reload++
-                                }
-                            },
-                            fillWidth = false,
-                        )
+                                },
+                                fillWidth = false,
+                            )
+                            KnowlySecondaryButton(
+                                text = stringResource(
+                                    R.string.exams_forge_exam,
+                                ),
+                                onClick = {
+                                    onForgeExam(
+                                        kind,
+                                        sourceId,
+                                        title,
+                                        subject,
+                                    )
+                                },
+                                fillWidth = false,
+                            )
+                        }
                         Spacer(Modifier.height(KnowlySpacing.Xs))
                     }
                 }
@@ -320,6 +370,89 @@ internal fun ExamsListScreen(
             }
         }
     }
+}
+
+/**
+ * Build a Proper Exam from a deck/course/module and save it,
+ * pooling preserved exam-grade questions alongside the nine-type
+ * pool. Returns the new exam id, or null when the source is
+ * missing/empty or the save was refused. Shared by the Exams list
+ * and the reader course/module Exam buttons.
+ */
+internal suspend fun buildAndSaveExamFrom(
+    repository: KnowlyRepository,
+    profile: AppProfile,
+    kind: String,
+    sourceId: String,
+): String? {
+    val now = System.currentTimeMillis()
+    val seed = (now and 0x7fffffff).toInt()
+    val examId = "exam-" + UUID.randomUUID()
+    val built = when (kind) {
+        "deck" -> {
+            val deck = repository.deck(profile, sourceId)
+                ?: return null
+            val preserved = repository.preservedExamQuestions(
+                profile,
+                container = "deck",
+                containerId = sourceId,
+            ).map { it.question }
+            buildExamFromDeck(
+                deck = deck,
+                count = 20,
+                seed = seed,
+                examId = examId,
+                nowMs = now,
+                examGradePool = preserved,
+            )
+        }
+        "course" -> {
+            val course = repository.course(
+                profile,
+                CourseId(sourceId),
+            ) ?: return null
+            val lessonIds = course.lessons.map { it.id.value }.toSet()
+            val assessmentIds = course.assessments
+                .map { it.id.value }.toSet()
+            val preserved = repository.preservedExamQuestions(profile)
+                .filter { entry ->
+                    (entry.container == "lesson" &&
+                        entry.containerId in lessonIds) ||
+                        (entry.container == "assessment" &&
+                            entry.containerId in assessmentIds)
+                }
+                .map { it.question }
+            buildExamFromCourse(
+                course = course,
+                count = 30,
+                seed = seed,
+                examId = examId,
+                nowMs = now,
+                examGradePool = preserved,
+            )
+        }
+        "module" -> {
+            val module = repository.studyModule(
+                profile,
+                ModuleId(sourceId),
+            ) ?: return null
+            val preserved = repository.preservedExamQuestions(
+                profile,
+                container = "module",
+                containerId = sourceId,
+            ).map { it.question }
+            buildExamFromModule(
+                module = module,
+                count = 20,
+                seed = seed,
+                examId = examId,
+                nowMs = now,
+                examGradePool = preserved,
+            )
+        }
+        else -> null
+    } ?: return null
+    return if (repository.saveExam(profile, built)) built.id else null
 }
 
 /**

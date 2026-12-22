@@ -37,6 +37,9 @@
     <string name="exams_forge">Prompt Forge</string>
     <string name="exams_build_from_deck">Build from a deck</string>
     <string name="exams_build_deck">Build: %1$s</string>
+    <string name="exams_build_from_course">Build from a course</string>
+    <string name="exams_build_from_module">Build from a module</string>
+    <string name="exams_forge_exam">Forge exam</string>
     <string name="exams_delete">Delete</string>
     <string name="exams_delete_confirm">Tap again to delete</string>
     <string name="exams_missing_title">That paper is not here</string>

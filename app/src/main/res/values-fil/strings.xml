@@ -37,6 +37,9 @@
     <string name="exams_forge">Prompt Forge</string>
     <string name="exams_build_from_deck">Gumawa mula sa deck</string>
     <string name="exams_build_deck">Gumawa: %1$s</string>
+    <string name="exams_build_from_course">Gumawa mula sa course</string>
+    <string name="exams_build_from_module">Gumawa mula sa module</string>
+    <string name="exams_forge_exam">I-forge ang exam</string>
     <string name="exams_delete">Burahin</string>
     <string name="exams_delete_confirm">I-tap ulit para burahin</string>
     <string name="exams_missing_title">Wala rito ang papel na iyon</string>

@@ -34,6 +34,8 @@
     <string name="reader_favorite_add">Idagdag sa mga paborito</string>
     <string name="reader_favorite_remove">Alisin sa mga paborito</string>
     <string name="reader_favorite">Paborito</string>
+    <string name="reader_build_exam">Gumawa ng exam</string>
+    <string name="reader_forge_exam">I-forge ang exam</string>
     <string name="reader_export">I-export</string>
     <string name="reader_export_failed">Nabigo ang export. Hindi nagawa ang file.</string>
     <string name="reader_delete">Tanggalin</string>

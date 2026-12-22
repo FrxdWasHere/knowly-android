@@ -29,6 +29,10 @@ fun ReaderRoot(
     onExit: () -> Unit = {},
     onOpenDeck: (String) -> Unit = {},
     onShareExport: ((ExportPayload) -> Unit)? = null,
+    onBuildExam: (String, String, String, String) -> Unit =
+        { _, _, _, _ -> },
+    onForgeExam: (String, String, String, String) -> Unit =
+        { _, _, _, _ -> },
     initialDestination: ReaderDestination = ReaderDestination.Library,
 ) {
     val stack = remember(profile) {
@@ -50,6 +54,8 @@ fun ReaderRoot(
         },
         onOpenDeck = onOpenDeck,
         onShareExport = onShareExport,
+        onBuildExam = onBuildExam,
+        onForgeExam = onForgeExam,
     )
     ReaderDestinationScreen(
         destination = stack.last(),

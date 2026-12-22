@@ -1,7 +1,17 @@
 package io.github.frxdwashere.knowly.feature.studysystems
 
 import io.github.frxdwashere.knowly.core.domain.encodeCompoundAnswer
+import io.github.frxdwashere.knowly.core.model.Assessment
+import io.github.frxdwashere.knowly.core.model.AssessmentId
+import io.github.frxdwashere.knowly.core.model.Course
+import io.github.frxdwashere.knowly.core.model.CourseId
+import io.github.frxdwashere.knowly.core.model.CourseModule
+import io.github.frxdwashere.knowly.core.model.CourseModuleId
 import io.github.frxdwashere.knowly.core.model.Deck
+import io.github.frxdwashere.knowly.core.model.Lesson
+import io.github.frxdwashere.knowly.core.model.LessonId
+import io.github.frxdwashere.knowly.core.model.ModuleId
+import io.github.frxdwashere.knowly.core.model.StudyModule
 import io.github.frxdwashere.knowly.core.model.DeckId
 import io.github.frxdwashere.knowly.core.model.ExamQuestion
 import io.github.frxdwashere.knowly.core.model.ExamSourceKind
@@ -189,5 +199,139 @@ class ExamSittingTest {
             examId = "exam-empty",
         )
         assertEquals(null, empty)
+    }
+
+    private fun mc(id: String) = Question(
+        id = QuestionId(id),
+        type = QuestionType.MULTIPLE_CHOICE,
+        question = "Q $id?",
+        answer = "a",
+        options = listOf("a", "b"),
+    )
+
+    private fun computation(id: String) = ExamQuestion(
+        id = id,
+        type = ExamQuestionType.COMPUTATION,
+        question = "6 * 7?",
+        answer = "42",
+        numeric = io.github.frxdwashere.knowly.core.model
+            .NumericAnswer(42.0, tolerance = 0.5),
+    )
+
+    @Test
+    fun `build exam from course sections by module with preserved pool`() {
+        val course = Course(
+            id = CourseId("course-1"),
+            title = "Biology 10",
+            subject = "Science",
+            modules = listOf(
+                CourseModule(
+                    id = CourseModuleId("cm-1"),
+                    title = "Cells",
+                    lessons = listOf(
+                        Lesson(
+                            id = LessonId("l-1"),
+                            title = "Intro",
+                            questions = listOf(mc("c1"), mc("c2")),
+                        ),
+                    ),
+                    quiz = Assessment(
+                        id = AssessmentId("quiz-1"),
+                        title = "Cells quiz",
+                        questions = listOf(mc("c2"), mc("c3")),
+                    ),
+                ),
+                CourseModule(
+                    id = CourseModuleId("cm-2"),
+                    title = "Genetics",
+                    lessons = listOf(
+                        Lesson(
+                            id = LessonId("l-2"),
+                            title = "DNA",
+                            questions = listOf(mc("g1")),
+                        ),
+                    ),
+                ),
+            ),
+            finalExam = Assessment(
+                id = AssessmentId("final-1"),
+                title = "Final exam",
+                questions = listOf(mc("f1")),
+            ),
+        )
+        val exam = buildExamFromCourse(
+            course = course,
+            count = 30,
+            seed = 3,
+            examId = "exam-course",
+            nowMs = 5,
+            examGradePool = listOf(computation("p1")),
+        )!!
+        assertEquals("Biology 10 — Exam", exam.title)
+        assertEquals(ExamSourceKind.COURSE, exam.source!!.kind)
+        assertEquals("course-1", exam.source!!.id)
+        // Cells (c1,c2,c3 deduped), Genetics (g1), Final (f1 + p1).
+        assertEquals(
+            listOf("Cells", "Genetics", "Final exam"),
+            exam.sections.map { it.title },
+        )
+        assertEquals(listOf(3, 1, 2), exam.sections.map {
+            it.questions.size
+        })
+        assertEquals(6, exam.questions.size)
+        assertEquals(
+            exam.questions.size,
+            exam.questions.map { it.id }.toSet().size,
+        )
+        assertTrue(
+            exam.questions.any {
+                it.type == ExamQuestionType.COMPUTATION
+            },
+        )
+        // Cap fills sections in order, no empty sections.
+        val capped = buildExamFromCourse(
+            course = course,
+            count = 2,
+            seed = 3,
+            examId = "exam-capped",
+        )!!
+        assertEquals(2, capped.questions.size)
+        assertEquals(1, capped.sections.size)
+        // Empty course -> null, never an empty paper.
+        assertEquals(
+            null,
+            buildExamFromCourse(
+                course = course.copy(modules = emptyList(), finalExam = null),
+                seed = 3,
+                examId = "exam-none",
+            ),
+        )
+    }
+
+    @Test
+    fun `build exam from module pools checkpoints and preserved`() {
+        val module = StudyModule(
+            id = ModuleId("mod-1"),
+            title = "Acids",
+            subject = "Science",
+            questions = listOf(mc("m1"), mc("m2")),
+        )
+        val exam = buildExamFromModule(
+            module = module,
+            seed = 9,
+            examId = "exam-module",
+            examGradePool = listOf(computation("p9")),
+        )!!
+        assertEquals("Acids — Exam", exam.title)
+        assertEquals(ExamSourceKind.MODULE, exam.source!!.kind)
+        assertEquals(3, exam.questions.size)
+        assertEquals(
+            null,
+            buildExamFromModule(
+                module = module.copy(questions = emptyList()),
+                seed = 9,
+                examId = "exam-module-empty",
+            ),
+        )
     }
 }

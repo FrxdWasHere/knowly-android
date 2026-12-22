@@ -39,6 +39,7 @@ import io.github.frxdwashere.knowly.feature.create.DeckDraft
 import io.github.frxdwashere.knowly.feature.create.DraftEnvelope
 import io.github.frxdwashere.knowly.feature.create.DraftStore
 import io.github.frxdwashere.knowly.feature.create.ForgeNotebookSources
+import io.github.frxdwashere.knowly.feature.create.ForgeRequest
 import io.github.frxdwashere.knowly.feature.create.ModuleDraft
 import io.github.frxdwashere.knowly.feature.create.ProductivityStore
 import io.github.frxdwashere.knowly.feature.create.R
@@ -77,6 +78,9 @@ fun CreateRoute(
     onImported: () -> Unit = {},
     /** Notebook rows for the Forge source picker; null = none offered. */
     notebookSources: ForgeNotebookSources? = null,
+    /** Open straight in Forge prefilled (course/module Exam button). */
+    initialForgeRequest: ForgeRequest? = null,
+    initialForgeSourceKeys: List<String> = emptyList(),
 ) {
     val gateway = remember(repository) { RepositoryCreateGateway(repository) }
     CreateRouteContent(
@@ -88,6 +92,8 @@ fun CreateRoute(
         onBack = onBack,
         onImported = onImported,
         notebookSources = notebookSources,
+        initialForgeRequest = initialForgeRequest,
+        initialForgeSourceKeys = initialForgeSourceKeys,
     )
 }
 
@@ -114,8 +120,18 @@ internal fun CreateRouteContent(
     onBack: () -> Unit,
     onImported: () -> Unit,
     notebookSources: ForgeNotebookSources? = null,
+    initialForgeRequest: ForgeRequest? = null,
+    initialForgeSourceKeys: List<String> = emptyList(),
 ) {
-    var destination by remember { mutableStateOf<Destination>(Destination.Hub) }
+    var destination by remember(initialForgeRequest) {
+        mutableStateOf<Destination>(
+            if (initialForgeRequest != null) {
+                Destination.Forge
+            } else {
+                Destination.Hub
+            },
+        )
+    }
     var refreshToken by remember { mutableStateOf(0) }
     val nowMs = remember { { System.currentTimeMillis() } }
 
@@ -158,6 +174,8 @@ internal fun CreateRouteContent(
                 destination = Destination.Hub
             },
             notebookSources = notebookSources,
+            initialRequest = initialForgeRequest,
+            initialSourceKeys = initialForgeSourceKeys,
         )
         Destination.Productivity -> {
             var library by remember { mutableStateOf<LibraryState?>(null) }

@@ -41,7 +41,10 @@ import io.github.frxdwashere.knowly.data.library.backup.BackupSectionMarkers
 import io.github.frxdwashere.knowly.data.library.backup.ExternalBackupSnapshot
 import io.github.frxdwashere.knowly.data.library.backup.PreparedBackupReplace
 import io.github.frxdwashere.knowly.data.library.backup.ProductivityBackup
+import io.github.frxdwashere.knowly.data.library.backup.PRESERVED_QUESTIONS_KEY
+import io.github.frxdwashere.knowly.data.library.backup.PreservedExamQuestion
 import io.github.frxdwashere.knowly.data.library.backup.parseNotebooksBackup
+import io.github.frxdwashere.knowly.data.library.backup.parsePreservedExamQuestions
 import io.github.frxdwashere.knowly.data.library.backup.productivityFromParticipantPayload
 import io.github.frxdwashere.knowly.data.library.backup.readStudySystemsBackup
 import io.github.frxdwashere.knowly.data.library.db.AnswerHistoryEntity
@@ -2214,6 +2217,18 @@ class RoomKnowlyRepository(
 
     override suspend fun exam(profile: AppProfile, examId: String): Exam? =
         database.properExamDao().exam(profile.name, examId)?.toExam()
+
+    override suspend fun preservedExamQuestions(
+        profile: AppProfile,
+        container: String?,
+        containerId: String?,
+    ): List<PreservedExamQuestion> {
+        val generationId = activeGenerationId(profile) ?: return emptyList()
+        val blob = database.settingsDao().opaqueBlobs(generationId)
+            .firstOrNull { it.blobKey == "state:$PRESERVED_QUESTIONS_KEY" }
+            ?.blobJson
+        return parsePreservedExamQuestions(blob, container, containerId)
+    }
 
     override suspend fun saveExam(
         profile: AppProfile,

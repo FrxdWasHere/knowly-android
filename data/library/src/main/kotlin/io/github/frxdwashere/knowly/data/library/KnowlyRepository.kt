@@ -22,6 +22,7 @@ import io.github.frxdwashere.knowly.core.model.Progress
 import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.SrsCard
+import io.github.frxdwashere.knowly.data.library.backup.PreservedExamQuestion
 import io.github.frxdwashere.knowly.data.library.generation.GenerationInfo
 import io.github.frxdwashere.knowly.data.library.importing.ImportImpact
 import kotlinx.coroutines.flow.Flow
@@ -534,6 +535,19 @@ interface KnowlyRepository {
         profile: AppProfile,
         examId: String,
     ): ExportPayload? = null
+
+    /**
+     * Exam-grade questions preserved in the web side channel
+     * (`__knowlyPreservedExamQuestions`), parsed into sit-able
+     * 29-type questions. Optionally filtered to one container
+     * (`deck` | `lesson` | `module` | `assessment`) / owner id.
+     * Empty when none are stored; malformed entries are dropped.
+     */
+    suspend fun preservedExamQuestions(
+        profile: AppProfile,
+        container: String? = null,
+        containerId: String? = null,
+    ): List<PreservedExamQuestion> = emptyList()
 
     /** Search courses/modules/lessons/cheat sheets/blocks. */
     suspend fun searchStructured(

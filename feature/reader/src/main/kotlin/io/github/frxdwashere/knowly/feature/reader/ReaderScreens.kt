@@ -625,6 +625,26 @@ fun CourseDetailScreen(
                             },
                             onDelete = { confirmDelete = true },
                         )
+                        if (!viewModel.isDemo) {
+                            ReaderExamActions(
+                                onBuildExam = {
+                                    callbacks.onBuildExam(
+                                        "course",
+                                        course.id.value,
+                                        course.title,
+                                        course.subject,
+                                    )
+                                },
+                                onForgeExam = {
+                                    callbacks.onForgeExam(
+                                        "course",
+                                        course.id.value,
+                                        course.title,
+                                        course.subject,
+                                    )
+                                },
+                            )
+                        }
                     }
                 }
                 if (course.objectives.isNotEmpty()) {
