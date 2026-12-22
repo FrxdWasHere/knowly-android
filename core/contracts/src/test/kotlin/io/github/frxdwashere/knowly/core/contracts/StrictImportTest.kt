@@ -340,7 +340,7 @@ class StrictImportTest {
 
     @Test fun unknownQuestionAndBlockTypesError() {
         val badQuestion = StrictImportParser.parse(
-            """{"title":"D","questions":[{"type":"essay","question":"Q?","answer":"A"}]}""",
+            """{"title":"D","questions":[{"type":"hologram","question":"Q?","answer":"A"}]}""",
         )
         assertTrue(ContractCodes.ENUM_VALUE in codes(badQuestion))
 
