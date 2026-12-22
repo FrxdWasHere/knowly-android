@@ -4,33 +4,46 @@
 > start of every Android wave. Android parity targets **merged** web
 > main; open PRs are tracked, never assumed merged.
 
-## Current pin (checked 2026-12-22)
+## Current pin (re-checked 2026-12-22, end of wave)
 
-- Web main: `285405b4b8186925cf914729a30560439e72cfe3` (Knowly 6.0.0,
-  PR #100). Unchanged since the previous audit.
+- Web main: `a77a37e292de254de381a4cbbda5073eeb6a55cd`. It moved
+  during this wave from `285405b` (6.0.0, PR #100): #101, #104,
+  #105 and #102 merged (in that order). This wave's Android work
+  was built against `285405b`; the four merges below are the
+  next wave's backport checklist, not silently assumed done.
 - Merged since the old `e12f1dc` (5.3.0) pin: #94 Proper Exams +
   20 exam-grade question types (29 total), #95 `paperFingerprint`
   attempt binding, #96 print shared base layer, #97 library
   multi-select + `knowly-selection-export`, #98 Prompt Forge shared
-  brief + source picker, #99 6.0 compact density, #100 CI lint gate.
+  brief + source picker, #99 6.0 compact density, #100 CI lint
+  gate, then:
+  - #101 `6889d32` — P1 data integrity (erase resurrection,
+    cross-tab autosave, storage split-brain, Supabase schema
+    snapshot). Android: single-device Room store has no cross-tab
+    class; erase-resurrection / split-brain equivalents and the
+    schema snapshot need an explicit audit next wave.
+  - #104 `613faf7` — Wave C functional (review double-fire,
+    param-change stale state, click-through fixes). Android:
+    re-check the sitting controller for the double-fire class and
+    route-param stale state next wave.
+  - #105 `c2afba2` — a later Keep both must not undo a completed
+    attempt transfer. Android: already implemented in the Keep
+    both merge before this merged; no backport needed.
+  - #102 `a77a37e` — print single-owner exam geometry, DOCX
+    custom paper/margins, course clipping. Android: custom paper
+    + margins already exist in print options/DOCX; exam-geometry
+    ownership and course-clipping equivalents need a diff audit
+    next wave.
 - Open, **not** in main — do not build against these until merged:
-  - #101 `1cee6cc` — P1 data integrity (erase resurrection, cross-tab
-    autosave, storage split-brain, Supabase schema snapshot).
-    Mergeable/unstable, base `50521b5`.
-  - #102 `8979fdc` — print geometry/DOCX/clipping. **Dirty/conflicting**
-    against main, base `50521b5`; needs rebase first.
-  - #103 `9633049` — Wave D perf/arch (shell-only precache, context
-    split, bounded tags, density remainder, DESIGN 6.0).
-    Mergeable/unstable, base `285405b`.
-  - #104 `ad21662` — Wave C functional (review double-fire,
-    param-change stale state, click-through fixes). Mergeable/clean,
-    base `285405b`. Android note: the review double-fire class is
-    worth re-checking in the Android sitting controller when this
-    merges; not ported pre-merge.
-  - #105 `b97d6c1` — PR #95 architecture residue: a later Keep both
-    must not undo a completed attempt transfer. Mergeable/clean,
-    base `285405b`. Android note: keep-both divergent-paper copying
-    lands with sync carriage; this rule is part of that spec.
+  - #103 `74197a6` — Wave D perf/arch (shell-only precache,
+    context split, bounded tags, density remainder, DESIGN 6.0).
+  - #106 `645b4d3` — 6.0 second-pass audit (Supabase baseline
+    prep, slider label, voice-note cleanup).
+  - #107 `ac7e277` — signed-in users go straight to dashboard.
+  - #108 `3dc2bf1` — PR #96/#97 follow-ups (print base sync,
+    multi-select a11y/data).
+  - #109 `fe44123` — Phase 11 clause pass (skips are blanks,
+    streaks decay, SRS semantics).
 
 ## Android state against this pin
 
@@ -68,6 +81,8 @@ Not implemented / not proven — never faked:
   exam-grade questions sit through the Proper Exam input
   (checkpoint inline, deck practice paper, build pools), not yet
   as first-class deck cards with SRS/stats.
+- **New web merges #101/#102/#104** (above): audit/backport is
+  next-wave work; not claimed done in this wave.
 - Signed release keystore, Infinix physical-device verdict
   (lag/punch-hole), TalkBack/200%-text/printer/stylus proof,
   Filipino native-speaker review.
