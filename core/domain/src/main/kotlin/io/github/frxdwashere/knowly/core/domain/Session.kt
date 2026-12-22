@@ -291,7 +291,11 @@ data class SessionSummary(
     val skipped: Int,
     val xpEarned: Int,
     val bestCombo: Int,
-    /** 0–100, correct over answered (0 when nothing was answered). */
+    /**
+     * 0–100 score over every question asked: skips are blanks (#109),
+     * so a skip-heavy session cannot read as 100%. (Field name kept
+     * for wire/UI compatibility; it is the session score.)
+     */
     val accuracyPercent: Double,
     val durationMs: Long,
 )
@@ -311,7 +315,9 @@ fun SessionState.summary(nowMs: Long? = null): SessionSummary {
         skipped = firstAttempts.count { it.skipped },
         xpEarned = xpEarned,
         bestCombo = bestCombo,
-        accuracyPercent = if (answered == 0) 0.0 else correct.toDouble() / answered * 100.0,
+        accuracyPercent = quizScorePercentage(
+            correct, answered + firstAttempts.count { it.skipped },
+        ).toDouble(),
         durationMs = maxOf(0L, endMs - startedAtMs),
     )
 }

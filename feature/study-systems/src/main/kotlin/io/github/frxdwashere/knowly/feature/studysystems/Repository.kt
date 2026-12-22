@@ -162,8 +162,9 @@ class KnowlyStudySystemsRepository(
                 correct = result.correct, incorrect = result.incorrect,
                 skipped = result.skipped, xpEarned = result.xpEarned,
                 bestCombo = result.bestCombo,
-                accuracyPercent = if (result.answered == 0) 0.0
-                    else result.correct * 100.0 / result.answered,
+                // Score over asked, skips are blanks (#109) — the
+                // sitting result already divides by total.
+                accuracyPercent = result.accuracyPercent,
                 durationMs = result.durationMs,
             ),
             startedAtMs = state.startedAtMs,

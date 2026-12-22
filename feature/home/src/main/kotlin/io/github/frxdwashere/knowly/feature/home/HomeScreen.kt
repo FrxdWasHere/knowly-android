@@ -61,6 +61,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.designsystem.knowlyDotGrid
+import io.github.frxdwashere.knowly.core.domain.currentStreak
 import io.github.frxdwashere.knowly.core.domain.levelFromXp
 import io.github.frxdwashere.knowly.data.library.LibraryState
 import io.github.frxdwashere.knowly.feature.home.library.continueDecks
@@ -178,6 +179,11 @@ fun HomeScreen(
     val summary = remember(state) { reviewSummary(state) }
     val palette = LocalKnowlyPalette.current
     val progress = state.progress
+    // #109: a stored streak decays on display — today/yesterday or 0.
+    val displayStreak = remember(progress) {
+        val today = java.time.LocalDate.now()
+        currentStreak(progress, today.toString(), today.minusDays(1).toString())
+    }
     val level = remember(progress.xp) { levelFromXp(progress.xp) }
     val accuracyPct = if (progress.totalAnswered > 0) {
         (progress.totalCorrect * 100 / progress.totalAnswered)
@@ -210,11 +216,11 @@ fun HomeScreen(
                         color = palette.foreground,
                     )
                 }
-                if (progress.streak > 0) {
+                if (displayStreak > 0) {
                     KnowlyChip(
                         text = stringResource(
                             R.string.w3l_streak_days,
-                            progress.streak,
+                            displayStreak,
                         ),
                         icon = KnowlyIcons.Flame,
                     )
@@ -373,7 +379,7 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     StatTile(
-                        value = progress.streak.toString(),
+                        value = displayStreak.toString(),
                         label = stringResource(R.string.w5_streak_label),
                         icon = KnowlyIcons.Flame,
                         accent = palette.primary,

@@ -211,9 +211,25 @@ private fun examSimilarity(a: String, b: String): Double {
 
 private val NUMERIC_PATTERN = Regex("-?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?")
 
-/** Strict numeric parse: "72 km/h" and "1,200" parse; "" is NaN, never 0. */
-fun parseNumericAnswer(given: String): Double =
-    NUMERIC_PATTERN.find(given.replace(",", ""))?.value?.toDoubleOrNull() ?: Double.NaN
+private val LEADING_FRACTION =
+    Regex("^\\s*(-?\\d+(?:\\.\\d+)?)\\s*/\\s*(\\d+(?:\\.\\d+)?)")
+
+/**
+ * Strict numeric parse: "72 km/h" and "1,200" parse; "" is NaN, never 0.
+ * A leading simple fraction is its value ("1/2" = 0.5, never the
+ * numerator 1 — web #109); only when it leads, so "72 km/h" stays 72.
+ */
+fun parseNumericAnswer(given: String): Double {
+    val cleaned = given.replace(",", "")
+    LEADING_FRACTION.find(cleaned)?.let { fraction ->
+        val denominator = fraction.groupValues[2].toDoubleOrNull()
+        val numerator = fraction.groupValues[1].toDoubleOrNull()
+        if (denominator != null && denominator != 0.0 && numerator != null) {
+            return numerator / denominator
+        }
+    }
+    return NUMERIC_PATTERN.find(cleaned)?.value?.toDoubleOrNull() ?: Double.NaN
+}
 
 private fun punctTokens(value: String): List<String> =
     value.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }

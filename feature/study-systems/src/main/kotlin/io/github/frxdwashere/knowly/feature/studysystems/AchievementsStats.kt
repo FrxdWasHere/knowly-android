@@ -1,9 +1,12 @@
 package io.github.frxdwashere.knowly.feature.studysystems
 
+import io.github.frxdwashere.knowly.core.domain.currentStreak
 import io.github.frxdwashere.knowly.core.domain.levelFromXp
 import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.Progress
 import io.github.frxdwashere.knowly.core.model.SrsStage
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * Achievements + stats, computed from real [Progress] / deck state.
@@ -108,21 +111,42 @@ data class LibraryStats(
     val forecast7Days: List<Int>,
 )
 
-fun libraryStats(decks: List<Deck>, progress: Progress, nowMs: Long): LibraryStats {
+fun libraryStats(
+    decks: List<Deck>,
+    progress: Progress,
+    nowMs: Long,
+    dailyNewCardCap: Int = 20,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): LibraryStats {
     val cards = decks.toStudyCards()
     val level = levelFromXp(progress.lifetimeXp)
     val answered = progress.totalAnswered.coerceAtLeast(0)
-    val dayMs = 86_400_000L
-    val forecast = (0..6).map { offset ->
-        val start = nowMs + offset * dayMs
-        val end = start + dayMs
-        cards.count { c ->
-            if (c.suspended) false
-            else if (offset == 0) c.isDueAt(nowMs)
-            else {
-                val due = c.srs?.dueMs
-                due != null && c.srs.reps > 0 && due in start until end
-            }
+    // #109 forecast: local-calendar day buckets (DST-safe, never
+    // now + i*DAY_MS) and capped new cards spread at the cap PER DAY
+    // instead of piling every deferred card into tomorrow. Cap 0
+    // introduces none. Overdue reviews stay in today's bucket.
+    val today = Instant.ofEpochMilli(nowMs).atZone(zoneId).toLocalDate()
+    val cap = dailyNewCardCap.coerceIn(0, 100)
+    val forecast = IntArray(7)
+    var newSeen = 0
+    for (card in cards) {
+        if (card.suspended) continue
+        val isNew = card.srs == null || card.srs.reps == 0
+        if (isNew && card.isDueAt(nowMs)) {
+            if (cap == 0) continue
+            val offset = newSeen / cap
+            newSeen++
+            if (offset < 7) forecast[offset]++
+            continue
+        }
+        val dueMs = card.srs?.dueMs ?: continue
+        if (card.srs.reps == 0) continue
+        val dueDay = Instant.ofEpochMilli(dueMs).atZone(zoneId).toLocalDate()
+        val offset = java.time.temporal.ChronoUnit.DAYS
+            .between(today, dueDay).toInt()
+        when {
+            offset <= 0 -> forecast[0]++
+            offset < 7 -> forecast[offset]++
         }
     }
     return LibraryStats(
@@ -143,13 +167,16 @@ fun libraryStats(decks: List<Deck>, progress: Progress, nowMs: Long): LibrarySta
         lifetimeXp = progress.lifetimeXp.coerceAtLeast(0),
         accuracyPercent = if (answered == 0) 0.0
             else progress.totalCorrect.coerceIn(0, answered) * 100.0 / answered,
-        streak = progress.streak.coerceAtLeast(0),
+        // #109: display streak decays — studied today/yesterday or 0.
+        streak = currentStreak(
+            progress, today.toString(), today.minusDays(1).toString(),
+        ),
         longestStreak = progress.longestStreak.coerceAtLeast(0),
         studyTimeMs = progress.studyTimeMs.coerceAtLeast(0),
         subjects = cards.groupBy { it.subject }.map { (subject, group) ->
             SubjectStat(subject, group.size, group.count { it.isDueAt(nowMs) },
                 group.count { isWeak(it.srs) }, group.count { it.mastered })
         }.sortedByDescending { it.cards },
-        forecast7Days = forecast,
+        forecast7Days = forecast.toList(),
     )
 }

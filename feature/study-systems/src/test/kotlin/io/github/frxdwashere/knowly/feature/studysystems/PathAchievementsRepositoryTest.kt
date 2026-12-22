@@ -85,6 +85,21 @@ class PathAchievementsRepositoryTest {
         assertTrue(stats.level >= 2)
     }
 
+    @Test fun forecastSpreadsCappedNewCardsPerDay() {
+        // #109: 500 new at 20/day must not show "480 tomorrow".
+        val d = deck(questions = (1..500).map { mc("n$it") })
+        val stats = libraryStats(
+            listOf(d), Progress(), now, dailyNewCardCap = 20,
+            zoneId = java.time.ZoneId.of("UTC"),
+        )
+        assertEquals(listOf(20, 20, 20, 20, 20, 20, 20), stats.forecast7Days)
+        val none = libraryStats(
+            listOf(d), Progress(), now, dailyNewCardCap = 0,
+            zoneId = java.time.ZoneId.of("UTC"),
+        )
+        assertEquals(List(7) { 0 }, none.forecast7Days)
+    }
+
     @Test fun stringsCoverBothLanguages() {
         assertEquals(StudyStrings.EN, StudyStrings.forTag("en"))
         assertEquals(StudyStrings.FIL, StudyStrings.forTag("fil"))

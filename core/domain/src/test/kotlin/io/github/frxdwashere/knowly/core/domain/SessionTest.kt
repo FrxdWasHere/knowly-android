@@ -98,7 +98,8 @@ class SessionTest {
         val summary = state.summary()
         assertEquals(1, summary.answered)
         assertEquals(1, summary.skipped)
-        assertEquals(100.0, summary.accuracyPercent, 1e-9)
+        // #109: skip is a blank — 1 correct of 2 asked scores 50%.
+        assertEquals(50.0, summary.accuracyPercent, 1e-9)
     }
 
     @Test fun comboMultiplierAppliesFromPreAnswerCombo() {

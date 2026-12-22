@@ -33,6 +33,33 @@ fun nextStreak(lastStudyDay: String?, today: String, yesterday: String, streakBe
     }
 }
 
+/**
+ * Score percentage over every question ASKED (web #109): a skip is a
+ * blank, so 1 correct + 29 skips scores 3%, never 100% / perfect.
+ * Accuracy among answered is a different, separately labelled stat.
+ */
+fun quizScorePercentage(correct: Int, totalAsked: Int): Int =
+    if (totalAsked > 0) {
+        kotlin.math.round(correct.coerceIn(0, totalAsked) * 100.0 / totalAsked).toInt()
+    } else {
+        0
+    }
+
+/**
+ * The streak as it stands today (web #109): the stored streak only
+ * updates when a session is recorded, so a month-old streak must not
+ * display as current. Studied today or yesterday = alive; else 0.
+ * Day keys are caller-supplied local-calendar `YYYY-MM-DD`.
+ */
+fun currentStreak(progress: Progress, today: String, yesterday: String): Int =
+    if (progress.streak <= 0) {
+        0
+    } else if (progress.lastStudyDay == today || progress.lastStudyDay == yesterday) {
+        progress.streak.coerceAtMost(MAX_STREAK)
+    } else {
+        0
+    }
+
 private const val MAX_STREAK = 100_000
 private const val MAX_APPLIED_SESSION_IDS = 512
 
@@ -45,7 +72,7 @@ data class SessionTotals(
     val xpEarned: Int,
     val durationMs: Long = 0L,
     val bestCombo: Int = 0,
-    /** 0–100, correct over answered. */
+    /** 0–100 score over asked (skips are blanks, #109). */
     val accuracyPercent: Double = 0.0,
     val isQuiz: Boolean = false,
     val conceptStats: Map<String, ConceptStat> = emptyMap(),
@@ -144,7 +171,7 @@ fun Progress.applySession(
         earlyBird = earlyBird || (hour >= 4 && hour < 7),
         perfectQuizzes = saturatingAdd(
             perfectQuizzes.coerceAtLeast(0),
-            if (totals.isQuiz && correct == answered) 1 else 0,
+            if (totals.isQuiz && skipped == 0 && correct == answered) 1 else 0,
         ),
         quizzesCompleted = saturatingAdd(
             quizzesCompleted.coerceAtLeast(0), if (totals.isQuiz) 1 else 0,

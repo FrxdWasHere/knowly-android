@@ -94,11 +94,15 @@ fun previewIntervalDays(
         )
         SrsGrade.GOOD -> when {
             c.reps == 0 -> clamp(1.0)
+            // Relearning (interval 0 after an "again"): graduate to
+            // 1 day, never past a brand-new card graded Good (#109).
+            c.intervalDays == 0.0 -> clamp(1.0)
             c.intervalDays <= 1.0 -> clamp(3.0)
             else -> clamp(maxOf(1.0, roundHalfUp(c.intervalDays * c.ease * cfg.intervalModifier)))
         }
         SrsGrade.EASY -> when {
             c.reps == 0 -> clamp(3.0)
+            c.intervalDays == 0.0 -> clamp(2.0)
             c.intervalDays <= 1.0 -> clamp(5.0)
             else -> clamp(
                 maxOf(
@@ -194,3 +198,24 @@ fun gradeFromOutcome(
  */
 fun capRetryGrade(grade: SrsGrade, gradedAgainThisRound: Boolean): SrsGrade? =
     if (gradedAgainThisRound) null else grade
+
+/**
+ * Interval label for grade buttons (web `formatInterval`, #109):
+ * interval 0 means "back in the learning step", labelled with the
+ * configured step — never a hardcoded 10m the learner may have changed.
+ */
+fun formatInterval(days: Double, learningStepMinutes: Double = 10.0): String {
+    val step = if (learningStepMinutes.isFinite()) {
+        learningStepMinutes.coerceIn(1.0, 60.0)
+    } else {
+        10.0
+    }
+    return when {
+        !days.isFinite() || days <= 0.0 ->
+            if (step == step.toLong().toDouble()) "${step.toLong()}m" else "${step}m"
+        days == 1.0 -> "1d"
+        days < 30.0 ->
+            if (days == days.toLong().toDouble()) "${days.toLong()}d" else "${days}d"
+        else -> "${roundHalfUp(days / 30.0).toLong()}mo"
+    }
+}
