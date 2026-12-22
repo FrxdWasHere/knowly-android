@@ -1,0 +1,54 @@
+# QuestionType unification — assessment
+
+Date: 2026-12-23. Base: `fa8d75d`.
+
+## Current state
+
+Two enums, deliberately split (see `Exam.kt` header):
+
+- `QuestionType` (`core/model/.../QuestionType.kt`) — the 9 deck-native
+  types. Referenced in 85 files; 381 `QuestionType.` mentions; dozens of
+  exhaustive `when`s across study, library, reader, print, create.
+- `ExamQuestionType` (`core/model/.../Exam.kt`) — all 29 types (9 native
+  + 20 exam-grade), with label, `autoGraded`, `examGrade` metadata.
+- Exam-grade items inside decks/modules/courses travel a preserved
+  side-channel (preserved entries), already counted in deck detail,
+  stats, achievements, Forge preview, search, print interleaving, and
+  checkpoint pools (commits `6312c86`…`fa8d75d`).
+
+## Verdict: do not widen `QuestionType` now
+
+Widening to 29 entries breaks every exhaustive `when` at once and forces
+each site to invent behaviour for types it cannot render or grade (essay
+in a flashcard SRS queue, practical-task in cram mode…). That is a
+multi-wave refactor touching study grading, SRS, print, editors, and
+import — high regression risk for no user-visible gain today, since the
+side-channel already preserves, counts, searches, and prints these
+items. The cost is real; the benefit is only code tidiness.
+
+## Safe step taken: `QuestionTypeRegistry`
+
+`core/model/.../QuestionTypeRegistry.kt` — one lookup over all 29 wire
+names giving native type (nullable), exam type, exam-grade/auto-graded/
+self-marked flags, and EN/FIL labels. No existing call site changed.
+
+Concrete gap it closes: label maps elsewhere (e.g. `StudyStrings`
+EN/FIL `typeLabels`) cover only the 9 native types, so exam-grade wire
+names fall back to raw strings like `diagram-labelling`. The registry
+carries EN/FIL labels for all 29 (FIL parity enforced by test), ready
+for those maps to delegate to.
+
+Tests: `QuestionTypeRegistryTest` — 29 unique wires, 9 native / 20
+exam-grade split, native↔exam bijection, unknown wire → null,
+self-marked set equals `ExamQuestion.isSelfMarked` rule for every type,
+EN/FIL labels non-blank for all 29.
+
+## Migration path (when unification is worth it)
+
+1. Point label/metadata lookups at the registry (StudyStrings,
+   QuestionEditor, Forge) — behaviour-preserving.
+2. Introduce rendering/grading capability flags per surface in the
+   registry (study, SRS, print, editor) instead of exhaustive `when`s.
+3. Only then widen `QuestionType`, converting `when`s surface by
+   surface behind those flags, with the preserved side-channel kept
+   until import/export round-trip tests cover all 29 in decks.
