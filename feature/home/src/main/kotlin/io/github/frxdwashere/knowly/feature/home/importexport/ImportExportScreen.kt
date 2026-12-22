@@ -45,6 +45,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -147,8 +148,18 @@ fun ImportExportScreen(
         displayOutcome == null
     val actionsEnabled = !demo && vm.busy == Busy.NONE
     val listState = rememberLazyListState()
-    LaunchedEffect(vm.preview?.id, displayOutcome) {
-        if (vm.preview != null || displayOutcome != null) {
+    // Status cards (error/info/preview/outcome) are inserted at the
+    // top of the list while the actions that produce them (prepare
+    // export, share, save) sit in cards at the bottom. Without
+    // scrolling back up, a failure there is never composed: the user
+    // sees nothing happen and the assertive live region on the error
+    // card never announces. Scroll to the top whenever a status card
+    // appears; dismissing one (value -> null) must not scroll.
+    LaunchedEffect(vm.preview?.id, displayOutcome, vm.error, vm.info) {
+        if (
+            vm.preview != null || displayOutcome != null ||
+            vm.error != null || vm.info != null
+        ) {
             listState.scrollToItem(0)
         }
     }
@@ -424,6 +435,7 @@ fun ImportExportScreen(
         LazyColumn(
             state = listState,
             modifier = Modifier
+                .testTag("import-export-list")
                 .widthIn(max = 840.dp)
                 .fillMaxSize()
                 .padding(
@@ -478,9 +490,11 @@ fun ImportExportScreen(
             vm.error?.let { uiError ->
                 item {
                     KnowlyCard(
-                        modifier = Modifier.semantics {
-                            liveRegion = LiveRegionMode.Assertive
-                        },
+                        modifier = Modifier
+                            .testTag("import-export-error")
+                            .semantics {
+                                liveRegion = LiveRegionMode.Assertive
+                            },
                     ) {
                         StatusHeading(
                             status = KnowlyStatus.Destructive,

@@ -12,12 +12,14 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.onRoot
@@ -739,13 +741,41 @@ class HomeQaTest {
         }
         click("Prepare backup to review")
         // The error card is inserted at the top of the LazyColumn
-        // while the list is scrolled down to the export section, so
-        // it is not composed yet: a plain semantics waitUntil never
-        // sees it. assertShown scrolls the list to it (and waits).
+        // while the list is scrolled down to the export section.
+        // The screen now scrolls itself back to the top when an
+        // error appears, but do not depend on that alone (or on
+        // performScrollToNode search semantics, which raced the
+        // async ScrollToIndex on the API 26 emulator and asserted
+        // before the card composed): explicitly scroll the tagged
+        // list to index 0 and wait for the tagged error card,
+        // retrying the scroll until it is composed.
+        fun errorComposed(): Boolean =
+            rule.onAllNodes(hasTestTag("import-export-error"))
+                .fetchSemanticsNodes().isNotEmpty()
+        for (_ in 0 until 20) {
+            if (errorComposed()) break
+            runCatching {
+                rule.onNodeWithTag("import-export-list")
+                    .performScrollToIndex(0)
+            }
+            rule.waitForIdle()
+            // ScrollToIndex is launched asynchronously by the lazy
+            // list; give composition a bounded chance to land
+            // before scrolling again instead of asserting at once.
+            runCatching {
+                rule.waitUntil(timeoutMillis = 500) { errorComposed() }
+            }
+        }
+        assertTrue("error card never composed", errorComposed())
+        rule.onNodeWithTag("import-export-error").assertExists()
         assertShown("No backup is available to export", substring = true)
         assertShown("Something went wrong")
         click("Dismiss")
         rule.waitForIdle()
+        assertTrue(
+            rule.onAllNodes(hasTestTag("import-export-error"))
+                .fetchSemanticsNodes().isEmpty(),
+        )
         assertTrue(
             rule.onAllNodesWithText("Something went wrong")
                 .fetchSemanticsNodes().isEmpty(),
