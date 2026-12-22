@@ -23,7 +23,7 @@ class ExamPoolImportTest {
             """
             {"title":"M","difficulty":2,
              "blocks":[
-               {"type":"checkpoint","content":{"questionIds":["eq1"]}}],
+               {"type":"checkpoint","questionId":"eq1"}],
              "questions":[$computation]}
             """.trimIndent(),
         )
@@ -31,9 +31,9 @@ class ExamPoolImportTest {
         assertEquals(ImportKind.MODULE, result.kind)
         assertEquals(0, result.module!!.questions.size)
         assertEquals(1, result.module!!.preservedExamQuestions.size)
-        assertTrue(
-            result.module!!.blocks.single().content.toString()
-                .contains("\"eq1\""),
+        assertEquals(
+            "eq1",
+            result.module!!.blocks.single().questionId,
         )
     }
 
@@ -44,8 +44,7 @@ class ExamPoolImportTest {
             {"title":"C","modules":[
               {"title":"Mod","lessons":[
                 {"title":"L",
-                 "blocks":[{"type":"checkpoint",
-                            "content":{"questionIds":["eq1"]}}],
+                 "blocks":[{"type":"checkpoint","questionId":"eq1"}],
                  "questions":[$computation]}],
                "quiz":{"title":"Quiz","questions":[$computation]}}],
              "finalExam":{"title":"Final","questions":[$computation]}}
