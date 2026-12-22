@@ -110,6 +110,10 @@
     <string name="login_local_cta">Continue with a local account</string>
     <string name="login_no_social">No Google or Facebook sign-in — Knowly only offers sign-in it actually supports.</string>
     <string name="login_brand">Knowly</string>
+    <string name="login_hero_tagline">Study • Review • Remember</string>
+    <string name="login_start_heading">Start right away</string>
+    <string name="login_demo_note">Try Knowly with sample decks first — nothing of yours is touched.</string>
+    <string name="login_account_heading">With an account</string>
     <string name="login_mode_existing">I have an account</string>
     <string name="login_mode_new">Create account</string>
     <string name="login_create_cta">Create account</string>

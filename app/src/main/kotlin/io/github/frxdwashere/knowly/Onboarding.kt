@@ -607,7 +607,8 @@ private fun Question(
 
 /**
  * Full-width pill option rows: unselected is a paper row with a
- * hairline, selected fills ink with paper text and a check — the
+ * hairline, selected fills foreground with background text and a
+ * check (ink-on-background would vanish in dark) — the
  * choice is readable at a glance, not a tint to squint at.
  */
 @Composable
@@ -626,10 +627,10 @@ private fun OptionRows(
                     .fillMaxWidth()
                     .heightIn(min = 56.dp)
                     .clip(RoundedCornerShape(percent = 50))
-                    .background(if (isSelected) palette.ink else palette.surface)
+                    .background(if (isSelected) palette.foreground else palette.surface)
                     .border(
                         1.dp,
-                        if (isSelected) palette.ink else palette.border,
+                        if (isSelected) palette.foreground else palette.border,
                         RoundedCornerShape(percent = 50),
                     )
                     .clickable(

@@ -2,6 +2,7 @@ package io.github.frxdwashere.knowly.feature.social
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
@@ -16,7 +17,9 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
+import io.github.frxdwashere.knowly.core.sync.ConflictChoice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -56,6 +59,23 @@ class LoginScreensTest {
             hasSetTextAction() and hasAnyAncestor(hasTestTag(tag)),
         ).onFirst().performTextInput(text)
         rule.waitForIdle()
+    }
+
+    private fun replaceInto(tag: String, text: String) {
+        rule.onNodeWithTag(tag).performScrollTo()
+        rule.onAllNodes(
+            hasSetTextAction() and hasAnyAncestor(hasTestTag(tag)),
+        ).onFirst().performTextReplacement(text)
+        rule.waitForIdle()
+    }
+
+    private fun assertTagEnabled(tag: String, enabled: Boolean) {
+        rule.onNodeWithTag(tag).performScrollTo()
+        val node = rule.onAllNodes(
+            hasClickAction() and
+                (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))),
+        ).onFirst()
+        if (enabled) node.assertIsEnabled() else node.assertIsNotEnabled()
     }
 
     @Test
@@ -162,6 +182,62 @@ class LoginScreensTest {
         )
     }
 
+    private fun topOf(tag: String): Float =
+        rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top
+
+    @Test
+    fun gatedLogin_startPanelLeads_noFakeSocialButtons() {
+        rule.setContent {
+            KnowlyTheme {
+                LoginScreen(state = AccountUiState(gateOpen = false))
+            }
+        }
+        // Hero rebuild: stamp + tagline present.
+        rule.onNodeWithTag("login_hero_stamp").assertExists()
+        rule.onNodeWithText("Study • Review • Remember").assertExists()
+        // While gated the working paths lead: local/demo panel sits
+        // above the disabled account form, not buried under it.
+        rule.onNodeWithTag("login_start_panel").assertExists()
+        assertTrue(topOf("login_local_cta") < topOf("login_email_field"))
+        assertTrue(topOf("login_demo_cta") < topOf("login_email_field"))
+        // No social sign-in Knowly cannot honour.
+        rule.onNodeWithText("Sign in with Google").assertDoesNotExist()
+        rule.onNodeWithText("Sign in with Facebook").assertDoesNotExist()
+        captureNonBlank()
+    }
+
+    @Test
+    fun openGate_accountFormLeads_startPanelFollows() {
+        rule.setContent {
+            KnowlyTheme {
+                LoginScreen(state = AccountUiState(gateOpen = true))
+            }
+        }
+        assertTrue(topOf("login_email_field") < topOf("login_local_cta"))
+        rule.onNodeWithTag("login_start_panel").assertExists()
+    }
+
+    @Test
+    fun darkPotatoReducedMotion_heroAndPanelRender() {
+        var local = 0
+        rule.setContent {
+            KnowlyTheme(darkTheme = true, potato = true, reducedMotion = true) {
+                LoginScreen(
+                    state = AccountUiState(gateOpen = false),
+                    callbacks = AccountCallbacks(
+                        onLocalAccount = { local++ },
+                    ),
+                )
+            }
+        }
+        rule.onNodeWithTag("login_hero").assertExists()
+        rule.onNodeWithText("Start right away").performScrollTo()
+            .assertIsDisplayed()
+        clickTag("login_local_cta")
+        assertEquals(1, local)
+        captureNonBlank()
+    }
+
     @Test
     fun awaitingConfirmationAndError_render_captures() {
         rule.setContent {
@@ -180,5 +256,182 @@ class LoginScreensTest {
         rule.onNodeWithTag("login_auth_error").performScrollTo()
             .assertExists()
         captureNonBlank()
+    }
+
+    @Test
+    fun forgotPassword_needsValidEmail_firesTrimmed_hiddenInCreateMode() {
+        var forgot: String? = null
+        rule.setContent {
+            KnowlyTheme {
+                LoginScreen(
+                    state = AccountUiState(
+                        gateOpen = true,
+                        resetLinkSentEmail = "learner@example.com",
+                    ),
+                    callbacks = AccountCallbacks(
+                        onForgotPassword = { forgot = it },
+                    ),
+                )
+            }
+        }
+        rule.onNodeWithTag("login_screen").assertExists()
+        rule.onNodeWithTag("login_mode_toggle").performScrollTo()
+            .assertExists()
+        // A reset already requested is announced on the page.
+        rule.onNodeWithTag("login_reset_sent").performScrollTo()
+            .assertExists()
+        // No (or malformed) email: the reset path cannot fire.
+        assertTagEnabled("login_forgot_cta", enabled = false)
+        typeInto("login_email_field", "not-an-email")
+        assertTagEnabled("login_forgot_cta", enabled = false)
+        replaceInto("login_email_field", " learner@example.com ")
+        assertTagEnabled("login_forgot_cta", enabled = true)
+        clickTag("login_forgot_cta")
+        assertEquals("learner@example.com", forgot)
+        // Create mode has no forgot path; it is an existing-account
+        // recovery, not a sign-up affordance.
+        clickTag("login_mode_new")
+        rule.onNodeWithTag("login_forgot_cta").assertDoesNotExist()
+    }
+
+    @Test
+    fun invalidForm_accountCtaStaysDisabled_untilEveryRulePasses() {
+        rule.setContent {
+            KnowlyTheme {
+                LoginScreen(state = AccountUiState(gateOpen = true))
+            }
+        }
+        typeInto("login_email_field", "not-an-email")
+        typeInto("login_password_field", "short")
+        assertTagEnabled("login_account_cta", enabled = false)
+        // Valid email alone is not enough: password floor is 8.
+        replaceInto("login_email_field", "learner@example.com")
+        assertTagEnabled("login_account_cta", enabled = false)
+        replaceInto("login_password_field", "password-123")
+        assertTagEnabled("login_account_cta", enabled = true)
+        // Create mode adds the confirmation match on top.
+        clickTag("login_mode_new")
+        typeInto("login_confirm_field", "password-124")
+        assertTagEnabled("login_account_cta", enabled = false)
+        replaceInto("login_confirm_field", "password-123")
+        assertTagEnabled("login_account_cta", enabled = true)
+    }
+
+    @Test
+    fun authBusy_locksAccountForm() {
+        rule.setContent {
+            KnowlyTheme {
+                LoginScreen(
+                    state = AccountUiState(
+                        gateOpen = true,
+                        authBusy = true,
+                    ),
+                )
+            }
+        }
+        // In-flight auth: neither submit nor reset can re-fire.
+        assertTagEnabled("login_account_cta", enabled = false)
+        assertTagEnabled("login_forgot_cta", enabled = false)
+        captureNonBlank()
+    }
+
+    @Test
+    fun passwordReset_shortOrMismatchedStaysDisabled_matchFires_cancelFires() {
+        var submitted: Pair<String, String>? = null
+        var cancels = 0
+        rule.setContent {
+            KnowlyTheme {
+                PasswordResetScreen(
+                    state = AccountUiState(
+                        gateOpen = true,
+                        signedInEmail = "learner@example.com",
+                        authError = "That reset link has expired.",
+                    ),
+                    callbacks = AccountCallbacks(
+                        onSubmitNewPassword = { new, confirm ->
+                            submitted = new to confirm
+                        },
+                        onCancelPasswordReset = { cancels++ },
+                    ),
+                )
+            }
+        }
+        rule.onNodeWithTag("password_reset_screen").assertExists()
+        rule.onNodeWithTag("password_reset_sheet").assertExists()
+        rule.onNodeWithTag("password_reset_error").performScrollTo()
+            .assertExists()
+        assertTagEnabled("password_reset_cta", enabled = false)
+        // Matching but under the 8-character floor: still locked.
+        typeInto("password_reset_new_field", "short")
+        typeInto("password_reset_confirm_field", "short")
+        assertTagEnabled("password_reset_cta", enabled = false)
+        // Long enough but mismatched: still locked.
+        replaceInto("password_reset_new_field", "password-123")
+        replaceInto("password_reset_confirm_field", "password-124")
+        assertTagEnabled("password_reset_cta", enabled = false)
+        replaceInto("password_reset_confirm_field", "password-123")
+        assertTagEnabled("password_reset_cta", enabled = true)
+        clickTag("password_reset_cta")
+        assertEquals("password-123" to "password-123", submitted)
+        // Abandoning the reset is always available (not busy).
+        clickTag("password_reset_cancel")
+        assertEquals(1, cancels)
+        captureNonBlank()
+    }
+
+    @Test
+    fun signedInAccount_signOutsFire_deletionBannersShow() {
+        var signOuts = 0
+        var signOutsEverywhere = 0
+        rule.setContent {
+            KnowlyTheme {
+                AccountScreen(
+                    state = AccountUiState(
+                        gateOpen = true,
+                        signedInEmail = "learner@example.com",
+                        deletionUnproven = true,
+                        deletionNeedsReauth = true,
+                    ),
+                    callbacks = AccountCallbacks(
+                        onSignOut = { signOuts++ },
+                        onSignOutEverywhere = { signOutsEverywhere++ },
+                    ),
+                )
+            }
+        }
+        rule.onNodeWithTag("account_screen").assertExists()
+        rule.onNodeWithTag("account_signed_in_card").assertExists()
+        // Unproven/reauth deletion states are stated, never hidden
+        // behind a claimed success.
+        rule.onNodeWithTag("deletion_unproven_banner")
+            .performScrollTo().assertExists()
+        rule.onNodeWithTag("deletion_reauth_banner")
+            .performScrollTo().assertExists()
+        clickTag("sign_out_button")
+        clickTag("sign_out_everywhere_button")
+        assertEquals(1, signOuts)
+        assertEquals(1, signOutsEverywhere)
+    }
+
+    @Test
+    fun syncConflictScreen_everyChoiceFires() {
+        val choices = mutableListOf<ConflictChoice>()
+        rule.setContent {
+            KnowlyTheme {
+                SyncConflictScreen(onChoice = { choices += it })
+            }
+        }
+        rule.onNodeWithTag("sync_conflict_screen").assertExists()
+        clickTag("conflict_keep_both")
+        clickTag("conflict_take_cloud")
+        clickTag("conflict_keep_mine")
+        assertEquals(
+            listOf(
+                ConflictChoice.KEEP_BOTH,
+                ConflictChoice.TAKE_REMOTE,
+                ConflictChoice.KEEP_LOCAL_FORCE,
+            ),
+            choices,
+        )
     }
 }

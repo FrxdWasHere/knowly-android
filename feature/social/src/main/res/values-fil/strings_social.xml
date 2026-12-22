@@ -110,6 +110,10 @@
     <string name="login_local_cta">Magpatuloy gamit ang local account</string>
     <string name="login_no_social">Walang Google o Facebook sign-in — ang iniaalok lang ng Knowly ay sign-in na tunay nitong sinusuportahan.</string>
     <string name="login_brand">Knowly</string>
+    <string name="login_hero_tagline">Mag-aral • Mag-review • Tandaan</string>
+    <string name="login_start_heading">Magsimula agad</string>
+    <string name="login_demo_note">Subukan muna ang Knowly gamit ang sample decks — walang gagalawin sa iyo.</string>
+    <string name="login_account_heading">Gamit ang account</string>
     <string name="login_mode_existing">May account na ako</string>
     <string name="login_mode_new">Gumawa ng account</string>
     <string name="login_create_cta">Gumawa ng account</string>

@@ -1,5 +1,10 @@
 package io.github.frxdwashere.knowly.feature.social
 
+import android.content.ContextWrapper
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -27,11 +33,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +48,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -65,6 +78,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyStatus
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySwitch
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextField
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
+import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyMotion
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.identity.CredentialPolicy
 import io.github.frxdwashere.knowly.core.identity.ProfileKind
@@ -480,59 +494,72 @@ fun LoginScreen(
         CredentialPolicy.passwordProblem(password) == null &&
         (!createAccount || password == confirm)
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(palette.background)
-            // Entry screens own their bottom inset (the shell spacer
-            // is skipped for full-bleed entry): shrink the scroll
-            // viewport above the nav bar so the CTA never sits under
-            // it at first paint, not only after scrolling to the end.
-            .windowInsetsPadding(
-                WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
-            )
-            .verticalScroll(rememberScrollState())
-            .testTag("login_screen"),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        LoginHero()
-        // Paper sheet pulled up over the hero's bottom edge.
+    // The paths that work today, as one prominent panel: local
+    // account (onboarding -> dashboard) carries the strong fill,
+    // demo sits right under it at the same size — never buried
+    // below a disabled form, and never dressed up as social sign-in.
+    val startPanel: @Composable () -> Unit = {
         Column(
             modifier = Modifier
-                .offset(y = (-KnowlySpacing.Xl))
-                .widthIn(max = 560.dp)
                 .fillMaxWidth()
-                .clip(
-                    RoundedCornerShape(
-                        topStart = KnowlyRadius.Sheet,
-                        topEnd = KnowlyRadius.Sheet,
-                    ),
+                .clip(RoundedCornerShape(KnowlyRadius.Card))
+                .background(palette.surface2)
+                .border(
+                    1.dp,
+                    palette.border,
+                    RoundedCornerShape(KnowlyRadius.Card),
                 )
-                .background(palette.background)
-                .windowInsetsPadding(
-                    WindowInsets.navigationBars
-                        .union(WindowInsets.displayCutout),
-                )
-                .padding(
-                    start = KnowlySpacing.GutterCompact,
-                    end = KnowlySpacing.GutterCompact,
-                    top = KnowlySpacing.Lg,
-                    bottom = KnowlySpacing.Xl,
-                )
-                .testTag("login_sheet"),
-            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+                .padding(KnowlySpacing.Md)
+                .testTag("login_start_panel"),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
         ) {
             Text(
-                text = stringResource(R.string.login_headline),
-                style = KnowlyTextStyles.PageTitleCompact,
+                text = stringResource(R.string.login_start_heading),
+                style = KnowlyTextStyles.CardTitle,
                 color = palette.foreground,
             )
+            KnowlyPrimaryButton(
+                text = stringResource(R.string.login_local_cta),
+                onClick = callbacks.onLocalAccount,
+                leadingIcon = KnowlyIcons.BookOpen,
+                size = KnowlyControlSize.Large,
+                modifier = Modifier.testTag("login_local_cta"),
+            )
             Text(
-                text = stringResource(R.string.login_sub),
-                style = KnowlyTextStyles.Description,
+                text = stringResource(R.string.login_local_note),
+                style = KnowlyTextStyles.Meta,
                 color = palette.mutedForeground,
             )
+            KnowlyButton(
+                text = stringResource(R.string.login_demo_cta),
+                onClick = callbacks.onExploreDemo,
+                variant = KnowlyButtonVariant.Outline,
+                leadingIcon = KnowlyIcons.FlaskConical,
+                size = KnowlyControlSize.Large,
+                fillWidth = true,
+                modifier = Modifier.testTag("login_demo_cta"),
+            )
+            Text(
+                text = stringResource(R.string.login_demo_note),
+                style = KnowlyTextStyles.Meta,
+                color = palette.mutedForeground,
+            )
+        }
+    }
 
+    // The account form, clean and grouped: mode toggle, fields,
+    // one CTA, then the honest state banners. While gated the
+    // fields stay visible but disabled; nothing is sent anywhere.
+    val accountForm: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier.fillMaxWidth().testTag("login_account_form"),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+        ) {
+            Text(
+                text = stringResource(R.string.login_account_heading),
+                style = KnowlyTextStyles.CardTitle,
+                color = palette.foreground,
+            )
             // Existing vs new account: the two account paths of the
             // entry ruling, one tap apart.
             Row(
@@ -562,9 +589,6 @@ fun LoginScreen(
                     modifier = Modifier.weight(1f).testTag("login_mode_new"),
                 )
             }
-
-            // Honest gated form: fields visible but disabled while
-            // accounts are not switched on; nothing is sent anywhere.
             KnowlyTextField(
                 value = email,
                 onValueChange = { email = it },
@@ -599,6 +623,7 @@ fun LoginScreen(
                         .testTag("login_confirm_field"),
                 )
             }
+            Spacer(Modifier.height(KnowlySpacing.Xs))
             KnowlyPrimaryButton(
                 text = stringResource(
                     if (createAccount) {
@@ -672,33 +697,78 @@ fun LoginScreen(
                     modifier = Modifier.testTag("login_auth_error"),
                 )
             }
+        }
+    }
 
-            LoginDivider()
-
-            // The working path today, so it carries the strong fill:
-            // local account -> onboarding -> dashboard.
-            KnowlyPrimaryButton(
-                text = stringResource(R.string.login_local_cta),
-                onClick = callbacks.onLocalAccount,
-                leadingIcon = KnowlyIcons.BookOpen,
-                size = KnowlyControlSize.Large,
-                modifier = Modifier.testTag("login_local_cta"),
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(palette.background)
+            // Entry screens own their bottom inset (the shell spacer
+            // is skipped for full-bleed entry): shrink the scroll
+            // viewport above the nav bar / keyboard so the CTA never
+            // sits under either at first paint or while typing.
+            .windowInsetsPadding(
+                WindowInsets.navigationBars
+                    .union(WindowInsets.ime)
+                    .only(WindowInsetsSides.Bottom),
+            )
+            .verticalScroll(rememberScrollState())
+            .testTag("login_screen"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        LoginHero()
+        // Paper sheet pulled up over the hero's bottom edge.
+        Column(
+            modifier = Modifier
+                .offset(y = (-KnowlySpacing.Xl))
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .clip(
+                    RoundedCornerShape(
+                        topStart = KnowlyRadius.Sheet,
+                        topEnd = KnowlyRadius.Sheet,
+                    ),
+                )
+                .background(palette.background)
+                // Side cutout only (landscape punch-hole): the outer
+                // column already owns the bottom inset, so padding
+                // nav bars again here would double it.
+                .windowInsetsPadding(
+                    WindowInsets.displayCutout
+                        .only(WindowInsetsSides.Horizontal),
+                )
+                .padding(
+                    start = KnowlySpacing.GutterCompact,
+                    end = KnowlySpacing.GutterCompact,
+                    top = KnowlySpacing.Lg,
+                    bottom = KnowlySpacing.Xl,
+                )
+                .testTag("login_sheet"),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+        ) {
+            Text(
+                text = stringResource(R.string.login_headline),
+                style = KnowlyTextStyles.PageTitleCompact,
+                color = palette.foreground,
             )
             Text(
-                text = stringResource(R.string.login_local_note),
-                style = KnowlyTextStyles.Meta,
+                text = stringResource(R.string.login_sub),
+                style = KnowlyTextStyles.Description,
                 color = palette.mutedForeground,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
             )
-            KnowlyButton(
-                text = stringResource(R.string.login_demo_cta),
-                onClick = callbacks.onExploreDemo,
-                variant = KnowlyButtonVariant.Outline,
-                leadingIcon = KnowlyIcons.FlaskConical,
-                fillWidth = true,
-                modifier = Modifier.testTag("login_demo_cta"),
-            )
+            // Gate open: the account form leads, start panel is the
+            // alternative. Gate closed (shipped default): the paths
+            // that actually work lead, the disabled form follows.
+            if (state.gateOpen) {
+                accountForm()
+                LoginDivider()
+                startPanel()
+            } else {
+                startPanel()
+                LoginDivider()
+                accountForm()
+            }
             Text(
                 text = stringResource(R.string.login_terms),
                 style = KnowlyTextStyles.Meta,
@@ -742,7 +812,9 @@ fun PasswordResetScreen(
             .fillMaxSize()
             .background(palette.background)
             .windowInsetsPadding(
-                WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
+                WindowInsets.navigationBars
+                    .union(WindowInsets.ime)
+                    .only(WindowInsetsSides.Bottom),
             )
             .verticalScroll(rememberScrollState())
             .testTag("password_reset_screen"),
@@ -762,8 +834,8 @@ fun PasswordResetScreen(
                 )
                 .background(palette.background)
                 .windowInsetsPadding(
-                    WindowInsets.navigationBars
-                        .union(WindowInsets.displayCutout),
+                    WindowInsets.displayCutout
+                        .only(WindowInsetsSides.Horizontal),
                 )
                 .padding(
                     start = KnowlySpacing.GutterCompact,
@@ -871,7 +943,7 @@ private fun LoginModePill(
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(percent = 50))
-            .background(if (selected) palette.ink else Color.Transparent)
+            .background(if (selected) palette.foreground else Color.Transparent)
             .clickable(role = Role.Tab, onClick = onClick)
             .semantics { contentDescription = text }
             .padding(horizontal = KnowlySpacing.Sm, vertical = KnowlySpacing.Sm),
@@ -909,80 +981,210 @@ private fun LoginDivider() {
 }
 
 /**
- * Bold coral login hero (Fred's inspo structure, original motif):
- * canvas clouds + sparkles + a grape arc over a coral block, Knowly
- * flame logo and wordmark. Static canvas — no animation cost,
- * Potato-safe. Bleeds under the status bar/cutout; only the logo
- * block is inset-safe.
+ * Bold coral/grape login hero (Fred's inspo structure, original
+ * motif): a coral block carrying the Paper & Ink dot-grid, paper
+ * clouds, a solid grape disc with an ink ring bleeding off the
+ * corner, four-point sparkles, and the flame logo stamped in a
+ * paper disc over the wordmark and a lemon tagline pill. Block
+ * colours are identical in both themes and pair with ink only, so
+ * dark mode keeps the same hero. Static canvas — no animation at
+ * all, so reduced-motion is inherent and Potato only drops the
+ * dot-grid texture (the design system's own rule). Bleeds under
+ * the status bar/cutout; only the brand block is inset-safe, and
+ * the status bar gets dark icons while the coral is on screen
+ * (restored to the theme style on the way out, like onboarding).
  */
 @Composable
 private fun LoginHero() {
     val palette = LocalKnowlyPalette.current
+    val motion = LocalKnowlyMotion.current
+
+    // Coral is light in both themes: dark status icons even when
+    // the app theme is dark. LocalContext may be the shell's
+    // localized configuration context, so unwrap to the activity.
+    val localContext = LocalContext.current
+    val activity = remember(localContext) {
+        generateSequence(localContext) {
+            (it as? ContextWrapper)?.baseContext
+        }.filterIsInstance<ComponentActivity>().firstOrNull()
+    }
+    val darkBackground = palette.isDark
+    SideEffect {
+        activity?.enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+            ),
+            navigationBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+            ) { darkBackground },
+        )
+    }
+    DisposableEffect(activity, darkBackground) {
+        onDispose {
+            activity?.enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.auto(
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.TRANSPARENT,
+                ) { darkBackground },
+                navigationBarStyle = SystemBarStyle.auto(
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.TRANSPARENT,
+                ) { darkBackground },
+            )
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(320.dp)
+            .height(300.dp)
             .background(palette.blockCoral)
             .testTag("login_hero"),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val cloud = palette.blockPink.copy(alpha = 0.45f)
-            val grape = palette.blockGrape.copy(alpha = 0.35f)
-            // Clouds: overlapping circles along the top edge.
+            // Paper dot-grid texture (off in Potato).
+            if (motion.dotGridVisible) {
+                val step = 28.dp.toPx()
+                var x = step / 2f
+                while (x < size.width) {
+                    var y = step / 2f
+                    while (y < size.height) {
+                        drawCircle(
+                            color = palette.ink.copy(alpha = 0.13f),
+                            radius = 1.6.dp.toPx(),
+                            center = Offset(x, y),
+                        )
+                        y += step
+                    }
+                    x += step
+                }
+            }
+            // Paper clouds: overlapping circles along the top edge.
+            val cloud = Color.White.copy(alpha = 0.30f)
             listOf(
-                Triple(0.10f, 0.10f, 0.20f),
-                Triple(0.30f, 0.03f, 0.26f),
-                Triple(0.78f, 0.07f, 0.24f),
-                Triple(0.97f, 0.16f, 0.18f),
+                Triple(0.08f, 0.06f, 0.20f),
+                Triple(0.28f, 0.00f, 0.24f),
+                Triple(0.76f, 0.02f, 0.22f),
+                Triple(0.96f, 0.12f, 0.17f),
             ).forEach { (fx, fy, fr) ->
                 drawCircle(
                     color = cloud,
                     radius = size.width * fr,
-                    center = androidx.compose.ui.geometry.Offset(
-                        size.width * fx,
-                        size.height * fy,
-                    ),
+                    center = Offset(size.width * fx, size.height * fy),
                 )
             }
+            // Grape disc bleeding off the bottom-right corner, ink
+            // ring so it reads as a bound-edition stamp, not a wash.
+            val grapeCenter = Offset(size.width * 1.00f, size.height * 1.04f)
+            val grapeRadius = size.width * 0.34f
+            drawCircle(palette.blockGrape, grapeRadius, grapeCenter)
             drawCircle(
-                color = grape,
-                radius = size.width * 0.30f,
-                center = androidx.compose.ui.geometry.Offset(
-                    size.width * 1.02f,
-                    size.height * 1.02f,
-                ),
+                color = palette.ink,
+                radius = grapeRadius,
+                center = grapeCenter,
+                style = Stroke(width = 2.dp.toPx()),
             )
-            // Sparkles: four-point stars.
-            val sparkle = palette.surface.copy(alpha = 0.9f)
-            listOf(0.16f to 0.42f, 0.84f to 0.36f, 0.68f to 0.62f, 0.26f to 0.70f)
-                .forEach { (fx, fy) ->
-                    val cx = size.width * fx
-                    val cy = size.height * fy
-                    val r = 12f
-                    val path = androidx.compose.ui.graphics.Path().apply {
-                        moveTo(cx, cy - r)
-                        quadraticTo(cx, cy, cx + r, cy)
-                        quadraticTo(cx, cy, cx, cy + r)
-                        quadraticTo(cx, cy, cx - r, cy)
-                        quadraticTo(cx, cy, cx, cy - r)
-                        close()
-                    }
-                    drawPath(path, sparkle)
+            // Lemon disc top-left, same stamp treatment, smaller.
+            val lemonCenter = Offset(size.width * 0.02f, size.height * 0.52f)
+            val lemonRadius = size.width * 0.11f
+            drawCircle(palette.blockLemon, lemonRadius, lemonCenter)
+            drawCircle(
+                color = palette.ink,
+                radius = lemonRadius,
+                center = lemonCenter,
+                style = Stroke(width = 2.dp.toPx()),
+            )
+            // Thin ink arc sweeping behind the brand block.
+            drawArc(
+                color = palette.ink.copy(alpha = 0.35f),
+                startAngle = 15f,
+                sweepAngle = 150f,
+                useCenter = false,
+                topLeft = Offset(-size.width * 0.10f, size.height * 0.18f),
+                size = androidx.compose.ui.geometry.Size(
+                    size.width * 1.20f,
+                    size.height * 0.95f,
+                ),
+                style = Stroke(width = 1.5.dp.toPx()),
+            )
+            // Sparkles: four-point stars, dp-scaled so they hold
+            // their size on every density.
+            listOf(
+                Triple(0.16f, 0.34f, 11.dp),
+                Triple(0.85f, 0.30f, 13.dp),
+                Triple(0.70f, 0.58f, 8.dp),
+                Triple(0.24f, 0.72f, 8.dp),
+                Triple(0.90f, 0.68f, 7.dp),
+            ).forEach { (fx, fy, radius) ->
+                val cx = size.width * fx
+                val cy = size.height * fy
+                val r = radius.toPx()
+                val path = Path().apply {
+                    moveTo(cx, cy - r)
+                    quadraticTo(cx, cy, cx + r, cy)
+                    quadraticTo(cx, cy, cx, cy + r)
+                    quadraticTo(cx, cy, cx - r, cy)
+                    quadraticTo(cx, cy, cx, cy - r)
+                    close()
                 }
+                drawPath(path, Color.White.copy(alpha = 0.92f))
+            }
         }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.windowInsetsPadding(
-                WindowInsets.statusBars.union(WindowInsets.displayCutout),
-            ),
+            modifier = Modifier
+                // Brand block clears the punch-hole/status bar;
+                // the coral itself bleeds under both. Top +
+                // horizontal only, so a landscape cutout never
+                // shoves the block up from the bottom.
+                .windowInsetsPadding(
+                    WindowInsets.statusBars.only(WindowInsetsSides.Top),
+                )
+                .windowInsetsPadding(
+                    WindowInsets.displayCutout
+                        .only(WindowInsetsSides.Horizontal),
+                )
+                .padding(bottom = KnowlySpacing.Xl),
         ) {
-            KnowlyLogo(size = 88.dp)
+            Box(
+                modifier = Modifier
+                    .size(104.dp)
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .border(2.dp, palette.ink, CircleShape)
+                    .testTag("login_hero_stamp"),
+                contentAlignment = Alignment.Center,
+            ) {
+                KnowlyLogo(size = 72.dp)
+            }
             Spacer(Modifier.height(KnowlySpacing.Sm))
             Text(
                 text = stringResource(R.string.login_brand),
                 style = KnowlyTextStyles.PageTitleCompact,
                 color = palette.ink,
+            )
+            Spacer(Modifier.height(KnowlySpacing.Xs))
+            Text(
+                text = stringResource(R.string.login_hero_tagline),
+                style = KnowlyTextStyles.Meta,
+                color = palette.ink,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(palette.blockLemon)
+                    .border(
+                        1.dp,
+                        palette.ink,
+                        RoundedCornerShape(percent = 50),
+                    )
+                    .padding(
+                        horizontal = KnowlySpacing.Sm,
+                        vertical = KnowlySpacing.Xxs,
+                    )
+                    .testTag("login_hero_tagline"),
             )
         }
     }
