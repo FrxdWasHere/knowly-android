@@ -343,9 +343,9 @@ fun replacePreservedEntries(
         return null
     }
     val raws = rawQuestions.map { raw ->
-        runCatching { Json.parseToJsonElement(raw) as? JsonObject }
+        val parsed = runCatching { Json.parseToJsonElement(raw) as? JsonObject }
             .getOrNull() ?: return null
-            .let { stripPreservedPositionMirror(it) }
+        stripPreservedPositionMirror(parsed)
     }
     val authoredIds = raws.map {
         it.stringOrNull("id")?.takeIf { id -> id.isNotBlank() }
