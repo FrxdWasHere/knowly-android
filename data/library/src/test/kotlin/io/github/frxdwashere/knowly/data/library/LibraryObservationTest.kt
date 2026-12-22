@@ -1,5 +1,12 @@
 package io.github.frxdwashere.knowly.data.library
 
+import io.github.frxdwashere.knowly.core.model.DeckId
+import io.github.frxdwashere.knowly.core.model.ExamQuestion
+import io.github.frxdwashere.knowly.core.model.ExamQuestionType
+import io.github.frxdwashere.knowly.core.model.Progress
+import io.github.frxdwashere.knowly.data.library.backup.PreservedExamQuestion
+import io.github.frxdwashere.knowly.data.library.db.CardStateRow
+import io.github.frxdwashere.knowly.data.library.db.DeckLibraryRow
 import io.github.frxdwashere.knowly.data.library.db.ProfilePointerEntity
 import io.github.frxdwashere.knowly.data.library.mapping.BlobPromotionRegistry
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -126,5 +133,157 @@ class LibraryObservationTest {
             BlobPromotionRegistry.structuredFields
                 .map { "state:$it" }.toSet(),
         )
+    }
+
+    // -- buildLibraryState: SQL aggregate rows + exam-grade fold ------
+    // The SQL half (DeckDao.deckLibraryRows) is verified against the
+    // old per-question counting by construction of its CASE rules;
+    // these tests pin the Kotlin fold: exam-grade due/new, orphan
+    // totals, and summary passthrough.
+
+    private fun row(
+        deckId: String,
+        cardCount: Int = 0,
+        dueCount: Int = 0,
+        newCount: Int = 0,
+    ) = DeckLibraryRow(
+        deckId = deckId,
+        title = "Deck $deckId",
+        subject = "General",
+        description = null,
+        favorite = false,
+        cardCount = cardCount,
+        dueCount = dueCount,
+        newCount = newCount,
+    )
+
+    private fun exam(deckId: String, questionId: String) =
+        PreservedExamQuestion(
+            container = "deck",
+            containerId = deckId,
+            question = ExamQuestion(
+                id = questionId,
+                type = ExamQuestionType.MULTIPLE_CHOICE,
+                question = "Q $questionId",
+            ),
+        )
+
+    private fun card(
+        deckId: String,
+        questionId: String,
+        dueAtMs: Long,
+        reps: Int = 1,
+        lastReviewedAtMs: Long = 1L,
+        intervalDays: Double = 1.0,
+        suspended: Boolean = false,
+    ) = CardStateRow(
+        deckId = deckId,
+        questionId = questionId,
+        dueAtMs = dueAtMs,
+        reps = reps,
+        lastReviewedAtMs = lastReviewedAtMs,
+        intervalDays = intervalDays,
+        suspended = suspended,
+    )
+
+    @Test
+    fun aggregateRowsPassThroughWithTotals() {
+        val state = buildLibraryState(
+            profile = AppProfile.LOCAL,
+            rows = listOf(
+                row("a", cardCount = 10, dueCount = 3, newCount = 2),
+                row("b", cardCount = 5, dueCount = 0, newCount = 5),
+            ),
+            totalDeckQuestions = 15,
+            progress = Progress(xp = 42L),
+            examGrade = emptyList(),
+            examCards = emptyList(),
+            nowMs = 1_000L,
+        )
+        assertEquals(3, state.dueCount)
+        assertEquals(7, state.newCount)
+        assertEquals(15, state.totalQuestions)
+        assertEquals(42L, state.progress.xp)
+        assertEquals(
+            DeckSummary(
+                id = DeckId("a"), title = "Deck a", cardCount = 10,
+                dueCount = 3, subject = "General", newCount = 2,
+            ),
+            state.decks[0],
+        )
+    }
+
+    @Test
+    fun examGradeCountsFollowDueNewRules() {
+        val now = 1_000L
+        val state = buildLibraryState(
+            profile = AppProfile.LOCAL,
+            rows = listOf(row("a", cardCount = 1, dueCount = 1, newCount = 0)),
+            totalDeckQuestions = 1,
+            progress = Progress(),
+            examGrade = listOf(
+                exam("a", "no-card"),       // new
+                exam("a", "flag-only"),     // new (never reviewed)
+                exam("a", "due"),           // due (boundary: == now)
+                exam("a", "not-yet"),       // neither
+                exam("a", "suspended-due"), // neither
+                exam("a", "suspended-new"), // neither
+            ),
+            examCards = listOf(
+                card("a", "flag-only", dueAtMs = 0L, reps = 0,
+                    lastReviewedAtMs = 0L, intervalDays = 0.0),
+                card("a", "due", dueAtMs = now),
+                card("a", "not-yet", dueAtMs = now + 1),
+                card("a", "suspended-due", dueAtMs = 0L, suspended = true),
+                card("a", "suspended-new", dueAtMs = 0L, reps = 0,
+                    lastReviewedAtMs = 0L, intervalDays = 0.0,
+                    suspended = true),
+                // Same question id in another deck must not match.
+                card("other", "no-card", dueAtMs = 0L),
+            ),
+            nowMs = now,
+        )
+        assertEquals(7, state.decks[0].cardCount)
+        assertEquals(2, state.dueCount)
+        assertEquals(2, state.newCount)
+        assertEquals(7, state.totalQuestions)
+    }
+
+    @Test
+    fun orphanQuestionsAndMissingDecksKeepPriorTotals() {
+        // totalDeckQuestions includes questions whose deck row is
+        // gone (in the total, in no summary); preserved questions
+        // for a missing deck are excluded everywhere.
+        val state = buildLibraryState(
+            profile = AppProfile.DEMO,
+            rows = listOf(row("a", cardCount = 2, dueCount = 0, newCount = 2)),
+            totalDeckQuestions = 5,
+            progress = Progress(),
+            examGrade = listOf(exam("gone", "x"), exam("a", "y")),
+            examCards = listOf(card("gone", "x", dueAtMs = 0L)),
+            nowMs = 1_000L,
+        )
+        assertTrue(state.isDemo)
+        assertEquals(3, state.decks[0].cardCount)
+        assertEquals(0, state.dueCount)
+        assertEquals(3, state.newCount)
+        assertEquals(6, state.totalQuestions)
+    }
+
+    @Test
+    fun emptyLibraryStaysEmpty() {
+        val state = buildLibraryState(
+            profile = AppProfile.LOCAL,
+            rows = emptyList(),
+            totalDeckQuestions = 0,
+            progress = Progress(),
+            examGrade = listOf(exam("gone", "x")),
+            examCards = emptyList(),
+            nowMs = 1_000L,
+        )
+        assertTrue(state.isEmpty)
+        assertEquals(0, state.totalQuestions)
+        assertEquals(0, state.dueCount)
+        assertEquals(0, state.newCount)
     }
 }

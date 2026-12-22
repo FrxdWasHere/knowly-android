@@ -1,6 +1,12 @@
 package io.github.frxdwashere.knowly.data.library
 
+import io.github.frxdwashere.knowly.core.model.DeckId
+import io.github.frxdwashere.knowly.core.model.Progress
+import io.github.frxdwashere.knowly.data.library.backup.PreservedExamQuestion
+import io.github.frxdwashere.knowly.data.library.db.CardStateRow
+import io.github.frxdwashere.knowly.data.library.db.DeckLibraryRow
 import io.github.frxdwashere.knowly.data.library.db.ProfilePointerEntity
+import io.github.frxdwashere.knowly.data.library.mapping.isFlagOnlySrs
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -61,4 +67,72 @@ internal class LegacyPromotionGate(
     private companion object {
         const val DEFAULT_MAX_ENTRIES: Int = 16
     }
+}
+
+/**
+ * Fold the SQL aggregate rows into [LibraryState], adding the
+ * exam-grade preserved questions that live in an opaque blob rather
+ * than the questions table. Their due/new rules are identical to
+ * the SQL ones (suspended counts as neither; no SRS row or a
+ * flag-only row is new; reviewed and `dueAtMs <= nowMs` is due),
+ * matched to [examCards] by (deckId, questionId).
+ *
+ * [totalDeckQuestions] counts every deck-owner question in the
+ * generation, including any whose deck row is missing: those are
+ * in no summary and no due/new total, but they were always in
+ * [LibraryState.totalQuestions]. Preserved questions whose deck
+ * is missing are excluded everywhere, as before.
+ */
+internal fun buildLibraryState(
+    profile: AppProfile,
+    rows: List<DeckLibraryRow>,
+    totalDeckQuestions: Int,
+    progress: Progress,
+    examGrade: List<PreservedExamQuestion>,
+    examCards: List<CardStateRow>,
+    nowMs: Long,
+): LibraryState {
+    val examByDeck = examGrade.groupBy { it.containerId }
+    val cardByKey = examCards.associateBy { it.deckId to it.questionId }
+    val deckIds = rows.mapTo(HashSet()) { it.deckId }
+    var dueTotal = 0
+    var newTotal = 0
+    val summaries = rows.map { row ->
+        var due = row.dueCount
+        var new = row.newCount
+        val deckExam = examByDeck[row.deckId].orEmpty()
+        for (preserved in deckExam) {
+            val card = cardByKey[row.deckId to preserved.question.id]
+            when {
+                card?.suspended == true -> Unit
+                card == null || isFlagOnlySrs(
+                    card.reps, card.lastReviewedAtMs, card.intervalDays,
+                ) -> new++
+                card.dueAtMs <= nowMs -> due++
+            }
+        }
+        dueTotal += due
+        newTotal += new
+        DeckSummary(
+            id = DeckId(row.deckId),
+            title = row.title,
+            cardCount = row.cardCount + deckExam.size,
+            dueCount = due,
+            subject = row.subject,
+            description = row.description,
+            favorite = row.favorite,
+            newCount = new,
+        )
+    }
+    return LibraryState(
+        profile = profile,
+        isDemo = profile == AppProfile.DEMO,
+        decks = summaries,
+        progress = progress,
+        dueCount = dueTotal,
+        newCount = newTotal,
+        totalQuestions = totalDeckQuestions + examGrade.count {
+            it.containerId in deckIds
+        },
+    )
 }

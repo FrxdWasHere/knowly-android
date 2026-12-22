@@ -54,6 +54,7 @@ import io.github.frxdwashere.knowly.data.library.backup.productivityFromParticip
 import io.github.frxdwashere.knowly.data.library.backup.readStudySystemsBackup
 import io.github.frxdwashere.knowly.data.library.db.AnswerHistoryEntity
 import io.github.frxdwashere.knowly.data.library.db.DeckEntity
+import io.github.frxdwashere.knowly.data.library.db.DeckLibraryRow
 import io.github.frxdwashere.knowly.data.library.db.KnowlyDatabase
 import io.github.frxdwashere.knowly.data.library.db.ProgressEntity
 import io.github.frxdwashere.knowly.data.library.db.QuestionEntity
@@ -257,95 +258,82 @@ class RoomKnowlyRepository(
                         ),
                     )
                 } else {
-                    combine(
-                        database.deckDao().observeDecks(generationId),
-                        database.questionDao()
-                            .observeQuestionsForGeneration(generationId),
-                        database.srsDao().observeCards(generationId),
-                        database.progressDao().observeProgress(generationId),
-                        database.settingsDao().observeOpaqueBlob(
-                            generationId, "state:$PRESERVED_QUESTIONS_KEY",
-                        ),
-                    ) { decks, questions, cards, progress, preservedBlob ->
-                        libraryState(
-                            profile, decks, questions, cards, progress,
-                            preservedDeckQuestions(preservedBlob?.blobJson),
-                            clock(),
-                        )
-                    }
-                        // Perf: Room re-emits on any table write
-                        // (notes, bookmarks, staged imports); an equal
-                        // LibraryState must not recompose the shell.
+                    // Perf: LibraryState is counts + deck metadata,
+                    // so never materialize deck/question/SRS payloads
+                    // for it. Invalidation of any table it reads
+                    // re-runs one SQL aggregate (DeckLibraryRow) plus
+                    // a question COUNT, the progress row, and the
+                    // preserved-questions blob; exam-grade card
+                    // state is fetched by id only when that blob is
+                    // non-empty. A suspend aggregate (not a Flow DAO
+                    // query) keeps due counts on a fresh clock per
+                    // emission instead of the subscription time.
+                    // Invalidation is table-level, so writes to other
+                    // generations also re-run the (cheap) aggregate;
+                    // distinctUntilChanged keeps equal states from
+                    // recomposing the shell, as before.
+                    database.invalidationTracker.createFlow(
+                        "decks", "questions", "srs_cards",
+                        "progress", "opaque_blobs",
+                    )
+                        .map { loadLibraryState(profile, generationId) }
                         .distinctUntilChanged()
                 }
             }
-            // The combine transform groups every question/card and
-            // parses the preserved-questions blob; keep it (and the
-            // equality check) off the collector's thread (Main).
+            // The preserved-questions blob parse and the equality
+            // check stay off the collector's thread (Main); the
+            // queries themselves run on Room's executors.
             .flowOn(Dispatchers.Default)
 
-    private fun libraryState(
+    /**
+     * One aggregate snapshot of [generationId]. The table reads run
+     * in a single transaction; the preserved-blob parse (strict
+     * validation, cached by blob text) runs after it so a first
+     * parse never holds the transaction against writers. Exam-grade
+     * card state is then read by id — any skew against the blob
+     * snapshot self-corrects on the next invalidation, since both
+     * tables are tracked.
+     */
+    private suspend fun loadLibraryState(
         profile: AppProfile,
-        decks: List<DeckEntity>,
-        questions: List<QuestionEntity>,
-        cards: List<SrsCardEntity>,
-        progress: ProgressEntity?,
-        examGrade: List<PreservedExamQuestion>,
-        nowMs: Long,
+        generationId: String,
     ): LibraryState {
-        val cardByKey = cards.associateBy { it.deckId to it.questionId }
-        val questionsByDeck = questions.groupBy { it.deckId }
-        val examByDeck = examGrade.groupBy { it.containerId }
-        val deckIds = decks.mapTo(HashSet()) { it.deckId }
-        var dueTotal = 0
-        var newTotal = 0
-        val summaries = decks.map { deck ->
-            val deckQuestions = questionsByDeck[deck.deckId].orEmpty()
-            var due = 0
-            var new = 0
-            for (question in deckQuestions) {
-                val card = cardByKey[deck.deckId to question.questionId]
-                when {
-                    card?.suspended == true -> Unit
-                    card == null || card.isFlagOnly() -> new++
-                    card.dueAtMs <= nowMs -> due++
-                }
-            }
-            // Exam-grade deck cards count toward Daily Review
-            // due/new exactly like the original nine.
-            val deckExam = examByDeck[deck.deckId].orEmpty()
-            for (preserved in deckExam) {
-                val card = cardByKey[deck.deckId to preserved.question.id]
-                when {
-                    card?.suspended == true -> Unit
-                    card == null || card.isFlagOnly() -> new++
-                    card.dueAtMs <= nowMs -> due++
-                }
-            }
-            dueTotal += due
-            newTotal += new
-            DeckSummary(
-                id = DeckId(deck.deckId),
-                title = deck.title,
-                cardCount = deckQuestions.size +
-                    examByDeck[deck.deckId].orEmpty().size,
-                dueCount = due,
-                subject = deck.subject,
-                description = deck.description,
-                favorite = deck.favorite,
-                newCount = new,
+        val snapshot = database.withTransaction {
+            LibrarySnapshot(
+                rows = database.deckDao()
+                    .deckLibraryRows(generationId, clock()),
+                totalDeckQuestions = database.questionDao()
+                    .questionCount(generationId),
+                progress = database.progressDao()
+                    .progress(generationId)?.toModel() ?: Progress(),
+                preservedBlobJson = database.settingsDao().opaqueBlob(
+                    generationId, "state:$PRESERVED_QUESTIONS_KEY",
+                )?.blobJson,
             )
         }
-        return LibraryState(
+        val examGrade = preservedDeckQuestions(snapshot.preservedBlobJson)
+        // Exam-grade deck cards count toward Daily Review due/new
+        // exactly like the original nine; only their scheduling
+        // state is needed, fetched by id in chunks below SQLite's
+        // bound-variable limit (999 on API 26).
+        val examCards = if (examGrade.isEmpty()) {
+            emptyList()
+        } else {
+            examGrade.map { it.question.id }.distinct()
+                .chunked(EXAM_CARD_STATE_CHUNK)
+                .flatMap { ids ->
+                    database.srsDao()
+                        .cardStatesForQuestions(generationId, ids)
+                }
+        }
+        return buildLibraryState(
             profile = profile,
-            isDemo = profile == AppProfile.DEMO,
-            decks = summaries,
-            progress = progress?.toModel() ?: Progress(),
-            dueCount = dueTotal,
-            newCount = newTotal,
-            totalQuestions = questions.size + examGrade.count {
-                it.containerId in deckIds
-            },
+            rows = snapshot.rows,
+            totalDeckQuestions = snapshot.totalDeckQuestions,
+            progress = snapshot.progress,
+            examGrade = examGrade,
+            examCards = examCards,
+            nowMs = clock(),
         )
     }
 
@@ -3440,6 +3428,9 @@ questionCount = countExportedQuestions(json),
 
     private companion object {
         const val MAX_STAGED_IMPORTS: Int = 8
+
+        /** IN-list chunk for exam card state (API 26 SQLite: 999 vars max). */
+        const val EXAM_CARD_STATE_CHUNK: Int = 400
         const val EXAM_GRADE_SORT_OFFSET: Int = 1_000_000
         const val SEARCH_CANDIDATE_LIMIT: Int = 200
         const val SEARCH_RESULT_LIMIT: Int = 50
@@ -3449,6 +3440,14 @@ questionCount = countExportedQuestions(json),
 }
 
 // ------------------------------------------------------------ conversions
+
+/** Raw aggregate reads for one library emission; see loadLibraryState. */
+private data class LibrarySnapshot(
+    val rows: List<DeckLibraryRow>,
+    val totalDeckQuestions: Int,
+    val progress: Progress,
+    val preservedBlobJson: String?,
+)
 
 private val AppProfile.profileId: String
     get() = if (this == AppProfile.DEMO) ProfileIds.DEMO else ProfileIds.LOCAL

@@ -246,6 +246,44 @@ data class DeckSummaryRow(
     val dueCount: Int,
 )
 
+/**
+ * Aggregate library projection for `observeLibrary`: one row per deck
+ * with card/due/new counts computed in SQL, so the shell never loads
+ * question/deck/SRS payloads just to render counts. Counting rules
+ * mirror the repository contract: suspended cards count as neither
+ * due nor new; a flag-only SRS row (never reviewed: reps 0,
+ * last-reviewed 0, interval 0 — see `isFlagOnlySrs`) counts as new,
+ * as does a question with no SRS row; due is a reviewed,
+ * unsuspended card with `due_at_ms <= nowMs`. Exam-grade preserved
+ * questions live in an opaque blob, not these tables, so the
+ * repository folds those in separately.
+ */
+data class DeckLibraryRow(
+    val deckId: String,
+    val title: String,
+    val subject: String,
+    val description: String?,
+    val favorite: Boolean,
+    val cardCount: Int,
+    val dueCount: Int,
+    val newCount: Int,
+)
+
+/**
+ * SRS scheduling state only — no note/payload — for counting
+ * exam-grade preserved questions, whose ids are known only after
+ * parsing their blob. Matched by (deckId, questionId) in Kotlin.
+ */
+data class CardStateRow(
+    val deckId: String,
+    val questionId: String,
+    val dueAtMs: Long,
+    val reps: Int,
+    val lastReviewedAtMs: Long,
+    val intervalDays: Double,
+    val suspended: Boolean,
+)
+
 @Dao
 interface DeckDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
@@ -291,6 +329,48 @@ interface DeckDao {
             "ORDER BY d.sort_index ASC, d.title ASC",
     )
     fun observeDeckSummaries(generationId: String, nowMs: Long): Flow<List<DeckSummaryRow>>
+
+    /**
+     * [DeckLibraryRow] aggregate for one generation; see that type
+     * for the counting rules. Suspend (not Flow) so the caller
+     * passes a fresh `nowMs` on every invalidation instead of
+     * baking the subscription time into due counts. The SRS join
+     * is 1:1 at most (composite PK), so COUNT cannot fan out.
+     * Questions whose deck row is missing are in no row here; the
+     * caller adds them to the library total via
+     * [QuestionDao.questionCount], matching prior behaviour.
+     */
+    @Query(
+        "SELECT d.deck_id AS deckId, d.title AS title, " +
+            "d.subject AS subject, d.description AS description, " +
+            "d.favorite AS favorite, " +
+            "COUNT(q.question_id) AS cardCount, " +
+            "COALESCE(SUM(CASE WHEN q.question_id IS NOT NULL " +
+            "AND s.question_id IS NOT NULL AND s.suspended = 0 " +
+            "AND NOT (s.reps = 0 AND s.last_reviewed_at_ms = 0 " +
+            "AND s.interval_days = 0) " +
+            "AND s.due_at_ms <= :nowMs THEN 1 ELSE 0 END), 0) AS dueCount, " +
+            "COALESCE(SUM(CASE WHEN q.question_id IS NOT NULL " +
+            "AND COALESCE(s.suspended, 0) = 0 " +
+            "AND (s.question_id IS NULL OR (s.reps = 0 " +
+            "AND s.last_reviewed_at_ms = 0 AND s.interval_days = 0)) " +
+            "THEN 1 ELSE 0 END), 0) AS newCount " +
+            "FROM decks AS d " +
+            "LEFT JOIN questions AS q " +
+            "ON q.generation_id = d.generation_id AND q.deck_id = d.deck_id " +
+            "AND q.owner_kind = 'deck' " +
+            "LEFT JOIN srs_cards AS s " +
+            "ON s.generation_id = q.generation_id AND s.deck_id = q.deck_id " +
+            "AND s.question_id = q.question_id " +
+            "WHERE d.generation_id = :generationId " +
+            "GROUP BY d.deck_id, d.title, d.subject, d.description, " +
+            "d.favorite, d.sort_index " +
+            "ORDER BY d.sort_index ASC, d.title ASC",
+    )
+    suspend fun deckLibraryRows(
+        generationId: String,
+        nowMs: Long,
+    ): List<DeckLibraryRow>
 
     @Query(
         "SELECT * FROM decks WHERE generation_id = :generationId " +
@@ -420,6 +500,26 @@ interface SrsDao {
 
     @Query("SELECT * FROM srs_cards WHERE generation_id = :generationId")
     fun observeCards(generationId: String): Flow<List<SrsCardEntity>>
+
+    /**
+     * Scheduling state for the named questions only (exam-grade
+     * preserved ids). May return same-id rows from other decks;
+     * callers match on (deckId, questionId). Callers chunk
+     * [questionIds] below SQLite's bound-variable limit and never
+     * pass an empty list.
+     */
+    @Query(
+        "SELECT deck_id AS deckId, question_id AS questionId, " +
+            "due_at_ms AS dueAtMs, reps AS reps, " +
+            "last_reviewed_at_ms AS lastReviewedAtMs, " +
+            "interval_days AS intervalDays, suspended AS suspended " +
+            "FROM srs_cards WHERE generation_id = :generationId " +
+            "AND question_id IN (:questionIds)",
+    )
+    suspend fun cardStatesForQuestions(
+        generationId: String,
+        questionIds: List<String>,
+    ): List<CardStateRow>
 
     @Query(
         "SELECT * FROM srs_cards WHERE generation_id = :generationId AND deck_id = :deckId",
