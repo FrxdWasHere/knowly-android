@@ -228,6 +228,9 @@ fun CourseDraft.toEnvelope(draftId: String, nowMs: Long): DraftEnvelope =
 fun CheatSheetDraft.toEnvelope(draftId: String, nowMs: Long): DraftEnvelope =
     DraftEnvelope(draftId, ArtifactKind.CHEAT_SHEET.name, title, nowMs, storeJson.encodeToString(this))
 
+fun ExamPaperDraft.toEnvelope(draftId: String, nowMs: Long): DraftEnvelope =
+    DraftEnvelope(draftId, ArtifactKind.EXAM.name, title, nowMs, storeJson.encodeToString(this))
+
 // Kind-gated: lenient JSON decoding would otherwise turn a module
 // payload into a default-valued deck instead of failing.
 fun DraftEnvelope.decodeDeck(): DeckDraft? =
@@ -245,6 +248,10 @@ fun DraftEnvelope.decodeCourse(): CourseDraft? =
 fun DraftEnvelope.decodeCheatSheet(): CheatSheetDraft? =
     if (artifactKind() != ArtifactKind.CHEAT_SHEET) null
     else runCatching { storeJson.decodeFromString<CheatSheetDraft>(payloadJson) }.getOrNull()
+
+fun DraftEnvelope.decodeExamPaper(): ExamPaperDraft? =
+    if (artifactKind() != ArtifactKind.EXAM) null
+    else runCatching { storeJson.decodeFromString<ExamPaperDraft>(payloadJson) }.getOrNull()
 
 fun DraftEnvelope.artifactKind(): ArtifactKind? =
     ArtifactKind.entries.firstOrNull { it.name == kind }

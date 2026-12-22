@@ -32,6 +32,9 @@ sealed interface SaveResult {
 
     /** Deck edit applied via `updateDeck` (preserved counts inside). */
     data class UpdatedDeck(val result: DeckUpdateResult.Updated) : SaveResult
+
+    /** Exam paper upserted via `saveExam` (same id, attempts kept). */
+    data object SavedExam : SaveResult
     /** Draft-level validation failed; nothing was sent to import. */
     data class InvalidDraft(val issues: List<DraftIssue>) : SaveResult
     /** Repository validation refused the authored JSON. */
@@ -42,7 +45,8 @@ sealed interface SaveResult {
 
 /** True only when the repository confirmed the save applied. */
 val SaveResult.isSavedSuccess: Boolean
-    get() = this is SaveResult.Saved || this is SaveResult.UpdatedDeck
+    get() = this is SaveResult.Saved || this is SaveResult.UpdatedDeck ||
+        this is SaveResult.SavedExam
 
 interface CreateGateway {
     suspend fun library(profile: AppProfile): LibraryState
@@ -61,6 +65,35 @@ interface CreateGateway {
         draft: CheatSheetDraft,
         nowMs: Long,
     ): SaveResult
+
+    /**
+     * Proper Exam papers for the hub's edit list. Default empty so
+     * test doubles stay honest; the repository gateway reads the
+     * real papers.
+     */
+    suspend fun exams(
+        profile: AppProfile,
+    ): List<io.github.frxdwashere.knowly.core.model.Exam> = emptyList()
+
+    suspend fun loadExamDraft(
+        profile: AppProfile,
+        examId: String,
+    ): ExamPaperDraft? = null
+
+    /**
+     * Upsert a paper by its draft id (never the import pipeline,
+     * which mints a fresh id and would orphan attempts). Editing
+     * grading-relevant fields changes the paper fingerprint, so
+     * earlier attempts stop counting toward best score — the
+     * paper-bound attempt rule, not data loss.
+     */
+    suspend fun saveExam(
+        profile: AppProfile,
+        draft: ExamPaperDraft,
+        nowMs: Long,
+    ): SaveResult = SaveResult.Failed(
+        listOf("Exam editing is not available in this profile."),
+    )
 
     /** Forge import handoff: stage a preview the user reviews. */
     suspend fun previewForgeImport(
@@ -376,6 +409,49 @@ class RepositoryCreateGateway(
             profile, ArtifactKind.CHEAT_SHEET, draft.title,
             draft.toAuthoredJson(nowMs), replaceDeckId = null,
         )
+    }
+
+    override suspend fun exams(
+        profile: AppProfile,
+    ): List<io.github.frxdwashere.knowly.core.model.Exam> =
+        repository.exams(profile)
+
+    override suspend fun loadExamDraft(
+        profile: AppProfile,
+        examId: String,
+    ): ExamPaperDraft? = repository.exam(profile, examId)?.toPaperDraft()
+
+    override suspend fun saveExam(
+        profile: AppProfile,
+        draft: ExamPaperDraft,
+        nowMs: Long,
+    ): SaveResult {
+        val issues = validateExamPaper(draft)
+        if (issues.errors().isNotEmpty()) {
+            return SaveResult.InvalidDraft(issues)
+        }
+        if (profile == AppProfile.DEMO) {
+            return SaveResult.Failed(
+                listOf(
+                    "The demo profile cannot save. " +
+                        "Exit demo to create your own content.",
+                ),
+            )
+        }
+        // saveExam itself only refuses a blank id / empty paper;
+        // draft validation above is the strict bar, so a false
+        // here is a storage refusal, reported — never assumed.
+        val saved = repository.saveExam(profile, draft.toExam(nowMs))
+        return if (saved) {
+            SaveResult.SavedExam
+        } else {
+            SaveResult.Failed(
+                listOf(
+                    "The exam paper was not saved. " +
+                        "Check it has at least one question and save again.",
+                ),
+            )
+        }
     }
 
     private suspend fun importAuthored(

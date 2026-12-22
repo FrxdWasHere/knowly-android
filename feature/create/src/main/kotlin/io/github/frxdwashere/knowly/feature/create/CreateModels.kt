@@ -71,29 +71,184 @@ data class QuestionDraft(
     val tutorWhyWrong: List<WhyWrongDraft> = emptyList(),
 )
 
+/** One rubric criterion; [points] edited as text, validated (0, 1000]. */
+@Serializable
+data class RubricDraft(
+    val criterion: String = "",
+    val points: String = "1",
+)
+
+/** One practical-task checklist step; [points] as [RubricDraft.points]. */
+@Serializable
+data class ChecklistDraft(
+    val step: String = "",
+    val points: String = "1",
+)
+
+/** One part of a passage/case/source/multi-part question. */
+@Serializable
+data class ExamPartDraft(
+    val id: String = newLocalId("part"),
+    val label: String = "",
+    val question: String = "",
+    val answer: String = "",
+    /** Empty = free-text part; otherwise [answer] must be one of these. */
+    val options: List<String> = emptyList(),
+    /** Edited as text; blank = part carries no separate marks. */
+    val points: String = "",
+)
+
+/** One stimulus-table row; cells kept aligned to the table columns. */
+@Serializable
+data class ExamTableRowDraft(
+    val cells: List<String> = emptyList(),
+)
+
 /**
- * One preserved exam-grade question in the editor (deck, module/lesson checkpoint, or assessment). Common
- * fields edit natively; the structured payload (parts, grid,
- * rubric, stimulus table/chart, ...) rides verbatim in [rawJson]
- * and only the edited common fields overlay it on save, so an
- * edit can never silently drop type-specific structure.
+ * One exam-grade question in the editor: a preserved checkpoint-pool
+ * question (deck, module/lesson checkpoint, assessment) or one item
+ * of a Proper Exam paper. Every structured payload field of the
+ * 29-type domain model edits natively here — marks ([points]),
+ * items/pairs/blanks/word bank, stimulus table/chart, numeric,
+ * rubric, parts, assertion/reason, diagram, grid, checklist and
+ * tier 2 — so no payload is preserved-but-uneditable.
+ *
+ * [payloadLoaded] distinguishes typed fields that were loaded from
+ * (or authored against) the stored question from a recovered
+ * pre-payload draft, whose typed fields are defaults: only a loaded
+ * payload overlays [rawJson] on save and is payload-validated, so a
+ * recovered draft can never blank structure it never saw. Unknown
+ * future fields in [rawJson] still survive every edit verbatim.
+ * Numbers typed in a form stay text and are validated before save.
  */
 @Serializable
 data class ExamQuestionDraft(
     val id: String = newLocalId("eq"),
-    /** ExamQuestionType wire name (one of the 20 exam-grade). */
+    /** ExamQuestionType wire name (20 exam-grade in checkpoint
+     * pools; all 29 on an exam paper). */
     val type: String = "odd-one-out",
     val question: String = "",
+    /** Canonical answer text; derived from the structured payload
+     * on save for compound types (see ExamPaperMapping). */
     val answer: String = "",
     val difficulty: String = "medium",
     val options: List<String> = emptyList(),
     val correctOptions: List<String> = emptyList(),
     val explanation: String = "",
+    val incorrectExplanation: String = "",
     val concept: String = "",
     val hint: String = "",
+    val tags: List<String> = emptyList(),
+    val tutorSimple: String = "",
+    val tutorWhyCorrect: String = "",
+    val tutorMnemonic: String = "",
+    val tutorExample: String = "",
+    val tutorWhyWrong: List<WhyWrongDraft> = emptyList(),
     val stimulus: String = "",
+    /** Marks this item is worth, edited as text; (0, 1000]. */
+    val points: String = "1",
+    // ordering / ranking
+    val items: List<String> = emptyList(),
+    // matching / diagram-labelling
+    val pairs: List<PairDraft> = emptyList(),
+    // cloze-passage / word-bank
+    val blanks: List<String> = emptyList(),
+    val wordBank: List<String> = emptyList(),
+    // table-interpretation
+    val tableColumns: List<String> = emptyList(),
+    val tableRows: List<ExamTableRowDraft> = emptyList(),
+    // chart-reading; values edited as text, aligned with labels
+    /** bar | line | pie */
+    val chartType: String = "bar",
+    val chartLabels: List<String> = emptyList(),
+    val chartValues: List<String> = emptyList(),
+    val chartUnit: String = "",
+    // computation; blank value = no numeric payload
+    val numericValue: String = "",
+    val numericTolerance: String = "",
+    val numericUnit: String = "",
+    // short-response / essay
+    val rubric: List<RubricDraft> = emptyList(),
+    // passage-set / case-set / source-analysis / multi-part
+    val parts: List<ExamPartDraft> = emptyList(),
+    // assertion-reason
+    val assertion: String = "",
+    val reason: String = "",
+    // diagram-labelling (text diagram / figure description)
+    val diagram: String = "",
+    // grid-selection; correct cells are canonical "Row × Column"
+    val gridRows: List<String> = emptyList(),
+    val gridColumns: List<String> = emptyList(),
+    val gridCorrect: List<String> = emptyList(),
+    // practical-task
+    val checklist: List<ChecklistDraft> = emptyList(),
+    // two-tier
+    val tier2Question: String = "",
+    val tier2Options: List<String> = emptyList(),
+    val tier2Answer: String = "",
+    /** True once the typed payload was loaded/authored; see class doc. */
+    val payloadLoaded: Boolean = false,
     /** Verbatim stored question JSON; blank for a new question. */
     val rawJson: String = "",
+)
+
+/** One section of an exam paper: title, instructions, shared
+ * stimulus and its questions, all editable. */
+@Serializable
+data class ExamSectionDraft(
+    val id: String = newLocalId("exs"),
+    val title: String = "",
+    val instructions: String = "",
+    /** Shared passage/source/scenario printed above the items. */
+    val stimulus: String = "",
+    val questions: List<ExamQuestionDraft> = emptyList(),
+)
+
+/**
+ * A Proper Exam paper draft: every [io.github.frxdwashere.knowly
+ * .core.model.Exam] field edits natively (instructions, passing
+ * score, time limit, theme, colour, favourite/archived, sections
+ * and per-question marks/payloads). [sourceKind]/[sourceId]/
+ * [sourceTitle] are carried through unedited so an edit-save never
+ * drops where the paper came from. Numbers stay text, validated
+ * before save like the other drafts.
+ */
+@Serializable
+data class ExamPaperDraft(
+    val id: String = newLocalId("exam"),
+    /** True when this draft edits an already-saved paper. */
+    val isExisting: Boolean = false,
+    val title: String = "",
+    val subject: String = "General",
+    val description: String = "",
+    val color: String = "",
+    val tags: List<String> = emptyList(),
+    val instructions: String = "",
+    /** Edited as text; blank = untimed. */
+    val timeLimitMinutes: String = "",
+    /** Edited as text, 0-100. */
+    val passingScore: String = "60",
+    /** Doc theme id (EXAM_THEME_IDS); blank = classic. */
+    val theme: String = "",
+    val sections: List<ExamSectionDraft> = listOf(
+        ExamSectionDraft(
+            title = "Section A",
+            questions = listOf(
+                ExamQuestionDraft(
+                    type = "multiple-choice",
+                    options = listOf("", "", "", ""),
+                    payloadLoaded = true,
+                ),
+            ),
+        ),
+    ),
+    // Carried-through stored fields (not edited here, never dropped).
+    val sourceKind: String = "",
+    val sourceId: String = "",
+    val sourceTitle: String = "",
+    val favorite: Boolean = false,
+    val archived: Boolean = false,
+    val createdAtMs: Long? = null,
 )
 
 @Serializable

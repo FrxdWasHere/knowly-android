@@ -1,7 +1,8 @@
 # :feature:create — Create / Forge slice (Wave 2)
 
-Deck / module / course / cheat-sheet editors, Prompt Forge
-(BYO-LLM), and goals / journal / achievements / stats. Bound
+Deck / module / course / cheat-sheet / Proper Exam paper editors,
+Prompt Forge (BYO-LLM), and goals / journal / achievements /
+stats. Bound
 Edition design system, EN + FIL strings (`cr_` prefix), a11y
 (headings, live regions, 48dp targets, icon+text errors).
 
@@ -72,6 +73,28 @@ preserved verbatim behind a disclosure, not a JSON textarea.
 Form validation (`BlockContentValidation.kt`) mirrors the strict
 import content rules per type, with strict-import warnings kept
 as warnings.
+
+## Exam paper editing
+
+Proper Exam papers edit end-to-end from the hub (new paper, or
+edit existing): paper instructions, passing score, time limit,
+theme, colour, tags, favourite/archived, sections (title,
+instructions, shared stimulus, reorder) and every question of
+all 29 types with marks and its type-specific payload (options,
+items, pairs, blanks/word bank, stimulus table/chart, numeric,
+rubric, parts, assertion/reason, diagram, grid cells, checklist,
+tier 2). The same payload form serves the 20 exam-grade
+checkpoint pools in deck/module/course editors. Validation
+(`ExamPaperValidation.kt`) mirrors the strict import payload
+rules and runs through the editors' 300 ms validation debounce,
+flushed on save. Saving upserts by paper id through
+`repository.saveExam` (never the import pipeline, which would
+mint a fresh id and orphan attempts); editing questions, answers
+or marks changes the paper fingerprint, so earlier attempts stop
+counting toward best score — disclosed in the editor. A recovered
+pre-payload checkpoint draft overlays only the common fields it
+could see, so it can never blank stored structure; unknown future
+question fields survive edits verbatim.
 
 ## Drafts, goals, journal
 

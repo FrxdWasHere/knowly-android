@@ -24,7 +24,14 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.model.ExamQuestionType
 import io.github.frxdwashere.knowly.feature.create.EXAM_GRADE_TYPE_WIRES
+import io.github.frxdwashere.knowly.core.model.ASSERTION_REASON_VERDICTS
+import io.github.frxdwashere.knowly.feature.create.ChecklistDraft
+import io.github.frxdwashere.knowly.feature.create.ExamPartDraft
 import io.github.frxdwashere.knowly.feature.create.ExamQuestionDraft
+import io.github.frxdwashere.knowly.feature.create.ExamTableRowDraft
+import io.github.frxdwashere.knowly.feature.create.RubricDraft
+import io.github.frxdwashere.knowly.feature.create.newLocalId
+import io.github.frxdwashere.knowly.feature.create.seededExamPayload
 import io.github.frxdwashere.knowly.feature.create.PairDraft
 import io.github.frxdwashere.knowly.feature.create.QuestionDraft
 import io.github.frxdwashere.knowly.feature.create.R
@@ -663,10 +670,14 @@ internal fun LazyListScope.questionPoolItems(
 }
 
 /**
- * One preserved exam-grade question. Type + shared fields edit
- * natively; structured payloads (parts/grid/rubric/table/chart)
- * are preserved verbatim in the draft's raw JSON and never shown
- * as JSON. Options edit one-per-line when the type carries them.
+ * One exam-grade question — a checkpoint-pool item (20 types) or
+ * an exam-paper item (all 29, via [typeWires]). Every structured
+ * payload edits natively: marks, options/correct marking, items,
+ * pairs, blanks/word bank, stimulus table/chart, numeric,
+ * rubric, parts, assertion/reason + verdict, diagram, grid cells,
+ * checklist and tier 2. Any edit marks the payload loaded, so
+ * the typed fields overlay the stored JSON on save (unknown
+ * future fields still survive verbatim; nothing shows as JSON).
  */
 @Composable
 internal fun ExamQuestionEditor(
@@ -677,9 +688,16 @@ internal fun ExamQuestionEditor(
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onDelete: () -> Unit,
+    typeWires: List<String> = EXAM_GRADE_TYPE_WIRES,
+    onDuplicate: (() -> Unit)? = null,
 ) {
+    var showTutor by remember(draft.id) { mutableStateOf(false) }
+    var showMeta by remember(draft.id) { mutableStateOf(false) }
     val typeLabel = ExamQuestionType.fromWireName(draft.type)?.label
         ?: draft.type
+    // Every edit through this form authors the typed payload.
+    fun emit(updated: ExamQuestionDraft) =
+        onChange(updated.copy(payloadLoaded = true))
     KnowlyCard {
         Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
             RowControls(
@@ -692,59 +710,35 @@ internal fun ExamQuestionEditor(
                 onDelete = onDelete,
             )
             ChipRow(
-                options = EXAM_GRADE_TYPE_WIRES.map { wire ->
+                options = typeWires.map { wire ->
                     wire to (ExamQuestionType.fromWireName(wire)?.label ?: wire)
                 },
                 selected = draft.type,
-                onSelect = { onChange(draft.copy(type = it)) },
+                onSelect = { emit(draft.seededExamPayload(it)) },
                 label = stringResource(R.string.cr_question_type),
             )
             Field(
                 value = draft.question,
-                onValueChange = { onChange(draft.copy(question = it)) },
+                onValueChange = { emit(draft.copy(question = it)) },
                 label = stringResource(R.string.cr_question_prompt),
+                supportingText = when (draft.type) {
+                    "fill-blank", "word-bank" ->
+                        stringResource(
+                            R.string.cr_question_prompt_blank_supporting,
+                        )
+                    else -> null
+                },
                 singleLine = false,
                 minLines = 2,
             )
+            ExamPayloadEditor(draft, ::emit)
             Field(
-                value = draft.stimulus,
-                onValueChange = { onChange(draft.copy(stimulus = it)) },
-                label = stringResource(R.string.cr_exam_stimulus),
-                singleLine = false,
-            )
-            Field(
-                value = draft.answer,
-                onValueChange = { onChange(draft.copy(answer = it)) },
-                label = stringResource(R.string.cr_exam_answer),
-                singleLine = false,
-            )
-            Field(
-                value = draft.options.joinToString("\n"),
-                onValueChange = { text ->
-                    onChange(
-                        draft.copy(
-                            options = text.lines()
-                                .map { it.trim() }
-                                .filter { it.isNotEmpty() },
-                        ),
-                    )
-                },
-                label = stringResource(R.string.cr_exam_options),
-                singleLine = false,
-            )
-            Field(
-                value = draft.correctOptions.joinToString("\n"),
-                onValueChange = { text ->
-                    onChange(
-                        draft.copy(
-                            correctOptions = text.lines()
-                                .map { it.trim() }
-                                .filter { it.isNotEmpty() },
-                        ),
-                    )
-                },
-                label = stringResource(R.string.cr_exam_correct_options),
-                singleLine = false,
+                value = draft.points,
+                onValueChange = { emit(draft.copy(points = it)) },
+                label = stringResource(R.string.cr_exam_marks),
+                supportingText = stringResource(
+                    R.string.cr_exam_marks_supporting,
+                ),
             )
             ChipRow(
                 options = listOf(
@@ -753,24 +747,847 @@ internal fun ExamQuestionEditor(
                     "hard" to stringResource(R.string.cr_difficulty_hard),
                 ),
                 selected = draft.difficulty,
-                onSelect = { onChange(draft.copy(difficulty = it)) },
+                onSelect = { emit(draft.copy(difficulty = it)) },
                 label = stringResource(R.string.cr_question_difficulty),
             )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+            ) {
+                KnowlyButton(
+                    text = stringResource(
+                        if (showTutor) R.string.cr_hide_tutor
+                        else R.string.cr_show_tutor,
+                    ),
+                    onClick = { showTutor = !showTutor },
+                    variant = KnowlyButtonVariant.Ghost,
+                    size = KnowlyControlSize.Small,
+                )
+                KnowlyButton(
+                    text = stringResource(
+                        if (showMeta) R.string.cr_hide_details
+                        else R.string.cr_show_details,
+                    ),
+                    onClick = { showMeta = !showMeta },
+                    variant = KnowlyButtonVariant.Ghost,
+                    size = KnowlyControlSize.Small,
+                )
+                if (onDuplicate != null) {
+                    KnowlyButton(
+                        text = stringResource(R.string.cr_duplicate),
+                        onClick = onDuplicate,
+                        variant = KnowlyButtonVariant.Ghost,
+                        size = KnowlyControlSize.Small,
+                    )
+                }
+            }
+            if (showMeta) {
+                Field(
+                    value = draft.explanation,
+                    onValueChange = { emit(draft.copy(explanation = it)) },
+                    label = stringResource(R.string.cr_explanation),
+                    singleLine = false,
+                )
+                Field(
+                    value = draft.incorrectExplanation,
+                    onValueChange = {
+                        emit(draft.copy(incorrectExplanation = it))
+                    },
+                    label = stringResource(
+                        R.string.cr_exam_incorrect_explanation,
+                    ),
+                    singleLine = false,
+                )
+                Field(
+                    value = draft.concept,
+                    onValueChange = { emit(draft.copy(concept = it)) },
+                    label = stringResource(R.string.cr_concept),
+                )
+                Field(
+                    value = draft.hint,
+                    onValueChange = { emit(draft.copy(hint = it)) },
+                    label = stringResource(R.string.cr_hint),
+                )
+                TagsField(
+                    values = draft.tags,
+                    onValuesChange = { emit(draft.copy(tags = it)) },
+                    label = stringResource(R.string.cr_tags),
+                )
+            }
+            if (showTutor) {
+                Field(
+                    value = draft.tutorSimple,
+                    onValueChange = { emit(draft.copy(tutorSimple = it)) },
+                    label = stringResource(R.string.cr_tutor_simple),
+                    singleLine = false,
+                )
+                Field(
+                    value = draft.tutorWhyCorrect,
+                    onValueChange = {
+                        emit(draft.copy(tutorWhyCorrect = it))
+                    },
+                    label = stringResource(R.string.cr_tutor_why_correct),
+                    singleLine = false,
+                )
+                draft.options.filter {
+                    it.isNotBlank() && it.trim() != draft.answer.trim()
+                }.forEach { option ->
+                    val entry = draft.tutorWhyWrong
+                        .firstOrNull { it.option == option.trim() }
+                    Field(
+                        value = entry?.why ?: "",
+                        onValueChange = { why ->
+                            val updated = draft.tutorWhyWrong.filterNot {
+                                it.option == option.trim()
+                            } + WhyWrongDraft(option.trim(), why)
+                            emit(draft.copy(tutorWhyWrong = updated))
+                        },
+                        label = stringResource(
+                            R.string.cr_tutor_why_wrong, option.trim(),
+                        ),
+                        singleLine = false,
+                    )
+                }
+                Field(
+                    value = draft.tutorMnemonic,
+                    onValueChange = {
+                        emit(draft.copy(tutorMnemonic = it))
+                    },
+                    label = stringResource(R.string.cr_tutor_mnemonic),
+                )
+                Field(
+                    value = draft.tutorExample,
+                    onValueChange = { emit(draft.copy(tutorExample = it)) },
+                    label = stringResource(R.string.cr_tutor_example),
+                    singleLine = false,
+                )
+            }
+        }
+    }
+}
+
+/** Type-specific payload form; shared fields live in the caller. */
+@Composable
+private fun ExamPayloadEditor(
+    draft: ExamQuestionDraft,
+    emit: (ExamQuestionDraft) -> Unit,
+) {
+    val stimulusRequired = draft.type in setOf(
+        "passage-set", "case-set", "source-analysis",
+    )
+    if (draft.type !in setOf("flashcard")) {
+        Field(
+            value = draft.stimulus,
+            onValueChange = { emit(draft.copy(stimulus = it)) },
+            label = stringResource(
+                if (stimulusRequired) {
+                    R.string.cr_exam_stimulus_required
+                } else {
+                    R.string.cr_exam_stimulus
+                },
+            ),
+            singleLine = false,
+        )
+    }
+    when (draft.type) {
+        "multiple-choice", "error-spotting", "odd-one-out",
+        "confidence-mc", "table-interpretation", "chart-reading",
+        "two-tier",
+        -> {
+            if (draft.type == "table-interpretation") {
+                ExamTableEditor(draft, emit)
+            }
+            if (draft.type == "chart-reading") {
+                ExamChartEditor(draft, emit)
+            }
+            ExamOptionsEditor(draft, emit, multiSelect = false)
+            if (draft.type == "two-tier") {
+                Field(
+                    value = draft.tier2Question,
+                    onValueChange = {
+                        emit(draft.copy(tier2Question = it))
+                    },
+                    label = stringResource(R.string.cr_exam_tier2_question),
+                    singleLine = false,
+                )
+                LinesField(
+                    values = draft.tier2Options,
+                    onValuesChange = {
+                        emit(draft.copy(tier2Options = it))
+                    },
+                    label = stringResource(R.string.cr_exam_tier2_options),
+                )
+                val tier2Options = draft.tier2Options
+                    .map { it.trim() }.filter { it.isNotEmpty() }
+                if (tier2Options.isNotEmpty()) {
+                    ChipRow(
+                        options = tier2Options.map { it to it },
+                        selected = draft.tier2Answer.trim(),
+                        onSelect = {
+                            emit(draft.copy(tier2Answer = it))
+                        },
+                        label = stringResource(
+                            R.string.cr_exam_tier2_answer,
+                        ),
+                    )
+                }
+            }
+        }
+        "multiple-select" -> ExamOptionsEditor(draft, emit, multiSelect = true)
+        "true-false" -> ChipRow(
+            options = listOf(
+                "true" to stringResource(R.string.cr_true),
+                "false" to stringResource(R.string.cr_false),
+            ),
+            selected = draft.answer.trim().lowercase(),
+            onSelect = { emit(draft.copy(answer = it)) },
+            label = stringResource(R.string.cr_correct_answer),
+        )
+        "fill-blank", "short-answer", "flashcard",
+        "sentence-correction", "short-response", "essay",
+        -> {
             Field(
-                value = draft.explanation,
-                onValueChange = { onChange(draft.copy(explanation = it)) },
-                label = stringResource(R.string.cr_explanation),
+                value = draft.answer,
+                onValueChange = { emit(draft.copy(answer = it)) },
+                label = stringResource(
+                    when (draft.type) {
+                        "flashcard" -> R.string.cr_flashcard_back
+                        "short-response", "essay" ->
+                            R.string.cr_exam_model_answer
+                        else -> R.string.cr_correct_answer
+                    },
+                ),
+                singleLine = false,
+                minLines = 2,
+            )
+            if (draft.type == "short-response" || draft.type == "essay") {
+                ExamRubricEditor(draft, emit)
+            }
+        }
+        "ordering", "ranking" -> LinesField(
+            values = draft.items,
+            onValuesChange = { emit(draft.copy(items = it)) },
+            label = stringResource(R.string.cr_exam_items),
+            supportingText = stringResource(
+                R.string.cr_ordering_supporting,
+            ),
+        )
+        "matching", "diagram-labelling" -> {
+            if (draft.type == "diagram-labelling") {
+                Field(
+                    value = draft.diagram,
+                    onValueChange = { emit(draft.copy(diagram = it)) },
+                    label = stringResource(R.string.cr_exam_diagram),
+                    singleLine = false,
+                )
+            }
+            ExamPairsEditor(draft, emit)
+        }
+        "word-bank", "cloze-passage" -> {
+            LinesField(
+                values = draft.blanks,
+                onValuesChange = { emit(draft.copy(blanks = it)) },
+                label = stringResource(R.string.cr_exam_blanks),
+                supportingText = stringResource(
+                    R.string.cr_wordbank_blanks_supporting,
+                ),
+            )
+            if (draft.type == "word-bank") {
+                LinesField(
+                    values = draft.wordBank,
+                    onValuesChange = { emit(draft.copy(wordBank = it)) },
+                    label = stringResource(R.string.cr_exam_word_bank),
+                    supportingText = stringResource(
+                        R.string.cr_wordbank_pool_supporting,
+                    ),
+                )
+            }
+        }
+        "passage-set", "case-set", "source-analysis", "multi-part" ->
+            ExamPartsEditor(draft, emit)
+        "computation" -> {
+            Field(
+                value = draft.numericValue,
+                onValueChange = { emit(draft.copy(numericValue = it)) },
+                label = stringResource(R.string.cr_exam_numeric_value),
+            )
+            Field(
+                value = draft.numericTolerance,
+                onValueChange = {
+                    emit(draft.copy(numericTolerance = it))
+                },
+                label = stringResource(
+                    R.string.cr_exam_numeric_tolerance,
+                ),
+            )
+            Field(
+                value = draft.numericUnit,
+                onValueChange = { emit(draft.copy(numericUnit = it)) },
+                label = stringResource(R.string.cr_exam_numeric_unit),
+            )
+        }
+        "assertion-reason" -> {
+            Field(
+                value = draft.assertion,
+                onValueChange = { emit(draft.copy(assertion = it)) },
+                label = stringResource(R.string.cr_exam_assertion),
                 singleLine = false,
             )
             Field(
-                value = draft.concept,
-                onValueChange = { onChange(draft.copy(concept = it)) },
-                label = stringResource(R.string.cr_concept),
+                value = draft.reason,
+                onValueChange = { emit(draft.copy(reason = it)) },
+                label = stringResource(R.string.cr_exam_reason),
+                singleLine = false,
             )
-            Field(
-                value = draft.hint,
-                onValueChange = { onChange(draft.copy(hint = it)) },
-                label = stringResource(R.string.cr_hint),
+            ChipRow(
+                options = ASSERTION_REASON_VERDICTS.map { it to it },
+                selected = draft.answer.trim(),
+                onSelect = { emit(draft.copy(answer = it)) },
+                label = stringResource(R.string.cr_exam_verdict),
+            )
+        }
+        "grid-selection" -> ExamGridEditor(draft, emit)
+        "practical-task" -> ExamChecklistEditor(draft, emit)
+        else -> Text(
+            text = stringResource(
+                R.string.cr_unknown_question_type, draft.type,
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = LocalKnowlyPalette.current.mutedForeground,
+        )
+    }
+}
+
+@Composable
+private fun ExamOptionsEditor(
+    draft: ExamQuestionDraft,
+    emit: (ExamQuestionDraft) -> Unit,
+    multiSelect: Boolean,
+) {
+    LinesField(
+        values = draft.options,
+        onValuesChange = { emit(draft.copy(options = it)) },
+        label = stringResource(R.string.cr_exam_options_lines),
+    )
+    val options = draft.options.map { it.trim() }
+        .filter { it.isNotEmpty() }
+    if (options.isEmpty()) return
+    if (multiSelect) {
+        MultiChipRow(
+            options = options.map { it to it },
+            selected = draft.correctOptions.map { it.trim() }.toSet(),
+            onToggle = { option ->
+                val correct = draft.correctOptions
+                    .map { it.trim() }.filter { it.isNotEmpty() }
+                emit(
+                    draft.copy(
+                        correctOptions = if (option in correct) {
+                            correct - option
+                        } else {
+                            correct + option
+                        },
+                    ),
+                )
+            },
+            label = stringResource(R.string.cr_exam_correct_options_label),
+        )
+    } else {
+        ChipRow(
+            options = options.map { it to it },
+            selected = draft.answer.trim(),
+            onSelect = { emit(draft.copy(answer = it)) },
+            label = stringResource(R.string.cr_correct_answer),
+        )
+    }
+}
+
+@Composable
+private fun ExamPairsEditor(
+    draft: ExamQuestionDraft,
+    emit: (ExamQuestionDraft) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+        draft.pairs.forEachIndexed { index, pair ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Field(
+                        value = pair.left,
+                        onValueChange = {
+                            emit(
+                                draft.copy(
+                                    pairs = draft.pairs.replaced(
+                                        index, pair.copy(left = it),
+                                    ),
+                                ),
+                            )
+                        },
+                        label = stringResource(R.string.cr_pair_left, index + 1),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Field(
+                        value = pair.right,
+                        onValueChange = {
+                            emit(
+                                draft.copy(
+                                    pairs = draft.pairs.replaced(
+                                        index, pair.copy(right = it),
+                                    ),
+                                ),
+                            )
+                        },
+                        label = stringResource(
+                            R.string.cr_pair_right, index + 1,
+                        ),
+                    )
+                }
+                KnowlyButton(
+                    text = stringResource(R.string.cr_remove),
+                    onClick = {
+                        emit(
+                            draft.copy(
+                                pairs = draft.pairs.filterIndexed { i, _ ->
+                                    i != index
+                                },
+                            ),
+                        )
+                    },
+                    variant = KnowlyButtonVariant.Ghost,
+                    size = KnowlyControlSize.Small,
+                    enabled = draft.pairs.size > 2,
+                )
+            }
+        }
+        AddButton(
+            text = stringResource(R.string.cr_add_pair),
+            onClick = { emit(draft.copy(pairs = draft.pairs + PairDraft())) },
+        )
+    }
+}
+
+@Composable
+private fun ExamTableEditor(
+    draft: ExamQuestionDraft,
+    emit: (ExamQuestionDraft) -> Unit,
+) {
+    LinesField(
+        values = draft.tableColumns,
+        onValuesChange = { emit(draft.copy(tableColumns = it)) },
+        label = stringResource(R.string.cr_exam_table_columns),
+    )
+    draft.tableRows.forEachIndexed { index, row ->
+        LinesField(
+            values = row.cells,
+            onValuesChange = { cells ->
+                emit(
+                    draft.copy(
+                        tableRows = draft.tableRows.replaced(
+                            index, ExamTableRowDraft(cells),
+                        ),
+                    ),
+                )
+            },
+            label = stringResource(R.string.cr_exam_table_row, index + 1),
+        )
+        KnowlyButton(
+            text = stringResource(R.string.cr_remove),
+            onClick = {
+                emit(
+                    draft.copy(
+                        tableRows = draft.tableRows.filterIndexed { i, _ ->
+                            i != index
+                        },
+                    ),
+                )
+            },
+            variant = KnowlyButtonVariant.Ghost,
+            size = KnowlyControlSize.Small,
+            enabled = draft.tableRows.size > 1,
+        )
+    }
+    AddButton(
+        text = stringResource(R.string.cr_add_table_row),
+        onClick = {
+            emit(
+                draft.copy(
+                    tableRows = draft.tableRows + ExamTableRowDraft(
+                        List(draft.tableColumns.size.coerceAtLeast(1)) { "" },
+                    ),
+                ),
+            )
+        },
+    )
+}
+
+@Composable
+private fun ExamChartEditor(
+    draft: ExamQuestionDraft,
+    emit: (ExamQuestionDraft) -> Unit,
+) {
+    ChipRow(
+        options = listOf(
+            "bar" to stringResource(R.string.cr_exam_chart_bar),
+            "line" to stringResource(R.string.cr_exam_chart_line),
+            "pie" to stringResource(R.string.cr_exam_chart_pie),
+        ),
+        selected = draft.chartType,
+        onSelect = { emit(draft.copy(chartType = it)) },
+        label = stringResource(R.string.cr_exam_chart_type),
+    )
+    LinesField(
+        values = draft.chartLabels,
+        onValuesChange = { emit(draft.copy(chartLabels = it)) },
+        label = stringResource(R.string.cr_exam_chart_labels),
+    )
+    LinesField(
+        values = draft.chartValues,
+        onValuesChange = { emit(draft.copy(chartValues = it)) },
+        label = stringResource(R.string.cr_exam_chart_values),
+    )
+    Field(
+        value = draft.chartUnit,
+        onValueChange = { emit(draft.copy(chartUnit = it)) },
+        label = stringResource(R.string.cr_exam_chart_unit),
+    )
+}
+
+@Composable
+private fun ExamPartsEditor(
+    draft: ExamQuestionDraft,
+    emit: (ExamQuestionDraft) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
+        draft.parts.forEachIndexed { index, part ->
+            key(part.id) {
+                Column(
+                    verticalArrangement = Arrangement
+                        .spacedBy(KnowlySpacing.Sm),
+                ) {
+                    RowControls(
+                        label = stringResource(
+                            R.string.cr_exam_part_number, index + 1,
+                        ),
+                        canMoveUp = index > 0,
+                        canMoveDown = index < draft.parts.size - 1,
+                        onMoveUp = {
+                            emit(
+                                draft.copy(
+                                    parts = draft.parts
+                                        .moved(index, index - 1),
+                                ),
+                            )
+                        },
+                        onMoveDown = {
+                            emit(
+                                draft.copy(
+                                    parts = draft.parts
+                                        .moved(index, index + 1),
+                                ),
+                            )
+                        },
+                        onDelete = {
+                            emit(
+                                draft.copy(
+                                    parts = draft.parts.filterIndexed {
+                                        i, _ -> i != index
+                                    },
+                                ),
+                            )
+                        },
+                        deleteEnabled = draft.parts.size > 2,
+                    )
+                    fun update(updated: ExamPartDraft) = emit(
+                        draft.copy(
+                            parts = draft.parts.replaced(index, updated),
+                        ),
+                    )
+                    Field(
+                        value = part.label,
+                        onValueChange = { update(part.copy(label = it)) },
+                        label = stringResource(R.string.cr_exam_part_label),
+                    )
+                    Field(
+                        value = part.question,
+                        onValueChange = {
+                            update(part.copy(question = it))
+                        },
+                        label = stringResource(
+                            R.string.cr_exam_part_question,
+                        ),
+                        singleLine = false,
+                    )
+                    LinesField(
+                        values = part.options,
+                        onValuesChange = {
+                            update(part.copy(options = it))
+                        },
+                        label = stringResource(
+                            R.string.cr_exam_part_options,
+                        ),
+                    )
+                    val partOptions = part.options.map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                    if (partOptions.isNotEmpty()) {
+                        ChipRow(
+                            options = partOptions.map { it to it },
+                            selected = part.answer.trim(),
+                            onSelect = {
+                                update(part.copy(answer = it))
+                            },
+                            label = stringResource(
+                                R.string.cr_exam_part_answer,
+                            ),
+                        )
+                    } else {
+                        Field(
+                            value = part.answer,
+                            onValueChange = {
+                                update(part.copy(answer = it))
+                            },
+                            label = stringResource(
+                                R.string.cr_exam_part_answer,
+                            ),
+                            singleLine = false,
+                        )
+                    }
+                    Field(
+                        value = part.points,
+                        onValueChange = {
+                            update(part.copy(points = it))
+                        },
+                        label = stringResource(R.string.cr_exam_part_marks),
+                    )
+                }
+            }
+        }
+        AddButton(
+            text = stringResource(R.string.cr_add_part),
+            onClick = {
+                emit(
+                    draft.copy(
+                        parts = draft.parts + ExamPartDraft(
+                            id = newLocalId("part"),
+                            label = ('a' + draft.parts.size).toString(),
+                        ),
+                    ),
+                )
+            },
+        )
+    }
+}
+
+@Composable
+private fun ExamRubricEditor(
+    draft: ExamQuestionDraft,
+    emit: (ExamQuestionDraft) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+        draft.rubric.forEachIndexed { index, entry ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Field(
+                        value = entry.criterion,
+                        onValueChange = {
+                            emit(
+                                draft.copy(
+                                    rubric = draft.rubric.replaced(
+                                        index, entry.copy(criterion = it),
+                                    ),
+                                ),
+                            )
+                        },
+                        label = stringResource(
+                            R.string.cr_exam_rubric_criterion, index + 1,
+                        ),
+                        singleLine = false,
+                    )
+                }
+                Column(modifier = Modifier.weight(0.4f)) {
+                    Field(
+                        value = entry.points,
+                        onValueChange = {
+                            emit(
+                                draft.copy(
+                                    rubric = draft.rubric.replaced(
+                                        index, entry.copy(points = it),
+                                    ),
+                                ),
+                            )
+                        },
+                        label = stringResource(
+                            R.string.cr_exam_rubric_points,
+                        ),
+                    )
+                }
+                KnowlyButton(
+                    text = stringResource(R.string.cr_remove),
+                    onClick = {
+                        emit(
+                            draft.copy(
+                                rubric = draft.rubric.filterIndexed {
+                                    i, _ -> i != index
+                                },
+                            ),
+                        )
+                    },
+                    variant = KnowlyButtonVariant.Ghost,
+                    size = KnowlyControlSize.Small,
+                )
+            }
+        }
+        AddButton(
+            text = stringResource(R.string.cr_add_rubric),
+            onClick = {
+                emit(draft.copy(rubric = draft.rubric + RubricDraft()))
+            },
+        )
+    }
+}
+
+@Composable
+private fun ExamChecklistEditor(
+    draft: ExamQuestionDraft,
+    emit: (ExamQuestionDraft) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+        draft.checklist.forEachIndexed { index, entry ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Field(
+                        value = entry.step,
+                        onValueChange = {
+                            emit(
+                                draft.copy(
+                                    checklist = draft.checklist.replaced(
+                                        index, entry.copy(step = it),
+                                    ),
+                                ),
+                            )
+                        },
+                        label = stringResource(
+                            R.string.cr_exam_checklist_step, index + 1,
+                        ),
+                        singleLine = false,
+                    )
+                }
+                Column(modifier = Modifier.weight(0.4f)) {
+                    Field(
+                        value = entry.points,
+                        onValueChange = {
+                            emit(
+                                draft.copy(
+                                    checklist = draft.checklist.replaced(
+                                        index, entry.copy(points = it),
+                                    ),
+                                ),
+                            )
+                        },
+                        label = stringResource(
+                            R.string.cr_exam_checklist_points,
+                        ),
+                    )
+                }
+                KnowlyButton(
+                    text = stringResource(R.string.cr_remove),
+                    onClick = {
+                        emit(
+                            draft.copy(
+                                checklist = draft.checklist.filterIndexed {
+                                    i, _ -> i != index
+                                },
+                            ),
+                        )
+                    },
+                    variant = KnowlyButtonVariant.Ghost,
+                    size = KnowlyControlSize.Small,
+                    enabled = draft.checklist.size > 1,
+                )
+            }
+        }
+        AddButton(
+            text = stringResource(R.string.cr_add_checklist_step),
+            onClick = {
+                emit(
+                    draft.copy(
+                        checklist = draft.checklist + ChecklistDraft(),
+                    ),
+                )
+            },
+        )
+    }
+}
+
+@Composable
+private fun ExamGridEditor(
+    draft: ExamQuestionDraft,
+    emit: (ExamQuestionDraft) -> Unit,
+) {
+    LinesField(
+        values = draft.gridRows,
+        onValuesChange = { emit(draft.copy(gridRows = it)) },
+        label = stringResource(R.string.cr_exam_grid_rows),
+    )
+    LinesField(
+        values = draft.gridColumns,
+        onValuesChange = { emit(draft.copy(gridColumns = it)) },
+        label = stringResource(R.string.cr_exam_grid_columns),
+    )
+    val rows = draft.gridRows.map { it.trim() }.filter { it.isNotEmpty() }
+    val columns = draft.gridColumns.map { it.trim() }
+        .filter { it.isNotEmpty() }
+    val cells = rows.flatMap { row ->
+        columns.map { column -> "$row × $column" }
+    }
+    if (cells.isNotEmpty()) {
+        MultiChipRow(
+            options = cells.map { it to it },
+            selected = draft.gridCorrect.toSet(),
+            onToggle = { cell ->
+                emit(
+                    draft.copy(
+                        gridCorrect = if (cell in draft.gridCorrect) {
+                            draft.gridCorrect - cell
+                        } else {
+                            draft.gridCorrect + cell
+                        },
+                    ),
+                )
+            },
+            label = stringResource(R.string.cr_exam_grid_correct),
+        )
+    }
+    // Renaming a row/column orphans its correct cells; surface
+    // them for removal instead of leaving an unfixable error.
+    draft.gridCorrect.filter { it !in cells }.forEach { stale ->
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+        ) {
+            Text(
+                text = stringResource(R.string.cr_exam_grid_stale, stale),
+                style = MaterialTheme.typography.bodyMedium,
+                color = LocalKnowlyPalette.current.mutedForeground,
+                modifier = Modifier.weight(1f),
+            )
+            KnowlyButton(
+                text = stringResource(R.string.cr_remove),
+                onClick = {
+                    emit(
+                        draft.copy(
+                            gridCorrect = draft.gridCorrect - stale,
+                        ),
+                    )
+                },
+                variant = KnowlyButtonVariant.Ghost,
+                size = KnowlyControlSize.Small,
             )
         }
     }

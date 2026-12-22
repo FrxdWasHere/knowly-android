@@ -20,6 +20,7 @@ import androidx.compose.ui.res.stringResource
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyControlSize
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEmptyState
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIconTile
@@ -38,6 +39,7 @@ import io.github.frxdwashere.knowly.feature.create.CreateGateway
 import io.github.frxdwashere.knowly.feature.create.DeckDraft
 import io.github.frxdwashere.knowly.feature.create.DraftEnvelope
 import io.github.frxdwashere.knowly.feature.create.DraftStore
+import io.github.frxdwashere.knowly.feature.create.ExamPaperDraft
 import io.github.frxdwashere.knowly.feature.create.ForgeNotebookSources
 import io.github.frxdwashere.knowly.feature.create.ForgeRequest
 import io.github.frxdwashere.knowly.feature.create.ModuleDraft
@@ -48,6 +50,8 @@ import io.github.frxdwashere.knowly.feature.create.artifactKind
 import io.github.frxdwashere.knowly.feature.create.decodeCheatSheet
 import io.github.frxdwashere.knowly.feature.create.decodeCourse
 import io.github.frxdwashere.knowly.feature.create.decodeDeck
+import io.github.frxdwashere.knowly.feature.create.decodeExamPaper
+import io.github.frxdwashere.knowly.feature.create.examNumberText
 import io.github.frxdwashere.knowly.feature.create.decodeModule
 import io.github.frxdwashere.knowly.feature.create.draftSlotId
 import io.github.frxdwashere.knowly.feature.create.newLocalId
@@ -107,6 +111,10 @@ private sealed interface Destination {
     data class CheatSheet(
         val draftId: String,
         val initial: CheatSheetDraft,
+    ) : Destination
+    data class Exam(
+        val draftId: String,
+        val initial: ExamPaperDraft,
     ) : Destination
 }
 
@@ -228,6 +236,8 @@ internal fun CreateRouteContent(
         is Destination.Course -> CourseEditor(session(dest.draftId), dest.initial)
         is Destination.CheatSheet ->
             CheatSheetEditor(session(dest.draftId), dest.initial)
+        is Destination.Exam ->
+            ExamPaperEditor(session(dest.draftId), dest.initial)
     }
 }
 
@@ -245,6 +255,11 @@ private fun CreateHub(
     var library by remember { mutableStateOf<LibraryState?>(null) }
     var structured by remember { mutableStateOf<StructuredLibraryState?>(null) }
     var drafts by remember { mutableStateOf<List<DraftEnvelope>>(emptyList()) }
+    var exams by remember {
+        mutableStateOf<List<io.github.frxdwashere.knowly.core.model.Exam>>(
+            emptyList(),
+        )
+    }
     var loadError by remember { mutableStateOf<String?>(null) }
     var opening by remember { mutableStateOf(false) }
 
@@ -256,6 +271,8 @@ private fun CreateHub(
         structured = runCatching { gateway.structuredLibrary(profile) }
             .getOrNull()
         drafts = runCatching { draftStore.list() }.getOrDefault(emptyList())
+        exams = runCatching { gateway.exams(profile) }
+            .getOrDefault(emptyList())
     }
 
     fun openExisting(kind: ArtifactKind, id: String) {
@@ -289,9 +306,11 @@ private fun CreateHub(
                             ?: gateway.loadCheatSheetDraft(profile, id)
                         draft?.let { Destination.CheatSheet(slot, it) }
                     }
-                    // Exams are Forge/import artifacts, not draft
-                    // editor content; they live in Library -> Exams.
-                    ArtifactKind.EXAM -> null
+                    ArtifactKind.EXAM -> {
+                        val draft = recovered?.decodeExamPaper()
+                            ?: gateway.loadExamDraft(profile, id)
+                        draft?.let { Destination.Exam(slot, it) }
+                    }
                 }
                 if (destination != null) {
                     onOpen(destination)
@@ -316,7 +335,8 @@ private fun CreateHub(
                 ?.let { Destination.Course(envelope.draftId, it) }
             ArtifactKind.CHEAT_SHEET -> envelope.decodeCheatSheet()
                 ?.let { Destination.CheatSheet(envelope.draftId, it) }
-            ArtifactKind.EXAM -> null
+            ArtifactKind.EXAM -> envelope.decodeExamPaper()
+                ?.let { Destination.Exam(envelope.draftId, it) }
             null -> null
         }
         if (destination != null) onOpen(destination)
@@ -409,6 +429,22 @@ private fun CreateHub(
                             Destination.CheatSheet(
                                 draftSlotId(
                                     ArtifactKind.CHEAT_SHEET, draft.id, draft.id,
+                                ),
+                                draft,
+                            ),
+                        )
+                    },
+                )
+                HubCard(
+                    icon = KnowlyIcons.Award,
+                    title = stringResource(R.string.cr_new_exam),
+                    body = stringResource(R.string.cr_new_exam_body),
+                    onClick = {
+                        val draft = ExamPaperDraft()
+                        onOpen(
+                            Destination.Exam(
+                                draftSlotId(
+                                    ArtifactKind.EXAM, draft.id, draft.id,
                                 ),
                                 draft,
                             ),
@@ -510,7 +546,8 @@ private fun CreateHub(
                     lib?.decks.isNullOrEmpty() &&
                     struct?.courses.isNullOrEmpty() &&
                     struct?.modules.isNullOrEmpty() &&
-                    struct?.cheatSheets.isNullOrEmpty()
+                    struct?.cheatSheets.isNullOrEmpty() &&
+                    exams.isEmpty()
                 ) {
                     KnowlyEmptyState(
                         title = stringResource(R.string.cr_nothing_to_edit_title),
@@ -562,6 +599,21 @@ private fun CreateHub(
                             },
                         )
                     }
+                    exams.forEach { exam ->
+                        ExistingRow(
+                            title = exam.title,
+                            subtitle = stringResource(
+                                R.string.cr_existing_exam_meta,
+                                exam.subject,
+                                exam.questions.size,
+                                examNumberText(exam.totalPoints),
+                            ),
+                            enabled = !opening,
+                            onClick = {
+                                openExisting(ArtifactKind.EXAM, exam.id)
+                            },
+                        )
+                    }
                     struct?.cheatSheets?.forEach { sheet ->
                         ExistingRow(
                             title = sheet.title,
@@ -592,7 +644,11 @@ private fun HubCard(
     body: String,
     onClick: () -> Unit,
 ) {
-    KnowlyCard(onClick = onClick, contentDescription = "$title. $body") {
+    KnowlyCard(
+        onClick = onClick,
+        contentDescription = "$title. $body",
+        variant = KnowlyCardVariant.Flat,
+    ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
@@ -624,6 +680,7 @@ private fun ExistingRow(
     KnowlyCard(
         onClick = if (enabled) onClick else null,
         contentDescription = "$title. $subtitle",
+        variant = KnowlyCardVariant.Flat,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

@@ -11,7 +11,9 @@ import io.github.frxdwashere.knowly.core.model.CourseId
 import io.github.frxdwashere.knowly.core.model.CourseModule
 import io.github.frxdwashere.knowly.core.model.CourseModuleId
 import io.github.frxdwashere.knowly.core.model.Deck
+import io.github.frxdwashere.knowly.core.model.Exam
 import io.github.frxdwashere.knowly.core.model.ExamQuestion
+import io.github.frxdwashere.knowly.core.model.ExamSection
 import io.github.frxdwashere.knowly.core.model.ExamQuestionType
 import io.github.frxdwashere.knowly.core.model.Lesson
 import io.github.frxdwashere.knowly.core.model.LessonId
@@ -134,6 +136,25 @@ private class FakeRepository(
     var replaceSucceeds: Boolean = true
     var preserved: List<PreservedExamQuestion> = emptyList()
     var courseFixture: Course? = null
+    var examFixture: Exam? = null
+    var savedExam: Exam? = null
+    var saveExamSucceeds: Boolean = true
+
+    override suspend fun exams(profile: AppProfile): List<Exam> =
+        listOfNotNull(examFixture)
+
+    override suspend fun exam(
+        profile: AppProfile,
+        examId: String,
+    ): Exam? = examFixture?.takeIf { it.id == examId }
+
+    override suspend fun saveExam(
+        profile: AppProfile,
+        exam: Exam,
+    ): Boolean {
+        savedExam = exam
+        return saveExamSucceeds
+    }
     var moduleFixture: StudyModule? = null
 
     override fun observeLibrary(profile: AppProfile): Flow<LibraryState> =
@@ -560,5 +581,73 @@ class GatewayTest {
         val draft = gateway.loadModuleDraft(AppProfile.LOCAL, "module-1")!!
         assertEquals(listOf("eq-1"), draft.examQuestions.map { it.id })
         assertTrue(draft.examQuestionsLoaded)
+    }
+
+    @Test
+    fun examPaperLoadSaveRoundTripsThroughGateway() = runBlocking {
+        val repo = FakeRepository()
+        repo.examFixture = Exam(
+            id = "exam-1",
+            title = "Midterm",
+            instructions = "Answer all.",
+            sections = listOf(
+                ExamSection(
+                    id = "s1",
+                    title = "Section A",
+                    instructions = "Pick one.",
+                    questions = listOf(
+                        ExamQuestion(
+                            id = "q1",
+                            type = ExamQuestionType.MULTIPLE_CHOICE,
+                            question = "2 + 2?",
+                            answer = "4",
+                            options = listOf("3", "4"),
+                            points = 2.5,
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val gateway = RepositoryCreateGateway(repo)
+        assertEquals(
+            listOf("exam-1"),
+            gateway.exams(AppProfile.LOCAL).map { it.id },
+        )
+        val draft = gateway.loadExamDraft(AppProfile.LOCAL, "exam-1")!!
+        assertEquals("Answer all.", draft.instructions)
+        assertEquals(
+            "Pick one.", draft.sections.single().instructions,
+        )
+        val edited = draft.copy(
+            instructions = "Answer all questions.",
+            sections = draft.sections.map { section ->
+                section.copy(
+                    questions = section.questions.map {
+                        it.copy(points = "5")
+                    },
+                )
+            },
+        )
+        val result = gateway.saveExam(AppProfile.LOCAL, edited, 99L)
+        assertTrue(result is SaveResult.SavedExam)
+        assertEquals("exam-1", repo.savedExam?.id)
+        assertEquals(
+            "Answer all questions.", repo.savedExam?.instructions,
+        )
+        assertEquals(5.0, repo.savedExam!!.totalPoints, 0.0)
+        assertEquals(99L, repo.savedExam?.updatedAt)
+
+        // Invalid paper never reaches the repository.
+        repo.savedExam = null
+        val invalid = gateway.saveExam(
+            AppProfile.LOCAL, edited.copy(title = " "), 100L,
+        )
+        assertTrue(invalid is SaveResult.InvalidDraft)
+        assertNull(repo.savedExam)
+
+        // Demo cannot save a paper.
+        val demo = gateway.saveExam(AppProfile.DEMO, edited, 101L)
+        assertTrue(demo is SaveResult.Failed)
+        assertNull(repo.savedExam)
     }
 }

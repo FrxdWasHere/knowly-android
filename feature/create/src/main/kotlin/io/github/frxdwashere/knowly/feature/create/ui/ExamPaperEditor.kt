@@ -1,0 +1,437 @@
+package io.github.frxdwashere.knowly.feature.create.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyStatus
+import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
+import io.github.frxdwashere.knowly.core.model.EXAM_COLORS
+import io.github.frxdwashere.knowly.core.model.EXAM_THEME_IDS
+import io.github.frxdwashere.knowly.feature.create.EXAM_ALL_TYPE_WIRES
+import io.github.frxdwashere.knowly.feature.create.ExamPaperDraft
+import io.github.frxdwashere.knowly.feature.create.ExamQuestionDraft
+import io.github.frxdwashere.knowly.feature.create.ExamSectionDraft
+import io.github.frxdwashere.knowly.feature.create.R
+import io.github.frxdwashere.knowly.feature.create.SaveResult
+import io.github.frxdwashere.knowly.feature.create.errors
+import io.github.frxdwashere.knowly.feature.create.examNumberText
+import io.github.frxdwashere.knowly.feature.create.isSavedSuccess
+import io.github.frxdwashere.knowly.feature.create.newLocalId
+import io.github.frxdwashere.knowly.feature.create.parsedExamNumber
+import io.github.frxdwashere.knowly.feature.create.seededExamPayload
+import io.github.frxdwashere.knowly.feature.create.toEnvelope
+import io.github.frxdwashere.knowly.feature.create.totalMarks
+import io.github.frxdwashere.knowly.feature.create.validateExamPaper
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Proper Exam paper editor: paper meta (instructions, passing
+ * score, time limit, theme, colour, tags, favourite/archived),
+ * sections (title, instructions, shared stimulus, reorder) and
+ * every question of all 29 types with marks and type-specific
+ * payloads. Same session pattern as the other editors: debounced
+ * autosave for recovery, debounced live validation
+ * ([rememberDebouncedIssues]) flushed immediately on save, and
+ * success only when the gateway confirms the upsert.
+ */
+@Composable
+internal fun ExamPaperEditor(
+    session: EditorSession,
+    initial: ExamPaperDraft,
+) {
+    var draft by remember(session.draftId) { mutableStateOf(initial) }
+    val (busy, saved, saveError) = rememberSaveState()
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(draft) {
+        delay(700)
+        session.draftStore.save(
+            draft.toEnvelope(session.draftId, session.nowMs()),
+        )
+    }
+    val validation = rememberDebouncedIssues(
+        session.draftId, draft, ::validateExamPaper,
+    )
+    val issues = validation.issues
+
+    fun updateSection(
+        index: Int,
+        transform: (ExamSectionDraft) -> ExamSectionDraft,
+    ) {
+        draft = draft.copy(
+            sections = draft.sections.replaced(
+                index, transform(draft.sections[index]),
+            ),
+        )
+    }
+
+    CreatePage(
+        title = stringResource(
+            if (draft.isExisting) R.string.cr_edit_exam
+            else R.string.cr_new_exam,
+        ),
+        description = stringResource(R.string.cr_exam_editor_description),
+        eyebrow = stringResource(R.string.cr_create_eyebrow),
+        onBack = session.onBack,
+    ) {
+        item(key = "meta") {
+            SectionCard(title = stringResource(R.string.cr_details)) {
+                Field(
+                    value = draft.title,
+                    onValueChange = { draft = draft.copy(title = it) },
+                    label = stringResource(R.string.cr_title),
+                    errorText = if (draft.title.isBlank()) {
+                        stringResource(R.string.cr_issue_title_blank)
+                    } else {
+                        null
+                    },
+                )
+                Field(
+                    value = draft.subject,
+                    onValueChange = { draft = draft.copy(subject = it) },
+                    label = stringResource(R.string.cr_subject),
+                )
+                Field(
+                    value = draft.description,
+                    onValueChange = {
+                        draft = draft.copy(description = it)
+                    },
+                    label = stringResource(R.string.cr_description),
+                    singleLine = false,
+                )
+                Field(
+                    value = draft.instructions,
+                    onValueChange = {
+                        draft = draft.copy(instructions = it)
+                    },
+                    label = stringResource(R.string.cr_exam_instructions),
+                    singleLine = false,
+                    minLines = 2,
+                )
+                Field(
+                    value = draft.passingScore,
+                    onValueChange = {
+                        draft = draft.copy(passingScore = it)
+                    },
+                    label = stringResource(R.string.cr_exam_passing_score),
+                )
+                Field(
+                    value = draft.timeLimitMinutes,
+                    onValueChange = {
+                        draft = draft.copy(timeLimitMinutes = it)
+                    },
+                    label = stringResource(R.string.cr_exam_time_limit),
+                    supportingText = stringResource(
+                        R.string.cr_exam_time_limit_supporting,
+                    ),
+                )
+                ChipRow(
+                    options = EXAM_THEME_IDS.map { it to it },
+                    selected = draft.theme.ifBlank { "classic" },
+                    onSelect = { draft = draft.copy(theme = it) },
+                    label = stringResource(R.string.cr_exam_theme),
+                )
+                ChipRow(
+                    options = EXAM_COLORS.map { it to it },
+                    selected = draft.color.ifBlank { EXAM_COLORS.first() },
+                    onSelect = { draft = draft.copy(color = it) },
+                    label = stringResource(R.string.cr_exam_color),
+                )
+                TagsField(
+                    values = draft.tags,
+                    onValuesChange = { draft = draft.copy(tags = it) },
+                    label = stringResource(R.string.cr_tags),
+                )
+                SwitchRow(
+                    label = stringResource(R.string.cr_exam_favorite),
+                    checked = draft.favorite,
+                    onCheckedChange = {
+                        draft = draft.copy(favorite = it)
+                    },
+                )
+                SwitchRow(
+                    label = stringResource(R.string.cr_exam_archived),
+                    checked = draft.archived,
+                    onCheckedChange = {
+                        draft = draft.copy(archived = it)
+                    },
+                )
+                if (draft.sourceKind.isNotBlank()) {
+                    Text(
+                        text = stringResource(
+                            R.string.cr_exam_source,
+                            draft.sourceTitle.ifBlank { draft.sourceKind },
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LocalKnowlyPalette.current.mutedForeground,
+                    )
+                }
+                Text(
+                    text = stringResource(
+                        R.string.cr_exam_total_marks,
+                        examNumberText(draft.totalMarks),
+                        draft.sections.sumOf { it.questions.size },
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LocalKnowlyPalette.current.mutedForeground,
+                )
+                if (draft.isExisting) {
+                    StatusMessage(
+                        title = stringResource(
+                            R.string.cr_exam_attempts_note_title,
+                        ),
+                        body = stringResource(
+                            R.string.cr_exam_attempts_note_body,
+                        ),
+                        status = KnowlyStatus.Warning,
+                    )
+                }
+            }
+        }
+        draft.sections.forEachIndexed { sectionIndex, section ->
+            item(key = "exam-section-${section.id}") {
+                KnowlyCard {
+                    Column(
+                        verticalArrangement = Arrangement
+                            .spacedBy(KnowlySpacing.Md),
+                    ) {
+                        RowControls(
+                            label = stringResource(
+                                R.string.cr_section_number,
+                                sectionIndex + 1,
+                            ),
+                            canMoveUp = sectionIndex > 0,
+                            canMoveDown =
+                                sectionIndex < draft.sections.size - 1,
+                            onMoveUp = {
+                                draft = draft.copy(
+                                    sections = draft.sections.moved(
+                                        sectionIndex, sectionIndex - 1,
+                                    ),
+                                )
+                            },
+                            onMoveDown = {
+                                draft = draft.copy(
+                                    sections = draft.sections.moved(
+                                        sectionIndex, sectionIndex + 1,
+                                    ),
+                                )
+                            },
+                            onDelete = {
+                                draft = draft.copy(
+                                    sections = draft.sections
+                                        .filterIndexed { i, _ ->
+                                            i != sectionIndex
+                                        },
+                                )
+                            },
+                            deleteEnabled = draft.sections.size > 1,
+                        )
+                        Field(
+                            value = section.title,
+                            onValueChange = { title ->
+                                updateSection(sectionIndex) {
+                                    it.copy(title = title)
+                                }
+                            },
+                            label = stringResource(
+                                R.string.cr_section_title,
+                            ),
+                        )
+                        Field(
+                            value = section.instructions,
+                            onValueChange = { instructions ->
+                                updateSection(sectionIndex) {
+                                    it.copy(instructions = instructions)
+                                }
+                            },
+                            label = stringResource(
+                                R.string.cr_exam_section_instructions,
+                            ),
+                            singleLine = false,
+                        )
+                        Field(
+                            value = section.stimulus,
+                            onValueChange = { stimulus ->
+                                updateSection(sectionIndex) {
+                                    it.copy(stimulus = stimulus)
+                                }
+                            },
+                            label = stringResource(
+                                R.string.cr_exam_section_stimulus,
+                            ),
+                            singleLine = false,
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.cr_exam_section_marks,
+                                examNumberText(
+                                    section.questions.sumOf { question ->
+                                        question.points
+                                            .parsedExamNumber()
+                                            ?.takeIf { it > 0 } ?: 0.0
+                                    },
+                                ),
+                                section.questions.size,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = LocalKnowlyPalette.current
+                                .mutedForeground,
+                        )
+                    }
+                }
+            }
+            // Each question is its own lazy item with a stable key,
+            // so a long paper only composes questions on screen.
+            items(
+                count = section.questions.size,
+                key = { questionIndex ->
+                    "exam-question-${section.id}-" +
+                        section.questions[questionIndex].id
+                },
+            ) { questionIndex ->
+                val question = section.questions[questionIndex]
+                ExamQuestionEditor(
+                    draft = question,
+                    index = questionIndex,
+                    total = section.questions.size,
+                    onChange = { updated ->
+                        updateSection(sectionIndex) { current ->
+                            current.copy(
+                                questions = current.questions.replaced(
+                                    questionIndex, updated,
+                                ),
+                            )
+                        }
+                    },
+                    onMoveUp = {
+                        updateSection(sectionIndex) { current ->
+                            current.copy(
+                                questions = current.questions.moved(
+                                    questionIndex, questionIndex - 1,
+                                ),
+                            )
+                        }
+                    },
+                    onMoveDown = {
+                        updateSection(sectionIndex) { current ->
+                            current.copy(
+                                questions = current.questions.moved(
+                                    questionIndex, questionIndex + 1,
+                                ),
+                            )
+                        }
+                    },
+                    onDelete = {
+                        updateSection(sectionIndex) { current ->
+                            current.copy(
+                                questions = current.questions
+                                    .filterIndexed { i, _ ->
+                                        i != questionIndex
+                                    },
+                            )
+                        }
+                    },
+                    typeWires = EXAM_ALL_TYPE_WIRES,
+                    onDuplicate = {
+                        updateSection(sectionIndex) { current ->
+                            val copy = question.copy(
+                                id = newLocalId("eq"),
+                                rawJson = "",
+                            )
+                            current.copy(
+                                questions = current.questions
+                                    .toMutableList()
+                                    .also { it.add(questionIndex + 1, copy) },
+                            )
+                        }
+                    },
+                )
+            }
+            item(key = "add-question-${section.id}") {
+                AddButton(
+                    text = stringResource(R.string.cr_add_exam_question),
+                    onClick = {
+                        updateSection(sectionIndex) { current ->
+                            current.copy(
+                                questions = current.questions +
+                                    ExamQuestionDraft(
+                                        type = "multiple-choice",
+                                        payloadLoaded = true,
+                                    ).seededExamPayload(
+                                        "multiple-choice",
+                                    ),
+                            )
+                        }
+                    },
+                )
+            }
+        }
+        item(key = "add-section") {
+            AddButton(
+                text = stringResource(R.string.cr_add_section),
+                onClick = {
+                    draft = draft.copy(
+                        sections = draft.sections + ExamSectionDraft(
+                            title = "Section " +
+                                ('A' + draft.sections.size),
+                        ),
+                    )
+                },
+            )
+        }
+        item(key = "save") {
+            SaveBar(
+                issues = issues,
+                busy = busy.value,
+                saved = saved.value,
+                saveError = saveError.value,
+                isDemo = session.isDemo,
+                onSave = onSave@{
+                    // Immediate validation on save: never act on
+                    // debounced (stale) issues.
+                    if (validation.validateNow(draft).errors()
+                        .isNotEmpty()
+                    ) {
+                        return@onSave
+                    }
+                    scope.launch {
+                        busy.value = true
+                        saveError.value = null
+                        saved.value = false
+                        val result = runCatching {
+                            session.gateway.saveExam(
+                                session.profile, draft, session.nowMs(),
+                            )
+                        }.getOrElse {
+                            SaveResult.Failed(
+                                listOf(it.message ?: "Save failed"),
+                            )
+                        }
+                        busy.value = false
+                        if (result.isSavedSuccess) {
+                            session.draftStore.delete(session.draftId)
+                            saved.value = true
+                            draft = draft.copy(isExisting = true)
+                            session.onSaved()
+                        } else {
+                            saveError.value = result.errorText()
+                        }
+                    }
+                },
+            )
+        }
+    }
+}

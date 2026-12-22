@@ -926,28 +926,23 @@ val EXAM_GRADE_TYPE_WIRES: List<String> = listOf(
     "short-response", "essay", "practical-task",
 )
 
-fun PreservedExamQuestion.toDraft(): ExamQuestionDraft = ExamQuestionDraft(
-    id = question.id,
-    type = question.type.wireName,
-    question = question.question,
-    answer = question.answer,
-    difficulty = question.difficulty.wireName,
-    options = question.options,
-    correctOptions = question.correctOptions,
-    explanation = question.explanation ?: "",
-    concept = question.concept ?: "",
-    hint = question.hint ?: "",
-    stimulus = question.stimulus ?: "",
-    rawJson = rawJson,
-)
+fun PreservedExamQuestion.toDraft(): ExamQuestionDraft =
+    question.toExamDraft(rawJson = rawJson)
 
 /**
- * Verbatim question JSON with the edited common fields overlaid.
- * Blank optional fields are removed (never emitted as null/"");
- * structured payloads in [ExamQuestionDraft.rawJson] survive
- * untouched. Options only overlay when the draft carries them, so
- * a structured type's stored options are never blanked by a form
- * that does not edit them.
+ * Verbatim question JSON with the edited fields overlaid. Blank
+ * optional fields are removed (never emitted as null/"").
+ *
+ * A loaded/authored payload ([ExamQuestionDraft.payloadLoaded])
+ * overlays every structured field — marks, items, pairs, blanks,
+ * word bank, stimulus table/chart, numeric, rubric, parts,
+ * assertion/reason, diagram, grid, checklist, tier 2, tutor —
+ * and the canonical answer is re-derived from it, so payload
+ * edits actually reach storage. Unknown future fields in
+ * [ExamQuestionDraft.rawJson] survive untouched. A recovered
+ * pre-payload draft overlays only the common fields it could
+ * see, so it can never blank structure it never loaded; options
+ * then only overlay when the draft carries them.
  */
 fun ExamQuestionDraft.toRawJson(): String {
     val base = rawJson.takeIf { it.isNotBlank() }?.let {
@@ -958,22 +953,194 @@ fun ExamQuestionDraft.toRawJson(): String {
     fields["id"] = JsonPrimitive(id)
     fields["type"] = JsonPrimitive(type)
     fields["question"] = JsonPrimitive(question)
-    fields["answer"] = JsonPrimitive(answer)
     fields["difficulty"] = JsonPrimitive(difficulty)
     fun overlayText(key: String, value: String) {
         if (value.isBlank()) fields.remove(key)
-        else fields[key] = JsonPrimitive(value)
+        else fields[key] = JsonPrimitive(value.trim())
+    }
+    fun overlayList(key: String, values: List<String>) {
+        val clean = values.map { it.trim() }.filter { it.isNotEmpty() }
+        if (clean.isEmpty()) fields.remove(key)
+        else fields[key] = JsonArray(clean.map { JsonPrimitive(it) })
     }
     overlayText("explanation", explanation)
     overlayText("concept", concept)
     overlayText("hint", hint)
     overlayText("stimulus", stimulus)
-    if (options.isNotEmpty()) {
-        fields["options"] = JsonArray(options.map { JsonPrimitive(it) })
+    if (!payloadLoaded) {
+        fields["answer"] = JsonPrimitive(answer)
+        if (options.isNotEmpty()) {
+            fields["options"] =
+                JsonArray(options.map { JsonPrimitive(it) })
+        }
+        if (correctOptions.isNotEmpty()) {
+            fields["correctOptions"] =
+                JsonArray(correctOptions.map { JsonPrimitive(it) })
+        }
+        return JsonObject(fields).toString()
     }
-    if (correctOptions.isNotEmpty()) {
-        fields["correctOptions"] =
-            JsonArray(correctOptions.map { JsonPrimitive(it) })
+
+    val domain = toExamQuestion()
+    fields["answer"] = JsonPrimitive(domain.answer)
+    overlayText("incorrectExplanation", incorrectExplanation)
+    overlayList("options", options)
+    overlayList("correctOptions", correctOptions)
+    overlayList("items", items)
+    overlayList("blanks", blanks)
+    overlayList("wordBank", wordBank)
+    overlayList("tags", tags)
+    overlayText("assertion", assertion)
+    overlayText("reason", reason)
+    overlayText("diagram", diagram)
+    fields["points"] = JsonPrimitive(domain.points)
+    if (domain.pairs.isEmpty()) {
+        fields.remove("pairs")
+    } else {
+        fields["pairs"] = JsonArray(domain.pairs.map { pair ->
+            buildJsonObject {
+                put("left", pair.left)
+                put("right", pair.right)
+            }
+        })
+    }
+    val table = domain.stimulusTable
+    if (table == null) {
+        fields.remove("stimulusTable")
+    } else {
+        fields["stimulusTable"] = buildJsonObject {
+            put(
+                "columns",
+                JsonArray(table.columns.map { JsonPrimitive(it) }),
+            )
+            put(
+                "rows",
+                JsonArray(table.rows.map { row ->
+                    JsonArray(row.map { JsonPrimitive(it) })
+                }),
+            )
+        }
+    }
+    val chart = domain.stimulusChart
+    if (chart == null) {
+        fields.remove("stimulusChart")
+    } else {
+        fields["stimulusChart"] = buildJsonObject {
+            put("chartType", chart.chartType.wireName)
+            put(
+                "labels",
+                JsonArray(chart.labels.map { JsonPrimitive(it) }),
+            )
+            put(
+                "values",
+                JsonArray(chart.values.map { JsonPrimitive(it) }),
+            )
+            chart.unit?.let { put("unit", it) }
+        }
+    }
+    val numeric = domain.numeric
+    if (numeric == null) {
+        fields.remove("numeric")
+    } else {
+        fields["numeric"] = buildJsonObject {
+            put("value", numeric.value)
+            numeric.tolerance?.let { put("tolerance", it) }
+            numeric.unit?.let { put("unit", it) }
+        }
+    }
+    if (domain.rubric.isEmpty()) {
+        fields.remove("rubric")
+    } else {
+        fields["rubric"] = JsonArray(domain.rubric.map { entry ->
+            buildJsonObject {
+                put("criterion", entry.criterion)
+                put("points", entry.points)
+            }
+        })
+    }
+    if (domain.parts.isEmpty()) {
+        fields.remove("parts")
+    } else {
+        fields["parts"] = JsonArray(domain.parts.map { part ->
+            buildJsonObject {
+                put("id", part.id)
+                put("label", part.label)
+                put("question", part.question)
+                put("answer", part.answer)
+                if (part.options.isNotEmpty()) {
+                    put(
+                        "options",
+                        JsonArray(
+                            part.options.map { JsonPrimitive(it) },
+                        ),
+                    )
+                }
+                part.points?.let { put("points", it) }
+            }
+        })
+    }
+    val grid = domain.grid
+    if (grid == null) {
+        fields.remove("grid")
+    } else {
+        fields["grid"] = buildJsonObject {
+            put(
+                "rows",
+                JsonArray(grid.rows.map { JsonPrimitive(it) }),
+            )
+            put(
+                "columns",
+                JsonArray(grid.columns.map { JsonPrimitive(it) }),
+            )
+            put(
+                "correct",
+                JsonArray(grid.correct.map { JsonPrimitive(it) }),
+            )
+        }
+    }
+    if (domain.checklist.isEmpty()) {
+        fields.remove("checklist")
+    } else {
+        fields["checklist"] = JsonArray(domain.checklist.map { entry ->
+            buildJsonObject {
+                put("step", entry.step)
+                put("points", entry.points)
+            }
+        })
+    }
+    val tier2 = domain.tier2
+    if (tier2 == null) {
+        fields.remove("tier2")
+    } else {
+        fields["tier2"] = buildJsonObject {
+            put("question", tier2.question)
+            put(
+                "options",
+                JsonArray(tier2.options.map { JsonPrimitive(it) }),
+            )
+            put("answer", tier2.answer)
+        }
+    }
+    val tutor = domain.tutor
+    if (tutor == null) {
+        fields.remove("tutor")
+    } else {
+        fields["tutor"] = buildJsonObject {
+            tutor.simple?.let { put("simple", it) }
+            tutor.whyCorrect?.let { put("whyCorrect", it) }
+            tutor.mnemonic?.let { put("mnemonic", it) }
+            tutor.example?.let { put("example", it) }
+            if (tutor.whyWrong.isNotEmpty()) {
+                put(
+                    "whyWrong",
+                    JsonArray(tutor.whyWrong.map { entry ->
+                        buildJsonObject {
+                            put("option", entry.option)
+                            put("why", entry.why)
+                        }
+                    }),
+                )
+            }
+        }
     }
     return JsonObject(fields).toString()
 }

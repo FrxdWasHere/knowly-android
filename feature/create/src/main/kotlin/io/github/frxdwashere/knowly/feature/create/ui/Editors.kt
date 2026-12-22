@@ -53,6 +53,7 @@ import io.github.frxdwashere.knowly.feature.create.BlockContentDraft
 import io.github.frxdwashere.knowly.feature.create.defaultBlockContent
 import io.github.frxdwashere.knowly.feature.create.effectiveContent
 import io.github.frxdwashere.knowly.feature.create.isSavedSuccess
+import io.github.frxdwashere.knowly.feature.create.seededExamPayload
 import io.github.frxdwashere.knowly.feature.create.seededFor
 import io.github.frxdwashere.knowly.feature.create.withContent
 import io.github.frxdwashere.knowly.feature.create.toEnvelope
@@ -83,7 +84,7 @@ internal class EditorSession(
 )
 
 @Composable
-private fun SaveBar(
+internal fun SaveBar(
     issues: List<DraftIssue>,
     busy: Boolean,
     saved: Boolean,
@@ -129,7 +130,7 @@ private fun SaveBar(
 }
 
 @Composable
-private fun rememberSaveState(): Triple<
+internal fun rememberSaveState(): Triple<
     androidx.compose.runtime.MutableState<Boolean>,
     androidx.compose.runtime.MutableState<Boolean>,
     androidx.compose.runtime.MutableState<String?>,
@@ -146,7 +147,7 @@ private fun rememberSaveState(): Triple<
  * a save attempt never acts on stale issues. Keyed by draft id so
  * switching drafts revalidates from scratch.
  */
-private class DebouncedIssues<T>(
+internal class DebouncedIssues<T>(
     private val debouncer: ValidationDebouncer<T, List<DraftIssue>>,
 ) {
     var issues by mutableStateOf(debouncer.result)
@@ -164,7 +165,7 @@ private class DebouncedIssues<T>(
 }
 
 @Composable
-private fun <T> rememberDebouncedIssues(
+internal fun <T> rememberDebouncedIssues(
     draftId: String,
     draft: T,
     validate: (T) -> List<DraftIssue>,
@@ -178,9 +179,10 @@ private fun <T> rememberDebouncedIssues(
     return state
 }
 
-private fun SaveResult.errorText(): String? = when (this) {
+internal fun SaveResult.errorText(): String? = when (this) {
     is SaveResult.Saved -> null
     is SaveResult.UpdatedDeck -> null
+    is SaveResult.SavedExam -> null
     is SaveResult.InvalidDraft -> null // shown via IssueList
     is SaveResult.InvalidImport -> errors.joinToString("\n") {
         "${it.path}: ${it.message}"
@@ -251,7 +253,13 @@ internal fun ExamPoolEditor(
         if (allowAdd) {
             KnowlyButton(
                 text = stringResource(R.string.cr_add_exam_question),
-                onClick = { onChange(examQuestions + ExamQuestionDraft()) },
+                onClick = {
+                    onChange(
+                        examQuestions + ExamQuestionDraft(
+                            payloadLoaded = true,
+                        ).seededExamPayload("odd-one-out"),
+                    )
+                },
             )
         }
     }
@@ -323,7 +331,13 @@ internal fun LazyListScope.examPoolItems(
         item(key = "add-exam-question") {
             KnowlyButton(
                 text = stringResource(R.string.cr_add_exam_question),
-                onClick = { onChange(examQuestions + ExamQuestionDraft()) },
+                onClick = {
+                    onChange(
+                        examQuestions + ExamQuestionDraft(
+                            payloadLoaded = true,
+                        ).seededExamPayload("odd-one-out"),
+                    )
+                },
             )
         }
     }

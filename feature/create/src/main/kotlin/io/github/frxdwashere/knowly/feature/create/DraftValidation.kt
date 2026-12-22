@@ -429,10 +429,13 @@ private fun checkMinutes(
 
 
 /**
- * Validate one exam-grade pool. Shared fields are checked here;
- * the structured payload is strict-validated on save by the
- * repository replace (same parser sitting uses), so an edit that
- * breaks the shape fails closed instead of writing.
+ * Validate one exam-grade pool. Shared fields are checked here,
+ * and a loaded/authored payload ([ExamQuestionDraft.payloadLoaded])
+ * is checked against the strict per-type payload rules so a
+ * broken grid/rubric/numeric is caught in the editor instead of
+ * at the repository replace on save. A recovered pre-payload
+ * draft is not payload-validated: its typed fields are defaults,
+ * and the stored payload it never saw stays authoritative.
  * [siblingIds] are the nine-type pool ids: ids must be unique
  * across both pools or a checkpoint reference is ambiguous.
  */
@@ -465,6 +468,9 @@ fun validateExamQuestions(
                 path,
                 exam.id.take(64),
             )
+        }
+        if (exam.payloadLoaded && exam.type in EXAM_GRADE_TYPE_WIRES) {
+            issues += validateExamQuestionPayload(exam, path)
         }
     }
     return issues
