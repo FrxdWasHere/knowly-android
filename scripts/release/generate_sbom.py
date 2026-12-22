@@ -1,19 +1,34 @@
 #!/usr/bin/env python3
 """Generate a CycloneDX SBOM + third-party notices for a Knowly release.
 
-Input is the resolved release runtime dependency graph, taken from
-`./gradlew :app:dependencies --configuration releaseRuntimeClasspath`
-(run it here, or pass a captured file with --deps-file). Project
-modules (`project :core:model`) are Knowly's own code and are listed
-separately, not as third-party components.
+Maven input is the resolved release runtime dependency graph, taken
+from `./gradlew :app:dependencies --configuration
+releaseRuntimeClasspath` (run it here, or pass a captured file with
+--deps-file). Project modules (`project :core:model`) are Knowly's
+own code and are listed separately, not as third-party components.
+
+Bundled assets never appear in that graph, so they are declared in
+BUNDLED_COMPONENTS below: the OFL-1.1 font families shipped as
+res/font/*.ttf and the vendored Lucide icons (ISC, with MIT for the
+Feather-derived portions). The declaration is validated against the
+tree on every run — every declared file must exist, the shipped
+licence text must carry the expected licence markers and copyright,
+and any font file or assets/licenses/*.txt found in the tree but
+not declared is reported like an unmapped Maven group. The full
+licence texts are copied verbatim from the asset files that ship in
+the APK into THIRD-PARTY-NOTICES.md, so the notices attached to a
+release can never drift from what the APK itself carries.
 
 Licences are mapped by Maven group from the table below — every group
 in the current graph is permissive (Apache-2.0 for AndroidX/Google/
 JetBrains, MIT for JUnit is test-only and never in the release
-graph). An unmapped group is emitted as NOASSERTION and, with
---fail-on-unknown (the release workflow passes it), fails the build
-so a new dependency can never silently ship without a licence call.
-Do not hand-edit the generated files; they drift (see NOTICE.md).
+graph). An unmapped group (or undeclared bundled asset) is emitted
+as NOASSERTION / omitted and, with --fail-on-unknown (the release
+workflow passes it), fails the build so a new dependency or bundled
+asset can never silently ship without a licence call. A declared
+bundled component whose files are missing or whose licence text no
+longer matches its declaration always fails. Do not hand-edit the
+generated files; they drift (see NOTICE.md).
 
 Usage:
   python3 scripts/release/generate_sbom.py \
@@ -83,6 +98,61 @@ GROUP_LICENSES = {
     "org.jspecify": ("Apache-2.0", "Apache License 2.0"),
 }
 
+_DESIGN = "core/designsystem/src/main"
+_ICONS_KT = (f"{_DESIGN}/kotlin/io/github/frxdwashere/knowly/"
+             "core/designsystem/Icons.kt")
+
+
+def _font_family(name, slug):
+    return {
+        "name": name,
+        # No upstream version is recorded for the bundled TTFs; do
+        # not invent one. The file list + licence text pin what ships.
+        "version": None,
+        "licenses": [("OFL-1.1", "SIL Open Font License 1.1")],
+        # Derived from the licence file's first line at generation
+        # time, so the notices always quote the shipped text.
+        "copyright": None,
+        "license_file": f"{_DESIGN}/assets/licenses/{slug}-OFL.txt",
+        "license_markers": ["SIL Open Font License, Version 1.1"],
+        "files": [f"{_DESIGN}/res/font/{slug}_{weight}.ttf"
+                  for weight in (400, 500, 600, 700)],
+        "evidence": None,
+        "description": "Bundled font family (weights 400/500/600/700)",
+    }
+
+
+# Third-party assets bundled in the APK outside Maven. Paths are
+# repo-relative. Adding a font file, an assets/licenses/*.txt, or a
+# vendored asset without declaring it here fails --fail-on-unknown;
+# declaring one whose files or licence text have moved/changed
+# always fails. This table is the licence call of record for them.
+BUNDLED_COMPONENTS = (
+    _font_family("Space Grotesk", "space_grotesk"),
+    _font_family("DM Sans", "dm_sans"),
+    _font_family("JetBrains Mono", "jetbrains_mono"),
+    {
+        "name": "Lucide",
+        # Vendored from lucide-react; the pin is also stated in
+        # Icons.kt and validated below so a re-vendor cannot drift
+        # past the notices.
+        "version": "0.575.0",
+        "licenses": [("ISC", "ISC License"),
+                     ("MIT", "MIT License (Feather-derived portions)")],
+        "copyright": (
+            "Copyright (c) for portions of Lucide are held by Cole "
+            "Bemis 2013-2026 as part of Feather (MIT). All other "
+            "copyright (c) for Lucide are held by Lucide "
+            "Contributors 2026."
+        ),
+        "license_file": f"{_DESIGN}/assets/licenses/lucide-ISC.txt",
+        "license_markers": ["ISC License", "The MIT License (MIT)"],
+        "files": [_ICONS_KT],
+        "evidence": (_ICONS_KT, "lucide-react"),
+        "description": "Vendored Lucide icon path data (subset)",
+    },
+)
+
 # group:artifact:requested -> resolved (lines may carry "-> x.y.z",
 # "(*)" for repeats, "(c)" for constraints, "FAILED" on error).
 DEP_LINE = re.compile(
@@ -117,7 +187,174 @@ def parse_graph(text):
     return components, sorted(projects), failed
 
 
-def main():
+def _tree_files(root, pattern):
+    return sorted(
+        path.relative_to(root).as_posix()
+        for path in root.glob(pattern)
+        if "build" not in path.relative_to(root).parts
+    )
+
+
+def validate_bundled(root):
+    """Check BUNDLED_COMPONENTS against the tree at `root`.
+
+    Returns (problems, undeclared, licence_texts): `problems` are
+    declared components that no longer match the tree (always
+    fatal); `undeclared` are font/licence files present in the tree
+    with no declaration (fatal only under --fail-on-unknown, like an
+    unmapped Maven group); `licence_texts` maps component name to
+    (copyright, full licence text) read from the shipped asset file.
+    """
+    problems = []
+    licence_texts = {}
+    declared = set()
+    for comp in BUNDLED_COMPONENTS:
+        declared.add(comp["license_file"])
+        declared.update(comp["files"])
+        for rel in [comp["license_file"], *comp["files"]]:
+            if not (root / rel).is_file():
+                problems.append(
+                    f"{comp['name']}: declared file missing: {rel}")
+        licence_path = root / comp["license_file"]
+        if licence_path.is_file():
+            text = licence_path.read_text(encoding="utf-8")
+            for marker in comp["license_markers"]:
+                if marker not in text:
+                    problems.append(
+                        f"{comp['name']}: {comp['license_file']} no "
+                        f"longer contains {marker!r} — licence call "
+                        "needs revisiting")
+            copyright_line = comp["copyright"]
+            if copyright_line is None:
+                copyright_line = text.splitlines()[0].strip() if text \
+                    else ""
+                if not copyright_line.startswith("Copyright"):
+                    problems.append(
+                        f"{comp['name']}: {comp['license_file']} does "
+                        "not start with a Copyright line")
+            elif copyright_line not in text:
+                problems.append(
+                    f"{comp['name']}: declared copyright not found in "
+                    f"{comp['license_file']} — licence text changed, "
+                    "update BUNDLED_COMPONENTS")
+            licence_texts[comp["name"]] = (copyright_line, text)
+        if comp["evidence"] is not None:
+            rel, needle = comp["evidence"]
+            evidence_path = root / rel
+            if evidence_path.is_file():
+                body = evidence_path.read_text(encoding="utf-8")
+                # The version pin must be stated where the asset is
+                # vendored, so re-vendoring forces a table update.
+                for token in (needle, comp["version"]):
+                    if token and token not in body:
+                        problems.append(
+                            f"{comp['name']}: {rel} no longer states "
+                            f"{token!r} — vendored version may have "
+                            "changed, update BUNDLED_COMPONENTS")
+    found = set()
+    for pattern in ("**/src/main/res/font/*.ttf",
+                    "**/src/main/res/font/*.otf",
+                    "**/src/main/assets/licenses/*.txt"):
+        found.update(_tree_files(root, pattern))
+    undeclared = sorted(found - declared)
+    return problems, undeclared, licence_texts
+
+
+def bundled_sbom_components(licence_texts):
+    components = []
+    for comp in BUNDLED_COMPONENTS:
+        slug = comp["name"].lower().replace(" ", "-")
+        purl = f"pkg:generic/{slug}"
+        if comp["version"]:
+            purl += f"@{comp['version']}"
+        entry = {
+            "type": "library",
+            "bom-ref": purl,
+            "name": comp["name"],
+            "purl": purl,
+            "description": comp["description"],
+            "licenses": [{"license": {"id": spdx, "name": name}}
+                         for spdx, name in comp["licenses"]],
+            "properties": [
+                {"name": "knowly:bundled-files",
+                 "value": ", ".join(comp["files"])},
+                {"name": "knowly:licence-file",
+                 "value": comp["license_file"]},
+            ],
+        }
+        if comp["version"]:
+            entry["version"] = comp["version"]
+        copyright_line = licence_texts.get(comp["name"], ("", ""))[0]
+        if copyright_line:
+            entry["copyright"] = copyright_line
+        components.append(entry)
+    return components
+
+
+def render_notices(version, projects, components, licence_texts):
+    lines = [
+        "# Third-party notices",
+        "",
+        f"Knowly for Android {version} — generated by "
+        "`scripts/release/generate_sbom.py` from the resolved "
+        "`releaseRuntimeClasspath` graph plus the bundled assets "
+        "declared in that script (validated against the tree). Do "
+        "not hand-edit; regenerate per release (docs/RELEASING.md). "
+        "Knowly's own code is MIT (see LICENSE); brand/sample assets "
+        "are carved out (see NOTICE.md).",
+        "",
+        "## Knowly modules in this build",
+        "",
+    ]
+    lines += [f"- `{p}`" for p in projects] or ["- (none parsed)"]
+    lines += ["", "## Third-party components (Maven dependencies)", "",
+              "| Component | Version | Licence |",
+              "|---|---|---|"]
+    for (group, artifact), comp_version in sorted(components.items()):
+        spdx, _ = GROUP_LICENSES.get(group, ("NOASSERTION", ""))
+        lines.append(
+            f"| `{group}:{artifact}` | {comp_version} | {spdx} |")
+    lines += [
+        "",
+        "Apache-2.0 components: Copyright The Android Open Source "
+        "Project / Google / JetBrains s.r.o. and contributors, as "
+        "applicable per artifact. Licensed under the Apache License, "
+        "Version 2.0; you may obtain a copy at "
+        "https://www.apache.org/licenses/LICENSE-2.0 . Unless required "
+        "by applicable law, these components are distributed on an "
+        "\"AS IS\" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND.",
+        "",
+        "## Bundled third-party assets (fonts and icons)",
+        "",
+        "These ship inside the APK outside Maven, so they never "
+        "appear in the dependency graph above. Their full licence "
+        "texts — copied verbatim from the files shipped in the APK "
+        "under `assets/licenses/` — follow the table.",
+        "",
+        "| Component | Version | Licence |",
+        "|---|---|---|",
+    ]
+    for comp in BUNDLED_COMPONENTS:
+        licences = " + ".join(spdx for spdx, _ in comp["licenses"])
+        lines.append(f"| {comp['name']} | {comp['version'] or '—'} "
+                     f"| {licences} |")
+    for comp in BUNDLED_COMPONENTS:
+        copyright_line, text = licence_texts.get(
+            comp["name"], ("", ""))
+        lines += ["", f"### {comp['name']}", "",
+                  f"{comp['description']}.", ""]
+        if copyright_line:
+            lines += [copyright_line, ""]
+        lines += ["Bundled files:"]
+        lines += [f"- `{rel}`" for rel in comp["files"]]
+        lines += [f"- Licence text shipped in the APK: "
+                  f"`{comp['license_file']}`", "",
+                  "```text", text.rstrip("\n"), "```"]
+    lines.append("")
+    return "\n".join(lines)
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", required=True,
                         help="App versionName for the SBOM metadata")
@@ -125,9 +362,26 @@ def main():
     parser.add_argument("--deps-file",
                         help="Captured :app:dependencies output; "
                              "default runs Gradle")
+    parser.add_argument("--repo-root",
+                        default=str(Path(__file__).resolve()
+                                    .parents[2]),
+                        help="Tree the bundled-asset declaration is "
+                             "validated against (default: this "
+                             "script's repo)")
     parser.add_argument("--fail-on-unknown", action="store_true",
-                        help="Exit 1 if any group has no licence mapping")
-    args = parser.parse_args()
+                        help="Exit 1 if any group has no licence "
+                             "mapping or any bundled font/licence "
+                             "file is undeclared")
+    args = parser.parse_args(argv)
+
+    problems, undeclared, licence_texts = validate_bundled(
+        Path(args.repo_root))
+    if problems:
+        print("Bundled-asset declaration does not match the tree:",
+              file=sys.stderr)
+        for problem in problems:
+            print(f"  {problem}", file=sys.stderr)
+        return 1
 
     if args.deps_file:
         graph_text = Path(args.deps_file).read_text(encoding="utf-8")
@@ -174,6 +428,8 @@ def main():
             if spdx != "NOASSERTION" else
             [{"license": {"name": name}}],
         })
+    bundled = bundled_sbom_components(licence_texts)
+    sbom_components += bundled
 
     sbom = {
         "bomFormat": "CycloneDX",
@@ -199,48 +455,24 @@ def main():
     sbom_path.write_text(json.dumps(sbom, indent=2) + "\n",
                          encoding="utf-8")
 
-    lines = [
-        "# Third-party notices",
-        "",
-        f"Knowly for Android {args.version} — generated by "
-        "`scripts/release/generate_sbom.py` from the resolved "
-        "`releaseRuntimeClasspath` graph. Do not hand-edit; regenerate "
-        "per release (docs/RELEASING.md). Knowly's own code is MIT "
-        "(see LICENSE); brand/sample assets are carved out "
-        "(see NOTICE.md).",
-        "",
-        "## Knowly modules in this build",
-        "",
-    ]
-    lines += [f"- `{p}`" for p in projects] or ["- (none parsed)"]
-    lines += ["", "## Third-party components", "",
-              "| Component | Version | Licence |",
-              "|---|---|---|"]
-    for (group, artifact), version in sorted(components.items()):
-        spdx, _ = GROUP_LICENSES.get(group, ("NOASSERTION", ""))
-        lines.append(f"| `{group}:{artifact}` | {version} | {spdx} |")
-    lines += [
-        "",
-        "Apache-2.0 components: Copyright The Android Open Source "
-        "Project / Google / JetBrains s.r.o. and contributors, as "
-        "applicable per artifact. Licensed under the Apache License, "
-        "Version 2.0; you may obtain a copy at "
-        "https://www.apache.org/licenses/LICENSE-2.0 . Unless required "
-        "by applicable law, these components are distributed on an "
-        "\"AS IS\" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND.",
-        "",
-    ]
     notices_path = out_dir / "THIRD-PARTY-NOTICES.md"
-    notices_path.write_text("\n".join(lines), encoding="utf-8")
+    notices_path.write_text(
+        render_notices(args.version, projects, components,
+                       licence_texts),
+        encoding="utf-8")
 
     print(f"SBOM: {sbom_path} ({len(sbom_components)} components, "
-          f"{len(projects)} Knowly modules)")
+          f"{len(bundled)} bundled, {len(projects)} Knowly modules)")
     print(f"Notices: {notices_path}")
     if unknown:
         print("Groups with no licence mapping: "
               + ", ".join(unknown), file=sys.stderr)
-        if args.fail_on_unknown:
-            return 1
+    if undeclared:
+        print("Bundled font/licence files with no declaration in "
+              "BUNDLED_COMPONENTS: " + ", ".join(undeclared),
+              file=sys.stderr)
+    if (unknown or undeclared) and args.fail_on_unknown:
+        return 1
     return 0
 
 

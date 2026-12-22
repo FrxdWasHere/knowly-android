@@ -7,6 +7,13 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Release notices now cover bundled assets outside Maven: the
+  generated SBOM and `THIRD-PARTY-NOTICES.md` include the OFL-1.1
+  Space Grotesk / DM Sans / JetBrains Mono fonts and the vendored
+  Lucide icons (ISC, MIT for Feather-derived portions) with full
+  licence texts copied from the shipped `assets/licenses/` files.
+  The declaration is validated against the tree on every run; an
+  undeclared font/licence file fails the CI SBOM gate.
 - Performance: Reader image blocks decode sampled to a 1,600 px
   longest edge (was full-size, ~48 MB for a camera photo) under a
   streaming 8 MB cap on every source, with a byte-budget LRU cache

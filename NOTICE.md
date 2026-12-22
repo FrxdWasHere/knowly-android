@@ -14,8 +14,12 @@ Frederic Liam De Guzman:
 
 Third-party dependencies keep their own licences (permissive: MIT / ISC /
 BSD-2-Clause / Apache-2.0 / OFL-1.1 for fonts). A generated
-third-party-notices file/SBOM is produced from the Gradle dependency graph
-for releases; do not hand-edit licence lists — they drift.
+third-party-notices file/SBOM is produced for releases from the Gradle
+dependency graph plus the bundled assets declared in
+`scripts/release/generate_sbom.py` (validated against the tree, full
+licence texts copied from the shipped `assets/licenses/` files); do not
+hand-edit licence lists — they drift.
 
-Fonts: Space Grotesk, DM Sans, and JetBrains Mono are SIL Open Font License
-1.1 when bundled. Icons derived from Lucide are ISC-licensed with notice.
+Fonts: Space Grotesk, DM Sans, and JetBrains Mono are bundled under the
+SIL Open Font License 1.1. Icons derived from Lucide are ISC-licensed
+with notice (MIT for the Feather-derived portions).

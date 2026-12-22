@@ -115,8 +115,9 @@ test device) before publish.
 
 ## SBOM and third-party notices
 
-Generated per release from the resolved dependency graph — never
-hand-edited (they drift; see `NOTICE.md`):
+Generated per release from the resolved dependency graph plus the
+declared bundled assets — never hand-edited (they drift; see
+`NOTICE.md`):
 
 ```sh
 python3 scripts/release/generate_sbom.py \
@@ -129,6 +130,12 @@ This writes a CycloneDX 1.5 SBOM (`knowly-<version>-sbom.cdx.json`)
 and `THIRD-PARTY-NOTICES.md`. `--fail-on-unknown` fails the release
 if a new dependency group has no licence mapping in the script — add
 the group to `GROUP_LICENSES` only after checking the artifact's POM.
+Bundled assets outside Maven (the OFL-1.1 Space Grotesk / DM Sans /
+JetBrains Mono fonts and the vendored Lucide ISC icons) are declared
+in the script's `BUNDLED_COMPONENTS`, validated against the tree on
+every run, and included in both files with their full licence texts
+copied verbatim from the shipped `assets/licenses/` files; an
+undeclared font or licence file also fails `--fail-on-unknown`.
 Both files are attached to the GitHub Release.
 
 ## Release checklist

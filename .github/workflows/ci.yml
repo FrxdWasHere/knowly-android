@@ -115,7 +115,11 @@ jobs:
       - name: SBOM licence gate
         # Release-only before: an unmapped dependency group would
         # only fail at tag time. Prove it on every push instead.
+        # The generator also covers bundled assets outside Maven
+        # (OFL-1.1 fonts, vendored Lucide ISC icons): an undeclared
+        # font/licence file fails here, not at release time.
         run: |
+          python3 scripts/release/test_generate_sbom.py
           python3 scripts/release/generate_sbom.py \
             --version "$(grep '^knowly.versionName=' gradle.properties | cut -d= -f2)" \
             --out-dir build/release-artifacts \
