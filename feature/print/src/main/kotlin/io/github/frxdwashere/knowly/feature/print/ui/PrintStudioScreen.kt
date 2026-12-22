@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,7 +39,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -46,6 +49,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -70,6 +74,11 @@ import io.github.frxdwashere.knowly.feature.print.export.writeExportToUri
 import io.github.frxdwashere.knowly.feature.print.layout.PlacedAlign
 import io.github.frxdwashere.knowly.feature.print.layout.PrintPage
 import io.github.frxdwashere.knowly.feature.print.layout.PrintPaginator
+import io.github.frxdwashere.knowly.core.model.QuestionType
+import io.github.frxdwashere.knowly.feature.print.builders.FlashcardSelection
+import io.github.frxdwashere.knowly.feature.print.model.DeckPrintMode
+import io.github.frxdwashere.knowly.feature.print.model.FlashcardSelectionMode
+import io.github.frxdwashere.knowly.feature.print.model.FlashcardSubset
 import io.github.frxdwashere.knowly.feature.print.model.HeaderAlign
 import io.github.frxdwashere.knowly.feature.print.model.NumberStyle
 import io.github.frxdwashere.knowly.feature.print.model.OptionCase
@@ -83,10 +92,14 @@ import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
 import io.github.frxdwashere.knowly.feature.print.model.PrintMarginsMm
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
 import io.github.frxdwashere.knowly.feature.print.model.PaperFooterStyle
+import io.github.frxdwashere.knowly.feature.print.model.PrintDocumentKind
 import io.github.frxdwashere.knowly.feature.print.model.PrintStyle
 import io.github.frxdwashere.knowly.feature.print.settings.FilePrintSettingsStore
 import io.github.frxdwashere.knowly.feature.print.settings.PrintSettingsStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -114,6 +127,8 @@ fun PrintStudioScreen(
     fileProviderAuthority: String? = null,
     modifier: Modifier = Modifier,
     settingsStore: PrintSettingsStore? = null,
+    /** One-shot deck subdivision from the picker (Questions/Flashcards). */
+    initialDeckPrintMode: DeckPrintMode? = null,
 ) {
     val context = LocalContext.current
     val store = remember(settingsStore, context) {
@@ -121,7 +136,14 @@ fun PrintStudioScreen(
     }
     val sharedSettings = initialOptions == null
     var options by remember(document.title, store, initialOptions) {
-        mutableStateOf(initialOptions ?: store.load() ?: PrintOptions())
+        val loaded = initialOptions ?: store.load() ?: PrintOptions()
+        mutableStateOf(
+            if (initialDeckPrintMode != null) {
+                loaded.copy(deckPrintMode = initialDeckPrintMode)
+            } else {
+                loaded
+            },
+        )
     }
     LaunchedEffect(options, sharedSettings, store) {
         if (sharedSettings) {
@@ -129,8 +151,19 @@ fun PrintStudioScreen(
         }
     }
     val currentDocument = remember(options, document) { rebuildDocument(options) }
-    val pages = remember(currentDocument, options) {
+    // Pagination of a huge deck is real work: the first sheet set is
+    // synchronous (no blank preview), later option changes coalesce
+    // for a beat and paginate off the main thread, keeping the old
+    // sheets visible meanwhile. Export never uses these pages — it
+    // regenerates from the current document + options directly.
+    val initialPages = remember(document.title) {
         PrintPaginator.paginate(currentDocument, options)
+    }
+    val pages by produceState(initialPages, currentDocument, options) {
+        delay(60)
+        value = withContext(Dispatchers.Default) {
+            PrintPaginator.paginate(currentDocument, options)
+        }
     }
     var pageIndex by remember(pages.size) { mutableIntStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -138,14 +171,18 @@ fun PrintStudioScreen(
     val savedText = stringResource(R.string.pr_saved)
     val failedText = stringResource(R.string.pr_failed)
     val chooserTitle = stringResource(R.string.pr_share_chooser)
+    val redrawnText = stringResource(R.string.pr_redrawn)
 
     var pendingSaveFormat by remember { mutableStateOf(PrintExportFormat.PDF) }
+    // Double-tap guard + cancellable export for huge decks (#112).
+    var exportJob by remember { mutableStateOf<Job?>(null) }
+    val exportBusy = exportJob?.isActive == true
     val saveLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
         val uri = result.data?.data
-        if (uri != null) {
-            scope.launch {
+        if (uri != null && exportJob?.isActive != true) {
+            exportJob = scope.launch {
                 try {
                     withContext(Dispatchers.IO) {
                         writeExportToUri(
@@ -153,6 +190,8 @@ fun PrintStudioScreen(
                         )
                     }
                     message = savedText
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Exception) {
                     message = failedText
                 }
@@ -161,12 +200,13 @@ fun PrintStudioScreen(
     }
 
     fun share(format: PrintExportFormat) {
+        if (exportJob?.isActive == true) return
         val authority = fileProviderAuthority
         if (authority == null) {
             message = failedText
             return
         }
-        scope.launch {
+        exportJob = scope.launch {
             try {
                 val intent = withContext(Dispatchers.IO) {
                     shareExportIntent(
@@ -174,6 +214,8 @@ fun PrintStudioScreen(
                     )
                 }
                 context.startActivity(intent)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 message = failedText
             }
@@ -245,16 +287,19 @@ fun PrintStudioScreen(
                         .onFailure { message = failedText }
                 },
                 modifier = Modifier.weight(1f),
+                enabled = !exportBusy,
             )
             KnowlySecondaryButton(
                 text = stringResource(R.string.pr_share_pdf),
                 onClick = { share(PrintExportFormat.PDF) },
                 modifier = Modifier.weight(1f),
+                enabled = !exportBusy,
             )
             KnowlySecondaryButton(
                 text = stringResource(R.string.pr_share_docx),
                 onClick = { share(PrintExportFormat.DOCX) },
                 modifier = Modifier.weight(1f),
+                enabled = !exportBusy,
             )
         }
         Spacer(Modifier.height(KnowlySpacing.Xs))
@@ -280,9 +325,32 @@ fun PrintStudioScreen(
                 modifier = Modifier.weight(1f),
             )
         }
+        if (exportBusy) {
+            Spacer(Modifier.height(KnowlySpacing.Xs))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+            ) {
+                Text(
+                    stringResource(R.string.pr_preparing),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                KnowlySecondaryButton(
+                    text = stringResource(R.string.pr_cancel_export),
+                    onClick = { exportJob?.cancel() },
+                )
+            }
+        }
         message?.let {
             Spacer(Modifier.height(KnowlySpacing.Xs))
-            Text(it, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                it,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.semantics {
+                    liveRegion = LiveRegionMode.Polite
+                },
+            )
         }
         Spacer(Modifier.height(KnowlySpacing.Md))
         if (sharedSettings) {
@@ -291,6 +359,40 @@ fun PrintStudioScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = LocalKnowlyPalette.current.mutedForeground,
             )
+        }
+
+
+        // Deck subdivision + flashcard selection (#113).
+        if (currentDocument.kind == PrintDocumentKind.DECK) {
+            OptionLabel(stringResource(R.string.pr_deck_mode))
+            ChipRow {
+                KnowlyChip(
+                    text = stringResource(R.string.pr_mode_questions),
+                    selected = options.deckPrintMode == DeckPrintMode.QUESTIONS,
+                    onClick = {
+                        options = options.copy(
+                            deckPrintMode = DeckPrintMode.QUESTIONS,
+                        )
+                    },
+                )
+                KnowlyChip(
+                    text = stringResource(R.string.pr_mode_flashcards),
+                    selected = options.deckPrintMode == DeckPrintMode.FLASHCARDS,
+                    onClick = {
+                        options = options.copy(
+                            deckPrintMode = DeckPrintMode.FLASHCARDS,
+                        )
+                    },
+                )
+            }
+            if (options.deckPrintMode == DeckPrintMode.FLASHCARDS) {
+                FlashcardControls(
+                    options = options,
+                    poolSize = currentDocument.flashcardPoolSize,
+                    onOptionsChange = { options = it },
+                    onRedrawn = { message = redrawnText },
+                )
+            }
         }
 
         // Options.
@@ -607,6 +709,199 @@ fun PrintStudioScreen(
 
 private fun formatPt(pt: Double): String =
     if (pt == pt.toInt().toDouble()) pt.toInt().toString() else pt.toString()
+
+
+/**
+ * Flashcard pool + selection controls (web #113): subset and type
+ * filters first, then How many — all / random N (typable count +
+ * Redraw, seed persisted in options) / range From..To. The hint
+ * always states the clamped numbers that actually print; on an
+ * empty pool the inputs disable instead of claiming "1 of 0".
+ */
+@Composable
+private fun FlashcardControls(
+    options: PrintOptions,
+    poolSize: Int?,
+    onOptionsChange: (PrintOptions) -> Unit,
+    onRedrawn: () -> Unit,
+) {
+    val pool = poolSize ?: 0
+    val normalized = FlashcardSelection.normalize(options, pool)
+    val printing = when (normalized.mode) {
+        FlashcardSelectionMode.ALL -> pool
+        FlashcardSelectionMode.RANDOM -> minOf(normalized.count, pool)
+        FlashcardSelectionMode.RANGE ->
+            if (pool == 0) 0 else normalized.end - normalized.start + 1
+    }
+    OptionLabel(stringResource(R.string.pr_which_cards))
+    ChipRow {
+        listOf(
+            FlashcardSubset.ALL to R.string.pr_subset_all,
+            FlashcardSubset.DUE to R.string.pr_subset_due,
+            FlashcardSubset.MISSED to R.string.pr_subset_missed,
+            FlashcardSubset.BOOKMARKED to R.string.pr_subset_bookmarked,
+        ).forEach { (subset, labelRes) ->
+            KnowlyChip(
+                text = stringResource(labelRes),
+                selected = options.flashcardSubset == subset,
+                onClick = {
+                    onOptionsChange(options.copy(flashcardSubset = subset))
+                },
+            )
+        }
+    }
+    OptionLabel(stringResource(R.string.pr_type_filter))
+    ChipRow {
+        KnowlyChip(
+            text = stringResource(R.string.pr_type_all),
+            selected = options.flashcardTypeFilter == null,
+            onClick = {
+                onOptionsChange(options.copy(flashcardTypeFilter = null))
+            },
+        )
+        listOf(
+            QuestionType.MULTIPLE_CHOICE to R.string.pr_type_mc,
+            QuestionType.MULTIPLE_SELECT to R.string.pr_type_ms,
+            QuestionType.TRUE_FALSE to R.string.pr_type_tf,
+            QuestionType.FILL_BLANK to R.string.pr_type_fill,
+            QuestionType.SHORT_ANSWER to R.string.pr_type_short,
+            QuestionType.FLASHCARD to R.string.pr_type_flashcard,
+            QuestionType.MATCHING to R.string.pr_type_matching,
+            QuestionType.ORDERING to R.string.pr_type_ordering,
+            QuestionType.WORD_BANK to R.string.pr_type_wordbank,
+        ).forEach { (type, labelRes) ->
+            KnowlyChip(
+                text = stringResource(labelRes),
+                selected = options.flashcardTypeFilter == type,
+                onClick = {
+                    onOptionsChange(options.copy(flashcardTypeFilter = type))
+                },
+            )
+        }
+    }
+    OptionLabel(stringResource(R.string.pr_how_many))
+    ChipRow {
+        listOf(
+            FlashcardSelectionMode.ALL to R.string.pr_selection_all,
+            FlashcardSelectionMode.RANDOM to R.string.pr_selection_random,
+            FlashcardSelectionMode.RANGE to R.string.pr_selection_range,
+        ).forEach { (mode, labelRes) ->
+            KnowlyChip(
+                text = stringResource(labelRes),
+                selected = options.flashcardSelectionMode == mode,
+                onClick = {
+                    onOptionsChange(options.copy(flashcardSelectionMode = mode))
+                },
+            )
+        }
+    }
+    when (options.flashcardSelectionMode) {
+        FlashcardSelectionMode.RANDOM -> {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SelectionNumberField(
+                    value = options.flashcardSelectionCount,
+                    label = stringResource(R.string.pr_cards_to_draw),
+                    enabled = pool > 0,
+                    modifier = Modifier.weight(1f),
+                ) { count ->
+                    onOptionsChange(
+                        options.copy(flashcardSelectionCount = count),
+                    )
+                }
+                KnowlySecondaryButton(
+                    text = stringResource(R.string.pr_redraw),
+                    onClick = {
+                        onOptionsChange(
+                            options.copy(
+                                flashcardSelectionSeed =
+                                    "flashcard-print-" +
+                                        System.currentTimeMillis(),
+                            ),
+                        )
+                        onRedrawn()
+                    },
+                    enabled = pool > 0,
+                )
+            }
+        }
+        FlashcardSelectionMode.RANGE -> {
+            Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                SelectionNumberField(
+                    value = options.flashcardSelectionStart,
+                    label = stringResource(R.string.pr_range_from),
+                    enabled = pool > 0,
+                    modifier = Modifier.weight(1f),
+                ) { start ->
+                    onOptionsChange(
+                        options.copy(flashcardSelectionStart = start),
+                    )
+                }
+                SelectionNumberField(
+                    value = options.flashcardSelectionEnd,
+                    label = stringResource(R.string.pr_range_to),
+                    enabled = pool > 0,
+                    modifier = Modifier.weight(1f),
+                ) { end ->
+                    onOptionsChange(options.copy(flashcardSelectionEnd = end))
+                }
+            }
+        }
+        FlashcardSelectionMode.ALL -> Unit
+    }
+    Text(
+        text = if (pool == 0) {
+            stringResource(R.string.pr_no_cards)
+        } else {
+            stringResource(R.string.pr_printing_cards, printing, pool)
+        },
+        style = MaterialTheme.typography.bodyMedium,
+        color = LocalKnowlyPalette.current.mutedForeground,
+        modifier = Modifier
+            .padding(top = KnowlySpacing.Xs)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+    )
+}
+
+/**
+ * Typable selection number. Local text keeps partial input ("", "2"
+ * on the way to "20") from snapping back; only a parseable positive
+ * integer reaches options, and the hint above states the clamped
+ * value that prints.
+ */
+@Composable
+private fun SelectionNumberField(
+    value: Int,
+    label: String,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onValueChange: (Int) -> Unit,
+) {
+    var text by remember(label) { mutableStateOf(value.toString()) }
+    // Follow external changes (reset, pool-driven defaults) when the
+    // field is not mid-edit with a different parseable value.
+    LaunchedEffect(value) {
+        if (text.toIntOrNull() != value && text.isNotEmpty()) {
+            text = value.toString()
+        }
+    }
+    KnowlyTextField(
+        value = text,
+        onValueChange = { raw ->
+            val digits = raw.filter { it.isDigit() }.take(6)
+            text = digits
+            digits.toIntOrNull()?.takeIf { it >= 1 }?.let(onValueChange)
+        },
+        label = label,
+        enabled = enabled,
+        modifier = modifier,
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+            keyboardType = KeyboardType.Number,
+        ),
+    )
+}
 
 /**
  * Custom sheet dimensions with mm/inch unit. Text state is local so

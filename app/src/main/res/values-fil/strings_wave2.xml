@@ -14,4 +14,5 @@
     <string name="w2_print_modules">Mga module</string>
     <string name="w2_print_cheat">Mga cheat sheet</string>
     <string name="w2_notebooks_demo">Naka-save ang mga notebook sa device na ito. Sa demo, hiwalay ang mga ito sa local notebooks mo.</string>
+    <string name="w2_print_flashcards">Mga flashcard</string>
 </resources>

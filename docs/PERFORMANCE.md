@@ -49,6 +49,13 @@ exists, and what still needs the physical device.
   behind cards, so they now rasterise at 0.5× and scale up on blit —
   a quarter of the bitmap memory/bandwidth, visually identical.
   Potato still skips both.
+- **Print preview pagination off the main thread**: option changes
+  (slider drags, flashcard selection) used to re-paginate the whole
+  document synchronously in composition. The first sheet set is
+  still synchronous (no blank preview); later changes coalesce for
+  60 ms and paginate on `Dispatchers.Default`, keeping the old
+  sheets visible. Export regenerates from current options directly,
+  so it can never print stale pages.
 - **Clock ticks only when they can change something**: exam papers
   ticked `nowMs` every second even untimed/submitted, recomposing
   the whole paper; ticks now run only for a timed, unsubmitted

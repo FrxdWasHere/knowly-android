@@ -6,15 +6,54 @@
 
 ## Current pin (re-checked 2026-12-22, this wave)
 
-- Web main: `37df68062dea77462d72c0631ca2a16c897c2d2e`.
-  No open PRs at re-check. #110 (exhaustive v6 click-through +
-  clipboard rejection fix) opened and merged mid-wave; backported:
-  Forge copy only claims "Copied" when the clipboard write actually
-  succeeds, otherwise an honest copy-failed error (web `copyText`
-  contract). The click-through inventory itself is web QA process,
-  no Android code equivalent. #101–#109 are all merged; this wave
-  audited each one for its Android equivalent and backported what
-  applied (disposition below). Nothing was built against an open PR.
+- Web main: `7c394068814996782558e873dfc89bd34c82a165`.
+  #111–#113 merged since the `37df680` pin; #114–#116 are open
+  and tracked only, never assumed merged:
+  - #114 `d78a738` — two columns across flowing Print Studio
+    subdivisions. **Tracked, not ported** (Android already has a
+    shared 1/2-column option honoured by pagination; revisit when
+    it merges for exam/DOCX column details).
+  - #115 `ca45b63` — flattened printer-safe PDF mode for
+    spooler-crashing decks. **Tracked, not ported** (Android PDF
+    is already a small vector file; no flattened mode claimed).
+  - #116 `f8d08dd` — typable cards per page, answer-only backs
+    at 6+. **Tracked, not ported** (Android has no N-up duplex
+    flashcard grid yet; see below).
+- #111 `f17d111` — remove "Content clipped" banner from flashcard
+  print. **Already equivalent, verified:** Android never had the
+  banner; oversized flashcards split per line and flow across
+  pages (`PrintOversizedFlowTest`), so nothing clips.
+- #112 `93ba770` — vector PDF handles all edge cases, never
+  refuses. **Backported in Android terms:** the pure-JVM PDF
+  generator transliterates Greek/math/peso and LaTeX
+  (`\frac`/`\sqrt`/Greek commands, currency `$` preserved),
+  substitutes a visible counted `?` for scripts with no WinAnsi
+  equivalent (web rasterizes those faces with device fonts —
+  Android does **not** claim raster/embedded-font parity),
+  fails loudly on invalid geometry, honours exact nominal paper
+  mm/custom/orientation, prints every question payload field on
+  flashcard fronts with canonical backs (answer + explanation,
+  no duplication), renders an explanatory sheet instead of
+  refusing an empty pool, caps unicode filenames, and is
+  cancellable per sheet with a double-tap export guard +
+  Cancel in the studio. Not ported: embedded KaTeX fonts,
+  raster faces, image embedding (images still print as labelled
+  placeholders), duplex/N-up imposition.
+- #113 `7c39406` — flashcard selection: random N or cards N..N.
+  **Backported:** deck print gains a Flashcards subdivision
+  (picker entry + studio mode chips); subset (all/due/missed/
+  bookmarked) and question-type filters build the pool, then
+  How many (all / random subset / card range) selects from it.
+  Random draw is seed-stable and persisted with print settings
+  (same FNV-1a + mulberry32 as web `seededShuffle`, pinned by a
+  cross-platform test vector), Redraw mints a new seed with a
+  live-region announcement; counts/positions clamp to the pool,
+  backwards ranges read forwards, empty pool disables inputs
+  with an honest hint, and preview/PDF/DOCX/system print all
+  print the exact set on screen. Old settings load as All;
+  corrupt fields fall back per field.
+- Earlier merged waves (#94–#110) disposition, retained:
+
 - Merged since the old `e12f1dc` (5.3.0) pin: #94 Proper Exams +
   20 exam-grade question types (29 total), #95 `paperFingerprint`
   attempt binding, #96 print shared base layer, #97 library
@@ -89,6 +128,7 @@
     exam-readiness planner and amend-grade SRS restoration — there
     is no Android surface for either yet.
 
+
 ## Android state against this pin
 
 Implemented (local/offline): sidebar shell with Import item,
@@ -106,7 +146,9 @@ ephemeral exam-grade practice paper. Library multi-select +
 selection-export import, Prompt Forge shared brief + source
 picker, print base settings, 6.0 compact density tokens (sidebar
 248/72, gutters 16/20/24, card 16/20, PageHeader 32/28),
-notebooks/media/print, study systems, EN/FIL, device erase (#101),
+notebooks/media/print (incl. flashcard subset/type/selection
+#113 and vector-PDF transliteration/cancellation #112),
+study systems, EN/FIL, device erase (#101),
 Phase 11 semantics (#109), exam-readiness planner (Review: exam
 date + daily pace persisted device-locally, shared-budget verdict,
 per-deck workload/ready-on/dragging concepts over deck + exam-grade
@@ -154,7 +196,7 @@ Not implemented / not proven — never faked:
   (lag/punch-hole), TalkBack/200%-text/printer/stylus proof,
   Filipino native-speaker review.
 
-## Estimate (2026-12-22, after #101–#109 wave)
+## Estimate (2026-12-22, after #111–#113 wave)
 
 Rough, split by what is actually proven — implemented ≠ tested ≠
 device-verified:
@@ -167,8 +209,6 @@ device-verified:
 | Account/sync/social | ~45% | ~30% | live Supabase proof |
 | Release readiness | ~60% | ~55% | signing keystore |
 
-Overall ~78% to true full parity after the planner/amend/
-unification + Daily Review/editor/checkpoint-SRS slices and the
-course/module checkpoint exam-grade editors. The remainder is
-mostly live backend proof, device proof, and final polish —
-not missing core screens.
+Overall ~79% to true full parity after the flashcard-selection
+backport. The remainder is mostly live backend proof, device
+proof, N-up duplex flashcard imposition, and final polish.

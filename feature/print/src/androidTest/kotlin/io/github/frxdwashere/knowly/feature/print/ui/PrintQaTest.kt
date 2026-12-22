@@ -7,6 +7,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -20,12 +21,15 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
 import io.github.frxdwashere.knowly.feature.print.model.PaperSizeId
 import io.github.frxdwashere.knowly.feature.print.model.PrintBlock
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocumentKind
+import io.github.frxdwashere.knowly.feature.print.model.DeckPrintMode
+import io.github.frxdwashere.knowly.feature.print.model.FlashcardSelectionMode
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -208,6 +212,58 @@ class PrintQaTest {
                 .performScrollTo().performClick()
             rule.waitForIdle()
         }
+        captureNonBlank()
+    }
+
+
+    @Test
+    fun studio_flashcardSelectionControls() {
+        // Web #113: subset/type filters, How many (all/random/range),
+        // typable count + Redraw, clamped printing hint.
+        rule.setContent {
+            KnowlyTheme {
+                PrintStudioScreen(
+                    document().copy(flashcardPoolSize = 10),
+                    initialOptions = PrintOptions(
+                        deckPrintMode = DeckPrintMode.FLASHCARDS,
+                        flashcardSelectionMode = FlashcardSelectionMode.RANDOM,
+                        flashcardSelectionCount = 4,
+                    ),
+                    onBack = {},
+                    rebuildDocument = { it2 ->
+                        document().copy(
+                            flashcardPoolSize = 10,
+                            subtitle = it2.flashcardSelectionMode.name,
+                        )
+                    },
+                )
+            }
+        }
+        assertShown("Flashcards")
+        assertShown("Printing 4 of 10 cards")
+        listOf("Due", "Missed", "Bookmarked", "All cards").forEach { click(it) }
+        click("Matching")
+        click("All types")
+        // Redraw announces the new draw.
+        click("Redraw")
+        assertShown("New random draw. The preview shows the cards that will print.")
+        // Typable draw count.
+        rule.onAllNodes(hasSetTextAction()).onFirst()
+            .performScrollTo().performTextReplacement("3")
+        rule.waitForIdle()
+        assertShown("Printing 3 of 10 cards")
+        // Range mode with From/To fields.
+        click("Card range")
+        val fields = rule.onAllNodes(hasSetTextAction())
+        fields[0].performScrollTo().performTextReplacement("2")
+        rule.waitForIdle()
+        rule.onAllNodes(hasSetTextAction())[1]
+            .performScrollTo().performTextReplacement("5")
+        rule.waitForIdle()
+        assertShown("Printing 4 of 10 cards")
+        click("All of them")
+        assertShown("Printing 10 of 10 cards")
+        click("Questions")
         captureNonBlank()
     }
 

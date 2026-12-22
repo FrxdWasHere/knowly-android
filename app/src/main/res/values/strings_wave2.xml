@@ -14,4 +14,5 @@
     <string name="w2_print_modules">Modules</string>
     <string name="w2_print_cheat">Cheat sheets</string>
     <string name="w2_notebooks_demo">Notebooks are stored on this device. In demo they stay separate from your local notebooks.</string>
+    <string name="w2_print_flashcards">Flashcards</string>
 </resources>

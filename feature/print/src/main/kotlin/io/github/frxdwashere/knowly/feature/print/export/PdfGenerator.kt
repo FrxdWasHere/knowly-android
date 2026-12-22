@@ -13,18 +13,29 @@ import java.util.Locale
 /**
  * Real PDF 1.4 generation with no Android dependency, so unit tests
  * produce and verify actual files. Uses the PDF core fonts (Helvetica /
- * Times / Courier families) with WinAnsi encoding; characters outside
- * WinAnsi are transliterated where a close equivalent exists and replaced
- * otherwise — text is never silently dropped without a placeholder.
+ * Times / Courier families) with WinAnsi encoding — the Android
+ * counterpart of web's vector PDF (#112): it never refuses a document
+ * and never silently garbles or drops text. Characters outside
+ * WinAnsi are transliterated where a readable equivalent exists
+ * (Greek letter names, math symbols, peso, LaTeX commands); anything
+ * else (CJK, emoji, other scripts — web rasterizes those faces with
+ * device fonts, which this pure-JVM generator cannot) becomes a
+ * visible `?` placeholder, never silent corruption. Long content
+ * flows across pages in pagination instead of clipping, so there is
+ * no clipped-content banner to show (#111).
  *
  * Every page paints its doc theme's light paper background first:
  * printed output is always a light sheet, whatever the app theme.
  */
 object PdfGenerator {
 
-    fun generate(document: PrintDocument, options: PrintOptions): ByteArray {
+    fun generate(
+        document: PrintDocument,
+        options: PrintOptions,
+        shouldContinue: () -> Boolean = { true },
+    ): ByteArray {
         val pages = PrintPaginator.paginate(document, options)
-        return render(pages, document.title, options, document.themeId)
+        return render(pages, document.title, options, document.themeId, shouldContinue)
     }
 
     fun render(
@@ -32,8 +43,19 @@ object PdfGenerator {
         title: String,
         options: PrintOptions,
         documentThemeId: String? = null,
+        shouldContinue: () -> Boolean = { true },
     ): ByteArray {
         require(pages.isNotEmpty()) { "Nothing to print" }
+        // Invalid geometry fails loudly instead of emitting a
+        // corrupt file (#112); valid custom paper/margins are
+        // honoured at exact nominal millimetres via geometry().
+        for (page in pages) {
+            val g = page.geometry
+            require(
+                g.widthPt.isFinite() && g.heightPt.isFinite() &&
+                    g.widthPt > 0.0 && g.heightPt > 0.0,
+            ) { "Invalid paper geometry" }
+        }
         val theme = options.resolvedDocTheme(documentThemeId)
         val serif = options.typeface == PaperTypeface.SERIF ||
             (options.typeface == PaperTypeface.THEME &&
@@ -62,6 +84,10 @@ object PdfGenerator {
 
         val pageIds = mutableListOf<Int>()
         for (page in pages) {
+            // Huge decks: cancellable per sheet (#112).
+            if (!shouldContinue()) {
+                throw PdfCancelledException()
+            }
             val content = contentStream(page, serif, mono)
             val contentId = addObject(
                 "<< /Length ${content.size} >>\nstream\n".toByteArray(Charsets.ISO_8859_1) +
@@ -206,41 +232,112 @@ object PdfGenerator {
     }
 
     /**
-     * Escape a string for a PDF literal in WinAnsi: parentheses/backslash
-     * escaped, common Unicode punctuation mapped to WinAnsi equivalents,
-     * anything else replaced with `?` (visible, never silent corruption).
+     * Transliterate text the WinAnsi core fonts cannot carry into a
+     * readable equivalent (#112): LaTeX commands first
+     * (`\frac{a}{b}` -> `(a)/(b)`, `\sqrt{x}` -> `sqrt(x)`, Greek
+     * commands -> names; currency `$5` is preserved, math `$x$`
+     * delimiters drop), then Greek/math/peso characters. Returns
+     * the text plus how many characters still had no equivalent
+     * and became `?`.
+     */
+    fun transliterateForPdf(text: String): Pair<String, Int> {
+        var out = text
+        out = out.replace(LATEX_FRAC) { m ->
+            "(${m.groupValues[1]})/(${m.groupValues[2]})"
+        }
+        out = out.replace(LATEX_SQRT) { m -> "sqrt(${m.groupValues[1]})" }
+        out = out.replace(LATEX_COMMAND) { m ->
+            LATEX_NAMES[m.groupValues[1]] ?: m.groupValues[1]
+        }
+        // Math delimiters drop; a lone currency amount keeps its $.
+        out = out.replace(MATH_SPAN) { m -> m.groupValues[1] }
+        out = out.replace("\\$", "$").replace("\\%", "%")
+        var substituted = 0
+        val sb = StringBuilder()
+        for (ch in out) {
+            val mapped = CHAR_MAP[ch]
+            when {
+                mapped != null -> sb.append(mapped)
+                ch.code in 0x20..0x7E || ch.code in 0xA0..0xFF ||
+                    ch == '\n' || ch == '\r' -> sb.append(ch)
+                else -> {
+                    sb.append('?')
+                    substituted++
+                }
+            }
+        }
+        return sb.toString() to substituted
+    }
+
+    /**
+     * Escape a string for a PDF literal in WinAnsi: transliterated
+     * first (see [transliterateForPdf]), parentheses/backslash
+     * escaped, WinAnsi punctuation as octal escapes.
      */
     fun escapePdfText(text: String): String {
+        val (plain, _) = transliterateForPdf(text)
         val sb = StringBuilder()
-        for (ch in text) {
+        for (ch in plain) {
             when {
                 ch == '(' || ch == ')' || ch == '\\' -> sb.append('\\').append(ch)
                 ch == '\n' || ch == '\r' -> sb.append(' ')
                 ch.code in 0x20..0x7E -> sb.append(ch)
                 ch.code in 0xA0..0xFF -> sb.append('\\').append(ch.code.toString(8))
-                else -> sb.append(
-                    when (ch) {
-                        '‘', '’' -> "'"
-                        '“', '”' -> "\""
-                        '–' -> "\\226"
-                        '—' -> "\\227"
-                        '•' -> "\\225"
-                        '…' -> "\\205"
-                        '→' -> "->"
-                        '×' -> "\\327"
-                        '÷' -> "\\367"
-                        '≤' -> "<="
-                        '≥' -> ">="
-                        '≠' -> "!="
-                        '✓' -> "[x]"
-                        else -> "?"
-                    },
-                )
+                // WinAnsi punctuation above U+00FF, as octal escapes.
+                ch == '–' -> sb.append("\\226")
+                ch == '—' -> sb.append("\\227")
+                ch == '•' -> sb.append("\\225")
+                ch == '…' -> sb.append("\\205")
+                else -> sb.append('?')
             }
         }
         return sb.toString()
     }
 
+    private val LATEX_FRAC = Regex("""\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}""")
+    private val LATEX_SQRT = Regex("""\\sqrt(?:\[[^\]]*\])?\{([^{}]*)\}""")
+    private val LATEX_COMMAND = Regex("""\\([a-zA-Z]+)""")
+    private val MATH_SPAN = Regex("""\$([^$\n]+)\$""")
+
+    private val LATEX_NAMES = mapOf(
+        "alpha" to "alpha", "beta" to "beta", "gamma" to "gamma",
+        "delta" to "delta", "epsilon" to "epsilon", "theta" to "theta",
+        "lambda" to "lambda", "mu" to "mu", "pi" to "pi",
+        "sigma" to "sigma", "phi" to "phi", "omega" to "omega",
+        "Delta" to "Delta", "Sigma" to "Sigma", "Omega" to "Omega",
+        "times" to "x", "div" to "/", "pm" to "+/-", "mp" to "-/+",
+        "leq" to "<=", "geq" to ">=", "neq" to "!=", "approx" to "~",
+        "infty" to "inf", "rightarrow" to "->", "leftarrow" to "<-",
+        "Rightarrow" to "=>", "sum" to "sum", "int" to "integral",
+        "cdot" to ".", "degree" to "deg", "circ" to "deg",
+        "text" to "", "mathrm" to "", "mathbf" to "", "mathit" to "",
+        "begin" to "", "end" to "", "left" to "", "right" to "",
+    )
+
+    /** Non-WinAnsi characters with a readable WinAnsi equivalent. */
+    private val CHAR_MAP: Map<Char, String> = mapOf(
+        '‘' to "'", '’' to "'", '“' to "\"", '”' to "\"",
+        '–' to "–", '—' to "—", '•' to "•", '…' to "…",
+        '→' to "->", '←' to "<-", '↔' to "<->", '⇒' to "=>",
+        '×' to "×", '÷' to "÷", '≤' to "<=", '≥' to ">=",
+        '≠' to "!=", '≈' to "~", '✓' to "[x]", '✔' to "[x]",
+        '✗' to "[ ]", '✘' to "[ ]", '−' to "-", '·' to "·",
+        '₱' to "PHP ", '∞' to "inf", '√' to "sqrt", '∑' to "sum",
+        '∫' to "integral", 'π' to "pi", 'α' to "alpha",
+        'β' to "beta", 'γ' to "gamma", 'δ' to "delta",
+        'ε' to "epsilon", 'θ' to "theta", 'λ' to "lambda",
+        'μ' to "mu", 'σ' to "sigma", 'φ' to "phi", 'ω' to "omega",
+        'Δ' to "Delta", 'Σ' to "Sigma", 'Ω' to "Omega",
+        '∈' to " in ", '∉' to " not in ", '∀' to "for all ",
+        '∃' to "exists ", '∪' to " union ", '∩' to " intersect ",
+        '⊂' to " subset of ", '∅' to "empty set", '°' to "°",
+        '²' to "2", '³' to "3", '½' to "1/2", '¼' to "1/4",
+        '¾' to "3/4", ' ' to " ",
+    )
+
     private fun fmt(value: Double): String =
         "%.2f".format(Locale.US, value).trimEnd('0').trimEnd('.').ifEmpty { "0" }
 }
+
+/** Thrown when a huge-deck PDF render is cancelled per sheet (#112). */
+class PdfCancelledException : Exception("PDF generation cancelled")

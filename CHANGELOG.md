@@ -7,6 +7,23 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Web #113 flashcard selection: deck print gains a Flashcards
+  subdivision with subset (all/due/missed/bookmarked) and
+  question-type filters, then How many — all, random N under a
+  persisted seed (Redraw mints a new draw), or card range N..N.
+  Selection applies after the filters, clamps to the pool, and
+  preview/PDF/DOCX/system print print the exact set on screen.
+  Flashcard fronts carry the shuffled payload (options/items/
+  matching/word bank); backs carry answer + explanation once.
+- Web #112 vector-PDF edge cases in Android terms: Greek/math/
+  peso/LaTeX transliteration (currency preserved), visible
+  counted `?` for scripts with no WinAnsi equivalent, invalid
+  geometry fails loudly, empty pools print an explanation
+  instead of refusing, PDF render is cancellable per sheet and
+  studio export has a double-tap guard with Cancel. Web #111:
+  no clipped-content banner exists — oversized cards flow
+  across pages. Print preview pagination now coalesces option
+  changes and paginates off the main thread.
 - Release-metadata gate (`scripts/release/verify_release_metadata.py`)
   in CI and bound to the tag in the release workflow; release APK
   badging verified against gradle.properties, checksums over every
@@ -61,8 +78,9 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
   conflict UI behind fail-closed gates. No live sync claimed.
 
 ### Changed
-- Web parity re-pinned to knowly main `285405b` (6.0.0); open web
-  PRs #101–#105 tracked in `docs/WEB-PARITY.md`, none assumed merged.
+- Web parity re-pinned to knowly main `7c39406` (#111–#113
+  backported); open web PRs #114–#116 tracked in
+  `docs/WEB-PARITY.md`, none assumed merged.
 - 6.0 compact density tokens (web PR #99): gutters 16/20/24, card
   padding 16/20, PageHeader 32/28, tighter section/dialog spacing.
 - Login CTA shadow no longer clips at the sheet edge; login hero is

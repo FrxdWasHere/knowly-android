@@ -59,6 +59,7 @@ import io.github.frxdwashere.knowly.feature.notebooks.ui.NotebookController
 import io.github.frxdwashere.knowly.feature.notebooks.ui.NotebookEditorScreen
 import io.github.frxdwashere.knowly.feature.notebooks.ui.NotebookLibraryScreen
 import io.github.frxdwashere.knowly.feature.print.builders.PrintDocumentBuilders
+import io.github.frxdwashere.knowly.feature.print.model.DeckPrintMode
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
 import io.github.frxdwashere.knowly.feature.print.ui.PrintStudioScreen
@@ -793,7 +794,7 @@ internal fun PrintRoute(
                 }
             } else {
                 when (kind) {
-                    "deck", "exam" -> {
+                    "deck", "exam", "flashcards" -> {
                         val deck = repository.deck(profile, id)
                         if (deck == null) {
                             loadFailed = true
@@ -891,6 +892,11 @@ internal fun PrintRoute(
                         onBack = onBack,
                         rebuildDocument = { options -> rebuild?.invoke(options) ?: doc },
                         fileProviderAuthority = context.packageName + ".fileprovider",
+                        initialDeckPrintMode = when (kind) {
+                            "flashcards" -> DeckPrintMode.FLASHCARDS
+                            "deck" -> DeckPrintMode.QUESTIONS
+                            else -> null
+                        },
                     )
                 }
             }
@@ -951,6 +957,22 @@ internal fun PrintRoute(
                                 }
                             }
                             if (groupKind == "deck") {
+                                items(group, key = { "flashcards:" + it.id }) { choice ->
+                                    KnowlyCard(
+                                        onClick = {
+                                            onOpenPrint("flashcards", choice.id)
+                                        },
+                                        contentDescription = choice.title + " flashcards",
+                                    ) {
+                                        Text(
+                                            text = choice.title + " — " +
+                                                stringResource(
+                                                    R.string.w2_print_flashcards,
+                                                ),
+                                            style = MaterialTheme.typography.titleMedium,
+                                        )
+                                    }
+                                }
                                 items(group, key = { "exam:" + it.id }) { choice ->
                                     KnowlyCard(
                                         onClick = { onOpenPrint("exam", choice.id) },

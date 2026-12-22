@@ -1,6 +1,10 @@
 package io.github.frxdwashere.knowly.feature.print.settings
 
+import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.feature.print.model.CustomPaperSize
+import io.github.frxdwashere.knowly.feature.print.model.DeckPrintMode
+import io.github.frxdwashere.knowly.feature.print.model.FlashcardSelectionMode
+import io.github.frxdwashere.knowly.feature.print.model.FlashcardSubset
 import io.github.frxdwashere.knowly.feature.print.model.HeaderAlign
 import io.github.frxdwashere.knowly.feature.print.model.NumberStyle
 import io.github.frxdwashere.knowly.feature.print.model.OptionCase
@@ -146,6 +150,14 @@ object PrintOptionsCodec {
         "headerAlign" to options.headerAlign.name,
         "accentHex" to options.accentHex,
         "docThemeId" to (options.docThemeId ?: ""),
+        "deckPrintMode" to options.deckPrintMode.name,
+        "flashcardSubset" to options.flashcardSubset.name,
+        "flashcardTypeFilter" to (options.flashcardTypeFilter?.wireName ?: ""),
+        "flashcardSelectionMode" to options.flashcardSelectionMode.name,
+        "flashcardSelectionCount" to options.flashcardSelectionCount.toString(),
+        "flashcardSelectionStart" to options.flashcardSelectionStart.toString(),
+        "flashcardSelectionEnd" to options.flashcardSelectionEnd.toString(),
+        "flashcardSelectionSeed" to options.flashcardSelectionSeed,
     )
 
     fun decode(values: Map<String, String>): PrintOptions {
@@ -213,6 +225,32 @@ object PrintOptionsCodec {
                 ?: defaults.accentHex,
             docThemeId = values["docThemeId"]?.trim()
                 ?.takeIf { PrintDocThemes.isKnown(it) },
+            // Flashcard selection (#113): old saves without these
+            // keys load as All; corrupt values fall back per field.
+            deckPrintMode = enumOr(
+                values["deckPrintMode"], defaults.deckPrintMode,
+            ),
+            flashcardSubset = enumOr(
+                values["flashcardSubset"], defaults.flashcardSubset,
+            ),
+            flashcardTypeFilter = values["flashcardTypeFilter"]
+                ?.let { QuestionType.fromWireName(it) },
+            flashcardSelectionMode = enumOr(
+                values["flashcardSelectionMode"],
+                defaults.flashcardSelectionMode,
+            ),
+            flashcardSelectionCount = int(
+                "flashcardSelectionCount", defaults.flashcardSelectionCount,
+            ).coerceAtLeast(1),
+            flashcardSelectionStart = int(
+                "flashcardSelectionStart", defaults.flashcardSelectionStart,
+            ).coerceAtLeast(1),
+            flashcardSelectionEnd = int(
+                "flashcardSelectionEnd", defaults.flashcardSelectionEnd,
+            ).coerceAtLeast(1),
+            flashcardSelectionSeed = values["flashcardSelectionSeed"]
+                ?.takeIf { it.isNotEmpty() }
+                ?: defaults.flashcardSelectionSeed,
         )
     }
 

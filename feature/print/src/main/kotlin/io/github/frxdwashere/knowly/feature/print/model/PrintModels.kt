@@ -1,5 +1,6 @@
 package io.github.frxdwashere.knowly.feature.print.model
 
+import io.github.frxdwashere.knowly.core.model.QuestionType
 import kotlin.math.max
 import kotlin.math.min
 
@@ -50,6 +51,20 @@ enum class NumberStyle { DOT, Q, PAREN }
 enum class OptionCase { UPPER, LOWER }
 
 enum class HeaderAlign { LEFT, CENTER }
+
+/** Deck print subdivision: question paper or flashcard fronts/backs. */
+enum class DeckPrintMode { QUESTIONS, FLASHCARDS }
+
+/** Which cards enter the flashcard pool (web `FlashcardSubset`, #113). */
+enum class FlashcardSubset { ALL, DUE, MISSED, BOOKMARKED }
+
+/**
+ * How many of the filtered flashcard pool print (web #113): all of
+ * them, N randomly drawn under a persisted seed, or the inclusive
+ * 1-based range N through N. Selection applies AFTER the subset and
+ * question-type filters, so "random 20 of my missed cards" works.
+ */
+enum class FlashcardSelectionMode { ALL, RANDOM, RANGE }
 
 data class PrintMarginsMm(
     val top: Double = 12.7,
@@ -134,6 +149,26 @@ data class PrintOptions(
      * so it wins over the document theme.
      */
     val docThemeId: String? = null,
+    /** Deck documents only: question paper vs flashcard fronts/backs. */
+    val deckPrintMode: DeckPrintMode = DeckPrintMode.QUESTIONS,
+    /** Flashcard pool filter; ignored outside flashcard mode. */
+    val flashcardSubset: FlashcardSubset = FlashcardSubset.ALL,
+    /** Flashcard pool type filter; null = every type. */
+    val flashcardTypeFilter: QuestionType? = null,
+    val flashcardSelectionMode: FlashcardSelectionMode =
+        FlashcardSelectionMode.ALL,
+    /** Random selection: cards to draw (clamped to the pool). */
+    val flashcardSelectionCount: Int = 20,
+    /** Range selection: first position in the filtered pool, 1-based. */
+    val flashcardSelectionStart: Int = 1,
+    /** Range selection: last position, 1-based, inclusive. */
+    val flashcardSelectionEnd: Int = 20,
+    /**
+     * Random selection draw seed, persisted with the print settings
+     * so preview, PDF, DOCX and system print all print the exact set
+     * on screen; Redraw mints a fresh seed.
+     */
+    val flashcardSelectionSeed: String = DEFAULT_FLASHCARD_SEED,
 ) {
     /** Theme this print run wears for [documentThemeId]. */
     fun resolvedDocTheme(documentThemeId: String?): PrintDocTheme =
@@ -188,6 +223,7 @@ data class PrintOptions(
         const val SPACING_MAX: Int = 150
         const val SPACING_STEP: Int = 5
         const val SPACING_DEFAULT: Int = 85
+        const val DEFAULT_FLASHCARD_SEED: String = "flashcard-print"
     }
 }
 
@@ -256,6 +292,13 @@ data class PrintDocument(
     val footerText: String? = null,
     /** Doc theme the document itself carries (Proper Exam theme). */
     val themeId: String? = null,
+    /**
+     * Flashcard documents: size of the filtered pool the selection
+     * drew from, so the studio can clamp its controls to the numbers
+     * that actually print and disable them on an empty pool (#113).
+     * Null for non-flashcard documents.
+     */
+    val flashcardPoolSize: Int? = null,
 )
 
 data class ExamHeader(

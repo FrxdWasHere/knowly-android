@@ -14,6 +14,7 @@ import io.github.frxdwashere.knowly.core.model.Lesson
 import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.core.model.StudyModule
+import io.github.frxdwashere.knowly.feature.print.model.DeckPrintMode
 import io.github.frxdwashere.knowly.feature.print.model.ExamHeader
 import io.github.frxdwashere.knowly.feature.print.model.PaperBreaks
 import io.github.frxdwashere.knowly.feature.print.model.PrintBlock
@@ -32,33 +33,53 @@ object PrintDocumentBuilders {
 
     // ------------------------------------------------------------ deck
 
-    enum class DeckPrintMode { QUESTIONS, FLASHCARDS }
-
+    /**
+     * Deck document. [mode] defaults to the persisted
+     * [PrintOptions.deckPrintMode]. Flashcard mode applies the
+     * subset + type filters first, then the #113 selection
+     * (all / random N under the persisted seed / range N..N), so
+     * preview, PDF, DOCX and system print all print the exact set
+     * the studio shows. [nowMs] is injectable for due-pool tests.
+     */
     fun deck(
         deck: Deck,
         options: PrintOptions,
-        mode: DeckPrintMode = DeckPrintMode.QUESTIONS,
+        mode: DeckPrintMode? = null,
         shuffleSeed: Long? = null,
+        nowMs: Long = System.currentTimeMillis(),
     ): PrintDocument {
+        val resolvedMode = mode ?: options.deckPrintMode
         val blocks = mutableListOf<PrintBlock>()
         deck.description?.takeIf { it.isNotBlank() }?.let {
             blocks += PrintBlock.Paragraph(stripMarkdown(it))
         }
-        val questions = if (shuffleSeed != null) {
-            deck.activeQuestions.shuffled(Random(shuffleSeed))
-        } else {
-            deck.activeQuestions
-        }
-        when (mode) {
+        var poolSize: Int? = null
+        val questions: List<Question>
+        when (resolvedMode) {
             DeckPrintMode.FLASHCARDS -> {
+                val pool = FlashcardSelection.pool(deck, options, nowMs)
+                poolSize = pool.size
+                questions = FlashcardSelection.select(pool, options)
+                if (questions.isEmpty()) {
+                    // Never a blank/refused document (#112): say why.
+                    blocks += PrintBlock.Paragraph(
+                        "No cards match the current flashcard filters.",
+                        italic = true,
+                    )
+                }
                 questions.forEach { question ->
                     blocks += PrintBlock.Flashcard(
-                        front = stripMarkdown(question.question),
-                        back = stripMarkdown(displayAnswer(question)),
+                        front = flashcardFront(question),
+                        back = flashcardBack(question),
                     )
                 }
             }
             DeckPrintMode.QUESTIONS -> {
+                questions = if (shuffleSeed != null) {
+                    deck.activeQuestions.shuffled(Random(shuffleSeed))
+                } else {
+                    deck.activeQuestions
+                }
                 questions.forEachIndexed { index, question ->
                     blocks += questionBlock(index + 1, question, options)
                 }
@@ -71,14 +92,93 @@ object PrintDocumentBuilders {
                 }
             }
         }
+        val unit = if (resolvedMode == DeckPrintMode.FLASHCARDS) {
+            "flashcards"
+        } else {
+            "questions"
+        }
         return PrintDocument(
             title = deck.title,
-            subtitle = "${deck.subject} · ${questions.size} questions",
+            subtitle = "${deck.subject} · ${questions.size} $unit",
             subject = deck.subject,
             kind = PrintDocumentKind.DECK,
             blocks = blocks,
             themeId = options.docThemeId,
+            flashcardPoolSize = poolSize,
         )
+    }
+
+    /**
+     * Flashcard front: the prompt plus its display payload, shuffled
+     * under the question id (web `flashcardDisplay`) so a re-print is
+     * identical and stored answer order never leaks. Every payload
+     * field prints (#112) — options, ordering items, matching lists,
+     * word-bank pool.
+     */
+    fun flashcardFront(question: Question): String {
+        val lines = mutableListOf(stripMarkdown(question.question))
+        val id = question.id.value
+        fun lettered(values: List<String>) {
+            values.forEachIndexed { index, value ->
+                lines += "${'A' + index}. ${stripMarkdown(value)}"
+            }
+        }
+        when (question.type) {
+            QuestionType.MULTIPLE_CHOICE, QuestionType.MULTIPLE_SELECT ->
+                lettered(FlashcardSelection.seededShuffle(question.options, id))
+            QuestionType.TRUE_FALSE -> lettered(listOf("True", "False"))
+            QuestionType.ORDERING ->
+                FlashcardSelection.seededShuffle(question.items, "$id-order")
+                    .forEach { lines += "___  ${stripMarkdown(it)}" }
+            QuestionType.MATCHING -> {
+                val lefts = FlashcardSelection.seededShuffle(
+                    question.pairs.map { it.left }, "$id-match-left",
+                )
+                val rights = FlashcardSelection.seededShuffle(
+                    question.pairs.map { it.right }, "$id-match",
+                )
+                lefts.forEach { lines += "___  ${stripMarkdown(it)}" }
+                lettered(rights)
+            }
+            QuestionType.WORD_BANK -> {
+                val pool = question.wordBank.ifEmpty { question.blanks }
+                if (pool.isNotEmpty()) {
+                    lines += FlashcardSelection.seededShuffle(pool, "$id-bank")
+                        .joinToString("  ·  ") { stripMarkdown(it) }
+                }
+            }
+            QuestionType.FILL_BLANK, QuestionType.SHORT_ANSWER,
+            QuestionType.FLASHCARD -> Unit
+        }
+        return lines.joinToString("\n")
+    }
+
+    /**
+     * Flashcard back: the canonical display answer, then the
+     * explanation when it adds something the answer does not
+     * already say (no duplication, #112).
+     */
+    fun flashcardBack(question: Question): String {
+        val answer = stripMarkdown(displayAnswer(question))
+        val explanation = (question.explanation ?: question.tutor?.whyCorrect)
+            ?.let { stripMarkdown(it) }
+            ?.takeIf { it.isNotBlank() }
+        // Compare with arrows/punctuation normalized so an
+        // explanation that merely restates the answer (web writes
+        // "H -> Hydrogen", displayAnswer "H → Hydrogen") prints once.
+        fun normalized(text: String): String = text
+            .replace("→", "->").replace("⇒", "=>")
+            .replace(Regex("\\s+"), " ").trim().lowercase()
+        val answerKey = normalized(answer)
+        val explanationKey = explanation?.let { normalized(it) }
+        return when {
+            explanation == null -> answer
+            answer.isBlank() -> explanation
+            explanationKey == answerKey ||
+                explanationKey!!.contains(answerKey) -> explanation
+            answerKey.contains(explanationKey) -> answer
+            else -> "$answer\n$explanation"
+        }
     }
 
     // ------------------------------------------------------------ module / course
