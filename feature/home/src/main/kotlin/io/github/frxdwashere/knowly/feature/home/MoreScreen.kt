@@ -111,14 +111,18 @@ fun MoreScreen(
     // Resolve tile search text once per locale, not per recomposition:
     // every keystroke used to re-resolve + lowercase all 24 tiles'
     // title/subtitle and re-lowercase the query once per tile.
-    val context = androidx.compose.ui.platform.LocalContext.current
     val locale = androidx.compose.ui.platform.LocalConfiguration
         .current.locales[0]
-    val resolved = remember(groups, locale) {
-        groups.map { group ->
-            group to group.tiles.map { tile ->
-                tile to (context.getString(tile.titleRes) + " " +
-                    context.getString(tile.subtitleRes)).lowercase(locale)
+    val tileTexts = groups.map { group ->
+        group to group.tiles.map { tile ->
+            tile to (stringResource(tile.titleRes) + " " +
+                stringResource(tile.subtitleRes))
+        }
+    }
+    val resolved = remember(tileTexts, locale) {
+        tileTexts.map { (group, tiles) ->
+            group to tiles.map { (tile, text) ->
+                tile to text.lowercase(locale)
             }
         }
     }
