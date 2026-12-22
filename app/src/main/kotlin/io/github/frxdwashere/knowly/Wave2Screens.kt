@@ -782,7 +782,9 @@ internal fun PrintRoute(
                 val structured = repository.structuredLibrary(profile)
                 choices = state.decks.map {
                     PrintChoice("deck", it.id.value, it.title)
-                } + structured.courses.map {
+                } + repository.exams(profile).filterNot { it.archived }
+                    .map { PrintChoice("proper-exam", it.id, it.title) } +
+                    structured.courses.map {
                     PrintChoice("course", it.id.value, it.title)
                 } + structured.modules.map {
                     PrintChoice("module", it.id.value, it.title)
@@ -807,6 +809,20 @@ internal fun PrintRoute(
                                 } else {
                                     PrintDocumentBuilders.deck(deck, options)
                                 }
+                            }
+                            document = rebuild!!(PrintOptions())
+                        }
+                    }
+                    "proper-exam" -> {
+                        val exam = repository.exam(profile, id)
+                        if (exam == null) {
+                            loadFailed = true
+                        } else {
+                            rebuild = { options ->
+                                PrintDocumentBuilders.properExam(
+                                    exam = exam,
+                                    options = options,
+                                )
                             }
                             document = rebuild!!(PrintOptions())
                         }

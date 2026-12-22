@@ -5,7 +5,9 @@ import io.github.frxdwashere.knowly.core.domain.Mulberry32
 import io.github.frxdwashere.knowly.core.domain.gradeExam
 import io.github.frxdwashere.knowly.core.domain.regradeExamAttempt
 import io.github.frxdwashere.knowly.core.domain.seededShuffled
+import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.Difficulty
+import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.Exam
 import io.github.frxdwashere.knowly.core.model.ExamAttempt
 import io.github.frxdwashere.knowly.core.model.ExamQuestion
@@ -237,6 +239,66 @@ data class ExamSittingState(
  * paper never aliases deck identity. The caller supplies the pool (deck,
  * course or module questions already in [ExamQuestion] shape).
  */
+/**
+ * Deck question -> exam question (original nine map 1:1 by wire
+ * name). Canonical answer is re-derived from structured fields so
+ * grading binds to the same answer deck study uses.
+ */
+fun Question.toExamQuestion(): ExamQuestion = ExamQuestion(
+    id = id.value,
+    type = ExamQuestionType.fromWireName(type.wireName)
+        ?: ExamQuestionType.FLASHCARD,
+    question = question,
+    answer = canonicalAnswer(),
+    difficulty = difficulty,
+    options = options,
+    correctOptions = correctOptions,
+    explanation = explanation,
+    incorrectExplanation = incorrectExplanation,
+    concept = concept,
+    hint = hint,
+    tags = tags,
+    tutor = tutor,
+    items = items,
+    pairs = pairs,
+    blanks = blanks,
+    wordBank = wordBank,
+)
+
+/**
+ * Deck -> Proper Exam entry (web Deck -> Exam): pick [count]
+ * questions from the deck's active pool, seeded, as a one-section
+ * paper sourced from the deck. Null when the deck has no active
+ * questions — never an empty paper.
+ */
+fun buildExamFromDeck(
+    deck: Deck,
+    count: Int = 20,
+    seed: Int,
+    examId: String,
+    nowMs: Long = 0L,
+): Exam? {
+    val pool = deck.activeQuestions.map { it.toExamQuestion() }
+    if (pool.isEmpty()) return null
+    return buildExamFromQuestions(
+        title = "${deck.title} — Exam",
+        subject = deck.subject,
+        pool = pool,
+        count = count,
+        seed = seed,
+        timeLimitMinutes = (minOf(count, pool.size) * 2).toDouble(),
+        examId = examId,
+        sectionId = "$examId-section-a",
+        questionIdFactory = { index -> "$examId-q${index + 1}" },
+        source = ExamSource(
+            kind = ExamSourceKind.DECK,
+            id = deck.id.value,
+            title = deck.title,
+        ),
+        nowMs = nowMs,
+    )
+}
+
 fun buildExamFromQuestions(
     title: String,
     subject: String,

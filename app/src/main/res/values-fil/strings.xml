@@ -33,6 +33,10 @@
     <string name="exams_attempts">%d attempt</string>
     <string name="exams_best">Pinakamataas %d%%</string>
     <string name="exams_sit">Simulan ang exam</string>
+    <string name="exams_print">I-print</string>
+    <string name="exams_forge">Prompt Forge</string>
+    <string name="exams_build_from_deck">Gumawa mula sa deck</string>
+    <string name="exams_build_deck">Gumawa: %1$s</string>
     <string name="exams_delete">Burahin</string>
     <string name="exams_delete_confirm">I-tap ulit para burahin</string>
     <string name="exams_missing_title">Wala rito ang papel na iyon</string>

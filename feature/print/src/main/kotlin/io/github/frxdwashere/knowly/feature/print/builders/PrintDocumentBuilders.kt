@@ -7,6 +7,9 @@ import io.github.frxdwashere.knowly.core.model.ContentBlock
 import io.github.frxdwashere.knowly.core.model.ContentBlockData
 import io.github.frxdwashere.knowly.core.model.Course
 import io.github.frxdwashere.knowly.core.model.Deck
+import io.github.frxdwashere.knowly.core.model.Exam
+import io.github.frxdwashere.knowly.core.model.ExamQuestion
+import io.github.frxdwashere.knowly.core.model.ExamQuestionType
 import io.github.frxdwashere.knowly.core.model.Lesson
 import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.QuestionType
@@ -365,6 +368,239 @@ object PrintDocumentBuilders {
             ),
         )
     }
+
+    /**
+     * Proper Exam paper (web Exam Print): sections with stimulus,
+     * numbered items with marks, options shuffled with a stable
+     * seed (error-spotting/assertion order fixed, matching/diagram
+     * lists shuffled), answer lines scaled by type, and a separate
+     * answer key page when [PrintOptions.includeAnswerKey] is on.
+     * Papers always render light (PrintPalette).
+     */
+    fun properExam(
+        exam: Exam,
+        options: PrintOptions,
+        header: ExamHeader = ExamHeader(),
+        shuffleSeed: Long = 42L,
+    ): PrintDocument {
+        val blocks = mutableListOf<PrintBlock>()
+        var number = 0
+        for (section in exam.sections) {
+            blocks += PrintBlock.Heading(1, stripMarkdown(section.title))
+            section.instructions?.takeIf { it.isNotBlank() }?.let {
+                blocks += PrintBlock.Paragraph(stripMarkdown(it), italic = true)
+            }
+            section.stimulus?.takeIf { it.isNotBlank() }?.let {
+                blocks += PrintBlock.Callout(
+                    title = null,
+                    text = stripMarkdown(it),
+                    tone = "info",
+                )
+            }
+            for (question in section.questions) {
+                number++
+                blocks += examQuestionBlocks(
+                    number, question, options, shuffleSeed,
+                )
+            }
+        }
+        if (options.includeAnswerKey && exam.questions.isNotEmpty()) {
+            blocks += PrintBlock.PageBreak
+            blocks += PrintBlock.Heading(1, "Answer key")
+            exam.questions.forEachIndexed { index, question ->
+                blocks += PrintBlock.AnswerKeyEntry(
+                    number = index + 1,
+                    answer = examDisplayAnswer(question),
+                    explanation = question.explanation
+                        ?: question.tutor?.whyCorrect,
+                )
+                if (question.rubric.isNotEmpty()) {
+                    blocks += PrintBlock.Bullet(
+                        "Rubric: " + question.rubric.joinToString("; ") {
+                            "${it.criterion} (${trimPoints(it.points)})"
+                        },
+                    )
+                }
+                if (question.checklist.isNotEmpty()) {
+                    blocks += PrintBlock.Bullet(
+                        "Checklist: " + question.checklist.joinToString("; ") {
+                            "${it.step} (${trimPoints(it.points)})"
+                        },
+                    )
+                }
+            }
+        }
+        return PrintDocument(
+            title = exam.title,
+            subtitle = exam.subject,
+            subject = exam.subject,
+            kind = PrintDocumentKind.EXAM,
+            blocks = blocks,
+            examHeader = header.copy(
+                instructions = header.instructions
+                    ?: exam.instructions.takeIf { it.isNotBlank() },
+                totalPoints = header.totalPoints ?: exam.totalPoints,
+                timeLimitMinutes = header.timeLimitMinutes
+                    ?: exam.timeLimitMinutes,
+            ),
+        )
+    }
+
+    private fun trimPoints(points: Double): String =
+        if (points == points.toLong().toDouble()) {
+            points.toLong().toString()
+        } else {
+            points.toString()
+        }
+
+    private fun examQuestionBlocks(
+        number: Int,
+        question: ExamQuestion,
+        options: PrintOptions,
+        shuffleSeed: Long,
+    ): List<PrintBlock> {
+        val blocks = mutableListOf<PrintBlock>()
+        question.stimulus?.takeIf { it.isNotBlank() }?.let {
+            blocks += PrintBlock.Callout(null, stripMarkdown(it), "info")
+        }
+        question.stimulusTable?.let { table ->
+            blocks += PrintBlock.Table(
+                columns = table.columns.map(::stripMarkdown),
+                rows = table.rows.map { row -> row.map(::stripMarkdown) },
+            )
+        }
+        question.stimulusChart?.let { chart ->
+            blocks += PrintBlock.Table(
+                columns = listOf("Label", chart.unit ?: "Value"),
+                rows = chart.labels.zip(chart.values).map { (label, value) ->
+                    listOf(label, trimPoints(value))
+                },
+            )
+        }
+        question.assertion?.let {
+            blocks += PrintBlock.Paragraph("Assertion: ${stripMarkdown(it)}")
+        }
+        question.reason?.let {
+            blocks += PrintBlock.Paragraph("Reason: ${stripMarkdown(it)}")
+        }
+        question.diagram?.let {
+            blocks += PrintBlock.Callout("Diagram", stripMarkdown(it), "info")
+        }
+        val prompt = buildString {
+            append(stripMarkdown(question.question))
+            if (question.type == ExamQuestionType.MULTI_PART &&
+                question.parts.isNotEmpty()
+            ) {
+                question.parts.forEach { part ->
+                    append("\n${part.label} ${stripMarkdown(part.question)}")
+                    part.points?.let { append(" (${trimPoints(it)})") }
+                    if (part.options.isNotEmpty()) {
+                        append(
+                            part.options.joinToString(
+                                prefix = "\n   ",
+                                separator = "\n   ",
+                            ) { stripMarkdown(it) },
+                        )
+                    }
+                }
+            }
+            if (question.type == ExamQuestionType.TWO_TIER) {
+                question.tier2?.let { tier2 ->
+                    append("\nTier 2: ${stripMarkdown(tier2.question)}")
+                    append(
+                        tier2.options.joinToString(
+                            prefix = "\n   ",
+                            separator = "\n   ",
+                        ) { stripMarkdown(it) },
+                    )
+                }
+            }
+            if (question.type == ExamQuestionType.GRID_SELECTION) {
+                question.grid?.let { grid ->
+                    append(
+                        "\nRows: ${grid.rows.joinToString(", ")}" +
+                            "\nColumns: ${grid.columns.joinToString(", ")}",
+                    )
+                }
+            }
+        }
+        val fixedOrder = question.type in setOf(
+            ExamQuestionType.ERROR_SPOTTING,
+            ExamQuestionType.ASSERTION_REASON,
+            ExamQuestionType.TRUE_FALSE,
+        )
+        val printedOptions = when {
+            question.type == ExamQuestionType.TRUE_FALSE ->
+                listOf("True", "False")
+            question.type == ExamQuestionType.ORDERING ||
+                question.type == ExamQuestionType.RANKING ->
+                question.items.shuffled(Random(shuffleSeed + number))
+                    .map { "___  ${stripMarkdown(it)}" }
+            question.options.isEmpty() -> emptyList()
+            fixedOrder -> question.options.map(::stripMarkdown)
+            else -> question.options
+                .shuffled(Random(shuffleSeed + number))
+                .map(::stripMarkdown)
+        }
+        val answerLines = when (question.type) {
+            ExamQuestionType.ESSAY -> 14
+            ExamQuestionType.SHORT_RESPONSE,
+            ExamQuestionType.PRACTICAL_TASK -> 8
+            ExamQuestionType.FILL_BLANK, ExamQuestionType.SHORT_ANSWER,
+            ExamQuestionType.FLASHCARD, ExamQuestionType.COMPUTATION,
+            ExamQuestionType.SENTENCE_CORRECTION,
+            ExamQuestionType.CLOZE_PASSAGE ->
+                options.answerLines.coerceIn(1, 8)
+            ExamQuestionType.MULTI_PART ->
+                (question.parts.size * 2).coerceIn(2, 12)
+            else -> 0
+        }
+        blocks += PrintBlock.QuestionBlock(
+            number = number,
+            prompt = prompt,
+            options = printedOptions,
+            points = question.points,
+            answerLines = answerLines,
+            wordBank = question.wordBank.map(::stripMarkdown),
+            matchLeft = question.pairs.map { stripMarkdown(it.left) },
+            matchRight = question.pairs.map { stripMarkdown(it.right) }
+                .shuffled(Random(shuffleSeed + number)),
+        )
+        return blocks
+    }
+
+    private fun examDisplayAnswer(question: ExamQuestion): String =
+        when (question.type) {
+            ExamQuestionType.MULTIPLE_SELECT,
+            ExamQuestionType.GRID_SELECTION ->
+                question.correctOptions.joinToString(", ")
+                    .ifBlank { question.answer }
+            ExamQuestionType.ORDERING, ExamQuestionType.RANKING ->
+                question.items.mapIndexed { i, item -> "${i + 1}. $item" }
+                    .joinToString("  ").ifBlank { question.answer }
+            ExamQuestionType.MATCHING,
+            ExamQuestionType.DIAGRAM_LABELLING ->
+                question.pairs.joinToString("; ") { "${it.left} → ${it.right}" }
+                    .ifBlank { question.answer }
+            ExamQuestionType.WORD_BANK, ExamQuestionType.CLOZE_PASSAGE ->
+                question.blanks.joinToString(", ").ifBlank { question.answer }
+            ExamQuestionType.MULTI_PART ->
+                question.parts.joinToString("; ") {
+                    "${it.label} ${it.answer}"
+                }.ifBlank { question.answer }
+            ExamQuestionType.COMPUTATION -> question.numeric?.let { numeric ->
+                buildString {
+                    append(trimPoints(numeric.value))
+                    numeric.unit?.let { append(" $it") }
+                    numeric.tolerance?.let { append(" (±${trimPoints(it)})") }
+                }
+            } ?: question.answer
+            ExamQuestionType.TWO_TIER -> buildString {
+                append(question.answer)
+                question.tier2?.let { append(" — because: ${it.answer}") }
+            }
+            else -> question.answer
+        }
 
     fun assessmentExam(
         assessment: Assessment,

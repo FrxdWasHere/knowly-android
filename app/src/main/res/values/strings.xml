@@ -33,6 +33,10 @@
     <string name="exams_attempts">%d attempts</string>
     <string name="exams_best">Best %d%%</string>
     <string name="exams_sit">Sit exam</string>
+    <string name="exams_print">Print</string>
+    <string name="exams_forge">Prompt Forge</string>
+    <string name="exams_build_from_deck">Build from a deck</string>
+    <string name="exams_build_deck">Build: %1$s</string>
     <string name="exams_delete">Delete</string>
     <string name="exams_delete_confirm">Tap again to delete</string>
     <string name="exams_missing_title">That paper is not here</string>

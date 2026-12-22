@@ -34,6 +34,7 @@ import io.github.frxdwashere.knowly.core.model.examBestPercentage
 import io.github.frxdwashere.knowly.data.library.AppProfile
 import io.github.frxdwashere.knowly.data.library.KnowlyRepository
 import io.github.frxdwashere.knowly.feature.studysystems.ExamSittingState
+import io.github.frxdwashere.knowly.feature.studysystems.buildExamFromDeck
 import io.github.frxdwashere.knowly.feature.studysystems.buildSampleExam
 import io.github.frxdwashere.knowly.feature.studysystems.ui.ExamPaperScreen
 import io.github.frxdwashere.knowly.feature.studysystems.ui.ExamPaperStrings
@@ -41,6 +42,7 @@ import java.util.UUID
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -63,12 +65,17 @@ internal fun ExamsListScreen(
     isDemo: Boolean,
     onOpenExam: (String) -> Unit,
     onImport: () -> Unit,
+    onPrint: (String) -> Unit = {},
+    onForge: () -> Unit = {},
     onMessage: (Boolean) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var rows by remember(profile) { mutableStateOf<List<ExamRow>?>(null) }
     var reload by remember(profile) { mutableStateOf(0) }
     var confirmDeleteId by remember(profile) { mutableStateOf<String?>(null) }
+    var deckChoices by remember(profile) {
+        mutableStateOf<List<Pair<String, String>>>(emptyList())
+    }
 
     LaunchedEffect(profile, reload) {
         try {
@@ -84,6 +91,12 @@ internal fun ExamsListScreen(
             }
             rows = exams.filterNot { it.archived }.map { exam ->
                 ExamRow(exam, repository.examAttempts(profile, exam.id))
+            }
+            if (!isDemo) {
+                deckChoices = repository.observeLibrary(profile)
+                    .first().decks
+                    .filter { it.activeQuestions.isNotEmpty() }
+                    .map { it.id.value to it.title }
             }
         } catch (e: CancellationException) {
             throw e
@@ -106,11 +119,75 @@ internal fun ExamsListScreen(
             )
             Spacer(Modifier.height(KnowlySpacing.Sm))
             if (!isDemo) {
-                KnowlySecondaryButton(
-                    text = stringResource(R.string.exams_import),
-                    onClick = onImport,
-                    fillWidth = false,
-                )
+                Row(
+                    horizontalArrangement =
+                        Arrangement.spacedBy(KnowlySpacing.Xs),
+                ) {
+                    KnowlySecondaryButton(
+                        text = stringResource(R.string.exams_import),
+                        onClick = onImport,
+                        fillWidth = false,
+                    )
+                    KnowlySecondaryButton(
+                        text = stringResource(R.string.exams_forge),
+                        onClick = onForge,
+                        fillWidth = false,
+                    )
+                }
+                if (deckChoices.isNotEmpty()) {
+                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                    Text(
+                        stringResource(R.string.exams_build_from_deck),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Spacer(Modifier.height(KnowlySpacing.Xs))
+                    deckChoices.take(6).forEach { (deckId, title) ->
+                        KnowlySecondaryButton(
+                            text = stringResource(
+                                R.string.exams_build_deck,
+                                title,
+                            ),
+                            onClick = {
+                                scope.launch {
+                                    val ok = try {
+                                        val deck = repository.deck(
+                                            profile,
+                                            deckId,
+                                        )
+                                        val now =
+                                            System.currentTimeMillis()
+                                        val built = deck?.let {
+                                            buildExamFromDeck(
+                                                deck = it,
+                                                count = 20,
+                                                seed = (now and
+                                                    0x7fffffff).toInt(),
+                                                examId = "exam-" +
+                                                    UUID.randomUUID(),
+                                                nowMs = now,
+                                            )
+                                        }
+                                        built != null &&
+                                            repository.saveExam(
+                                                profile,
+                                                built,
+                                            )
+                                    } catch (
+                                        e: CancellationException
+                                    ) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        false
+                                    }
+                                    onMessage(ok)
+                                    if (ok) reload++
+                                }
+                            },
+                            fillWidth = false,
+                        )
+                        Spacer(Modifier.height(KnowlySpacing.Xs))
+                    }
+                }
                 Spacer(Modifier.height(KnowlySpacing.Sm))
             }
         }
@@ -188,6 +265,11 @@ internal fun ExamsListScreen(
                             KnowlyPrimaryButton(
                                 text = stringResource(R.string.exams_sit),
                                 onClick = { onOpenExam(exam.id) },
+                                fillWidth = false,
+                            )
+                            KnowlySecondaryButton(
+                                text = stringResource(R.string.exams_print),
+                                onClick = { onPrint(exam.id) },
                                 fillWidth = false,
                             )
                             if (!isDemo) {

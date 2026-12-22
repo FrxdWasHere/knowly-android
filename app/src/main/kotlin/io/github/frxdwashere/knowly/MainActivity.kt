@@ -1749,6 +1749,10 @@ private fun KnowlyShellContent(
                                     isDemo = isDemo,
                                     onOpenExam = { push(ExamPaperKey(it)) },
                                     onImport = { push(ImportExportKey) },
+                                    onPrint = {
+                                        push(PrintKey("proper-exam", it))
+                                    },
+                                    onForge = { push(CreateKey) },
                                     onMessage = { ok ->
                                         if (!ok) {
                                             pendingMessage =

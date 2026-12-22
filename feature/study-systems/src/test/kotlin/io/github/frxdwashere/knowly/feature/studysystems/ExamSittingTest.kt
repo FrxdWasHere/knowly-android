@@ -1,7 +1,13 @@
 package io.github.frxdwashere.knowly.feature.studysystems
 
 import io.github.frxdwashere.knowly.core.domain.encodeCompoundAnswer
+import io.github.frxdwashere.knowly.core.model.Deck
+import io.github.frxdwashere.knowly.core.model.DeckId
 import io.github.frxdwashere.knowly.core.model.ExamQuestion
+import io.github.frxdwashere.knowly.core.model.ExamSourceKind
+import io.github.frxdwashere.knowly.core.model.Question
+import io.github.frxdwashere.knowly.core.model.QuestionId
+import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.core.model.ExamQuestionType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -142,5 +148,46 @@ class ExamSittingTest {
         assertEquals(3, exam.questions.size)
         assertTrue(exam.questions.all { it.type == ExamQuestionType.MULTIPLE_CHOICE })
         assertEquals(listOf("built-q0", "built-q1", "built-q2"), exam.questions.map { it.id })
+    }
+
+    @Test
+    fun `build exam from deck picks active questions with source`() {
+        val deck = Deck(
+            id = DeckId("deck-1"),
+            title = "Biology",
+            subject = "Science",
+            questions = (1..5).map { i ->
+                Question(
+                    id = QuestionId("q$i"),
+                    type = QuestionType.MULTIPLE_CHOICE,
+                    question = "Q$i?",
+                    answer = "a",
+                    options = listOf("a", "b"),
+                )
+            },
+            suspended = setOf(QuestionId("q5")),
+        )
+        val exam = buildExamFromDeck(
+            deck = deck,
+            count = 20,
+            seed = 7,
+            examId = "exam-deck",
+            nowMs = 100,
+        )!!
+        assertEquals(4, exam.questions.size)
+        assertEquals("Biology — Exam", exam.title)
+        assertEquals(ExamSourceKind.DECK, exam.source!!.kind)
+        assertEquals("deck-1", exam.source!!.id)
+        assertTrue(
+            exam.questions.all {
+                it.type == ExamQuestionType.MULTIPLE_CHOICE
+            },
+        )
+        val empty = buildExamFromDeck(
+            deck = deck.copy(questions = emptyList()),
+            seed = 7,
+            examId = "exam-empty",
+        )
+        assertEquals(null, empty)
     }
 }
