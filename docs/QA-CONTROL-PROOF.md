@@ -31,9 +31,10 @@ keep the two in sync when status changes.
   nine-type Check matrix. Plus the CI real-app QA crawl with
   dark/Potato/Filipino/200% screenshots. Live social/sync and
   system surfaces remain gated (see Wave 3 doc).
-- JVM unit tests: 831 `@Test`s across 95 files under `src/test`
-  (counted 2026-12-23; includes navigation keys, shell
-  decisions, print backport/image/SVG, and exam-editor suites).
+- JVM unit tests: 854 `@Test`s across 97 files under `src/test`
+  (recounted 2026-12-23; includes navigation keys, shell
+  decisions, print backport/image/SVG/TIFF/option-answer-image,
+  and exam-editor suites).
 
 ## What proof exists today
 

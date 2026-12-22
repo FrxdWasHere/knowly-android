@@ -49,9 +49,12 @@
   Cancel in the studio. Since then, images embed for real in
   preview/PDF/DOCX/flattened sheets (`PrintImageLoader.kt`,
   `PrintImages.kt`; `PrintImageEmbeddingTest`), including SVG
-  rasterization and question-prompt images (`PrintSvg.kt`;
-  `PrintSvgPromptImageTest`), and duplex/N-up imposition landed
-  with #116 above. Not ported: embedded KaTeX fonts and
+  rasterization, question-prompt images (`PrintSvg.kt`;
+  `PrintSvgPromptImageTest`), TIFF decoding (`PrintTiff.kt`;
+  `PrintTiffTest`), and option/answer figures embedded in
+  pagination/PDF/DOCX (`PrintOptionAnswerImageTest`; a labelled
+  placeholder remains only for an unprepared figure), and
+  duplex/N-up imposition landed with #116 above. Not ported: embedded KaTeX fonts and
   device-font raster faces for scripts with no WinAnsi
   equivalent (those still print as the visible counted `?`).
 - #113 `7c39406` — flashcard selection: random N or cards N..N.
@@ -165,7 +168,8 @@ notebooks/media/print (incl. flashcard subset/type/selection
 #113, vector-PDF transliteration/cancellation #112, two-column
 flow / flattened printer-safe PDF / typable cards-per-page with
 N-up mirrored backs #114–#116, and real image embedding incl.
-SVG rasterization and question-prompt images), a Proper Exam
+SVG rasterization, TIFF decoding, and question-prompt/
+option/answer images), a Proper Exam
 paper editor (new/edit papers, exam-grade payload editing for
 all 29 types, move questions between sections),
 study systems, EN/FIL, device erase (#101),

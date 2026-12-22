@@ -63,7 +63,7 @@ exists, and what still needs the physical device.
   displayed second changes (was twice a second).
 
 - **Lifecycle-aware flow collection**: UI flow collection
-  (11 `collectAsStateWithLifecycle` sites at last count, zero
+  (7 `collectAsStateWithLifecycle` call sites at last count, zero
   plain `collectAsState` in main sources) now uses
   `collectAsStateWithLifecycle`, so collection — and the
   recompositions it drives — stops while the app is below STARTED
