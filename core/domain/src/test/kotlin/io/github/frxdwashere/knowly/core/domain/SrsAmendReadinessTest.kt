@@ -152,7 +152,9 @@ class SrsAmendReadinessTest {
         assertEquals(0, card.lapses)
         assertEquals(1, card.reps) // amended, not stacked to 2
         assertEquals(2.5, card.ease, 1e-9)
-        assertEquals(3.0, card.intervalDays, 1e-9)
+        // Restored reps 0: Good graduates a new card to 1d (web schedule
+        // checks reps==0 before the interval-1 learning step).
+        assertEquals(1.0, card.intervalDays, 1e-9)
         // Second amend is a no-op; summary counts it correct.
         assertEquals(state, reduceSession(state, SessionEvent.AmendLast(), nowMs = 3_000L))
         val summary = reduceSession(state, SessionEvent.Next, nowMs = 4_000L).summary()
