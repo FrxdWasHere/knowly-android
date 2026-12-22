@@ -124,19 +124,19 @@ fun StudySystemsHub(
                     KnowlyKpi(stats.level.toString(), strings.level)
                 }
             }
-            item(contentType = "surface-card") { SurfaceCard(strings.exam, strings.examBody, stats.cardCount, strings) { onOpen(StudySurface.EXAM) } }
-            item(contentType = "surface-card") { SurfaceCard(strings.cram, strings.cramBody, stats.cardCount, strings) { onOpen(StudySurface.CRAM) } }
-            item(contentType = "surface-card") { SurfaceCard(strings.arena, strings.arenaBody, stats.dueCount, strings) { onOpen(StudySurface.ARENA) } }
-            item(contentType = "surface-card") { SurfaceCard(strings.focus, strings.focusBody, stats.dueCount, strings) { onOpen(StudySurface.FOCUS) } }
-            item(contentType = "surface-card") { SurfaceCard(strings.repairQueue, strings.repairQueueBody, stats.weakCount, strings) { onOpen(StudySurface.REPAIR) } }
-            item(contentType = "surface-card") { SurfaceCard(strings.leeches, strings.leechesBody, stats.leechCount, strings) { onOpen(StudySurface.LEECHES) } }
-            item(contentType = "surface-card") { SurfaceCard(strings.weakSpots, strings.weakSpotsBody, null, strings) { onOpen(StudySurface.WEAK_SPOTS) } }
-            item(contentType = "surface-card") { SurfaceCard(strings.learningPath, strings.learningPathBody, null, strings) { onOpen(StudySurface.LEARNING_PATH) } }
-            item(contentType = "surface-card") { SurfaceCard(strings.tagExplorer, strings.tagExplorerBody, null, strings) { onOpen(StudySurface.TAGS) } }
-            item(contentType = "surface-card") { SurfaceCard(strings.questionBank, strings.questionBankBody, stats.cardCount, strings) { onOpen(StudySurface.QUESTION_BANK) } }
-            item(contentType = "surface-card") { SurfaceCard(strings.cardBrowser, strings.cardBrowserBody, stats.cardCount, strings) { onOpen(StudySurface.CARD_BROWSER) } }
-            item(contentType = "surface-card") { SurfaceCard(strings.achievements, strings.achievementsBody, null, strings) { onOpen(StudySurface.ACHIEVEMENTS) } }
-            item(contentType = "surface-card") { SurfaceCard(strings.stats, strings.statsBody, null, strings) { onOpen(StudySurface.STATS) } }
+            item(key = "surface-EXAM", contentType = "surface-card") { SurfaceCard(strings.exam, strings.examBody, stats.cardCount, strings) { onOpen(StudySurface.EXAM) } }
+            item(key = "surface-CRAM", contentType = "surface-card") { SurfaceCard(strings.cram, strings.cramBody, stats.cardCount, strings) { onOpen(StudySurface.CRAM) } }
+            item(key = "surface-ARENA", contentType = "surface-card") { SurfaceCard(strings.arena, strings.arenaBody, stats.dueCount, strings) { onOpen(StudySurface.ARENA) } }
+            item(key = "surface-FOCUS", contentType = "surface-card") { SurfaceCard(strings.focus, strings.focusBody, stats.dueCount, strings) { onOpen(StudySurface.FOCUS) } }
+            item(key = "surface-REPAIR", contentType = "surface-card") { SurfaceCard(strings.repairQueue, strings.repairQueueBody, stats.weakCount, strings) { onOpen(StudySurface.REPAIR) } }
+            item(key = "surface-LEECHES", contentType = "surface-card") { SurfaceCard(strings.leeches, strings.leechesBody, stats.leechCount, strings) { onOpen(StudySurface.LEECHES) } }
+            item(key = "surface-WEAK_SPOTS", contentType = "surface-card") { SurfaceCard(strings.weakSpots, strings.weakSpotsBody, null, strings) { onOpen(StudySurface.WEAK_SPOTS) } }
+            item(key = "surface-LEARNING_PATH", contentType = "surface-card") { SurfaceCard(strings.learningPath, strings.learningPathBody, null, strings) { onOpen(StudySurface.LEARNING_PATH) } }
+            item(key = "surface-TAGS", contentType = "surface-card") { SurfaceCard(strings.tagExplorer, strings.tagExplorerBody, null, strings) { onOpen(StudySurface.TAGS) } }
+            item(key = "surface-QUESTION_BANK", contentType = "surface-card") { SurfaceCard(strings.questionBank, strings.questionBankBody, stats.cardCount, strings) { onOpen(StudySurface.QUESTION_BANK) } }
+            item(key = "surface-CARD_BROWSER", contentType = "surface-card") { SurfaceCard(strings.cardBrowser, strings.cardBrowserBody, stats.cardCount, strings) { onOpen(StudySurface.CARD_BROWSER) } }
+            item(key = "surface-ACHIEVEMENTS", contentType = "surface-card") { SurfaceCard(strings.achievements, strings.achievementsBody, null, strings) { onOpen(StudySurface.ACHIEVEMENTS) } }
+            item(key = "surface-STATS", contentType = "surface-card") { SurfaceCard(strings.stats, strings.statsBody, null, strings) { onOpen(StudySurface.STATS) } }
         }
     }
 }
@@ -196,8 +196,10 @@ private fun CardList(
         modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
         verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
     ) {
-        item(contentType = "header") { KnowlyPageHeader(title = title, description = body) }
-        if (header != null) item(contentType = "header") { header() }
+        item(key = "list-header", contentType = "header") {
+            KnowlyPageHeader(title = title, description = body)
+        }
+        if (header != null) item(key = "list-controls", contentType = "header") { header() }
         if (cards.isEmpty()) {
             item(contentType = "empty") { KnowlyEmptyState(title = strings.noCards, body = strings.noCardsBody) }
         }
@@ -216,8 +218,11 @@ fun LeechesScreen(
     modifier: Modifier = Modifier,
 ) {
     val leeches = remember(library) { collectLeeches(library.cards) }
+    // Stable list instance for CardList; a fresh map{} per
+    // recomposition defeats its item reuse.
+    val leechCards = remember(leeches) { leeches.map { it.card } }
     CardList(
-        strings.leeches, strings.leechesBody, leeches.map { it.card }, strings, nowMs, modifier,
+        strings.leeches, strings.leechesBody, leechCards, strings, nowMs, modifier,
         header = {
             if (leeches.isNotEmpty()) KnowlyButton(
                 text = "${strings.start} · ${strings.repairQueue}",
@@ -375,8 +380,9 @@ fun RepairQueueScreen(
     onStart: (List<StudyCard>) -> Unit, modifier: Modifier = Modifier,
 ) {
     val queue = remember(library, nowMs) { repairQueue(library.cards, library.progress, nowMs) }
+    val queueCards = remember(queue) { queue.map { it.card } }
     CardList(
-        strings.repairQueue, strings.repairQueueBody, queue.map { it.card },
+        strings.repairQueue, strings.repairQueueBody, queueCards,
         strings, nowMs, modifier,
         header = {
             if (queue.isNotEmpty()) KnowlyButton(

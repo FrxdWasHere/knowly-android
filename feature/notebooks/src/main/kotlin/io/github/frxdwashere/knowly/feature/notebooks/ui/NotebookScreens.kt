@@ -231,8 +231,12 @@ fun NotebookLibraryScreen(
     }
     renameTarget?.let { meta ->
         var title by remember(meta.id) { mutableStateOf(meta.title) }
+        // Paper sheet, not stock M3 (matches KnowlyConfirmDialog).
         AlertDialog(
             onDismissRequest = { renameTarget = null },
+            containerColor = LocalKnowlyPalette.current.surface,
+            shape = RoundedCornerShape(KnowlyRadius.Dialog),
+            tonalElevation = 0.dp,
             title = { Text(stringResource(R.string.nb_rename)) },
             text = {
                 Column(
@@ -1149,6 +1153,9 @@ private fun ElementEditDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = LocalKnowlyPalette.current.surface,
+        shape = RoundedCornerShape(KnowlyRadius.Dialog),
+        tonalElevation = 0.dp,
         title = { Text(stringResource(R.string.nb_edit_element)) },
         text = {
             Column(

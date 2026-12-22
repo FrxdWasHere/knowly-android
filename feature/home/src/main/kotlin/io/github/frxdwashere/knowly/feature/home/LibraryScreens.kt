@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
@@ -37,6 +39,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyEyebrow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyKpi
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyRadius
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySearchField
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
@@ -109,6 +112,7 @@ fun LibraryScreen(
             selection.prune(deckIds)
         }
     }
+    val palette = LocalKnowlyPalette.current
     val selectedDecks = remember(decks, selection) {
         decks.filter { selection.isSelected(it.id.value) }
     }
@@ -122,9 +126,11 @@ fun LibraryScreen(
             contentPadding = PaddingValues(bottom = KnowlySpacing.Xl),
         ) {
             if (state.isDemo) {
-                item(contentType = "banner") { DemoBanner() }
+                item(key = "demo-banner", contentType = "banner") { DemoBanner() }
             }
-            item(contentType = "search") {
+            // Keyed: the conditional banner above shifts this item's
+            // position, and the search field carries focus state.
+            item(key = "search", contentType = "search") {
                 KnowlySearchField(
                     value = query,
                     onValueChange = onQueryChange,
@@ -257,7 +263,7 @@ fun LibraryScreen(
                             LibrarySelectionToolbar(
                                 selection = selection,
                                 selectedDecks = selectedDecks,
-                                allDeckIds = decks.map { it.id.value },
+                                allDeckIds = deckIds,
                                 onSelectionChange = { selection = it },
                                 onFavorite = {
                                     onBulkSetFavorite(
@@ -302,11 +308,7 @@ fun LibraryScreen(
             }
             item(contentType = "feature-entries") {
                 FeatureEntriesCard(
-                    routes = listOf(
-                        FeatureRoute.READER, FeatureRoute.CREATE,
-                        FeatureRoute.NOTEBOOKS, FeatureRoute.PRINT,
-                        FeatureRoute.EXAMS,
-                    ),
+                    routes = FeatureRoute.LIBRARY_ENTRIES,
                     onOpenFeature = onOpenFeature,
                 )
             }
@@ -315,8 +317,13 @@ fun LibraryScreen(
     if (showTagDialog && selection.hasSelection) {
         var draft by remember { mutableStateOf("") }
         val normalized = normalizeBulkTag(draft)
+        // Paper sheet, not stock M3 surfaceContainerHigh/Sheet radius
+        // (matches KnowlyConfirmDialog).
         AlertDialog(
             onDismissRequest = { showTagDialog = false },
+            containerColor = palette.surface,
+            shape = RoundedCornerShape(KnowlyRadius.Dialog),
+            tonalElevation = 0.dp,
             title = { Text(stringResource(R.string.w3l_bulk_tag_title)) },
             text = {
                 Column {
@@ -564,6 +571,11 @@ fun DeckDetailScreen(
     var showExportReview by remember { mutableStateOf(false) }
     var noteTarget by remember { mutableStateOf<Pair<QuestionId, String>?>(null) }
     var visibleQuestions by remember(deck?.id) { mutableIntStateOf(50) }
+    // Sliced once per deck/page-size, not a fresh list on every
+    // recomposition of the LazyColumn scope.
+    val visibleDeckQuestions = remember(deck, visibleQuestions) {
+        deck?.questions?.take(visibleQuestions).orEmpty()
+    }
     val palette = LocalKnowlyPalette.current
     ScreenScaffold(
         // "Deck not found" only after loading finished (H13); while
@@ -610,8 +622,10 @@ fun DeckDetailScreen(
                     )
                 }
                 else -> {
-                    val counts = deckDetailCounts(deck)
-                    item(contentType = "detail-summary") {
+                    item(key = "detail-summary", contentType = "detail-summary") {
+                        // HashSet of every question id: compute once
+                        // per deck, not per recomposition.
+                        val counts = remember(deck) { deckDetailCounts(deck) }
                         KnowlyCard(contentPadding = PaddingValues(KnowlySpacing.Md)) {
                             KnowlyChip(
                                 text = stringResource(
@@ -744,7 +758,7 @@ fun DeckDetailScreen(
                             }
                         }
                         items(
-                            deck.questions.take(visibleQuestions),
+                            visibleDeckQuestions,
                             key = { it.id.value },
                             contentType = { "question-row" },
                         ) { question ->
@@ -881,6 +895,9 @@ fun DeckDetailScreen(
         var draft by remember(questionId) { mutableStateOf(initial) }
         AlertDialog(
             onDismissRequest = { noteTarget = null },
+            containerColor = palette.surface,
+            shape = RoundedCornerShape(KnowlyRadius.Dialog),
+            tonalElevation = 0.dp,
             title = { Text(stringResource(R.string.w2_note_label)) },
             text = {
                 KnowlyTextField(

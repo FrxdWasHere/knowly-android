@@ -27,6 +27,12 @@ object FeatureRoute {
     const val ACCOUNT = "account"
     const val SOCIAL = "social"
     val ALL = listOf(READER, CREATE, STUDY, NOTEBOOKS, PRINT, EXAMS, ACCOUNT, SOCIAL)
+
+    // Stable instances for FeatureEntriesCard: a fresh listOf at the
+    // call site is an unstable parameter, so the card (and its rows)
+    // recomposed on every parent recomposition.
+    val LIBRARY_ENTRIES = listOf(READER, CREATE, NOTEBOOKS, PRINT, EXAMS)
+    val REVIEW_ENTRIES = listOf(STUDY, READER)
 }
 
 @Composable

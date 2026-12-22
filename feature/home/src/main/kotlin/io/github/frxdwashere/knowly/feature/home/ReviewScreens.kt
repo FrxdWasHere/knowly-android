@@ -57,8 +57,11 @@ fun ReviewScreen(
     examPlanCapacity: Int = 30,
     onSaveExamPlan: (String, Int) -> Unit = { _, _ -> },
 ) {
-    val summary = reviewSummary(state)
-    val workDecks = decksWithWork(state.decks)
+    // Memoised like Home/Library: decksWithWork filters and sorts
+    // (lowercasing titles in its comparator) on every recomposition
+    // otherwise.
+    val summary = remember(state) { reviewSummary(state) }
+    val workDecks = remember(state.decks) { decksWithWork(state.decks) }
     val palette = LocalKnowlyPalette.current
     ScreenScaffold(
         title = stringResource(R.string.review_title),
@@ -178,7 +181,7 @@ fun ReviewScreen(
             }
             item(contentType = "feature-entries") {
                 FeatureEntriesCard(
-                    routes = listOf(FeatureRoute.STUDY, FeatureRoute.READER),
+                    routes = FeatureRoute.REVIEW_ENTRIES,
                     onOpenFeature = onOpenFeature,
                 )
             }
