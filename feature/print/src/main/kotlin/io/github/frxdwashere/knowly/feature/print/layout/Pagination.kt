@@ -429,7 +429,7 @@ object PrintPaginator {
             text: String,
             bold: Boolean,
             cardNumber: Int,
-            promptImages: List<PrintBlock.Image> = emptyList(),
+            figures: List<PrintBlock.Image> = emptyList(),
         ) {
             val col = cellIndex % grid.cols
             val row = cellIndex / grid.cols
@@ -445,11 +445,12 @@ object PrintPaginator {
             // Shrink to fit the cell (web shrink-to-fit); only when
             // even the floor size overflows does the last line clip
             // with an ellipsis instead of spilling over the guide.
-            // Prompt figures share the front cell under the text:
+            // Figures (prompt/option on the front, answer on
+            // the back) share the cell under the text:
             // reserve up to 42% of the cell for them and shrink
             // the text into what remains, so neither spills over
             // the cut guide.
-            val figureAreaHeight = if (promptImages.isEmpty()) {
+            val figureAreaHeight = if (figures.isEmpty()) {
                 0.0
             } else {
                 minOf(
@@ -490,10 +491,10 @@ object PrintPaginator {
                     bold = bold,
                 )
             }
-            if (promptImages.isNotEmpty() && figureAreaHeight > 8.0) {
-                val slotHeight = figureAreaHeight / promptImages.size
+            if (figures.isNotEmpty() && figureAreaHeight > 8.0) {
+                val slotHeight = figureAreaHeight / figures.size
                 var figureY = y + inset + shown.size * lineHeight + 4.0
-                for (figure in promptImages) {
+                for (figure in figures) {
                     val prepared = images[figure.source]
                     val (figureWidth, figureHeight) = if (prepared != null) {
                         fitImageDisplayPt(
@@ -577,7 +578,7 @@ object PrintPaginator {
                 drawCell(
                     fronts, offset, card.front, bold = true,
                     cardNumber = chunkIndex * perPage + offset + 1,
-                    promptImages = card.promptImages,
+                    figures = card.promptImages + card.frontImages,
                 )
             }
             builders += fronts
@@ -590,6 +591,7 @@ object PrintPaginator {
                     ),
                     card.back, bold = false,
                     cardNumber = chunkIndex * perPage + offset + 1,
+                    figures = card.backImages,
                 )
             }
             builders += backs
@@ -948,6 +950,18 @@ object PrintPaginator {
                     val text = "${questionNumberLabel(block.number, options.numberStyle)} ${block.answer}" +
                         (block.explanation?.let { " — $it" } ?: "")
                     textLines(text, body, spaceAfter = gap * 0.6)
+                    // Answer/explanation figures embed under the
+                    // entry instead of alt text inline.
+                    for (figure in block.answerImages +
+                        block.explanationImages
+                    ) {
+                        appendFigure(
+                            items, figure, options, columnWidth,
+                            columnHeight, measurer, serif, friendly,
+                            theme, images, pendingImageSources,
+                            indentPt = 34.0,
+                        )
+                    }
                 }
                 is PrintBlock.Flashcard -> {
                     // Split per line (#102) like callouts.
@@ -973,7 +987,9 @@ object PrintPaginator {
                     front.forEachIndexed { i, line ->
                         cardLine(line, bold = true, size = body * 1.05, first = i == 0, last = false)
                     }
-                    for (figure in block.promptImages) {
+                    for (figure in block.promptImages +
+                        block.frontImages
+                    ) {
                         appendFigure(
                             items, figure, options, columnWidth,
                             columnHeight, measurer, serif, friendly,
@@ -999,7 +1015,21 @@ object PrintPaginator {
                     back.forEachIndexed { i, line ->
                         cardLine(
                             line, bold = false, size = body, first = false,
-                            last = i == back.lastIndex,
+                            last = i == back.lastIndex &&
+                                block.backImages.isEmpty(),
+                        )
+                    }
+                    for (figure in block.backImages) {
+                        appendFigure(
+                            items, figure, options, columnWidth,
+                            columnHeight, measurer, serif, friendly,
+                            theme, images, pendingImageSources,
+                            indentPt = 12.0,
+                            backgroundHex = if (friendly) {
+                                null
+                            } else {
+                                theme.washHex
+                            },
                         )
                     }
                 }
@@ -1320,6 +1350,13 @@ object PrintPaginator {
                 }
             }
         }
+        for (figure in block.wordBankImages) {
+            appendFigure(
+                items, figure, options, columnWidth, columnHeight,
+                measurer, serif, friendly, theme, images,
+                pendingImageSources, indentPt = numberWidth,
+            )
+        }
         block.options.forEachIndexed { optionIndex, option ->
             val letter = optionLetter(optionIndex, options.optionCase)
             val indent = numberWidth + 14.0
@@ -1337,6 +1374,18 @@ object PrintPaginator {
                         line, x + indent + 26.0, y, width - indent - 26.0, body,
                     )
                 }
+            }
+            // The option's own figures embed directly under it,
+            // aligned with the option text.
+            for (figure in block.optionImages
+                .getOrElse(optionIndex) { emptyList() }
+            ) {
+                appendFigure(
+                    items, figure, options, columnWidth,
+                    columnHeight, measurer, serif, friendly, theme,
+                    images, pendingImageSources,
+                    indentPt = indent + 26.0,
+                )
             }
         }
         if (block.matchLeft.isNotEmpty()) {
@@ -1376,6 +1425,13 @@ object PrintPaginator {
                     }
                 }
             }
+        }
+        for (figure in block.matchImages) {
+            appendFigure(
+                items, figure, options, columnWidth, columnHeight,
+                measurer, serif, friendly, theme, images,
+                pendingImageSources, indentPt = numberWidth,
+            )
         }
         repeat(block.answerLines.coerceIn(0, 8)) {
             items += FlowItem(heightPt = lineHeight * 1.5) { x, y, width, page ->

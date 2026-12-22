@@ -332,12 +332,31 @@ sealed interface PrintBlock {
          * placeholder instead of alt text inline in the prompt.
          */
         val promptImages: List<Image> = emptyList(),
+        /**
+         * Figures embedded in each printed option (markdown
+         * images in the stored option/item text), parallel to
+         * [options]: entry i prints under option i, so an
+         * image-only option is the figure itself, never its alt
+         * text. Empty (or a short list) means no option figures.
+         */
+        val optionImages: List<List<Image>> = emptyList(),
+        /** Figures embedded in word-bank entries, printed under
+         * the bank (the bank line itself carries no alt text). */
+        val wordBankImages: List<Image> = emptyList(),
+        /** Figures embedded in matching left/right entries,
+         * printed under the matching rows. */
+        val matchImages: List<Image> = emptyList(),
     ) : PrintBlock
 
     data class AnswerKeyEntry(
         val number: Int,
         val answer: String,
         val explanation: String? = null,
+        /** Figures embedded in the answer itself, printed under
+         * the entry instead of alt text inline in [answer]. */
+        val answerImages: List<Image> = emptyList(),
+        /** Figures embedded in [explanation], likewise. */
+        val explanationImages: List<Image> = emptyList(),
     ) : PrintBlock
 
     data class Flashcard(
@@ -346,6 +365,12 @@ sealed interface PrintBlock {
         /** Prompt figures printed on the card front (see
          * [QuestionBlock.promptImages]). */
         val promptImages: List<Image> = emptyList(),
+        /** Figures embedded in the front's options/items/lists,
+         * printed with the prompt figures on the front. */
+        val frontImages: List<Image> = emptyList(),
+        /** Figures embedded in the back's answer/explanation,
+         * printed on the back instead of alt text. */
+        val backImages: List<Image> = emptyList(),
     ) : PrintBlock
 
     /**

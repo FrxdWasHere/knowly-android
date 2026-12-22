@@ -126,27 +126,23 @@ const val IMAGE_PX_TO_PT: Double = 0.75
 
 /**
  * Distinct image sources a document prints, in document order:
- * standalone figures plus the figures embedded in question and
- * flashcard prompts, so the loader prepares (and the preview
- * reserves boxes for) every source any renderer will place.
+ * standalone figures plus the figures embedded in question
+ * prompts, options, word banks and matching lists, answer-key
+ * answers/explanations, and flashcard fronts/backs, so the
+ * loader prepares (and the preview reserves boxes for) every
+ * source any renderer will place.
  */
 fun PrintDocument.imageSources(): List<String> =
-    blocks.flatMap { block ->
-        when (block) {
-            is PrintBlock.Image -> listOf(block.source)
-            is PrintBlock.QuestionBlock ->
-                block.promptImages.map { it.source }
-            is PrintBlock.Flashcard ->
-                block.promptImages.map { it.source }
-            else -> emptyList()
-        }
-    }.filter { it.isNotBlank() }.distinct()
+    blocks.flatMap { block -> block.figures().map { it.source } }
+        .filter { it.isNotBlank() }.distinct()
 
 /** Every figure a block prints, in order (for DOCX media order). */
 fun PrintBlock.figures(): List<PrintBlock.Image> = when (this) {
     is PrintBlock.Image -> listOf(this)
-    is PrintBlock.QuestionBlock -> promptImages
-    is PrintBlock.Flashcard -> promptImages
+    is PrintBlock.QuestionBlock -> promptImages +
+        optionImages.flatten() + wordBankImages + matchImages
+    is PrintBlock.AnswerKeyEntry -> answerImages + explanationImages
+    is PrintBlock.Flashcard -> promptImages + frontImages + backImages
     else -> emptyList()
 }
 

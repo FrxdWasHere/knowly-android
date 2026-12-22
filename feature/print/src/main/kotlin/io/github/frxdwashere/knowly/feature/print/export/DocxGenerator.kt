@@ -219,13 +219,20 @@ object DocxGenerator {
             "${questionNumberLabel(block.number, options.numberStyle)} ${block.answer}" +
                 (block.explanation?.let { " — $it" } ?: ""),
             options = options, theme = theme,
-        )
+        ) + (block.answerImages + block.explanationImages)
+            .joinToString("") { figure ->
+                imageXml(figure, options, theme, mediaBySource)
+            }
         is PrintBlock.Flashcard ->
             paragraph(block.front, bold = true, style = "Callout", options = options, theme = theme) +
-                block.promptImages.joinToString("") { figure ->
+                (block.promptImages + block.frontImages)
+                    .joinToString("") { figure ->
+                        imageXml(figure, options, theme, mediaBySource)
+                    } +
+                paragraph(block.back, style = "Callout", options = options, theme = theme) +
+                block.backImages.joinToString("") { figure ->
                     imageXml(figure, options, theme, mediaBySource)
-                } +
-                paragraph(block.back, style = "Callout", options = options, theme = theme)
+                }
         is PrintBlock.Image -> imageXml(block, options, theme, mediaBySource)
         is PrintBlock.RuledLines -> buildString {
             repeat(block.count.coerceIn(0, 60)) {
@@ -322,6 +329,9 @@ object DocxGenerator {
                 ),
             )
         }
+        for (figure in block.wordBankImages) {
+            sb.append(imageXml(figure, options, theme, mediaBySource))
+        }
         block.options.forEachIndexed { index, option ->
             sb.append(
                 paragraph(
@@ -330,6 +340,14 @@ object DocxGenerator {
                     options = options, theme = theme,
                 ),
             )
+            // The option's own figures embed directly under it.
+            for (figure in block.optionImages
+                .getOrElse(index) { emptyList() }
+            ) {
+                sb.append(
+                    imageXml(figure, options, theme, mediaBySource),
+                )
+            }
         }
         if (block.matchLeft.isNotEmpty()) {
             val rows = maxOf(block.matchLeft.size, block.matchRight.size)
@@ -344,6 +362,9 @@ object DocxGenerator {
                 )
             }
             sb.append(tableXml(PrintBlock.Table(emptyList(), tableRows), options, theme))
+        }
+        for (figure in block.matchImages) {
+            sb.append(imageXml(figure, options, theme, mediaBySource))
         }
         repeat(block.answerLines.coerceIn(0, 8)) {
             sb.append(paragraph("________________________________________________________________", options = options, theme = theme))

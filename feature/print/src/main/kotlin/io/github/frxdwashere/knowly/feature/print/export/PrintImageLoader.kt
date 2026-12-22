@@ -17,6 +17,7 @@ import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
 import io.github.frxdwashere.knowly.feature.print.model.PrintImageBudget
 import io.github.frxdwashere.knowly.feature.print.model.PrintImageFormat
 import io.github.frxdwashere.knowly.feature.print.model.PrintSvg
+import io.github.frxdwashere.knowly.feature.print.model.PrintTiff
 import io.github.frxdwashere.knowly.feature.print.model.fitImageDimensions
 import io.github.frxdwashere.knowly.feature.print.model.imageSampleSize
 import io.github.frxdwashere.knowly.feature.print.model.imageSources
@@ -46,11 +47,12 @@ import java.net.URL
  * - per-image and whole-document budgets cap the export; an image
  *   that fails any step is absent from the result and prints as a
  *   labelled placeholder instead of failing the export;
- * - SVG sources (no platform decoder exists) rasterize through
- *   the bounded pure-Kotlin subset renderer in `PrintSvg.kt` and
- *   then follow the same PNG encode/cap path as any diagram.
- *   Formats Android cannot decode and the subset does not cover
- *   (e.g. TIFF) keep the labelled placeholder.
+ * - SVG and TIFF sources (no platform decoder exists for
+ *   either) decode through the bounded pure-Kotlin subset
+ *   renderer/decoder in `PrintSvg.kt` / `PrintTiff.kt` and then
+ *   follow the same PNG encode/cap path as any diagram.
+ *   Formats Android cannot decode and the subsets do not cover
+ *   (e.g. JPEG-compressed TIFF) keep the labelled placeholder.
  *
  * Blocking IO: call off the main thread. Cancellation is checked
  * between images via [shouldContinue].
@@ -101,6 +103,9 @@ object PrintImageLoader {
     fun prepareBytes(source: String, bytes: ByteArray): PreparedPrintImage? {
         if (PrintSvg.isSvg(bytes)) {
             return prepareSvgBytes(source, bytes)
+        }
+        if (PrintTiff.isTiff(bytes)) {
+            return prepareTiffBytes(source, bytes)
         }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -175,6 +180,28 @@ object PrintImageLoader {
         bytes: ByteArray,
     ): PreparedPrintImage? {
         val raster = PrintSvg.rasterize(bytes) ?: return null
+        val bitmap = Bitmap.createBitmap(
+            raster.argb, raster.widthPx, raster.heightPx,
+            Bitmap.Config.ARGB_8888,
+        )
+        try {
+            return encode(source, bitmap, sniffed = null)
+        } finally {
+            if (!bitmap.isRecycled) bitmap.recycle()
+        }
+    }
+
+    /**
+     * Decode a TIFF source (bounded subset: uncompressed, LZW,
+     * PackBits, Deflate; see `PrintTiff.kt`) into a bitmap and
+     * encode it like any other diagram. Null when the subset
+     * cannot decode it — the labelled placeholder prints instead.
+     */
+    private fun prepareTiffBytes(
+        source: String,
+        bytes: ByteArray,
+    ): PreparedPrintImage? {
+        val raster = PrintTiff.decode(bytes) ?: return null
         val bitmap = Bitmap.createBitmap(
             raster.argb, raster.widthPx, raster.heightPx,
             Bitmap.Config.ARGB_8888,

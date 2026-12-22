@@ -77,6 +77,10 @@ object PrintDocumentBuilders {
                         front = flashcardFront(question),
                         back = flashcardBack(question, omitExplanation),
                         promptImages = markdownImages(question.question),
+                        frontImages = flashcardFrontImages(question),
+                        backImages = flashcardBackImages(
+                            question, omitExplanation,
+                        ),
                     )
                 }
             }
@@ -126,7 +130,7 @@ object PrintDocumentBuilders {
         val id = question.id.value
         fun lettered(values: List<String>) {
             values.forEachIndexed { index, value ->
-                lines += "${'A' + index}. ${stripMarkdown(value)}"
+                lines += "${'A' + index}. ${textWithoutImages(value)}"
             }
         }
         when (question.type) {
@@ -135,7 +139,7 @@ object PrintDocumentBuilders {
             QuestionType.TRUE_FALSE -> lettered(listOf("True", "False"))
             QuestionType.ORDERING ->
                 FlashcardSelection.seededShuffle(question.items, "$id-order")
-                    .forEach { lines += "___  ${stripMarkdown(it)}" }
+                    .forEach { lines += "___  ${textWithoutImages(it)}" }
             QuestionType.MATCHING -> {
                 val lefts = FlashcardSelection.seededShuffle(
                     question.pairs.map { it.left }, "$id-match-left",
@@ -143,20 +147,77 @@ object PrintDocumentBuilders {
                 val rights = FlashcardSelection.seededShuffle(
                     question.pairs.map { it.right }, "$id-match",
                 )
-                lefts.forEach { lines += "___  ${stripMarkdown(it)}" }
+                lefts.forEach { lines += "___  ${textWithoutImages(it)}" }
                 lettered(rights)
             }
             QuestionType.WORD_BANK -> {
                 val pool = question.wordBank.ifEmpty { question.blanks }
                 if (pool.isNotEmpty()) {
                     lines += FlashcardSelection.seededShuffle(pool, "$id-bank")
-                        .joinToString("  ·  ") { stripMarkdown(it) }
+                        .joinToString("  ·  ") { textWithoutImages(it) }
                 }
             }
             QuestionType.FILL_BLANK, QuestionType.SHORT_ANSWER,
             QuestionType.FLASHCARD -> Unit
         }
         return lines.joinToString("\n")
+    }
+
+    /**
+     * Figures embedded in the flashcard front's payload (options,
+     * ordering items, matching lists, word-bank pool), in the
+     * same seeded-shuffle order [flashcardFront] prints the text,
+     * so they embed on the front instead of alt text in the lines.
+     */
+    fun flashcardFrontImages(question: Question): List<PrintBlock.Image> {
+        val id = question.id.value
+        fun imagesOf(values: List<String>): List<PrintBlock.Image> =
+            values.flatMap { markdownImages(it) }
+        return when (question.type) {
+            QuestionType.MULTIPLE_CHOICE, QuestionType.MULTIPLE_SELECT ->
+                imagesOf(FlashcardSelection.seededShuffle(question.options, id))
+            QuestionType.ORDERING -> imagesOf(
+                FlashcardSelection.seededShuffle(question.items, "$id-order"),
+            )
+            QuestionType.MATCHING -> imagesOf(
+                FlashcardSelection.seededShuffle(
+                    question.pairs.map { it.left }, "$id-match-left",
+                ),
+            ) + imagesOf(
+                FlashcardSelection.seededShuffle(
+                    question.pairs.map { it.right }, "$id-match",
+                ),
+            )
+            QuestionType.WORD_BANK -> imagesOf(
+                FlashcardSelection.seededShuffle(
+                    question.wordBank.ifEmpty { question.blanks },
+                    "$id-bank",
+                ),
+            )
+            QuestionType.TRUE_FALSE, QuestionType.FILL_BLANK,
+            QuestionType.SHORT_ANSWER, QuestionType.FLASHCARD ->
+                emptyList()
+        }
+    }
+
+    /**
+     * Figures embedded in the flashcard back's answer/explanation,
+     * following the same contribution rules as [flashcardBack]
+     * (an omitted explanation contributes no figures either),
+     * deduplicated by source.
+     */
+    fun flashcardBackImages(
+        question: Question,
+        omitExplanation: Boolean = false,
+    ): List<PrintBlock.Image> {
+        val answerImages = markdownImages(displayAnswer(question))
+        if (omitExplanation) return answerImages
+        val explanation = question.explanation
+            ?: question.tutor?.whyCorrect
+        val explanationImages = explanation
+            ?.let { markdownImages(it) } ?: emptyList()
+        return (answerImages + explanationImages)
+            .distinctBy { it.source }
     }
 
     /**
@@ -169,10 +230,10 @@ object PrintDocumentBuilders {
         question: Question,
         omitExplanation: Boolean = false,
     ): String {
-        val answer = stripMarkdown(displayAnswer(question))
+        val answer = textWithoutImages(displayAnswer(question))
         if (omitExplanation) return answer.ifBlank { "—" }
         val explanation = (question.explanation ?: question.tutor?.whyCorrect)
-            ?.let { stripMarkdown(it) }
+            ?.let { textWithoutImages(it) }
             ?.takeIf { it.isNotBlank() }
         // Compare with arrows/punctuation normalized so an
         // explanation that merely restates the answer (web writes
@@ -347,10 +408,12 @@ object PrintDocumentBuilders {
                         checkpointNumber++
                         blocks += questionBlock(checkpointNumber, question, options)
                         if (options.includeAnswerKey) {
+                            val answer = displayAnswer(question)
                             blocks += PrintBlock.Paragraph(
-                                "Answer: ${displayAnswer(question)}",
+                                "Answer: ${textWithoutImages(answer)}",
                                 italic = true,
                             )
+                            blocks += markdownImages(answer)
                         }
                     }
                 }
@@ -547,25 +610,36 @@ object PrintDocumentBuilders {
             blocks += PrintBlock.PageBreak
             blocks += PrintBlock.Heading(1, "Answer key")
             exam.questions.forEachIndexed { index, question ->
+                val answer = examDisplayAnswer(question)
+                val explanation = question.explanation
+                    ?: question.tutor?.whyCorrect
                 blocks += PrintBlock.AnswerKeyEntry(
                     number = index + 1,
-                    answer = examDisplayAnswer(question),
-                    explanation = question.explanation
-                        ?: question.tutor?.whyCorrect,
+                    answer = textWithoutImages(answer),
+                    explanation = explanation?.let {
+                        textWithoutImages(it)
+                    },
+                    answerImages = markdownImages(answer),
+                    explanationImages = explanation
+                        ?.let { markdownImages(it) } ?: emptyList(),
                 )
                 if (question.rubric.isNotEmpty()) {
-                    blocks += PrintBlock.Bullet(
-                        "Rubric: " + question.rubric.joinToString("; ") {
+                    val rubric = "Rubric: " +
+                        question.rubric.joinToString("; ") {
                             "${it.criterion} (${trimPoints(it.points)})"
-                        },
-                    )
+                        }
+                    blocks += PrintBlock.Bullet(textWithoutImages(rubric))
+                    blocks += markdownImages(rubric)
                 }
                 if (question.checklist.isNotEmpty()) {
-                    blocks += PrintBlock.Bullet(
-                        "Checklist: " + question.checklist.joinToString("; ") {
+                    val checklist = "Checklist: " +
+                        question.checklist.joinToString("; ") {
                             "${it.step} (${trimPoints(it.points)})"
-                        },
+                        }
+                    blocks += PrintBlock.Bullet(
+                        textWithoutImages(checklist),
                     )
+                    blocks += markdownImages(checklist)
                 }
             }
         }
@@ -645,7 +719,7 @@ object PrintDocumentBuilders {
                             part.options.joinToString(
                                 prefix = "\n   ",
                                 separator = "\n   ",
-                            ) { stripMarkdown(it) },
+                            ) { textWithoutImages(it) },
                         )
                     }
                 }
@@ -657,7 +731,7 @@ object PrintDocumentBuilders {
                         tier2.options.joinToString(
                             prefix = "\n   ",
                             separator = "\n   ",
-                        ) { stripMarkdown(it) },
+                        ) { textWithoutImages(it) },
                     )
                 }
             }
@@ -676,18 +750,23 @@ object PrintDocumentBuilders {
             ExamQuestionType.ASSERTION_REASON,
             ExamQuestionType.TRUE_FALSE,
         )
-        val printedOptions = when {
+        val rawOptions = when {
             question.type == ExamQuestionType.TRUE_FALSE ->
                 listOf("True", "False")
             question.type == ExamQuestionType.ORDERING ||
                 question.type == ExamQuestionType.RANKING ->
                 question.items.shuffled(Random(shuffleSeed + number))
-                    .map { "___  ${stripMarkdown(it)}" }
             question.options.isEmpty() -> emptyList()
-            fixedOrder -> question.options.map(::stripMarkdown)
+            fixedOrder -> question.options
             else -> question.options
                 .shuffled(Random(shuffleSeed + number))
-                .map(::stripMarkdown)
+        }
+        val orderingPrefix =
+            question.type == ExamQuestionType.ORDERING ||
+                question.type == ExamQuestionType.RANKING
+        val printedOptions = rawOptions.map {
+            val text = textWithoutImages(it)
+            if (orderingPrefix) "___  $text" else text
         }
         val answerLines = when (question.type) {
             ExamQuestionType.ESSAY -> 14
@@ -702,17 +781,29 @@ object PrintDocumentBuilders {
                 (question.parts.size * 2).coerceIn(2, 12)
             else -> 0
         }
+        val shuffledRights = question.pairs.map { it.right }
+            .shuffled(Random(shuffleSeed + number))
         blocks += PrintBlock.QuestionBlock(
             number = number,
             prompt = prompt,
             options = printedOptions,
             points = question.points,
             answerLines = answerLines,
-            wordBank = question.wordBank.map(::stripMarkdown),
-            matchLeft = question.pairs.map { stripMarkdown(it.left) },
-            matchRight = question.pairs.map { stripMarkdown(it.right) }
-                .shuffled(Random(shuffleSeed + number)),
-            promptImages = markdownImages(rawPrompt),
+            wordBank = question.wordBank.map(::textWithoutImages),
+            matchLeft = question.pairs.map { textWithoutImages(it.left) },
+            matchRight = shuffledRights.map(::textWithoutImages),
+            promptImages = markdownImages(rawPrompt) +
+                question.parts.flatMap { part ->
+                    part.options.flatMap { markdownImages(it) }
+                } +
+                (question.tier2?.options
+                    ?.flatMap { markdownImages(it) } ?: emptyList()),
+            optionImages = rawOptions.map { markdownImages(it) },
+            wordBankImages = question.wordBank
+                .flatMap { markdownImages(it) },
+            matchImages = question.pairs
+                .flatMap { markdownImages(it.left) } +
+                shuffledRights.flatMap { markdownImages(it) },
         )
         return blocks
     }
@@ -778,8 +869,11 @@ object PrintDocumentBuilders {
                 PrintBlock.QuestionBlock(
                     number = number,
                     prompt = prompt,
-                    options = question.options.map { stripMarkdown(it) },
+                    options = question.options
+                        .map { textWithoutImages(it) },
                     points = points,
+                    optionImages = question.options
+                        .map { markdownImages(it) },
                 )
             QuestionType.TRUE_FALSE -> PrintBlock.QuestionBlock(
                 number = number,
@@ -799,28 +893,47 @@ object PrintDocumentBuilders {
                 points = points,
                 answerLines = options.answerLines.coerceIn(0, 8),
             )
-            QuestionType.ORDERING -> PrintBlock.QuestionBlock(
-                number = number,
-                prompt = prompt,
-                // Items print shuffled (deterministic) with a blank to number.
-                options = question.items.shuffled(Random(matchShuffleSeed + number))
-                    .map { "___  ${stripMarkdown(it)}" },
-                points = points,
-            )
-            QuestionType.MATCHING -> PrintBlock.QuestionBlock(
-                number = number,
-                prompt = prompt,
-                points = points,
-                matchLeft = question.pairs.map { stripMarkdown(it.left) },
-                matchRight = question.pairs.map { stripMarkdown(it.right) }
-                    .shuffled(Random(matchShuffleSeed + number)),
-            )
+            QuestionType.ORDERING -> {
+                // Items print shuffled (deterministic) with a
+                // blank to number; item figures follow the item.
+                val shuffled = question.items
+                    .shuffled(Random(matchShuffleSeed + number))
+                PrintBlock.QuestionBlock(
+                    number = number,
+                    prompt = prompt,
+                    options = shuffled
+                        .map { "___  ${textWithoutImages(it)}" },
+                    points = points,
+                    optionImages = shuffled
+                        .map { markdownImages(it) },
+                )
+            }
+            QuestionType.MATCHING -> {
+                val shuffledRights = question.pairs.map { it.right }
+                    .shuffled(Random(matchShuffleSeed + number))
+                PrintBlock.QuestionBlock(
+                    number = number,
+                    prompt = prompt,
+                    points = points,
+                    matchLeft = question.pairs
+                        .map { textWithoutImages(it.left) },
+                    matchRight = shuffledRights
+                        .map { textWithoutImages(it) },
+                    matchImages = question.pairs
+                        .flatMap { markdownImages(it.left) } +
+                        shuffledRights
+                            .flatMap { markdownImages(it) },
+                )
+            }
             QuestionType.WORD_BANK -> PrintBlock.QuestionBlock(
                 number = number,
                 prompt = prompt,
                 points = points,
-                wordBank = question.wordBank.map { stripMarkdown(it) },
+                wordBank = question.wordBank
+                    .map { textWithoutImages(it) },
                 answerLines = 0,
+                wordBankImages = question.wordBank
+                    .flatMap { markdownImages(it) },
             )
         }
         return block.copy(
@@ -828,13 +941,19 @@ object PrintDocumentBuilders {
         )
     }
 
-    fun answerKeyEntry(number: Int, question: Question): PrintBlock.AnswerKeyEntry =
-        PrintBlock.AnswerKeyEntry(
+    fun answerKeyEntry(number: Int, question: Question): PrintBlock.AnswerKeyEntry {
+        val answer = displayAnswer(question)
+        val explanation = question.explanation
+            ?: question.tutor?.whyCorrect
+        return PrintBlock.AnswerKeyEntry(
             number = number,
-            answer = displayAnswer(question),
-            explanation = question.explanation
-                ?: question.tutor?.whyCorrect,
+            answer = textWithoutImages(answer),
+            explanation = explanation?.let { textWithoutImages(it) },
+            answerImages = markdownImages(answer),
+            explanationImages = explanation
+                ?.let { markdownImages(it) } ?: emptyList(),
         )
+    }
 
     /** Human-readable correct answer for keys/flashcard backs. */
     fun displayAnswer(question: Question): String = when (question.type) {
@@ -957,6 +1076,18 @@ object PrintDocumentBuilders {
             images.mapNotNull { it.alt }.joinToString("; ")
         }
     }
+
+    /**
+     * Option/answer text with its markdown images taken out
+     * entirely: the images print as real figures (see
+     * [PrintBlock.QuestionBlock.optionImages] /
+     * [PrintBlock.AnswerKeyEntry.answerImages]), so the alt text
+     * must not also sit inline. An image-only option/answer
+     * leaves blank text next to its figure.
+     */
+    fun textWithoutImages(markdown: String): String =
+        stripMarkdown(markdown.replace(MARKDOWN_IMAGE, ""))
+            .replace(Regex("[ \t]+"), " ").trim()
 
     /** Every markdown image in [markdown], as figure blocks. */
     fun markdownImages(markdown: String): List<PrintBlock.Image> =
