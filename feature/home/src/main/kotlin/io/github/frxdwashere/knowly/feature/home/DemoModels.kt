@@ -154,6 +154,7 @@ internal fun DemoBanner(modifier: Modifier = Modifier) {
         title = title,
         status = KnowlyStatus.Info,
         icon = KnowlyIcons.FlaskConical,
+        compact = true,
         modifier = modifier.clearAndSetSemantics {
             contentDescription = "$title. $body"
         },

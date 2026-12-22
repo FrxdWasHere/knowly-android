@@ -577,7 +577,10 @@ fun KnowlySegmented(
 
 /**
  * Status banner: status wash + border + Lucide icon (demo/error/info).
- * Never a full-width tonal strip.
+ * Never a full-width tonal strip. [compact] is the one-line strip
+ * form (demo label): tighter padding so an in-flow banner pinned
+ * under a screen's content reads as a strip, not a floating card
+ * eating the last row of the list above it.
  */
 @Composable
 fun KnowlyBanner(
@@ -588,6 +591,7 @@ fun KnowlyBanner(
     icon: ImageVector? = null,
     actionText: String? = null,
     onAction: (() -> Unit)? = null,
+    compact: Boolean = false,
 ) {
     val palette = LocalKnowlyPalette.current
     val (container, onContainer) = palette.statusContainer(status)
@@ -607,10 +611,25 @@ fun KnowlyBanner(
         border = BorderStroke(KnowlyBorder.Hairline, accent.copy(alpha = 0.4f)),
     ) {
         Row(
-            modifier = Modifier.padding(KnowlySpacing.Md),
-            verticalAlignment = Alignment.Top,
+            modifier = Modifier.padding(
+                horizontal = KnowlySpacing.Md,
+                vertical = if (compact) KnowlySpacing.Xs else KnowlySpacing.Md,
+            ),
+            verticalAlignment = if (compact) {
+                Alignment.CenterVertically
+            } else {
+                Alignment.Top
+            },
         ) {
-            KnowlyIcon(icon = resolvedIcon, size = KnowlyIconSize.Default, tint = accent)
+            KnowlyIcon(
+                icon = resolvedIcon,
+                size = if (compact) {
+                    KnowlyIconSize.Small
+                } else {
+                    KnowlyIconSize.Default
+                },
+                tint = accent,
+            )
             Spacer(Modifier.width(KnowlySpacing.Sm))
             Column(modifier = Modifier.weight(1f)) {
                 Text(

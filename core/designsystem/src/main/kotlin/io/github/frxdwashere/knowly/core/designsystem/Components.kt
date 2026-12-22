@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,11 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
@@ -355,69 +352,56 @@ fun KnowlyButton(
     }
     // Reserve the offset inside the layout bounds: drawn past the
     // edge it clipped against scroll/sheet bounds (login CTA). The
-    // shadow is one drawBehind round-rect at the rest offset (toward
-    // the end edge, mirrored in RTL); pressing translates the button
-    // toward it, shrinking the visible offset to the pressed value.
+    // shadow is a sibling sized to the button itself
+    // (matchParentSize inside a wrap-content box), never to this
+    // outer box: an external width/weight/fillMaxWidth modifier can
+    // stretch the outer box well past a content-width button, and a
+    // shadow derived from the outer size then renders as a giant
+    // ink pill displaced from the button (onboarding Next). The
+    // offset modifier places relative to layout direction, so the
+    // shadow sits toward the end edge in RTL too; pressing
+    // translates the button toward it, shrinking the visible offset
+    // to the pressed value.
     Box(
         modifier = modifier
             .semantics(mergeDescendants = true) {}
             .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
             .then(
                 if (reserve > 0.dp) {
-                    Modifier
-                        .drawBehind {
-                            if (shadow.rest > 0.dp) {
-                                val reservePx = reserve.toPx()
-                                val restPx = shadow.rest.toPx()
-                                // this.size is the DrawScope size; the
-                                // bare name is the control-size param.
-                                val buttonWidth = this.size.width - reservePx
-                                val buttonHeight = this.size.height - reservePx
-                                val pill = variant ==
-                                    KnowlyButtonVariant.Primary ||
-                                    variant ==
-                                    KnowlyButtonVariant.Destructive
-                                drawRoundRect(
-                                    color = palette.shadowInk.copy(
-                                        alpha = if (enabled) 1f else 0.5f,
-                                    ),
-                                    topLeft = Offset(
-                                        x = if (rtl) {
-                                            reservePx - restPx
-                                        } else {
-                                            restPx
-                                        },
-                                        y = restPx,
-                                    ),
-                                    size = Size(buttonWidth, buttonHeight),
-                                    cornerRadius = CornerRadius(
-                                        if (pill) {
-                                            buttonHeight / 2f
-                                        } else {
-                                            KnowlyRadius.Md.toPx()
-                                        },
-                                    ),
-                                )
-                            }
-                        }
-                        .padding(end = reserve, bottom = reserve)
+                    Modifier.padding(end = reserve, bottom = reserve)
                 } else {
                     Modifier
                 },
             ),
     ) {
-        if (shadow.travel > 0.dp) {
-            Box(
-                modifier = Modifier.graphicsLayer {
-                    val travelPx = shadow.travel.toPx() * pressProgress.value
-                    translationX = if (rtl) -travelPx else travelPx
-                    translationY = travelPx
-                },
-            ) {
+        Box {
+            if (shadow.rest > 0.dp) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .offset(x = shadow.rest, y = shadow.rest)
+                        .background(
+                            color = palette.shadowInk.copy(
+                                alpha = if (enabled) 1f else 0.5f,
+                            ),
+                            shape = shape,
+                        ),
+                )
+            }
+            if (shadow.travel > 0.dp) {
+                Box(
+                    modifier = Modifier.graphicsLayer {
+                        val travelPx =
+                            shadow.travel.toPx() * pressProgress.value
+                        translationX = if (rtl) -travelPx else travelPx
+                        translationY = travelPx
+                    },
+                ) {
+                    buttonBody()
+                }
+            } else {
                 buttonBody()
             }
-        } else {
-            buttonBody()
         }
     }
 }

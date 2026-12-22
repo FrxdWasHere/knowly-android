@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,7 +28,6 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -304,11 +304,11 @@ fun OnboardingScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScroll(remember(step) { ScrollState(0) }),
                 ) {
                     if (step in 3..8) {
                         SegmentedProgress(step = step - 2, total = 6)
-                        Spacer(Modifier.height(KnowlySpacing.Md))
+                        Spacer(Modifier.height(KnowlySpacing.Sm))
                     }
                     when (step) {
                         3 -> Question(
@@ -434,9 +434,9 @@ fun OnboardingScreen(
                     }
                     // Last option/row scrolls clear of the pinned
                     // footer instead of resting flush against it.
-                    Spacer(Modifier.height(KnowlySpacing.Md))
+                    Spacer(Modifier.height(KnowlySpacing.Lg))
                 }
-                Spacer(Modifier.height(KnowlySpacing.Md))
+                Spacer(Modifier.height(KnowlySpacing.Sm))
                 Column(
                     modifier = Modifier.fillMaxWidth().testTag("ob_footer"),
                     verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
@@ -476,6 +476,7 @@ fun OnboardingScreen(
                             text = stringResource(R.string.ob_back),
                             onClick = { step -= 1 },
                             variant = KnowlyButtonVariant.Ghost,
+                            size = KnowlyControlSize.Small,
                             fillWidth = false,
                             modifier = Modifier.testTag("ob_secondary"),
                         )
@@ -483,6 +484,7 @@ fun OnboardingScreen(
                             text = stringResource(R.string.ob_skip),
                             onClick = onSkip,
                             variant = KnowlyButtonVariant.Ghost,
+                            size = KnowlyControlSize.Small,
                             fillWidth = false,
                             modifier = Modifier.testTag("ob_skip"),
                         )
@@ -558,7 +560,7 @@ private fun Question(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(124.dp)
+            .height(92.dp)
             .clip(
                 RoundedCornerShape(
                     topStart = KnowlyRadius.Card,
@@ -583,9 +585,9 @@ private fun Question(
                 )
             }
         }
-        KnowlyIcon(icon = KnowlyIcons.Flame, size = 52.dp, tint = palette.ink)
+        KnowlyIcon(icon = KnowlyIcons.Flame, size = 40.dp, tint = palette.ink)
     }
-    Spacer(Modifier.height(KnowlySpacing.Lg))
+    Spacer(Modifier.height(KnowlySpacing.Md))
     Text(
         title,
         style = KnowlyTextStyles.SectionTitle,
@@ -601,7 +603,7 @@ private fun Question(
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth(),
     )
-    Spacer(Modifier.height(KnowlySpacing.Lg))
+    Spacer(Modifier.height(KnowlySpacing.Md))
     content()
 }
 
@@ -619,13 +621,13 @@ private fun OptionRows(
     onToggle: (String) -> Unit,
 ) {
     val palette = LocalKnowlyPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
         options.forEach { (value, label) ->
             val isSelected = value in selected
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 56.dp)
+                    .heightIn(min = 52.dp)
                     .clip(RoundedCornerShape(percent = 50))
                     .background(if (isSelected) palette.foreground else palette.surface)
                     .border(
@@ -679,7 +681,7 @@ private fun Summary(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(124.dp)
+            .height(92.dp)
             .clip(
                 RoundedCornerShape(
                     topStart = KnowlyRadius.Card,
@@ -692,9 +694,9 @@ private fun Summary(
             .testTag("ob_hero"),
         contentAlignment = Alignment.Center,
     ) {
-        KnowlyIcon(icon = KnowlyIcons.Flame, size = 52.dp, tint = palette.ink)
+        KnowlyIcon(icon = KnowlyIcons.Flame, size = 40.dp, tint = palette.ink)
     }
-    Spacer(Modifier.height(KnowlySpacing.Lg))
+    Spacer(Modifier.height(KnowlySpacing.Md))
     Text(
         stringResource(R.string.ob_summary_title),
         style = KnowlyTextStyles.SectionTitle,
@@ -702,7 +704,7 @@ private fun Summary(
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth(),
     )
-    Spacer(Modifier.height(KnowlySpacing.Lg))
+    Spacer(Modifier.height(KnowlySpacing.Md))
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
         SummaryRow(
             icon = KnowlyIcons.Target,

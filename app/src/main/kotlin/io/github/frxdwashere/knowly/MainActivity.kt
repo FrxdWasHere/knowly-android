@@ -2194,6 +2194,7 @@ private fun KnowlyShellContent(
                         title = stringResource(R.string.shell_demo_strip),
                         status = KnowlyStatus.Info,
                         icon = KnowlyIcons.FlaskConical,
+                        compact = true,
                         modifier = Modifier
                             .padding(
                                 horizontal = KnowlySpacing.Sm,

@@ -58,6 +58,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyConfirmDialog
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyControlSize
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEmptyState
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEyebrow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIconButton
@@ -219,14 +220,17 @@ fun StudySessionScreen(
             .fillMaxWidth()
             .verticalScroll(scrollState)
             .padding(
-                horizontal = KnowlySpacing.GutterCompact,
-                vertical = KnowlySpacing.Lg,
+                start = KnowlySpacing.GutterCompact,
+                end = KnowlySpacing.GutterCompact,
+                top = KnowlySpacing.Sm,
+                bottom = KnowlySpacing.Lg,
             ),
     ) {
         KnowlyButton(
             text = stringResource(R.string.w3s_back),
             onClick = { requestBack() },
             variant = KnowlyButtonVariant.Ghost,
+            size = KnowlyControlSize.Small,
             leadingIcon = KnowlyIcons.ChevronLeft,
         )
         Spacer(Modifier.height(KnowlySpacing.Xs))
@@ -241,11 +245,14 @@ fun StudySessionScreen(
             ),
             compactTitle = true,
         )
-        Spacer(Modifier.height(KnowlySpacing.Xl))
+        // Density: every block above the options is chrome. The
+        // stack used to leave one option visible on a phone; keep
+        // gaps at Sm/Xs until the question card.
+        Spacer(Modifier.height(KnowlySpacing.Sm))
 
         if (demo) {
             DemoBanner()
-            Spacer(Modifier.height(KnowlySpacing.Md))
+            Spacer(Modifier.height(KnowlySpacing.Sm))
         }
 
         if (viewModel.persistQueue.hasFailure) {
@@ -514,15 +521,29 @@ private fun SessionBody(
             icon = KnowlyIcons.Calendar,
         )
     }
-    Spacer(Modifier.height(KnowlySpacing.Sm))
-    KnowlyEyebrow(
-        text = stringResource(
-            R.string.w3s_question_of,
-            (session.index + 1).coerceAtMost(total),
-            total,
-        ),
-    )
     Spacer(Modifier.height(KnowlySpacing.Xs))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        KnowlyEyebrow(
+            text = stringResource(
+                R.string.w3s_question_of,
+                (session.index + 1).coerceAtMost(total),
+                total,
+            ),
+        )
+        Text(
+            text = stringResource(
+                R.string.w3s_progress_percent,
+                if (total == 0) 0 else completed * 100 / total,
+            ),
+            style = KnowlyTextStyles.Meta,
+            color = palette.mutedForeground,
+        )
+    }
+    Spacer(Modifier.height(KnowlySpacing.Xxs))
     KnowlyProgressIndicator(
         progress = { if (total == 0) 0f else completed.toFloat() / total.toFloat() },
         contentDescription = stringResource(
@@ -531,16 +552,7 @@ private fun SessionBody(
             total,
         ),
     )
-    Spacer(Modifier.height(KnowlySpacing.Xs))
-    Text(
-        text = stringResource(
-            R.string.w3s_progress_percent,
-            if (total == 0) 0 else completed * 100 / total,
-        ),
-        style = KnowlyTextStyles.Meta,
-        color = palette.mutedForeground,
-    )
-    Spacer(Modifier.height(KnowlySpacing.Md))
+    Spacer(Modifier.height(KnowlySpacing.Sm))
 
     // Focus lands on each new prompt (H12); feedback takes focus below.
     val promptFocus = remember { FocusRequester() }
@@ -554,7 +566,12 @@ private fun SessionBody(
         // Inside PaperSurface the palette local is the paper set, so
         // eyebrow/foreground/muted below are paper colours in both modes.
         val paper = LocalKnowlyPalette.current
-        Column(modifier = Modifier.padding(KnowlySpacing.CardPadding)) {
+        Column(
+            modifier = Modifier.padding(
+                horizontal = KnowlySpacing.CardPadding,
+                vertical = KnowlySpacing.Sm,
+            ),
+        ) {
             KnowlyEyebrow(text = typeLabel(question.type))
             Spacer(Modifier.height(KnowlySpacing.Xs))
             Text(
@@ -575,7 +592,7 @@ private fun SessionBody(
             }
         }
     }
-    Spacer(Modifier.height(KnowlySpacing.Md))
+    Spacer(Modifier.height(KnowlySpacing.Sm))
 
     // In-session bookmark/suspend (H12); off in demo with honest copy (H9).
     if (isDemo) {
@@ -584,7 +601,7 @@ private fun SessionBody(
             style = KnowlyTextStyles.Meta,
             color = palette.mutedForeground,
         )
-        Spacer(Modifier.height(KnowlySpacing.Sm))
+        Spacer(Modifier.height(KnowlySpacing.Xs))
     } else {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
@@ -616,7 +633,7 @@ private fun SessionBody(
                 onClick = { onToggleSuspended(question.id) },
             )
         }
-        Spacer(Modifier.height(KnowlySpacing.Md))
+        Spacer(Modifier.height(KnowlySpacing.Sm))
     }
 
     // Hint before the answer controls, so traversal is
@@ -638,7 +655,7 @@ private fun SessionBody(
                 fillWidth = false,
             )
         }
-        Spacer(Modifier.height(KnowlySpacing.Md))
+        Spacer(Modifier.height(KnowlySpacing.Sm))
     }
 
 
@@ -814,7 +831,7 @@ private fun QuestionControls(
             ) {
                 Text(
                     text = stringResource(R.string.w4s_select_one_check),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = KnowlyTextStyles.Meta,
                     color = LocalKnowlyPalette.current.mutedForeground,
                 )
                 presented.options.forEach { option ->
@@ -862,7 +879,7 @@ private fun QuestionControls(
             Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
                 Text(
                     text = stringResource(R.string.w3s_select_all),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = KnowlyTextStyles.Meta,
                     color = LocalKnowlyPalette.current.mutedForeground,
                 )
                 presented.options.forEach { option ->
@@ -996,7 +1013,7 @@ private fun QuestionControls(
             Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
                 Text(
                     text = stringResource(R.string.w3s_ordering_instructions),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = KnowlyTextStyles.Meta,
                     color = LocalKnowlyPalette.current.mutedForeground,
                 )
                 ordering.forEachIndexed { index, item ->

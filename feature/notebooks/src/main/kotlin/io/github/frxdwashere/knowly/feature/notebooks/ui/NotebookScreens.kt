@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,22 +13,28 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -49,22 +56,29 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyBorder
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyConfirmDialog
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyElevation
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEmptyState
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIconButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyMinTarget
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyRadius
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySearchField
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextField
+import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyMotion
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.feature.notebooks.R
 import io.github.frxdwashere.knowly.feature.notebooks.data.BundleException
@@ -218,11 +232,15 @@ fun NotebookLibraryScreen(
             onDismissRequest = { renameTarget = null },
             title = { Text(stringResource(R.string.nb_rename)) },
             text = {
-                KnowlyTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = stringResource(R.string.nb_title_label),
-                )
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                ) {
+                    KnowlyTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = stringResource(R.string.nb_title_label),
+                    )
+                }
             },
             confirmButton = {
                 KnowlyPrimaryButton(
@@ -319,6 +337,16 @@ private fun NotebookRow(
     }
 }
 
+/**
+ * Create dialog on the KnowlyConfirmDialog anatomy instead of a
+ * stock AlertDialog: the stock dialog's non-scrollable text column
+ * was occluded by the keyboard (fields + chips + actions taller
+ * than the IME-shrunk window), and the template chips sat in a
+ * horizontal scroll row that clipped Cornell at the edge. Here the
+ * sheet is centred in the IME-padded area, its column scrolls, and
+ * the chips wrap.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NotebookCreateDialog(
     onDismiss: () -> Unit,
@@ -328,64 +356,119 @@ private fun NotebookCreateDialog(
     var subject by remember { mutableStateOf("") }
     var template by remember { mutableStateOf(PageTemplate.LINED) }
     var color by remember { mutableStateOf(NOTE_COLORS[0]) }
-    AlertDialog(
+    val palette = LocalKnowlyPalette.current
+    val motion = LocalKnowlyMotion.current
+    Dialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.nb_new)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
-                KnowlyTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = stringResource(R.string.nb_title_label),
-                )
-                KnowlyTextField(
-                    value = subject,
-                    onValueChange = { subject = it },
-                    label = stringResource(R.string.nb_subject_label),
-                )
-                Text(
-                    stringResource(R.string.nb_template),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(palette.scrim)
+                .imePadding()
+                .padding(horizontal = KnowlySpacing.Lg, vertical = KnowlySpacing.Md),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 480.dp),
+                shape = RoundedCornerShape(KnowlyRadius.Dialog),
+                color = palette.surface,
+                contentColor = palette.foreground,
+                border = BorderStroke(KnowlyBorder.Hairline, palette.border),
+                shadowElevation = motion.elevation(
+                    KnowlyElevation.Overlay,
+                    palette.isDark,
+                ),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(KnowlySpacing.DialogPadding),
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
                 ) {
-                    PageTemplate.entries.forEach { entry ->
-                        KnowlyChip(
-                            text = stringResource(templateLabelRes(entry)),
-                            selected = template == entry,
-                            onClick = { template = entry },
-                        )
+                    Text(
+                        stringResource(R.string.nb_new),
+                        style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    KnowlyTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = stringResource(R.string.nb_title_label),
+                    )
+                    KnowlyTextField(
+                        value = subject,
+                        onValueChange = { subject = it },
+                        label = stringResource(R.string.nb_subject_label),
+                    )
+                    Text(
+                        stringResource(R.string.nb_template),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(
+                            KnowlySpacing.Xxs,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(
+                            KnowlySpacing.Xxs,
+                        ),
+                    ) {
+                        PageTemplate.entries.forEach { entry ->
+                            KnowlyChip(
+                                text = stringResource(templateLabelRes(entry)),
+                                selected = template == entry,
+                                onClick = { template = entry },
+                            )
+                        }
                     }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs)) {
-                    NOTE_COLORS.forEach { option ->
-                        ColorSwatch(
-                            color = option,
-                            selected = color == option,
-                            contentDescription = stringResource(R.string.nb_color, option),
-                            onClick = { color = option },
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(
+                            KnowlySpacing.Xxs,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(
+                            KnowlySpacing.Xxs,
+                        ),
+                    ) {
+                        NOTE_COLORS.forEach { option ->
+                            ColorSwatch(
+                                color = option,
+                                selected = color == option,
+                                contentDescription = stringResource(
+                                    R.string.nb_color,
+                                    option,
+                                ),
+                                onClick = { color = option },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(KnowlySpacing.Xs))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        KnowlySecondaryButton(
+                            text = stringResource(R.string.nb_cancel),
+                            onClick = onDismiss,
+                            fillWidth = false,
+                        )
+                        Spacer(Modifier.width(KnowlySpacing.Xs))
+                        KnowlyPrimaryButton(
+                            text = stringResource(R.string.nb_new),
+                            onClick = { onCreate(title, subject, template, color) },
+                            fillWidth = false,
                         )
                     }
                 }
             }
-        },
-        confirmButton = {
-            KnowlyPrimaryButton(
-                text = stringResource(R.string.nb_new),
-                onClick = { onCreate(title, subject, template, color) },
-                fillWidth = false,
-            )
-        },
-        dismissButton = {
-            KnowlySecondaryButton(
-                text = stringResource(R.string.nb_cancel),
-                onClick = onDismiss,
-                fillWidth = false,
-            )
-        },
-    )
+        }
+    }
 }
 
 fun templateLabelRes(template: PageTemplate): Int = when (template) {
@@ -1056,7 +1139,10 @@ private fun ElementEditDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.nb_edit_element)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+            ) {
                 KnowlyTextField(
                     value = text,
                     onValueChange = { text = it },
