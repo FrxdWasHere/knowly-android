@@ -6,10 +6,13 @@
 
 ## Current pin (re-checked 2026-12-22, this wave)
 
-- Web main: `be99874b553e2a47a4757b0b5dfedf6ba37ea6be`.
-  No open PRs at wave start; **#110 opened mid-wave**
-  (`fix/v6-clickthrough-exhaustive`, `02e7993`, mergeable/clean) —
-  tracked only, nothing built against it until it merges. #101–#109 are all merged; this wave
+- Web main: `37df68062dea77462d72c0631ca2a16c897c2d2e`.
+  No open PRs at re-check. #110 (exhaustive v6 click-through +
+  clipboard rejection fix) opened and merged mid-wave; backported:
+  Forge copy only claims "Copied" when the clipboard write actually
+  succeeds, otherwise an honest copy-failed error (web `copyText`
+  contract). The click-through inventory itself is web QA process,
+  no Android code equivalent. #101–#109 are all merged; this wave
   audited each one for its Android equivalent and backported what
   applied (disposition below). Nothing was built against an open PR.
 - Merged since the old `e12f1dc` (5.3.0) pin: #94 Proper Exams +

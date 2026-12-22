@@ -517,4 +517,5 @@
     <string name="cr_wordbank_entry">Word %1$d</string>
     <string name="cr_wordbank_pool_supporting">The pool learners pick from: every blank plus at least 2 distractors.</string>
     <string name="cr_worked_answer">Final answer (optional)</string>
+    <string name="cr_copy_failed">Copy failed — select the prompt text and copy it manually.</string>
 </resources>

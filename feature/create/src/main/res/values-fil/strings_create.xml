@@ -517,4 +517,5 @@
     <string name="cr_wordbank_entry">Salita %1$d</string>
     <string name="cr_wordbank_pool_supporting">Ang pool na pagpipilian ng learners: bawat blank plus kahit 2 distractors.</string>
     <string name="cr_worked_answer">Huling sagot (opsyonal)</string>
+    <string name="cr_copy_failed">Hindi nakopya — piliin ang teksto ng prompt at kopyahin ito nang mano-mano.</string>
 </resources>

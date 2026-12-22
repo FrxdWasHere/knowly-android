@@ -449,13 +449,21 @@ internal fun ForgeScreen(
                         horizontalArrangement = Arrangement
                             .spacedBy(KnowlySpacing.Xs),
                     ) {
+                        val copyFailedText =
+                            stringResource(R.string.cr_copy_failed)
                         KnowlyButton(
                             text = stringResource(
                                 if (copied) R.string.cr_copied else R.string.cr_copy,
                             ),
                             onClick = {
-                                clipboard.setText(AnnotatedString(prompt))
-                                copied = true
+                                // Web #110: copy must never claim
+                                // success it did not achieve (clipboard
+                                // rejection toasted "copied" anyway).
+                                val ok = runCatching {
+                                    clipboard.setText(AnnotatedString(prompt))
+                                }.isSuccess
+                                copied = ok
+                                error = if (ok) null else copyFailedText
                             },
                             variant = KnowlyButtonVariant.Primary,
                             size = KnowlyControlSize.Small,
