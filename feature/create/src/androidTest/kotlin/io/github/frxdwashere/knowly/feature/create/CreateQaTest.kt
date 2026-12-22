@@ -301,6 +301,9 @@ class CreateQaTest {
         // Difficulty chips + save gating stays visible.
         listOf("Easy", "Medium", "Hard").forEach { click(it) }
         assertShown("Fix before saving", substring = true)
+        // Exam-grade section: new decks explain save-first.
+        assertShown("Exam-grade questions · 0", substring = true)
+        assertShown("Save the deck first", substring = true)
         backToHub()
     }
 

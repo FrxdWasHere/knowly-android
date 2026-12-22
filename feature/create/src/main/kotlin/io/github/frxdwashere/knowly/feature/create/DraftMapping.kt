@@ -15,6 +15,7 @@ import io.github.frxdwashere.knowly.core.model.StudyModule
 import io.github.frxdwashere.knowly.core.model.TutorNotes
 import io.github.frxdwashere.knowly.core.model.WhyWrong
 import io.github.frxdwashere.knowly.data.library.DeckContentUpdate
+import io.github.frxdwashere.knowly.data.library.backup.PreservedExamQuestion
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -879,4 +880,69 @@ fun authoredFileName(kind: ArtifactKind, title: String): String {
         ArtifactKind.EXAM -> "exam"
     }
     return "$prefix-$slug.json"
+}
+
+
+// ------------------------------------------------- exam-grade editor
+
+/** The 20 exam-grade type wires, in registry order. */
+val EXAM_GRADE_TYPE_WIRES: List<String> = listOf(
+    "passage-set", "cloze-passage", "table-interpretation",
+    "chart-reading", "multi-part", "computation", "error-spotting",
+    "sentence-correction", "assertion-reason", "case-set",
+    "source-analysis", "diagram-labelling", "odd-one-out",
+    "ranking", "two-tier", "confidence-mc", "grid-selection",
+    "short-response", "essay", "practical-task",
+)
+
+fun PreservedExamQuestion.toDraft(): ExamQuestionDraft = ExamQuestionDraft(
+    id = question.id,
+    type = question.type.wireName,
+    question = question.question,
+    answer = question.answer,
+    difficulty = question.difficulty.wireName,
+    options = question.options,
+    correctOptions = question.correctOptions,
+    explanation = question.explanation ?: "",
+    concept = question.concept ?: "",
+    hint = question.hint ?: "",
+    stimulus = question.stimulus ?: "",
+    rawJson = rawJson,
+)
+
+/**
+ * Verbatim question JSON with the edited common fields overlaid.
+ * Blank optional fields are removed (never emitted as null/"");
+ * structured payloads in [ExamQuestionDraft.rawJson] survive
+ * untouched. Options only overlay when the draft carries them, so
+ * a structured type's stored options are never blanked by a form
+ * that does not edit them.
+ */
+fun ExamQuestionDraft.toRawJson(): String {
+    val base = rawJson.takeIf { it.isNotBlank() }?.let {
+        runCatching { Json.parseToJsonElement(it) as? JsonObject }
+            .getOrNull()
+    } ?: JsonObject(emptyMap())
+    val fields = LinkedHashMap<String, JsonElement>(base)
+    fields["id"] = JsonPrimitive(id)
+    fields["type"] = JsonPrimitive(type)
+    fields["question"] = JsonPrimitive(question)
+    fields["answer"] = JsonPrimitive(answer)
+    fields["difficulty"] = JsonPrimitive(difficulty)
+    fun overlayText(key: String, value: String) {
+        if (value.isBlank()) fields.remove(key)
+        else fields[key] = JsonPrimitive(value)
+    }
+    overlayText("explanation", explanation)
+    overlayText("concept", concept)
+    overlayText("hint", hint)
+    overlayText("stimulus", stimulus)
+    if (options.isNotEmpty()) {
+        fields["options"] = JsonArray(options.map { JsonPrimitive(it) })
+    }
+    if (correctOptions.isNotEmpty()) {
+        fields["correctOptions"] =
+            JsonArray(correctOptions.map { JsonPrimitive(it) })
+    }
+    return JsonObject(fields).toString()
 }

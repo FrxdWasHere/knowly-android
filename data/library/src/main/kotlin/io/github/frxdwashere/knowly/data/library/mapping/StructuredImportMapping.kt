@@ -1084,12 +1084,45 @@ private fun parseModuleProgress(
                 progress,
                 setOf(
                     "moduleId", "status", "openedAt", "completedAt",
-                    "readFraction", "questionStats", "notes", "bookmarks",
+                    "readFraction", "questionStats", "srs", "notes",
+                    "bookmarks",
                 ),
             ),
         )
         parseQuestionStats(
             progress["questionStats"], StructuredOwnerKind.MODULE, moduleId, builder,
         )
+        // Additive module checkpoint SRS (see MODULE_CHECKPOINT_SRS_PREFIX).
+        val srs = progress["srs"] as? JsonObject
+        if (srs != null) {
+            for ((questionId, cardValue) in srs) {
+                val card = cardValue as? JsonObject ?: continue
+                builder.checkpointSrs += StagedCheckpointSrs(
+                    courseId = MODULE_CHECKPOINT_SRS_PREFIX + moduleId,
+                    lessonId = "",
+                    questionId = questionId,
+                    ease = card.doubleOrNull("ease")
+                        ?.takeIf { it.isFinite() && it > 0.0 } ?: 2.5,
+                    intervalDays = card.doubleOrNull("interval")
+                        ?.takeIf { it.isFinite() }?.coerceAtLeast(0.0)
+                        ?: 0.0,
+                    dueAtMs = card.longMs("due"),
+                    reps = (card.longOrNull("reps") ?: 0L)
+                        .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+                    lapses = (card.longOrNull("lapses") ?: 0L)
+                        .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+                    lastReviewedAtMs = card.longMs("lastReviewed"),
+                    streak = (card.longOrNull("streak") ?: 0L)
+                        .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+                    payloadJson = unknownPayloadJson(
+                        card,
+                        setOf(
+                            "ease", "interval", "due", "reps", "lapses",
+                            "lastReviewed", "streak",
+                        ),
+                    ),
+                )
+            }
+        }
     }
 }

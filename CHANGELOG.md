@@ -7,6 +7,15 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Daily Review now includes exam-grade deck questions: due/new
+  counts, the shared new-card cap, and the sitting (exam-grade
+  paper first, SRS committed per deck) cover all 29 types.
+- Deck editor edits exam-grade questions (type + shared fields;
+  structured payloads preserved verbatim, validated on save).
+- Module checkpoint answers commit SRS (exam-grade included),
+  round-tripping as additive `moduleProgress.srs` in backups.
+- Fixed exam-grade deck practice crediting SRS by shuffled
+  position instead of question identity.
 - Exam-readiness planner on Review (web Feature 128): exam date and
   daily pace persist on-device; shared-budget ready-on verdict with
   per-deck workload and dragging concepts, counting exam-grade cards.

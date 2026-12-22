@@ -518,4 +518,12 @@
     <string name="cr_wordbank_pool_supporting">The pool learners pick from: every blank plus at least 2 distractors.</string>
     <string name="cr_worked_answer">Final answer (optional)</string>
     <string name="cr_copy_failed">Copy failed — select the prompt text and copy it manually.</string>
+    <string name="cr_exam_questions_count">Exam-grade questions · %1$d</string>
+    <string name="cr_exam_questions_body">The 20 exam-grade types. They join Daily Review and carry SRS like every other card. Structured parts (rubrics, grids, passages) are preserved exactly; edit the shared fields here.</string>
+    <string name="cr_add_exam_question">Add exam-grade question</string>
+    <string name="cr_exam_new_deck_note">Save the deck first, then reopen Edit deck to add exam-grade questions.</string>
+    <string name="cr_exam_answer">Answer</string>
+    <string name="cr_exam_stimulus">Stimulus / passage (optional)</string>
+    <string name="cr_exam_options">Options (one per line, optional)</string>
+    <string name="cr_exam_correct_options">Correct options (one per line, optional)</string>
 </resources>

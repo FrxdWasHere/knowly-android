@@ -25,6 +25,8 @@ data class PreservedExamQuestion(
     val container: String,
     val containerId: String,
     val question: ExamQuestion,
+    /** Verbatim stored question JSON (unknown fields survive edits). */
+    val rawJson: String = "",
 )
 
 /**
@@ -83,7 +85,73 @@ fun parsePreservedExamQuestions(
             container = entryContainer,
             containerId = entryContainerId,
             question = question.copy(id = questionId),
+            rawJson = raw.toString(),
         )
     }
     return out
+}
+
+
+/**
+ * Editor save for one container's preserved exam-grade questions:
+ * replace that container's entries with [rawQuestions] (verbatim
+ * question JSON objects, common fields already overlaid by the
+ * editor), keeping every other container's entries byte-for-byte.
+ * Returns the new blob, or null when any candidate fails the same
+ * strict validation sitting uses, ids duplicate, or the container
+ * is unknown — nothing is written on null.
+ */
+fun replacePreservedEntries(
+    blobJson: String?,
+    container: String,
+    containerId: String,
+    rawQuestions: List<String>,
+): String? {
+    if (container !in setOf("deck", "lesson", "module", "assessment") ||
+        containerId.isBlank()
+    ) {
+        return null
+    }
+    val raws = rawQuestions.map { raw ->
+        runCatching { Json.parseToJsonElement(raw) as? JsonObject }
+            .getOrNull() ?: return null
+    }
+    val ids = raws.map {
+        it.stringOrNull("id")?.takeIf { id -> id.isNotBlank() }
+            ?: return null
+    }
+    if (ids.distinct().size != ids.size) return null
+    val candidate = JsonArray(
+        raws.map { raw ->
+            buildJsonObject {
+                put("container", container)
+                put("containerId", containerId)
+                put("question", raw)
+            }
+        },
+    ).toString()
+    // Every candidate must survive strict exam validation; a
+    // dropped entry means the edit broke the question shape.
+    if (parsePreservedExamQuestions(candidate, container, containerId)
+            .size != raws.size
+    ) {
+        return null
+    }
+    val existing = blobJson?.takeIf { it.isNotBlank() }?.let {
+        runCatching { Json.parseToJsonElement(it) as? JsonArray }
+            .getOrNull()
+    } ?: JsonArray(emptyList())
+    val kept = existing.filter { entry ->
+        val obj = entry as? JsonObject ?: return@filter true
+        !(obj.stringOrNull("container") == container &&
+            obj.stringOrNull("containerId") == containerId)
+    }
+    val merged = kept + raws.map { raw ->
+        buildJsonObject {
+            put("container", container)
+            put("containerId", containerId)
+            put("question", raw)
+        }
+    }
+    return JsonArray(merged).toString()
 }

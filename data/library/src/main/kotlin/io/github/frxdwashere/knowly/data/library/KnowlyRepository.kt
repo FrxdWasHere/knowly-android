@@ -111,13 +111,28 @@ data class LibraryState(
     val isEmpty: Boolean get() = decks.isEmpty()
 }
 
+/**
+ * One Daily Review card: either an original-nine deck [question] or
+ * a preserved exam-grade deck [examQuestion] (29-type unification).
+ * Exactly one of the two is non-null.
+ */
 data class ReviewItem(
     val deckId: String,
     val deckTitle: String,
-    val question: Question,
+    val question: Question? = null,
+    val examQuestion: ExamQuestion? = null,
     val srs: SrsCard? = null,
     val isNew: Boolean = false,
-)
+) {
+    init {
+        require((question == null) != (examQuestion == null)) {
+            "ReviewItem needs exactly one of question / examQuestion"
+        }
+    }
+
+    val questionId: String
+        get() = question?.id?.value ?: examQuestion!!.id
+}
 
 data class SearchResult(
     val deckId: String,
@@ -454,11 +469,17 @@ interface KnowlyRepository {
         grade: SrsGrade? = null,
     ): CourseProgress? = null
 
+    /**
+     * Record one checkpoint answer in a module: question stat +
+     * SM-2 checkpoint SRS (grade derived from [correct] unless
+     * given). Exam-grade checkpoint questions commit here too.
+     */
     suspend fun recordModuleCheckpointAnswer(
         profile: AppProfile,
         moduleId: ModuleId,
         questionId: QuestionId,
         correct: Boolean,
+        grade: SrsGrade? = null,
     ): ModuleProgress? = null
 
     /** Append an assessment attempt result (web append-only history). */
@@ -568,6 +589,20 @@ interface KnowlyRepository {
         container: String? = null,
         containerId: String? = null,
     ): List<PreservedExamQuestion> = emptyList()
+
+    /**
+     * Editor save: replace one container's preserved exam-grade
+     * questions with [rawQuestions] (verbatim question JSON).
+     * Validated to the sitting bar before anything is written;
+     * other containers are untouched. False for demo, a missing
+     * deck container, or any invalid/duplicate question.
+     */
+    suspend fun replacePreservedExamQuestions(
+        profile: AppProfile,
+        container: String,
+        containerId: String,
+        rawQuestions: List<String>,
+    ): Boolean = false
 
     /** Search courses/modules/lessons/cheat sheets/blocks. */
     suspend fun searchStructured(

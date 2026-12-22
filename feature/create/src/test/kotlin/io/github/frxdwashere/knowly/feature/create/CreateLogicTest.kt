@@ -682,3 +682,46 @@ class ProductivityLogicTest {
         assertEquals(4, goalHeatLevel(40, 20))
     }
 }
+
+
+class ExamQuestionDraftTest {
+
+    @Test
+    fun rawOverlayPreservesStructuredPayload() {
+        val draft = ExamQuestionDraft(
+            id = "eq1",
+            type = "computation",
+            question = "6 * 8?",
+            answer = "48",
+            rawJson = """{"id":"eq1","type":"computation","question":"6*7?",
+                "answer":"42","numeric":{"value":42,"tolerance":0.5},
+                "futureField":{"keep":true}}""",
+        )
+        val raw = draft.toRawJson()
+        assertTrue(raw.contains("\"question\":\"6 * 8?\""))
+        assertTrue(raw.contains("\"numeric\""))
+        assertTrue(raw.contains("\"futureField\""))
+        // Blank optional fields never emit null/empty.
+        assertFalse(raw.contains("\"explanation\""))
+        assertFalse(raw.contains("null"))
+    }
+
+    @Test
+    fun validateDeckFlagsBlankExamQuestion() {
+        val deck = DeckDraft(
+            title = "Math",
+            questions = listOf(
+                QuestionDraft(
+                    type = "flashcard", question = "Q", answer = "A",
+                ),
+            ),
+            examQuestions = listOf(ExamQuestionDraft(question = " ")),
+        )
+        assertTrue(
+            validateDeck(deck).any {
+                it.code == DraftIssueCode.QUESTION_BLANK &&
+                    it.path.startsWith("Exam-grade")
+            },
+        )
+    }
+}

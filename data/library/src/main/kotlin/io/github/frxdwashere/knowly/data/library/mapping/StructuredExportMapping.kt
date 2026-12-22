@@ -52,6 +52,13 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
+ * checkpoint_srs rows for a standalone module carry
+ * `course_id = "module:<moduleId>"`, `lesson_id = ""` so they can
+ * never collide with a course whose id equals the module's.
+ */
+const val MODULE_CHECKPOINT_SRS_PREFIX: String = "module:"
+
+/**
  * Structured-content export + model reconstruction from staged rows.
  *
  * Two export shapes share one builder:
@@ -581,7 +588,10 @@ fun moduleProgressToJson(structured: StagedStructuredContent): JsonObject {
         structured.moduleProgress.map { it.moduleId } +
             structured.questionStats
                 .filter { it.ownerKind == StructuredOwnerKind.MODULE }
-                .map { it.ownerId }
+                .map { it.ownerId } +
+            structured.checkpointSrs
+                .filter { it.courseId.startsWith(MODULE_CHECKPOINT_SRS_PREFIX) }
+                .map { it.courseId.removePrefix(MODULE_CHECKPOINT_SRS_PREFIX) }
         ).distinct()
     val out = LinkedHashMap<String, JsonElement>()
     for (moduleId in moduleIds) {
@@ -610,6 +620,25 @@ fun moduleProgressToJson(structured: StagedStructuredContent): JsonObject {
                     },
             ),
         )
+        // Additive checkpoint SRS (web ModuleProgress has no srs
+        // field yet; older clients ignore the unknown object).
+        val srs = structured.checkpointSrs.filter {
+            it.courseId == MODULE_CHECKPOINT_SRS_PREFIX + moduleId
+        }
+        if (srs.isNotEmpty()) {
+            fields.putElement(
+                "srs",
+                JsonObject(
+                    srs.associate { card ->
+                        card.questionId to srsCardJson(
+                            card.ease, card.intervalDays, card.dueAtMs,
+                            card.reps, card.lapses, card.lastReviewedAtMs,
+                            card.streak, card.payloadJson,
+                        )
+                    },
+                ),
+            )
+        }
         fields.put("notes", progress?.notes)
         fields.putListIfNotEmpty("bookmarks", progress?.bookmarks ?: emptyList())
         out[moduleId] = fields.build()
@@ -916,7 +945,10 @@ fun stagedToModuleProgress(
     val stats = structured.questionStats.filter {
         it.ownerKind == StructuredOwnerKind.MODULE && it.ownerId == moduleId
     }
-    if (progress == null && stats.isEmpty()) return null
+    val srsRows = structured.checkpointSrs.filter {
+        it.courseId == MODULE_CHECKPOINT_SRS_PREFIX + moduleId
+    }
+    if (progress == null && stats.isEmpty() && srsRows.isEmpty()) return null
     return ModuleProgress(
         moduleId = ModuleId(moduleId),
         status = progress?.status?.let { ReadingStatus.fromWireName(it) }
@@ -929,6 +961,17 @@ fun stagedToModuleProgress(
                 attempts = it.attempts,
                 correct = it.correct,
                 lastAnsweredAtMs = it.lastAnsweredAtMs,
+            )
+        },
+        srs = srsRows.associate { card ->
+            QuestionId(card.questionId) to SrsCard(
+                ease = card.ease,
+                intervalDays = card.intervalDays,
+                dueMs = card.dueAtMs,
+                reps = card.reps,
+                lapses = card.lapses,
+                lastReviewedMs = card.lastReviewedAtMs,
+                streak = card.streak,
             )
         },
         notes = progress?.notes,
@@ -1060,6 +1103,25 @@ fun moduleProgressToStaged(
             payloadJson = priorStat?.payloadJson,
         )
     }
+    val srsRows = progress.srs.map { (questionId, card) ->
+        val priorCard = existing.checkpointSrs.firstOrNull {
+            it.courseId == MODULE_CHECKPOINT_SRS_PREFIX + moduleId &&
+                it.questionId == questionId.value
+        }
+        StagedCheckpointSrs(
+            courseId = MODULE_CHECKPOINT_SRS_PREFIX + moduleId,
+            lessonId = "",
+            questionId = questionId.value,
+            ease = card.ease,
+            intervalDays = card.intervalDays,
+            dueAtMs = card.dueMs,
+            reps = card.reps,
+            lapses = card.lapses,
+            lastReviewedAtMs = card.lastReviewedMs,
+            streak = card.streak,
+            payloadJson = priorCard?.payloadJson,
+        )
+    }
     return StagedStructuredContent(
         moduleProgress = listOf(
             StagedModuleProgress(
@@ -1074,5 +1136,6 @@ fun moduleProgressToStaged(
             ),
         ),
         questionStats = statRows,
+        checkpointSrs = srsRows,
     )
 }

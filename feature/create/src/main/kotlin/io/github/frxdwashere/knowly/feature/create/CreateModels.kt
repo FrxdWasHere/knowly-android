@@ -71,6 +71,31 @@ data class QuestionDraft(
     val tutorWhyWrong: List<WhyWrongDraft> = emptyList(),
 )
 
+/**
+ * One preserved exam-grade deck question in the editor. Common
+ * fields edit natively; the structured payload (parts, grid,
+ * rubric, stimulus table/chart, ...) rides verbatim in [rawJson]
+ * and only the edited common fields overlay it on save, so an
+ * edit can never silently drop type-specific structure.
+ */
+@Serializable
+data class ExamQuestionDraft(
+    val id: String = newLocalId("eq"),
+    /** ExamQuestionType wire name (one of the 20 exam-grade). */
+    val type: String = "odd-one-out",
+    val question: String = "",
+    val answer: String = "",
+    val difficulty: String = "medium",
+    val options: List<String> = emptyList(),
+    val correctOptions: List<String> = emptyList(),
+    val explanation: String = "",
+    val concept: String = "",
+    val hint: String = "",
+    val stimulus: String = "",
+    /** Verbatim stored question JSON; blank for a new question. */
+    val rawJson: String = "",
+)
+
 @Serializable
 data class PairDraft(
     val left: String = "",
@@ -91,6 +116,8 @@ data class DeckDraft(
     val needsEquations: Boolean? = null,
     val needsGraphs: Boolean? = null,
     val questions: List<QuestionDraft> = listOf(QuestionDraft()),
+    /** Preserved exam-grade questions of an existing deck. */
+    val examQuestions: List<ExamQuestionDraft> = emptyList(),
     // Stored fields the editor does not edit. They are carried for
     // disclosure only: `updateDeck` preserves the stored values
     // regardless of what the draft says, so an edit-save is lossless

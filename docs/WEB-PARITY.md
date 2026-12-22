@@ -132,13 +132,16 @@ Not implemented / not proven — never faked:
   fakes, but the shipped gate stays closed — no live Supabase
   sync/social proof until Fred's config/dashboard/moderation
   gates clear.
-- **Full 29-type unification (remaining)**: deck/course/checkpoint
-  editors and the deck question model still model the original nine
-  types natively; exam-grade questions now carry SRS/stats/planner
-  state and sit through the Proper Exam input (checkpoint inline,
-  deck practice paper, build pools), but they are not yet editable
-  deck cards, do not join Daily Review queues, and checkpoint
-  exam-grade answers do not commit SRS yet.
+- **Full 29-type unification (remaining)**: the deck question model
+  still models the original nine types natively, and course/module
+  checkpoint editors do not yet edit preserved exam-grade
+  checkpoint questions. Deck exam-grade questions are now editable
+  in the deck editor (type + shared fields, structured payload
+  preserved verbatim), join Daily Review queues/counts under the
+  shared new-card cap, and checkpoint exam-grade answers commit
+  SRS in both courses and modules (module SRS round-trips as the
+  additive `moduleProgress.srs` backup field; web has no such
+  field yet).
 - Signed release keystore, Infinix physical-device verdict
   (lag/punch-hole), TalkBack/200%-text/printer/stylus proof,
   Filipino native-speaker review.
@@ -156,7 +159,7 @@ device-verified:
 | Account/sync/social | ~45% | ~30% | live Supabase proof |
 | Release readiness | ~60% | ~55% | signing keystore |
 
-Overall ~74% to true full parity after the planner/amend/
-unification slice. The remainder is mostly live backend proof,
-device proof, the rest of 29-type deck unification (editors,
-Daily Review queue), and final polish — not missing core screens.
+Overall ~76% to true full parity after the planner/amend/
+unification + Daily Review/editor/checkpoint-SRS slices. The remainder is mostly live backend proof,
+device proof, the rest of 29-type unification (checkpoint editors),
+and final polish — not missing core screens.

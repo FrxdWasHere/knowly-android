@@ -108,7 +108,14 @@ class RepositoryCreateGateway(
     override suspend fun loadDeckDraft(
         profile: AppProfile,
         deckId: String,
-    ): DeckDraft? = repository.deck(profile, deckId)?.toDraft()
+    ): DeckDraft? {
+        val draft = repository.deck(profile, deckId)?.toDraft()
+            ?: return null
+        val exam = repository.preservedExamQuestions(
+            profile, container = "deck", containerId = deckId,
+        ).map { it.toDraft() }
+        return draft.copy(examQuestions = exam)
+    }
 
     override suspend fun loadModuleDraft(
         profile: AppProfile,
@@ -135,6 +142,16 @@ class RepositoryCreateGateway(
         val issues = validateDeck(draft)
         if (issues.errors().isNotEmpty()) return SaveResult.InvalidDraft(issues)
         val existingDeckId = draft.existingDeckId
+        if (existingDeckId == null && draft.examQuestions.isNotEmpty()) {
+            // Exam-grade questions attach to a saved deck; never
+            // silently drop them on a new-deck save.
+            return SaveResult.Failed(
+                listOf(
+                    "Save the deck first, then add exam-grade " +
+                        "questions from Edit deck.",
+                ),
+            )
+        }
         if (existingDeckId == null) {
             return importAuthored(
                 profile = profile,
@@ -160,7 +177,25 @@ class RepositoryCreateGateway(
                 profile, existingDeckId, draft.toDeckContentUpdate(),
             )
         ) {
-            is DeckUpdateResult.Updated -> SaveResult.UpdatedDeck(result)
+            is DeckUpdateResult.Updated -> {
+                val examSaved = repository.replacePreservedExamQuestions(
+                    profile,
+                    container = "deck",
+                    containerId = existingDeckId,
+                    rawQuestions = draft.examQuestions.map { it.toRawJson() },
+                )
+                if (examSaved) {
+                    SaveResult.UpdatedDeck(result)
+                } else {
+                    SaveResult.Failed(
+                        listOf(
+                            "Deck saved, but an exam-grade question " +
+                                "did not validate and was not saved. " +
+                                "Check its answer/options and save again.",
+                        ),
+                    )
+                }
+            }
             is DeckUpdateResult.NotFound -> SaveResult.Failed(
                 listOf(
                     "That deck is no longer in this profile; " +

@@ -393,6 +393,13 @@ data class ModuleProgress(
     val completedAtMs: Long? = null,
     val readFraction: Double? = null,
     val questionStats: Map<QuestionId, QuestionStat> = emptyMap(),
+    /**
+     * Checkpoint SRS by question id (all 29 types). Web
+     * `ModuleProgress` has no SRS field yet, so this round-trips as
+     * the additive `srs` object in backup `moduleProgress`, exactly
+     * like a course lesson's `srs`; older clients ignore it.
+     */
+    val srs: Map<QuestionId, SrsCard> = emptyMap(),
     val notes: String? = null,
     val bookmarks: List<String> = emptyList(),
 )

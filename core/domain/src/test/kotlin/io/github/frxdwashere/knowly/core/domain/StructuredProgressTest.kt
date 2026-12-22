@@ -130,4 +130,25 @@ class StructuredProgressTest {
                 .questionStats.getValue(QuestionId("q1")).attempts == 1,
         )
     }
+
+    @Test fun moduleCheckpointCommitsSrs() {
+        val card = schedule(null, SrsGrade.GOOD, 1_000L)
+        val progress = ModuleProgress(moduleId = ModuleId("mod1"))
+            .recordCheckpoint(
+                questionId = QuestionId("eq1"),
+                correct = true,
+                nowMs = 1_000L,
+                updatedSrs = card,
+            )
+        assertEquals(card, progress.srs.getValue(QuestionId("eq1")))
+        // A stat-only record never wipes the card.
+        val again = progress.recordCheckpoint(
+            QuestionId("eq1"), false, 2_000L,
+        )
+        assertEquals(card, again.srs.getValue(QuestionId("eq1")))
+        assertEquals(
+            2,
+            again.questionStats.getValue(QuestionId("eq1")).attempts,
+        )
+    }
 }

@@ -1,7 +1,11 @@
 package io.github.frxdwashere.knowly.data.library.mapping
 
 import io.github.frxdwashere.knowly.core.contracts.LenientImportParser
+import io.github.frxdwashere.knowly.core.model.ModuleId
+import io.github.frxdwashere.knowly.core.model.ModuleProgress
 import io.github.frxdwashere.knowly.core.model.Progress
+import io.github.frxdwashere.knowly.core.model.QuestionId
+import io.github.frxdwashere.knowly.core.model.SrsCard
 import io.github.frxdwashere.knowly.data.library.db.KnowlyDatabaseFactory
 import io.github.frxdwashere.knowly.data.library.importing.StagedStructuredContent
 import io.github.frxdwashere.knowly.data.library.importing.validateStagedStructured
@@ -382,5 +386,31 @@ class StructuredMappingTest {
         )
         // Additive only: no drops, no table rebuilds.
         assertFalse(joined.contains("DROP TABLE"))
+    }
+
+    @Test
+    fun `module checkpoint srs round-trips staged and backup json`() {
+        val card = SrsCard(
+            ease = 2.6, intervalDays = 3.0, dueMs = 9_000L,
+            reps = 2, lapses = 0, lastReviewedMs = 1_000L, streak = 2,
+        )
+        val progress = ModuleProgress(
+            moduleId = ModuleId("mod-1"),
+            srs = mapOf(QuestionId("eq1") to card),
+        )
+        val staged = moduleProgressToStaged(
+            progress, StagedStructuredContent(),
+        )
+        assertEquals(1, staged.checkpointSrs.size)
+        assertEquals("module:mod-1", staged.checkpointSrs[0].courseId)
+        val back = stagedToModuleProgress("mod-1", staged)
+        assertEquals(card, back!!.srs.getValue(QuestionId("eq1")))
+        // Backup JSON carries the additive srs object.
+        val json = moduleProgressToJson(staged).toString()
+        assertTrue(json.contains("\"srs\""))
+        assertTrue(json.contains("\"eq1\""))
+        // A course with the same id never sees the module card.
+        val course = stagedToCourseProgress("mod-1", staged)
+        assertTrue(course == null || course.lessons.isEmpty())
     }
 }

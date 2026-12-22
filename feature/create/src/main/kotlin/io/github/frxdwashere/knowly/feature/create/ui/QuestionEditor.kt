@@ -19,6 +19,9 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyControlSize
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
+import io.github.frxdwashere.knowly.core.model.ExamQuestionType
+import io.github.frxdwashere.knowly.feature.create.EXAM_GRADE_TYPE_WIRES
+import io.github.frxdwashere.knowly.feature.create.ExamQuestionDraft
 import io.github.frxdwashere.knowly.feature.create.PairDraft
 import io.github.frxdwashere.knowly.feature.create.QuestionDraft
 import io.github.frxdwashere.knowly.feature.create.R
@@ -603,5 +606,120 @@ internal fun QuestionPoolEditor(
             text = addText,
             onClick = { onChange(questions + QuestionDraft()) },
         )
+    }
+}
+
+
+/**
+ * One preserved exam-grade question. Type + shared fields edit
+ * natively; structured payloads (parts/grid/rubric/table/chart)
+ * are preserved verbatim in the draft's raw JSON and never shown
+ * as JSON. Options edit one-per-line when the type carries them.
+ */
+@Composable
+internal fun ExamQuestionEditor(
+    draft: ExamQuestionDraft,
+    index: Int,
+    total: Int,
+    onChange: (ExamQuestionDraft) -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val typeLabel = ExamQuestionType.fromWireName(draft.type)?.label
+        ?: draft.type
+    KnowlyCard {
+        Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
+            RowControls(
+                label = stringResource(R.string.cr_question_number, index + 1) +
+                    " · " + typeLabel,
+                canMoveUp = index > 0,
+                canMoveDown = index < total - 1,
+                onMoveUp = onMoveUp,
+                onMoveDown = onMoveDown,
+                onDelete = onDelete,
+            )
+            ChipRow(
+                options = EXAM_GRADE_TYPE_WIRES.map { wire ->
+                    wire to (ExamQuestionType.fromWireName(wire)?.label ?: wire)
+                },
+                selected = draft.type,
+                onSelect = { onChange(draft.copy(type = it)) },
+                label = stringResource(R.string.cr_question_type),
+            )
+            Field(
+                value = draft.question,
+                onValueChange = { onChange(draft.copy(question = it)) },
+                label = stringResource(R.string.cr_question_prompt),
+                singleLine = false,
+                minLines = 2,
+            )
+            Field(
+                value = draft.stimulus,
+                onValueChange = { onChange(draft.copy(stimulus = it)) },
+                label = stringResource(R.string.cr_exam_stimulus),
+                singleLine = false,
+            )
+            Field(
+                value = draft.answer,
+                onValueChange = { onChange(draft.copy(answer = it)) },
+                label = stringResource(R.string.cr_exam_answer),
+                singleLine = false,
+            )
+            Field(
+                value = draft.options.joinToString("\n"),
+                onValueChange = { text ->
+                    onChange(
+                        draft.copy(
+                            options = text.lines()
+                                .map { it.trim() }
+                                .filter { it.isNotEmpty() },
+                        ),
+                    )
+                },
+                label = stringResource(R.string.cr_exam_options),
+                singleLine = false,
+            )
+            Field(
+                value = draft.correctOptions.joinToString("\n"),
+                onValueChange = { text ->
+                    onChange(
+                        draft.copy(
+                            correctOptions = text.lines()
+                                .map { it.trim() }
+                                .filter { it.isNotEmpty() },
+                        ),
+                    )
+                },
+                label = stringResource(R.string.cr_exam_correct_options),
+                singleLine = false,
+            )
+            ChipRow(
+                options = listOf(
+                    "easy" to stringResource(R.string.cr_difficulty_easy),
+                    "medium" to stringResource(R.string.cr_difficulty_medium),
+                    "hard" to stringResource(R.string.cr_difficulty_hard),
+                ),
+                selected = draft.difficulty,
+                onSelect = { onChange(draft.copy(difficulty = it)) },
+                label = stringResource(R.string.cr_question_difficulty),
+            )
+            Field(
+                value = draft.explanation,
+                onValueChange = { onChange(draft.copy(explanation = it)) },
+                label = stringResource(R.string.cr_explanation),
+                singleLine = false,
+            )
+            Field(
+                value = draft.concept,
+                onValueChange = { onChange(draft.copy(concept = it)) },
+                label = stringResource(R.string.cr_concept),
+            )
+            Field(
+                value = draft.hint,
+                onValueChange = { onChange(draft.copy(hint = it)) },
+                label = stringResource(R.string.cr_hint),
+            )
+        }
     }
 }

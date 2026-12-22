@@ -34,6 +34,7 @@ import io.github.frxdwashere.knowly.feature.create.CourseDraft
 import io.github.frxdwashere.knowly.feature.create.CourseModuleDraft
 import io.github.frxdwashere.knowly.feature.create.CreateGateway
 import io.github.frxdwashere.knowly.feature.create.DeckDraft
+import io.github.frxdwashere.knowly.feature.create.ExamQuestionDraft
 import io.github.frxdwashere.knowly.feature.create.DraftIssue
 import io.github.frxdwashere.knowly.feature.create.DraftStore
 import io.github.frxdwashere.knowly.feature.create.LessonDraft
@@ -235,6 +236,79 @@ internal fun DeckEditor(
                     onChange = { draft = draft.copy(questions = it) },
                     addText = stringResource(R.string.cr_add_question),
                 )
+            }
+        }
+        item(key = "exam-questions") {
+            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+                Text(
+                    text = stringResource(
+                        R.string.cr_exam_questions_count,
+                        draft.examQuestions.size,
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = LocalKnowlyPalette.current.foreground,
+                )
+                Text(
+                    text = stringResource(
+                        if (draft.existingDeckId == null) {
+                            R.string.cr_exam_new_deck_note
+                        } else {
+                            R.string.cr_exam_questions_body
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LocalKnowlyPalette.current.mutedForeground,
+                )
+                if (draft.existingDeckId != null) {
+                    draft.examQuestions.forEachIndexed { index, exam ->
+                        ExamQuestionEditor(
+                            draft = exam,
+                            index = index,
+                            total = draft.examQuestions.size,
+                            onChange = { updated ->
+                                draft = draft.copy(
+                                    examQuestions = draft.examQuestions
+                                        .mapIndexed { i, old ->
+                                            if (i == index) updated else old
+                                        },
+                                )
+                            },
+                            onMoveUp = {
+                                if (index > 0) {
+                                    val list = draft.examQuestions
+                                        .toMutableList()
+                                    list[index - 1] = list[index]
+                                        .also { list[index] = list[index - 1] }
+                                    draft = draft.copy(examQuestions = list)
+                                }
+                            },
+                            onMoveDown = {
+                                if (index < draft.examQuestions.lastIndex) {
+                                    val list = draft.examQuestions
+                                        .toMutableList()
+                                    list[index + 1] = list[index]
+                                        .also { list[index] = list[index + 1] }
+                                    draft = draft.copy(examQuestions = list)
+                                }
+                            },
+                            onDelete = {
+                                draft = draft.copy(
+                                    examQuestions = draft.examQuestions
+                                        .filterIndexed { i, _ -> i != index },
+                                )
+                            },
+                        )
+                    }
+                    KnowlyButton(
+                        text = stringResource(R.string.cr_add_exam_question),
+                        onClick = {
+                            draft = draft.copy(
+                                examQuestions = draft.examQuestions +
+                                    ExamQuestionDraft(),
+                            )
+                        },
+                    )
+                }
             }
         }
         item(key = "save") {

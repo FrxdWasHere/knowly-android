@@ -2,6 +2,8 @@ package io.github.frxdwashere.knowly.data.library.backup
 
 import io.github.frxdwashere.knowly.core.model.ExamQuestionType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -58,5 +60,49 @@ class PreservedExamQuestionsTest {
         assertTrue(parsePreservedExamQuestions("").isEmpty())
         assertTrue(parsePreservedExamQuestions("not json").isEmpty())
         assertTrue(parsePreservedExamQuestions("{}").isEmpty())
+    }
+
+    @Test
+    fun `raw json is carried verbatim for editors`() {
+        val first = parsePreservedExamQuestions(blob).first()
+        assertTrue(first.rawJson.contains("\"numeric\""))
+        assertTrue(first.rawJson.contains("\"q-comp\""))
+    }
+
+    @Test
+    fun `replace entries keeps other containers, validates candidates`() {
+        val edited = """{"id":"q-comp","type":"computation",
+            "question":"6 * 8?","answer":"48",
+            "numeric":{"value":48,"tolerance":0.5}} """.trimIndent()
+        val merged = replacePreservedEntries(
+            blob, "deck", "deck-1", listOf(edited),
+        )
+        assertNotNull(merged)
+        val all = parsePreservedExamQuestions(merged)
+        assertEquals(listOf("q-essay", "q-comp"), all.map { it.question.id })
+        assertEquals("48", all[1].question.answer)
+        // Invalid candidate (computation without numeric) refuses.
+        assertNull(
+            replacePreservedEntries(
+                blob, "deck", "deck-1",
+                listOf(
+                    """{"id":"x","type":"computation","question":"?",
+                        "answer":"1"}""".trimIndent(),
+                ),
+            ),
+        )
+        // Duplicate ids and unknown containers refuse.
+        assertNull(
+            replacePreservedEntries(
+                blob, "deck", "deck-1", listOf(edited, edited),
+            ),
+        )
+        assertNull(replacePreservedEntries(blob, "nope", "deck-1", emptyList()))
+        // Empty list deletes the container's questions only.
+        val cleared = replacePreservedEntries(blob, "deck", "deck-1", emptyList())
+        assertEquals(
+            listOf("q-essay"),
+            parsePreservedExamQuestions(cleared).map { it.question.id },
+        )
     }
 }

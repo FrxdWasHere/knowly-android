@@ -34,9 +34,11 @@ import io.github.frxdwashere.knowly.core.model.ModuleId
 import io.github.frxdwashere.knowly.core.model.ExamAttempt
 import io.github.frxdwashere.knowly.core.model.examBestPercentage
 import io.github.frxdwashere.knowly.data.library.AppProfile
+import io.github.frxdwashere.knowly.core.model.ExamQuestion
+import io.github.frxdwashere.knowly.core.model.ExamSection
 import io.github.frxdwashere.knowly.data.library.KnowlyRepository
+import io.github.frxdwashere.knowly.data.library.ReviewItem
 import io.github.frxdwashere.knowly.feature.studysystems.ExamSittingState
-import io.github.frxdwashere.knowly.feature.studysystems.buildExamFromQuestions
 import io.github.frxdwashere.knowly.feature.studysystems.buildExamFromCourse
 import io.github.frxdwashere.knowly.feature.studysystems.buildExamFromDeck
 import io.github.frxdwashere.knowly.feature.studysystems.buildExamFromModule
@@ -671,19 +673,17 @@ internal fun ExamPracticeHostScreen(
             } else {
                 val now = System.currentTimeMillis()
                 nowMs = now
-                val exam = buildExamFromQuestions(
+                // Direct paper, never buildExamFromQuestions: that
+                // shuffles the pool and reassigns ids by position,
+                // which would credit SRS to the wrong card.
+                val exam = practiceExam(
                     title = title.ifBlank { practiceTitle },
                     subject = practiceTitle,
-                    pool = preserved,
-                    count = preserved.size,
-                    seed = (now and 0x7fffffff).toInt(),
+                    questions = preserved,
                     examId = "practice:$container:$containerId",
-                    sectionId = "practice",
-                    questionIdFactory = { index ->
-                        preserved[index].id
-                    },
+                    instructions = practiceInstructions,
                     nowMs = now,
-                ).copy(instructions = practiceInstructions)
+                )
                 sitting = ExamSittingState(
                     exam = exam,
                     seed = (now and 0x7fffffff).toInt(),
@@ -758,4 +758,160 @@ internal fun ExamPracticeHostScreen(
             },
         )
     }
+}
+
+
+/** Ephemeral paper preserving question identity/order (SRS-safe). */
+private fun practiceExam(
+    title: String,
+    subject: String,
+    questions: List<ExamQuestion>,
+    examId: String,
+    instructions: String,
+    nowMs: Long,
+): Exam = Exam(
+    id = examId,
+    title = title.take(500),
+    subject = subject.take(200),
+    instructions = instructions,
+    sections = listOf(
+        ExamSection(id = "practice", title = "Section A", questions = questions),
+    ),
+    createdAt = nowMs,
+    updatedAt = nowMs,
+)
+
+/**
+ * Exam-grade half of a Daily Review sitting: the queue's preserved
+ * deck questions (due + capped-new, across decks) sat as one paper,
+ * each answer committing SRS/history/progress to its own deck.
+ * Sitting ids are deck-scoped so identical question ids in two
+ * decks cannot collide; the original question is what commits.
+ */
+@Composable
+internal fun ExamReviewHostScreen(
+    repository: KnowlyRepository,
+    profile: AppProfile,
+    items: List<ReviewItem>,
+    title: String,
+    languageTag: String,
+    onDone: () -> Unit,
+) {
+    val examItems = remember(items) {
+        items.filter { it.examQuestion != null }
+    }
+    val sittingIdToItem = remember(examItems) {
+        examItems.associateBy { "${it.deckId}\u0000${it.questionId}" }
+    }
+    var sitting by remember(examItems) {
+        val now = System.currentTimeMillis()
+        mutableStateOf(
+            ExamSittingState(
+                exam = practiceExam(
+                    title = title,
+                    subject = title,
+                    questions = examItems.map { item ->
+                        item.examQuestion!!.copy(
+                            id = "${item.deckId}\u0000${item.questionId}",
+                        )
+                    },
+                    examId = "daily-review-exam-grade",
+                    instructions = "",
+                    nowMs = now,
+                ),
+                seed = (now and 0x7fffffff).toInt(),
+                startedAt = now,
+            ),
+        )
+    }
+    var nowMs by remember(examItems) {
+        mutableLongStateOf(System.currentTimeMillis())
+    }
+    val scope = rememberCoroutineScope()
+    val srsCommitted = remember(examItems) { mutableSetOf<String>() }
+    fun commitSrs(state: ExamSittingState, onlyQuestionId: String? = null) {
+        val attempt = state.submitted ?: return
+        scope.launch {
+            val today = java.time.LocalDate.now()
+            for (item in attempt.items) {
+                if (onlyQuestionId != null && item.questionId != onlyQuestionId) {
+                    continue
+                }
+                val reviewItem = sittingIdToItem[item.questionId] ?: continue
+                val question = reviewItem.examQuestion ?: continue
+                if (item.given.isBlank()) continue // skip = blank (#109)
+                val isSelf = question.isSelfMarked
+                if (onlyQuestionId == null && isSelf) continue
+                val eventId = "exam-grade:${attempt.id}:${item.questionId}"
+                if (!srsCommitted.add(eventId)) continue
+                val correct = if (isSelf) {
+                    item.possible > 0 && item.earned >= item.possible / 2
+                } else {
+                    item.correct
+                }
+                try {
+                    repository.commitExamGradeAnswer(
+                        profile = profile,
+                        deckId = reviewItem.deckId,
+                        question = question,
+                        correct = correct,
+                        grade = if (correct) {
+                            io.github.frxdwashere.knowly.core.model.SrsGrade.GOOD
+                        } else {
+                            io.github.frxdwashere.knowly.core.model.SrsGrade.AGAIN
+                        },
+                        eventId = eventId,
+                        nowMs = System.currentTimeMillis(),
+                        todayKey = today.toString(),
+                        yesterdayKey = today.minusDays(1).toString(),
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    srsCommitted.remove(eventId)
+                }
+            }
+        }
+    }
+    LaunchedEffect(examItems) {
+        while (true) {
+            delay(1_000)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    val state = sitting
+    ExamPaperScreen(
+        state = state,
+        nowMs = nowMs,
+        onAnswer = { questionId, given ->
+            sitting = state.answer(questionId, given)
+        },
+        onFlag = { questionId ->
+            sitting = state.toggleFlag(questionId)
+        },
+        onSubmit = {
+            val next = state.submit(
+                System.currentTimeMillis(),
+                "daily-review-attempt-${UUID.randomUUID()}",
+            )
+            sitting = next
+            commitSrs(next)
+        },
+        onSelfMark = { questionId, fraction ->
+            val next = state.selfMark(questionId, fraction)
+            sitting = next
+            if (!next.reviewStale) commitSrs(next, questionId)
+        },
+        onRetake = {
+            val now = System.currentTimeMillis()
+            nowMs = now
+            sitting = state.retake(now, (now and 0x7fffffff).toInt())
+        },
+        onDone = onDone,
+        strings = if (languageTag.startsWith("fil")) {
+            ExamPaperStrings.Filipino
+        } else {
+            ExamPaperStrings.English
+        },
+    )
 }

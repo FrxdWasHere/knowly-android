@@ -334,6 +334,7 @@ class ReaderQaTest {
         override suspend fun recordModuleCheckpointAnswer(
             profile: AppProfile, moduleId: ModuleId,
             questionId: QuestionId, correct: Boolean,
+            grade: io.github.frxdwashere.knowly.core.model.SrsGrade?,
         ): ModuleProgress? {
             checkpointAnswers++
             return ModuleProgress(moduleId = moduleId)

@@ -48,6 +48,8 @@ import io.github.frxdwashere.knowly.data.library.backup.PRESERVED_QUESTIONS_KEY
 import io.github.frxdwashere.knowly.data.library.backup.PreservedExamQuestion
 import io.github.frxdwashere.knowly.data.library.backup.parseNotebooksBackup
 import io.github.frxdwashere.knowly.data.library.backup.parsePreservedExamQuestions
+import io.github.frxdwashere.knowly.data.library.backup.replacePreservedEntries
+import io.github.frxdwashere.knowly.data.library.db.OpaqueBlobEntity
 import io.github.frxdwashere.knowly.data.library.backup.productivityFromParticipantPayload
 import io.github.frxdwashere.knowly.data.library.backup.readStudySystemsBackup
 import io.github.frxdwashere.knowly.data.library.db.AnswerHistoryEntity
@@ -244,8 +246,15 @@ class RoomKnowlyRepository(
                     database.questionDao().observeQuestionsForGeneration(generationId),
                     database.srsDao().observeCards(generationId),
                     database.progressDao().observeProgress(generationId),
-                ) { decks, questions, cards, progress ->
-                    libraryState(profile, decks, questions, cards, progress, clock())
+                    database.settingsDao().observeOpaqueBlob(
+                        generationId, "state:$PRESERVED_QUESTIONS_KEY",
+                    ),
+                ) { decks, questions, cards, progress, preservedBlob ->
+                    libraryState(
+                        profile, decks, questions, cards, progress,
+                        preservedDeckQuestions(preservedBlob?.blobJson),
+                        clock(),
+                    )
                 }
                     // Perf: Room re-emits on any table write (notes,
                     // bookmarks, staged imports); an equal LibraryState
@@ -260,10 +269,13 @@ class RoomKnowlyRepository(
         questions: List<QuestionEntity>,
         cards: List<SrsCardEntity>,
         progress: ProgressEntity?,
+        examGrade: List<PreservedExamQuestion>,
         nowMs: Long,
     ): LibraryState {
         val cardByKey = cards.associateBy { it.deckId to it.questionId }
         val questionsByDeck = questions.groupBy { it.deckId }
+        val examByDeck = examGrade.groupBy { it.containerId }
+        val deckIds = decks.mapTo(HashSet()) { it.deckId }
         var dueTotal = 0
         var newTotal = 0
         val summaries = decks.map { deck ->
@@ -278,12 +290,24 @@ class RoomKnowlyRepository(
                     card.dueAtMs <= nowMs -> due++
                 }
             }
+            // Exam-grade deck cards count toward Daily Review
+            // due/new exactly like the original nine.
+            val deckExam = examByDeck[deck.deckId].orEmpty()
+            for (preserved in deckExam) {
+                val card = cardByKey[deck.deckId to preserved.question.id]
+                when {
+                    card?.suspended == true -> Unit
+                    card == null || card.isFlagOnly() -> new++
+                    card.dueAtMs <= nowMs -> due++
+                }
+            }
             dueTotal += due
             newTotal += new
             DeckSummary(
                 id = DeckId(deck.deckId),
                 title = deck.title,
-                cardCount = deckQuestions.size,
+                cardCount = deckQuestions.size +
+                    examByDeck[deck.deckId].orEmpty().size,
                 dueCount = due,
                 subject = deck.subject,
                 description = deck.description,
@@ -298,7 +322,9 @@ class RoomKnowlyRepository(
             progress = progress?.toModel() ?: Progress(),
             dueCount = dueTotal,
             newCount = newTotal,
-            totalQuestions = questions.size,
+            totalQuestions = questions.size + examGrade.count {
+                it.containerId in deckIds
+            },
         )
     }
 
@@ -438,6 +464,13 @@ class RoomKnowlyRepository(
 
     // ------------------------------------------------------------ review
 
+    /**
+     * Daily Review queue over all 29 types: overdue cards first
+     * (uncapped, oldest due first), then new cards up to the shared
+     * [newCap] — preserved exam-grade deck questions compete for the
+     * same new-card budget as the original nine, never a second
+     * allowance. Suspended excluded from both halves.
+     */
     override suspend fun reviewQueue(
         profile: AppProfile,
         nowMs: Long,
@@ -450,17 +483,62 @@ class RoomKnowlyRepository(
         val questions = database.questionDao().questionsForGeneration(generationId)
         val cardByKey = database.srsDao().cards(generationId)
             .associateBy { it.deckId to it.questionId }
+        val blob = database.settingsDao()
+            .opaqueBlob(generationId, "state:$PRESERVED_QUESTIONS_KEY")
+            ?.blobJson
+        val examGrade = preservedDeckQuestions(blob)
 
         data class Candidate(
-            val question: QuestionEntity,
+            val deckId: String,
+            val questionId: String,
             val card: SrsCardEntity?,
             val deckSort: Int,
+            val sortIndex: Int,
+            val item: (Boolean) -> ReviewItem,
         )
 
-        val candidates = questions.mapNotNull { question ->
+        val nine = questions.mapNotNull { question ->
             val deck = deckById[question.deckId] ?: return@mapNotNull null
-            Candidate(question, cardByKey[question.deckId to question.questionId], deck.sortIndex)
+            val card = cardByKey[question.deckId to question.questionId]
+            Candidate(
+                deckId = question.deckId,
+                questionId = question.questionId,
+                card = card,
+                deckSort = deck.sortIndex,
+                sortIndex = question.sortIndex,
+            ) { isNew ->
+                ReviewItem(
+                    deckId = question.deckId,
+                    deckTitle = deck.title,
+                    question = question.toModel(),
+                    srs = if (isNew) null else card?.toSrsCard(),
+                    isNew = isNew,
+                )
+            }
         }
+        // Exam-grade cards sort after the deck's nine-type cards
+        // (sortIndex offset), in preserved order within the deck.
+        val exam = examGrade.mapIndexedNotNull { index, preserved ->
+            val deck = deckById[preserved.containerId]
+                ?: return@mapIndexedNotNull null
+            val card = cardByKey[preserved.containerId to preserved.question.id]
+            Candidate(
+                deckId = preserved.containerId,
+                questionId = preserved.question.id,
+                card = card,
+                deckSort = deck.sortIndex,
+                sortIndex = EXAM_GRADE_SORT_OFFSET + index,
+            ) { isNew ->
+                ReviewItem(
+                    deckId = preserved.containerId,
+                    deckTitle = deck.title,
+                    examQuestion = preserved.question,
+                    srs = if (isNew) null else card?.toSrsCard(),
+                    isNew = isNew,
+                )
+            }
+        }
+        val candidates = nine + exam
         val overdue = candidates
             .filter { candidate ->
                 val card = candidate.card
@@ -470,9 +548,9 @@ class RoomKnowlyRepository(
             .sortedWith(
                 compareBy<Candidate> { it.card!!.dueAtMs }
                     .thenBy { it.deckSort }
-                    .thenBy { it.question.sortIndex }
-                    .thenBy { it.question.deckId }
-                    .thenBy { it.question.questionId },
+                    .thenBy { it.sortIndex }
+                    .thenBy { it.deckId }
+                    .thenBy { it.questionId },
             )
         val fresh = candidates
             .filter { candidate ->
@@ -481,21 +559,30 @@ class RoomKnowlyRepository(
             }
             .sortedWith(
                 compareBy<Candidate> { it.deckSort }
-                    .thenBy { it.question.sortIndex }
-                    .thenBy { it.question.deckId }
-                    .thenBy { it.question.questionId },
+                    .thenBy { it.sortIndex }
+                    .thenBy { it.deckId }
+                    .thenBy { it.questionId },
             )
             .take(newCap.coerceAtLeast(0))
 
-        fun Candidate.toItem(isNew: Boolean): ReviewItem = ReviewItem(
-            deckId = question.deckId,
-            deckTitle = deckById[question.deckId]?.title ?: "",
-            question = question.toModel(),
-            srs = if (isNew) null else card?.toSrsCard(),
-            isNew = isNew,
-        )
-        overdue.map { it.toItem(isNew = false) } +
-            fresh.map { it.toItem(isNew = true) }
+        overdue.map { it.item(false) } + fresh.map { it.item(true) }
+    }
+
+    // Perf: the preserved blob is re-parsed (strict exam validation
+    // per question) only when its text actually changes; library
+    // emissions for notes/bookmarks/SRS writes reuse the parse.
+    private var preservedCacheBlob: String? = null
+    private var preservedCache: List<PreservedExamQuestion> = emptyList()
+
+    @Synchronized
+    private fun preservedDeckQuestions(
+        blobJson: String?,
+    ): List<PreservedExamQuestion> {
+        if (blobJson == preservedCacheBlob) return preservedCache
+        val parsed = parsePreservedExamQuestions(blobJson, container = "deck")
+        preservedCacheBlob = blobJson
+        preservedCache = parsed
+        return parsed
     }
 
     // ------------------------------------------------------------ search
@@ -1953,6 +2040,9 @@ class RoomKnowlyRepository(
             dao.upsertCheckpointQuestionStats(
                 staged.questionStats.map { it.toEntity(generationId) },
             )
+            dao.upsertCheckpointSrs(
+                staged.checkpointSrs.map { it.toEntity(generationId) },
+            )
             database.profileDao().bumpLibraryVersion(profile.profileId, clock())
         }
         return true
@@ -2005,6 +2095,7 @@ class RoomKnowlyRepository(
         moduleId: ModuleId,
         questionId: QuestionId,
         correct: Boolean,
+        grade: SrsGrade?,
     ): ModuleProgress? = writeMutex.withLock {
         if (profile == AppProfile.DEMO) return@withLock null
         ensureProfileLocked(profile)
@@ -2013,10 +2104,17 @@ class RoomKnowlyRepository(
         val snapshot = readStructuredSnapshot(generationId)
         val current = stagedToModuleProgress(moduleId.value, snapshot.structured)
             ?: ModuleProgress(moduleId = moduleId)
+        val effectiveGrade = grade ?: if (correct) {
+            SrsGrade.GOOD
+        } else {
+            SrsGrade.AGAIN
+        }
+        val now = clock()
         val updated = current.recordCheckpoint(
             questionId = questionId,
             correct = correct,
-            nowMs = clock(),
+            updatedSrs = schedule(current.srs[questionId], effectiveGrade, now),
+            nowMs = now,
         )
         if (saveModuleProgressLocked(profile, updated)) updated else null
     }
@@ -2292,6 +2390,46 @@ class RoomKnowlyRepository(
             .firstOrNull { it.blobKey == "state:$PRESERVED_QUESTIONS_KEY" }
             ?.blobJson
         return parsePreservedExamQuestions(blob, container, containerId)
+    }
+
+    override suspend fun replacePreservedExamQuestions(
+        profile: AppProfile,
+        container: String,
+        containerId: String,
+        rawQuestions: List<String>,
+    ): Boolean = writeMutex.withLock {
+        if (profile == AppProfile.DEMO) return@withLock false
+        ensureProfileLocked(profile)
+        val generationId = activeGenerationId(profile)
+            ?: return@withLock false
+        database.withTransaction {
+            if (container == "deck" &&
+                database.deckDao().deck(generationId, containerId) == null
+            ) {
+                return@withTransaction false
+            }
+            val blob = database.settingsDao()
+                .opaqueBlob(generationId, "state:$PRESERVED_QUESTIONS_KEY")
+                ?.blobJson
+            val merged = replacePreservedEntries(
+                blob, container, containerId, rawQuestions,
+            ) ?: return@withTransaction false
+            val now = clock()
+            database.settingsDao().upsertOpaqueBlobs(
+                listOf(
+                    OpaqueBlobEntity(
+                        generationId = generationId,
+                        blobKey = "state:$PRESERVED_QUESTIONS_KEY",
+                        blobJson = merged,
+                        byteSize = merged.toByteArray(Charsets.UTF_8)
+                            .size.toLong(),
+                        updatedAtMs = now,
+                    ),
+                ),
+            )
+            database.profileDao().bumpLibraryVersion(profile.profileId, now)
+            true
+        }
     }
 
     override suspend fun saveExam(
@@ -3160,6 +3298,7 @@ class RoomKnowlyRepository(
 
     private companion object {
         const val MAX_STAGED_IMPORTS: Int = 8
+        const val EXAM_GRADE_SORT_OFFSET: Int = 1_000_000
         const val SEARCH_CANDIDATE_LIMIT: Int = 200
         const val SEARCH_RESULT_LIMIT: Int = 50
         val EXPORT_STAMP: DateTimeFormatter =

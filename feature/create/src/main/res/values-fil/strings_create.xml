@@ -518,4 +518,12 @@
     <string name="cr_wordbank_pool_supporting">Ang pool na pagpipilian ng learners: bawat blank plus kahit 2 distractors.</string>
     <string name="cr_worked_answer">Huling sagot (opsyonal)</string>
     <string name="cr_copy_failed">Hindi nakopya — piliin ang teksto ng prompt at kopyahin ito nang mano-mano.</string>
+    <string name="cr_exam_questions_count">Mga exam-grade na tanong · %1$d</string>
+    <string name="cr_exam_questions_body">Ang 20 exam-grade na uri. Kasama sila sa Daily Review at may SRS tulad ng ibang card. Buong-buo ang structured parts (rubrics, grids, passages); dito i-edit ang shared fields.</string>
+    <string name="cr_add_exam_question">Magdagdag ng exam-grade na tanong</string>
+    <string name="cr_exam_new_deck_note">I-save muna ang deck, tapos buksan ulit ang Edit deck para magdagdag ng exam-grade na tanong.</string>
+    <string name="cr_exam_answer">Sagot</string>
+    <string name="cr_exam_stimulus">Stimulus / passage (opsyonal)</string>
+    <string name="cr_exam_options">Mga option (isa bawat linya, opsyonal)</string>
+    <string name="cr_exam_correct_options">Tamang mga option (isa bawat linya, opsyonal)</string>
 </resources>

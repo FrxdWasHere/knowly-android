@@ -548,6 +548,15 @@ interface SettingsDao {
     )
     suspend fun opaqueBlob(generationId: String, blobKey: String): OpaqueBlobEntity?
 
+    @Query(
+        "SELECT * FROM opaque_blobs WHERE generation_id = :generationId " +
+            "AND blob_key = :blobKey",
+    )
+    fun observeOpaqueBlob(
+        generationId: String,
+        blobKey: String,
+    ): Flow<OpaqueBlobEntity?>
+
     @Query("SELECT * FROM opaque_blobs WHERE generation_id = :generationId ORDER BY blob_key ASC")
     suspend fun opaqueBlobs(generationId: String): List<OpaqueBlobEntity>
 

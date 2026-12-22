@@ -425,6 +425,22 @@ fun validateDeck(draft: DeckDraft): List<DraftIssue> {
         issues += DraftIssue(IssueSeverity.ERROR, DraftIssueCode.TITLE_BLANK, "Title")
     }
     issues += validateQuestions(draft.questions)
+    draft.examQuestions.forEachIndexed { index, exam ->
+        val label = "Exam-grade question ${index + 1}"
+        if (exam.question.isBlank()) {
+            issues += DraftIssue(
+                IssueSeverity.ERROR, DraftIssueCode.QUESTION_BLANK, label,
+            )
+        }
+        if (exam.type !in EXAM_GRADE_TYPE_WIRES) {
+            issues += DraftIssue(
+                IssueSeverity.ERROR,
+                DraftIssueCode.CONTENT_VALUE_INVALID,
+                label,
+                exam.type,
+            )
+        }
+    }
     return issues
 }
 

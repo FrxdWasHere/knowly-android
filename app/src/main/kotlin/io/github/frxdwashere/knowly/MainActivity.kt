@@ -126,6 +126,7 @@ import io.github.frxdwashere.knowly.data.library.DeviceSettingsStore
 import io.github.frxdwashere.knowly.data.library.ExportPayload
 import io.github.frxdwashere.knowly.data.library.KnowlyRepository
 import io.github.frxdwashere.knowly.data.library.LibraryState
+import io.github.frxdwashere.knowly.data.library.ReviewItem
 import io.github.frxdwashere.knowly.data.library.SearchResult
 import io.github.frxdwashere.knowly.data.library.db.KnowlyDatabase
 import io.github.frxdwashere.knowly.feature.create.ArtifactKind
@@ -226,6 +227,8 @@ private data class StudyLoad(
     val questionDeckIds: Map<QuestionId, String>,
     val bookmarks: Set<QuestionId> = emptySet(),
     val suspended: Set<QuestionId> = emptySet(),
+    /** Exam-grade half of a Daily Review queue (29-type). */
+    val examItems: List<ReviewItem> = emptyList(),
 )
 
 private enum class ShellMessage {
@@ -1624,12 +1627,22 @@ private fun KnowlyShellContent(
                                             )
                                             StudyLoad(
                                                 title = mixedTitle,
-                                                questions = queue.map { it.question },
+                                                questions = queue.mapNotNull {
+                                                    it.question
+                                                },
                                                 srs = queue.mapNotNull { item ->
-                                                    item.srs?.let { item.question.id to it }
+                                                    val q = item.question
+                                                        ?: return@mapNotNull null
+                                                    item.srs?.let { q.id to it }
                                                 }.toMap(),
-                                                questionDeckIds = queue.associate {
-                                                    it.question.id to it.deckId
+                                                questionDeckIds = queue
+                                                    .mapNotNull { item ->
+                                                        item.question?.let {
+                                                            it.id to item.deckId
+                                                        }
+                                                    }.toMap(),
+                                                examItems = queue.filter {
+                                                    it.examQuestion != null
                                                 },
                                             )
                                         } else {
@@ -1648,17 +1661,24 @@ private fun KnowlyShellContent(
                                                 ).filter { it.deckId == key.deckId }
                                                 StudyLoad(
                                                     title = deck.title,
-                                                    questions = queue.map { it.question },
+                                                    questions = queue
+                                                        .mapNotNull { it.question },
                                                     srs = queue.mapNotNull { item ->
-                                                        item.srs?.let {
-                                                            item.question.id to it
-                                                        }
+                                                        val q = item.question
+                                                            ?: return@mapNotNull null
+                                                        item.srs?.let { q.id to it }
                                                     }.toMap(),
-                                                    questionDeckIds = queue.associate {
-                                                        it.question.id to it.deckId
-                                                    },
+                                                    questionDeckIds = queue
+                                                        .mapNotNull { item ->
+                                                            item.question?.let {
+                                                                it.id to item.deckId
+                                                            }
+                                                        }.toMap(),
                                                     bookmarks = deck.bookmarks,
                                                     suspended = deck.suspended,
+                                                    examItems = queue.filter {
+                                                        it.examQuestion != null
+                                                    },
                                                 )
                                             } else {
                                                 StudyLoad(
@@ -1708,7 +1728,34 @@ private fun KnowlyShellContent(
                                     }
 
                                     else -> {
-                                        StudySessionScreen(
+                                        // Daily Review, exam-grade half
+                                        // first: preserved deck questions
+                                        // sit as a paper and commit SRS,
+                                        // then the nine-type session runs
+                                        // (skipped when it is empty).
+                                        var examDone by remember(
+                                            key.deckId, key.mode, profile,
+                                        ) { mutableStateOf(false) }
+                                        if (loaded.examItems.isNotEmpty() &&
+                                            !examDone
+                                        ) {
+                                            ExamReviewHostScreen(
+                                                repository = repository,
+                                                profile = profile,
+                                                items = loaded.examItems,
+                                                title = loaded.title,
+                                                languageTag = resolvedLanguage,
+                                                onDone = {
+                                                    if (loaded.questions
+                                                            .isEmpty()
+                                                    ) {
+                                                        goBack()
+                                                    } else {
+                                                        examDone = true
+                                                    }
+                                                },
+                                            )
+                                        } else StudySessionScreen(
                                             repository = repository,
                                             profile = profile,
                                             title = loaded.title,

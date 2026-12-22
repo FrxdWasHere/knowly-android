@@ -167,15 +167,27 @@ fun ModuleProgress.withBookmark(blockId: String, bookmarked: Boolean): ModulePro
         },
     )
 
+/**
+ * Record one module checkpoint answer: question stat plus the
+ * checkpoint SRS card the scheduler produced ([updatedSrs] null
+ * leaves any existing card untouched). Exam-grade checkpoint
+ * questions commit through here exactly like the original nine.
+ */
 fun ModuleProgress.recordCheckpoint(
     questionId: QuestionId,
     correct: Boolean,
     nowMs: Long,
+    updatedSrs: SrsCard? = null,
 ): ModuleProgress = opened(nowMs).copy(
     questionStats = questionStats + (
         questionId to (questionStats[questionId] ?: QuestionStat())
             .recorded(correct, nowMs)
         ),
+    srs = if (updatedSrs == null) {
+        srs
+    } else {
+        srs + (questionId to updatedSrs)
+    },
 )
 
 /** Module completion 0–1 (completed = 1, else readFraction). */
