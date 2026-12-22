@@ -835,6 +835,7 @@ object PrintPaginator {
                     }
                 }
             }
+        }
         repeat(block.answerLines.coerceIn(0, 8)) {
             items += FlowItem(heightPt = lineHeight * 1.5) { x, y, width, page ->
                 page.rules += PlacedRule(
