@@ -5,6 +5,7 @@ import io.github.frxdwashere.knowly.core.contracts.CheatSheetDto
 import io.github.frxdwashere.knowly.core.contracts.CourseDto
 import io.github.frxdwashere.knowly.core.contracts.ModuleDto
 import io.github.frxdwashere.knowly.core.contracts.QuestionDto
+import io.github.frxdwashere.knowly.core.model.ExamQuestionType
 import io.github.frxdwashere.knowly.data.library.importing.StagedAssessment
 import io.github.frxdwashere.knowly.data.library.importing.StagedAssessmentResult
 import io.github.frxdwashere.knowly.data.library.importing.StagedBlock
@@ -48,6 +49,13 @@ data class StructuredStagedImport(
     val questions: List<StagedQuestion> = emptyList(),
     /** Tolerant-regime entries dropped/repaired beyond backup-parser counts. */
     val droppedEntries: Int = 0,
+    /**
+     * Exam-grade checkpoint/assessment questions preserved verbatim
+     * (web `__knowlyPreservedExamQuestions` entries) instead of
+     * dropped: the nine-type question model cannot sit them yet,
+     * but a backup round-trip must not lose them.
+     */
+    val preservedExamQuestions: List<JsonObject> = emptyList(),
 )
 
 fun structuredContentId(kind: String, title: String, fingerprint: String): String =
@@ -464,6 +472,7 @@ private class StructuredBackupBuilder {
     val assessmentResults = mutableListOf<StagedAssessmentResult>()
     val checkpointSrs = mutableListOf<StagedCheckpointSrs>()
     val questions = mutableListOf<StagedQuestion>()
+    val preservedExamQuestions = mutableListOf<JsonObject>()
     var dropped = 0
 
     fun build(): StructuredStagedImport = StructuredStagedImport(
@@ -487,6 +496,7 @@ private class StructuredBackupBuilder {
         ),
         questions = questions,
         droppedEntries = dropped,
+        preservedExamQuestions = preservedExamQuestions,
     )
 
     /** Tolerant question pool from raw JSON; unusable questions dropped. */
@@ -503,7 +513,23 @@ private class StructuredBackupBuilder {
         for (entry in entries) {
             val dto = questionJsonToDto(entry)
             if (dto == null) {
-                dropped++
+                val examType = entry.stringOrNull("type")
+                    ?.let { ExamQuestionType.fromWireName(it) }
+                val questionId = entry.stringOrNull("id")
+                    ?.takeIf { it.isNotBlank() }
+                if (examType != null && examType.examGrade &&
+                    questionId != null && ownerId.isNotBlank()
+                ) {
+                    preservedExamQuestions += JsonObject(
+                        mapOf(
+                            "container" to JsonPrimitive(ownerKind),
+                            "containerId" to JsonPrimitive(ownerId),
+                            "question" to stripPotatoModeFromObject(entry),
+                        ),
+                    )
+                } else {
+                    dropped++
+                }
             } else {
                 dtos += dto
                 raws += entry

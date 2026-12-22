@@ -163,6 +163,10 @@ data class ImportPreview(
     val droppedBackupEntries: Int = 0,
     /** False for web/pre-Wave-3 backups: study history restores empty. */
     val studySystemsPresent: Boolean = false,
+    /** Proper Exam attempts in a backup preview (state v10). */
+    val properExamAttemptCount: Int = 0,
+    /** False for pre-v10 backups: papers/attempts restore empty. */
+    val properExamsPresent: Boolean = false,
 ) {
     val canConfirm: Boolean get() = report.isValid && kind != ImportSourceKind.UNKNOWN
 }
@@ -191,6 +195,8 @@ data class ImportOutcome(
     val stalePreview: Boolean = false,
     /** Backup-section counts actually restored. */
     val restoredExamAttempts: Int = 0,
+    val restoredProperExams: Int = 0,
+    val restoredProperExamAttempts: Int = 0,
     val restoredJournalEntries: Int = 0,
     val restoredNotebooks: Int = 0,
     val droppedBackupEntries: Int = 0,
@@ -204,6 +210,9 @@ data class ExportPayload(
     val courseCount: Int = 0,
     val moduleCount: Int = 0,
     val cheatSheetCount: Int = 0,
+    /** Proper Exam papers included in a backup export. */
+    val examCount: Int = 0,
+    val properExamAttemptCount: Int = 0,
     /** Backup-section counts included in a backup export. */
     val examAttemptCount: Int = 0,
     val journalEntryCount: Int = 0,

@@ -12,9 +12,11 @@ import androidx.room.Query
  * Proper Exams persistence (schema v6; web PR #94/#95). Profile-scoped
  * like the study-systems tables ('LOCAL' | 'DEMO'), outside the
  * generation swap: importing a paper never rewrites the deck library
- * generation, and a backup restore does not silently delete papers
- * (backup/sync carriage of exams is a follow-up, documented in
- * docs/PROPER-EXAMS-ANDROID.md).
+ * generation. Backup/sync carriage (state v10 `exams`/`examAttempts`)
+ * replaces these tables whole on a backup restore — the same
+ * whole-library semantics as every other modelled section — inside
+ * the restore transaction, with the pre-restore papers captured in
+ * the external recovery snapshot.
  *
  * [payloadJson] is the exact web wire shape ([io.github.frxdwashere
  * .knowly.core.contracts.ExamExport]) so a paper round-trips to web
@@ -114,4 +116,14 @@ interface ProperExamDao {
             "AND exam_id = :examId",
     )
     suspend fun deleteAttemptsForExam(profile: String, examId: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAttempts(rows: List<ProperExamAttemptEntity>)
+
+    /** Whole-profile clear for backup restore replace (same txn). */
+    @Query("DELETE FROM proper_exam WHERE profile = :profile")
+    suspend fun deleteAllExams(profile: String)
+
+    @Query("DELETE FROM proper_exam_attempt WHERE profile = :profile")
+    suspend fun deleteAllAttempts(profile: String)
 }

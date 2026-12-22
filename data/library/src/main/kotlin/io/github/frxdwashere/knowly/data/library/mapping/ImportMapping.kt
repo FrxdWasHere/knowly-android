@@ -572,11 +572,37 @@ fun parsedBackupToStagedImport(
     val structuredImport = structuredFromBackupState(state)
 
     val opaque = mutableListOf<StagedOpaqueBlob>()
+    // Exam-grade questions preserved from decks (BackupParser) and
+    // checkpoints (structured import) share one side-channel blob;
+    // export emits it verbatim so web can restore them.
+    if (structuredImport.preservedExamQuestions.isNotEmpty()) {
+        val existing = (state["__knowlyPreservedExamQuestions"] as? JsonArray)
+            ?.mapNotNull { it as? JsonObject }.orEmpty()
+        val seen = HashSet<List<String?>>()
+        val merged = (existing + structuredImport.preservedExamQuestions)
+            .filter { entry ->
+                seen.add(
+                    listOf(
+                        entry.stringOrNull("container"),
+                        entry.stringOrNull("containerId"),
+                        (entry["question"] as? JsonObject)
+                            ?.stringOrNull("id"),
+                    ),
+                )
+            }
+        opaque += StagedOpaqueBlob(
+            "state:__knowlyPreservedExamQuestions",
+            JsonArray(merged).toJsonText(),
+        )
+    }
     for ((key, value) in state) {
         if (key in setOf(
                 "decks", "progress", "settings", "version", "history",
                 "answerHistory", "journal",
-            ) || key in BlobPromotionRegistry.structuredFields
+            ) || key in BlobPromotionRegistry.structuredFields ||
+            key in BlobPromotionRegistry.examFields ||
+            (key == "__knowlyPreservedExamQuestions" &&
+                structuredImport.preservedExamQuestions.isNotEmpty())
         ) {
             continue
         }
@@ -631,6 +657,10 @@ fun parsedBackupToStagedImport(
         structured = structuredImport.structured,
         structuredDroppedEntries = structuredImport.droppedEntries,
         backupSections = backupSections,
+        // State v10 carriage: papers + attempts replace whole with
+        // the library (absent section = empty, never keep-current).
+        properExams = backupSections.properExams.exams,
+        properExamAttempts = backupSections.properExams.attempts,
     )
 }
 

@@ -1,7 +1,12 @@
 package io.github.frxdwashere.knowly.data.library.mapping
 
 import io.github.frxdwashere.knowly.core.contracts.BackupCounts
+import io.github.frxdwashere.knowly.core.contracts.ExamExport
+import io.github.frxdwashere.knowly.core.model.Exam
+import io.github.frxdwashere.knowly.core.model.ExamAttempt
 import io.github.frxdwashere.knowly.core.model.Progress
+import io.github.frxdwashere.knowly.core.model.isExamPaperFingerprint
+import io.github.frxdwashere.knowly.data.library.backup.PRESERVED_ATTEMPT_FINGERPRINTS_KEY
 import io.github.frxdwashere.knowly.data.library.backup.BackupSectionMarkers
 import io.github.frxdwashere.knowly.data.library.backup.ProductivityBackup
 import io.github.frxdwashere.knowly.data.library.backup.StudySystemsBackup
@@ -131,6 +136,15 @@ data class BackupExportInput(
      * present (then notebooks export empty).
      */
     val notebooks: JsonObject? = null,
+    /**
+     * Proper Exam papers + attempts (state v10 carriage). Non-null
+     * (even when empty) overlays `state.exams`/`state.examAttempts`
+     * from modelled rows and suppresses any stale `state:exams`
+     * blob, so a deleted paper cannot resurrect. Null is the legacy
+     * shape where an opaque blob, if any, is the only copy.
+     */
+    val properExams: List<Exam>? = null,
+    val properExamAttempts: List<ExamAttempt>? = null,
     val appVersion: String,
     val createdAtIso: String,
 )
@@ -324,19 +338,21 @@ fun buildBackupExportText(input: BackupExportInput): String {
         else -> null
     }
 
-    // AppState: version 9, opaque state fields restored, then modelled
+    // AppState: version 10, opaque state fields restored, then modelled
     // fields overlaid. The blob-promotion registry decides per field:
     // modelled fields with modelled values never emit their blob, so a
     // stale pre-promotion blob cannot resurrect over newer rows.
     val structured = input.structured
     val stateFields = LinkedHashMap<String, JsonElement>()
-    stateFields["version"] = JsonPrimitive(9)
+    stateFields["version"] = JsonPrimitive(10)
     for ((key, blobJson) in blobs) {
         if (!key.startsWith("state:")) continue
         val field = key.removePrefix("state:")
         val hasModelledValue = field in setOf(
             "decks", "progress", "settings", "version", "history",
         ) || (structured != null && field in BlobPromotionRegistry.structuredFields) ||
+            (input.properExams != null && field in BlobPromotionRegistry.examFields) ||
+            field == PRESERVED_ATTEMPT_FINGERPRINTS_KEY && input.properExamAttempts != null ||
             (field == "journal" && (input.productivity != null ||
                 BackupSectionMarkers.PRODUCTIVITY_PROMOTED in blobs))
         if (!BlobPromotionRegistry.shouldEmitBlob(field, hasModelledValue)) {
@@ -363,6 +379,45 @@ fun buildBackupExportText(input: BackupExportInput): String {
                 cheatSheetToJson(sheet, structured)
             },
         )
+    }
+    if (input.properExams != null) {
+        stateFields["exams"] = JsonArray(
+            input.properExams.map { ExamExport.toJson(it) },
+        )
+        val attempts = input.properExamAttempts.orEmpty()
+        stateFields["examAttempts"] = JsonArray(
+            attempts.mapNotNull {
+                parseJsonObjectOrNull(examAttemptToJson(it))
+            },
+        )
+        // Side channel web writes so a pre-stamp client round-trip
+        // cannot lose paper bindings (PR #95): regenerate it from
+        // the modelled attempts, never from a stale blob.
+        val stamps = attempts.mapNotNull { attempt ->
+            attempt.paperFingerprint
+                ?.takeIf(::isExamPaperFingerprint)
+                ?.let { stamp ->
+                    JsonObject(
+                        mapOf(
+                            "attemptId" to JsonPrimitive(attempt.id),
+                            "paperFingerprint" to JsonPrimitive(stamp),
+                        ),
+                    )
+                }
+        }
+        if (stamps.isNotEmpty()) {
+            stateFields[PRESERVED_ATTEMPT_FINGERPRINTS_KEY] =
+                JsonArray(stamps)
+        } else {
+            stateFields.remove(PRESERVED_ATTEMPT_FINGERPRINTS_KEY)
+        }
+    } else {
+        // Legacy shape: guarantee the v10 collections exist so web
+        // loads empty lists instead of undefined.
+        if ("exams" !in stateFields) stateFields["exams"] = JsonArray(emptyList())
+        if ("examAttempts" !in stateFields) {
+            stateFields["examAttempts"] = JsonArray(emptyList())
+        }
     }
     if (input.productivity != null) {
         stateFields["journal"] = JsonArray(input.productivity.journal)

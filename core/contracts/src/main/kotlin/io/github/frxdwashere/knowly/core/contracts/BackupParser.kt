@@ -1,5 +1,6 @@
 package io.github.frxdwashere.knowly.core.contracts
 
+import io.github.frxdwashere.knowly.core.model.ExamQuestionType
 import io.github.frxdwashere.knowly.core.model.QuestionType
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -32,6 +33,10 @@ object BackupParser {
     private const val MAX_COLLECTION_ENTRIES = 100_000
     private const val MAX_RESTORE_POINTS = 100
     private const val SUPPORTED_VERSION = 2
+
+    /** Web side channel for exam-grade questions (PRESERVED_QUESTIONS_KEY). */
+    const val PRESERVED_QUESTIONS_KEY: String =
+        "__knowlyPreservedExamQuestions"
 
     private val envelopeFields = setOf(
         "kind", "version", "manifest", "state", "notes", "localContent",
@@ -213,6 +218,11 @@ object BackupParser {
             return BackupParseResult(null, bag.report())
         }
         var totalQuestions = 0
+        // Exam-grade deck questions (web state v10) cannot enter the
+        // nine-type deck model yet; they are preserved verbatim in
+        // the web side channel instead of being dropped, so a
+        // web -> Android -> web round-trip loses nothing.
+        val preservedExamQuestions = mutableListOf<JsonObject>()
         for (i in rawDecks.indices) {
             val el = rawDecks[i]
             val deck = el as? JsonObject
@@ -233,7 +243,10 @@ object BackupParser {
                 return BackupParseResult(null, bag.report())
             }
             totalQuestions += deckQuestionCount
-            val (repairedDeck, questions) = repairDeck(deck, "$.state.decks[$i]", bag, repairs)
+            val (repairedDeck, questions) = repairDeck(
+                deck, "$.state.decks[$i]", bag, repairs,
+                preservedExamQuestions,
+            )
             repairedDecks += repairedDeck
             deckDtos += BackupDeckDto(
                 id = repairedDeck.stringOrNull("id"),
@@ -279,6 +292,23 @@ object BackupParser {
             }
             if ("settings" !in stateRaw) put("settings", JsonObject(emptyMap()))
             if ("decks" !in stateRaw) put("decks", JsonArray(repairedDecks))
+            if (preservedExamQuestions.isNotEmpty()) {
+                val existing = (stateRaw[PRESERVED_QUESTIONS_KEY] as? JsonArray)
+                    ?.mapNotNull { it as? JsonObject }.orEmpty()
+                val seen = HashSet<List<String?>>()
+                val merged = (existing + preservedExamQuestions)
+                    .filter { entry ->
+                        seen.add(
+                            listOf(
+                                entry.stringOrNull("container"),
+                                entry.stringOrNull("containerId"),
+                                (entry["question"] as? JsonObject)
+                                    ?.stringOrNull("id"),
+                            ),
+                        )
+                    }
+                put(PRESERVED_QUESTIONS_KEY, JsonArray(merged))
+            }
         }
 
         // Notes: keep object entries with an id; count the rest.
@@ -573,7 +603,11 @@ object BackupParser {
     // -------------------------------------------------------- deck repair
 
     private fun repairDeck(
-        deck: JsonObject, path: String, bag: ErrorBag, repairs: Repairs,
+        deck: JsonObject,
+        path: String,
+        bag: ErrorBag,
+        repairs: Repairs,
+        preservedExamQuestions: MutableList<JsonObject>,
     ): Pair<JsonObject, List<QuestionDto>> {
         val questions = mutableListOf<QuestionDto>()
         val keptRaw = mutableListOf<JsonElement>()
@@ -588,6 +622,35 @@ object BackupParser {
             val q = el as? JsonObject
             val dto = q?.let { tolerantQuestion(it, qPath, bag, repairs) }
             if (q == null || dto == null) {
+                // Exam-grade type with a usable id: preserve verbatim
+                // (web side channel), do not count as dropped.
+                val deckId = deck.stringOrNull("id")
+                    ?.takeIf { it.isNotBlank() }
+                val examType = q?.stringOrNull("type")
+                    ?.let { ExamQuestionType.fromWireName(it) }
+                val questionId = q?.stringOrNull("id")
+                    ?.takeIf { it.isNotBlank() }
+                if (q != null && deckId != null && questionId != null &&
+                    examType != null && examType.examGrade &&
+                    seenIds.add(questionId)
+                ) {
+                    preservedExamQuestions += buildJsonObject {
+                        put("container", JsonPrimitive("deck"))
+                        put("containerId", JsonPrimitive(deckId))
+                        put(
+                            "question",
+                            stripNullOptionals(q, qPath, bag, repairs),
+                        )
+                    }
+                    repairs.repairedEntries++
+                    bag.warn(
+                        ContractCodes.ENTRY_REPAIRED, qPath,
+                        "Preserved exam-grade question '$questionId' " +
+                            "(${examType.wireName}) for round-trip; it " +
+                            "sits in Proper Exams, not deck study yet.",
+                    )
+                    return@forEachIndexed
+                }
                 repairs.droppedQuestions++
                 bag.warn(ContractCodes.ENTRY_DROPPED, qPath, "Dropped a malformed question entry.")
                 return@forEachIndexed

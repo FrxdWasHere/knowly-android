@@ -907,6 +907,9 @@ class RoomKnowlyRepository(
                 staged.backupSections?.droppedEntries ?: 0,
             studySystemsPresent =
                 staged.backupSections?.studySystemsPresent ?: false,
+            properExamAttemptCount = staged.properExamAttempts.size,
+            properExamsPresent =
+                staged.backupSections?.properExamsPresent ?: false,
         )
     }
 
@@ -1095,6 +1098,10 @@ class RoomKnowlyRepository(
                                 result.report.recoveryGenerationId,
                             restoredExamAttempts =
                                 result.report.restoredExamAttempts,
+                            restoredProperExams =
+                                result.report.restoredProperExams,
+                            restoredProperExamAttempts =
+                                result.report.restoredProperExamAttempts,
                             restoredJournalEntries =
                                 result.report.restoredJournalEntries,
                             restoredNotebooks =
@@ -1273,6 +1280,8 @@ class RoomKnowlyRepository(
             courseCount = input.structured?.courses?.size ?: 0,
             moduleCount = input.structured?.modules?.size ?: 0,
             cheatSheetCount = input.structured?.cheatSheets?.size ?: 0,
+            examCount = input.properExams?.size ?: 0,
+            properExamAttemptCount = input.properExamAttempts?.size ?: 0,
             examAttemptCount = input.studySystems?.examAttempts?.size ?: 0,
             journalEntryCount = input.productivity?.journal?.size ?: 0,
             notebookCount = (input.notebooks?.get("notebooks") as? JsonArray)
@@ -1326,6 +1335,11 @@ class RoomKnowlyRepository(
                 settingsJson = null,
                 opaqueBlobs = emptyMap(),
                 historyEntryJson = emptyList(),
+                properExams = database.properExamDao().exams(profile.name)
+                    .mapNotNull { it.toExam() },
+                properExamAttempts = database.properExamDao()
+                    .allAttempts(profile.name)
+                    .mapNotNull { it.toExamAttempt() },
                 appVersion = appVersion,
                 createdAtIso = Instant.ofEpochMilli(clock()).toString(),
             )
@@ -1377,6 +1391,13 @@ class RoomKnowlyRepository(
             // of truth and stale promoted blobs must not resurrect.
             structured = structuredSnapshot.structured,
             structuredQuestions = structuredSnapshot.questions,
+            // Modelled papers/attempts overlay state v10; a stored
+            // paper that no longer validates is omitted, never faked.
+            properExams = database.properExamDao().exams(profile.name)
+                .mapNotNull { it.toExam() },
+            properExamAttempts = database.properExamDao()
+                .allAttempts(profile.name)
+                .mapNotNull { it.toExamAttempt() },
         )
     }
 
@@ -1414,6 +1435,14 @@ class RoomKnowlyRepository(
         studySystems = database.readStudySystemsBackup(profile.name),
         productivity = participantProductivity(profile)?.toJson(),
         notebooks = participantNotebooks(profile),
+        properExams = io.github.frxdwashere.knowly.data.library.backup
+            .ProperExamsBackup(
+                exams = database.properExamDao().exams(profile.name)
+                    .mapNotNull { it.toExam() },
+                attempts = database.properExamDao()
+                    .allAttempts(profile.name)
+                    .mapNotNull { it.toExamAttempt() },
+            ),
     )
 
     /**

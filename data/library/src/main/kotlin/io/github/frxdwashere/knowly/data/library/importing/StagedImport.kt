@@ -1,6 +1,7 @@
 package io.github.frxdwashere.knowly.data.library.importing
 
 import io.github.frxdwashere.knowly.core.model.Exam
+import io.github.frxdwashere.knowly.core.model.ExamAttempt
 import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.data.library.backup.ParsedBackupSections
 import io.github.frxdwashere.knowly.data.library.generation.GenerationSource
@@ -172,6 +173,12 @@ data class StagedImport(
      * not touch stored papers.
      */
     val properExams: List<Exam> = emptyList(),
+    /**
+     * Proper Exam attempts carried by a backup restore (state v10).
+     * Only meaningful with [backupSections]: the applier replaces
+     * papers + attempts whole. Empty for single-paper imports.
+     */
+    val properExamAttempts: List<ExamAttempt> = emptyList(),
 )
 
 /**
@@ -197,6 +204,9 @@ data class ImportApplyReport(
     val addedExams: Int = 0,
     /** Backup-section counts restored (0 for deck imports). */
     val restoredExamAttempts: Int = 0,
+    /** Proper Exam papers/attempts restored by a backup replace. */
+    val restoredProperExams: Int = 0,
+    val restoredProperExamAttempts: Int = 0,
     val restoredLearningPaths: Int = 0,
     val restoredAchievementUnlocks: Int = 0,
     val restoredFocusBlocks: Int = 0,
@@ -336,6 +346,28 @@ fun validateStagedImport(staged: StagedImport): List<String> {
         if (exam.questions.isEmpty()) {
             problems += "proper exam ${exam.id} has no questions"
         }
+    }
+    val properAttemptIds = HashSet<String>()
+    for (attempt in staged.properExamAttempts) {
+        if (attempt.id.isBlank() || attempt.examId.isBlank() ||
+            !properAttemptIds.add(attempt.id)
+        ) {
+            problems += "proper exam attempt with blank/duplicate id"
+        }
+        if (!attempt.score.isFinite() || !attempt.total.isFinite() ||
+            !attempt.percentage.isFinite() ||
+            attempt.percentage !in 0.0..100.0 ||
+            attempt.startedAt < 0L || attempt.submittedAt < 0L ||
+            attempt.durationMs < 0L
+        ) {
+            problems += "proper exam attempt ${attempt.id} has " +
+                "out-of-range values"
+        }
+    }
+    if (staged.properExamAttempts.isNotEmpty() &&
+        staged.backupSections == null
+    ) {
+        problems += "proper exam attempts staged outside a backup restore"
     }
 
     staged.backupSections?.let { sections ->

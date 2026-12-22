@@ -1,6 +1,15 @@
 package io.github.frxdwashere.knowly.data.library.backup
 
+import io.github.frxdwashere.knowly.core.contracts.ExamExport
+import io.github.frxdwashere.knowly.core.contracts.ExamImportParser
+import io.github.frxdwashere.knowly.core.model.Exam
+import io.github.frxdwashere.knowly.core.model.ExamAttempt
+import io.github.frxdwashere.knowly.core.model.isExamPaperFingerprint
 import io.github.frxdwashere.knowly.data.library.mapping.asStringOrNull
+import io.github.frxdwashere.knowly.data.library.mapping.examAttemptFromJson
+import io.github.frxdwashere.knowly.data.library.mapping.examAttemptToJson
+import io.github.frxdwashere.knowly.data.library.mapping.parseJsonObjectOrNull
+import io.github.frxdwashere.knowly.data.library.mapping.toJsonText
 import io.github.frxdwashere.knowly.data.library.mapping.boolOrNull
 import io.github.frxdwashere.knowly.data.library.mapping.doubleOrNull
 import io.github.frxdwashere.knowly.data.library.mapping.longOrNull
@@ -193,6 +202,42 @@ data class NotebooksBackup(
     val pageCount: Int = 0,
 )
 
+// ------------------------------------------------------------ proper exams
+
+/**
+ * Proper Exam papers + attempts carried in web AppState v10
+ * (`state.exams` / `state.examAttempts`, PR #94/#95). Modelled rows
+ * are canonical on Android; backup export overlays them and restore
+ * replaces them whole, exactly like the deck library. An absent
+ * section (pre-v10 backup) restores empty — whole-library replace
+ * semantics, never "keep whatever papers are on this device".
+ */
+data class ProperExamsBackup(
+    val exams: List<Exam> = emptyList(),
+    val attempts: List<ExamAttempt> = emptyList(),
+) {
+    val isEmpty: Boolean get() = exams.isEmpty() && attempts.isEmpty()
+
+    /** Snapshot payload shape: `{exams:[…], examAttempts:[…]}` (web state). */
+    fun toJson(): JsonObject = JsonObject(
+        linkedMapOf<String, JsonElement>(
+            "exams" to JsonArray(exams.map { ExamExport.toJson(it) }),
+            "examAttempts" to JsonArray(
+                attempts.mapNotNull {
+                    parseJsonObjectOrNull(examAttemptToJson(it))
+                },
+            ),
+        ),
+    )
+}
+
+/** Preserved attempt paper stamps key (web PRESERVED_ATTEMPT_FINGERPRINTS_KEY). */
+const val PRESERVED_ATTEMPT_FINGERPRINTS_KEY: String =
+    "__knowlyPreservedAttemptPaperFingerprints"
+
+/** Preserved exam-grade questions key (web PRESERVED_QUESTIONS_KEY). */
+const val PRESERVED_QUESTIONS_KEY: String = "__knowlyPreservedExamQuestions"
+
 // ------------------------------------------------------------ parsed bundle
 
 /**
@@ -205,6 +250,9 @@ data class NotebooksBackup(
 data class ParsedBackupSections(
     val studySystems: StudySystemsBackup = StudySystemsBackup(),
     val studySystemsPresent: Boolean = false,
+    val properExams: ProperExamsBackup = ProperExamsBackup(),
+    /** False for pre-v10 backups: papers/attempts restore empty. */
+    val properExamsPresent: Boolean = false,
     val productivity: ProductivityBackup = ProductivityBackup(),
     val notebooks: NotebooksBackup = NotebooksBackup(),
     val droppedEntries: Int = 0,
@@ -222,6 +270,8 @@ private const val MAX_JOURNAL_ENTRIES = 20_000
 private const val MAX_NOTEBOOKS = 5_000
 private const val MAX_NOTEBOOK_PAGES = 100_000
 private const val MAX_PATH_NODES = 10_000
+private const val MAX_PROPER_EXAMS = 5_000
+private const val MAX_PROPER_ATTEMPTS = 20_000
 
 internal class SectionRepairs {
     var dropped = 0
@@ -628,6 +678,76 @@ private fun sanitizeNotebookPage(
     return result
 }
 
+// ------------------------------------------------------------ proper exams parsing
+
+/**
+ * Tolerant read of `state.exams` / `state.examAttempts`. A paper
+ * that no longer validates against the strict exam contract is
+ * dropped and counted, never half-restored; duplicate paper/attempt
+ * ids keep the first copy. Attempts keep their paper stamp; a stamp
+ * only present in the preserved-fingerprints side channel (written
+ * by web so pre-stamp clients cannot lose it) is re-applied here.
+ * Orphan attempts (paper absent) are kept: they are history, and
+ * dropping them would lose sittings a later paper copy could bind.
+ */
+internal fun parseProperExams(
+    state: JsonObject,
+    repairs: SectionRepairs,
+): ProperExamsBackup {
+    val exams = mutableListOf<Exam>()
+    val seenExams = HashSet<String>()
+    for (entry in state["exams"].objectEntries(MAX_PROPER_EXAMS, repairs)) {
+        val id = entry.stringOrNull("id")?.takeIf { it.isNotBlank() }
+        if (id == null || !seenExams.add(id)) {
+            repairs.dropped++
+            continue
+        }
+        val exam = ExamImportParser.parseStored(entry.toJsonText(), id)
+        if (exam == null || exam.questions.isEmpty()) {
+            repairs.dropped++
+            continue
+        }
+        exams += exam
+    }
+    val preservedStamps = HashMap<String, String>()
+    for (entry in state[PRESERVED_ATTEMPT_FINGERPRINTS_KEY]
+        .objectEntries(MAX_PROPER_ATTEMPTS, repairs)) {
+        val attemptId = entry.stringOrNull("attemptId")
+            ?.takeIf { it.isNotBlank() } ?: continue
+        val stamp = entry.stringOrNull("paperFingerprint")
+            ?.takeIf(::isExamPaperFingerprint) ?: continue
+        preservedStamps.putIfAbsent(attemptId, stamp)
+    }
+    val attempts = mutableListOf<ExamAttempt>()
+    val seenAttempts = HashSet<String>()
+    for (entry in state["examAttempts"]
+        .objectEntries(MAX_PROPER_ATTEMPTS, repairs)) {
+        val attempt = examAttemptFromJson(entry.toJsonText())
+        if (attempt == null || !seenAttempts.add(attempt.id)) {
+            repairs.dropped++
+            continue
+        }
+        val stamped = if (attempt.paperFingerprint == null) {
+            preservedStamps[attempt.id]?.let {
+                repairs.repaired++
+                attempt.copy(paperFingerprint = it)
+            } ?: attempt
+        } else {
+            attempt
+        }
+        attempts += stamped
+    }
+    attempts.sortBy { it.submittedAt }
+    return ProperExamsBackup(exams = exams, attempts = attempts)
+}
+
+/** Snapshot payload (`{exams, examAttempts}`) -> normalized backup. */
+fun properExamsFromSnapshotPayload(element: JsonElement?): ProperExamsBackup {
+    val root = element as? JsonObject ?: return ProperExamsBackup()
+    val repairs = SectionRepairs()
+    return parseProperExams(root, repairs)
+}
+
 // ------------------------------------------------------------ combined parse
 
 /**
@@ -649,9 +769,12 @@ fun parseBackupSections(
         repairs,
     )
     val notebooks = parseNotebooks(notes, repairs)
+    val properExams = parseProperExams(state, repairs)
     return ParsedBackupSections(
         studySystems = study,
         studySystemsPresent = studySystemsElement is JsonObject,
+        properExams = properExams,
+        properExamsPresent = "exams" in state || "examAttempts" in state,
         productivity = productivity,
         notebooks = notebooks,
         droppedEntries = repairs.dropped,

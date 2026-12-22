@@ -130,6 +130,12 @@ data class ExternalBackupSnapshot(
     val studySystems: StudySystemsBackup = StudySystemsBackup(),
     val productivity: JsonElement? = null,
     val notebooks: JsonElement? = null,
+    /**
+     * Proper Exam papers + attempts at capture time. Null only for
+     * snapshots written before carriage landed: restoring one leaves
+     * papers untouched rather than guessing they were empty.
+     */
+    val properExams: ProperExamsBackup? = null,
 ) {
     fun payloadFor(section: BackupSection): JsonElement? = when (section) {
         BackupSection.PRODUCTIVITY -> productivity
@@ -142,6 +148,7 @@ data class ExternalBackupSnapshot(
             "studySystems" to studySystems.toJson(),
             "productivity" to (productivity ?: JsonNull),
             "notebooks" to (notebooks ?: JsonNull),
+            "properExams" to (properExams?.toJson() ?: JsonNull),
         ),
     )
 
@@ -162,6 +169,9 @@ data class ExternalBackupSnapshot(
                 studySystems = study,
                 productivity = root["productivity"]?.takeIf { it !is JsonNull },
                 notebooks = root["notebooks"]?.takeIf { it !is JsonNull },
+                properExams = root["properExams"]
+                    ?.takeIf { it !is JsonNull }
+                    ?.let { properExamsFromSnapshotPayload(it) },
             )
         }
     }

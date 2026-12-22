@@ -26,6 +26,7 @@ import io.github.frxdwashere.knowly.data.library.generation.GenerationState
 import io.github.frxdwashere.knowly.data.library.generation.ProfileKind
 import io.github.frxdwashere.knowly.data.library.mapping.mergeStagedDeckPreservingState
 import io.github.frxdwashere.knowly.data.library.mapping.parseJsonObjectOrNull
+import io.github.frxdwashere.knowly.data.library.mapping.toProperExamAttemptEntity
 import io.github.frxdwashere.knowly.data.library.mapping.toProperExamEntity
 import io.github.frxdwashere.knowly.data.library.mapping.stringList
 import io.github.frxdwashere.knowly.data.library.mapping.toEntity
@@ -238,6 +239,16 @@ class ImportApplier(
                         studySystemsProfileKey(staged.profileId),
                         sections.studySystems,
                     )
+                    // Proper Exams carriage (state v10): papers +
+                    // attempts replace whole in the same transaction
+                    // (absent section staged empty = papers cleared,
+                    // the pre-restore set lives in the external
+                    // recovery snapshot). Never a silent keep-current.
+                    replaceProperExams(
+                        studySystemsProfileKey(staged.profileId),
+                        staged.properExams,
+                        staged.properExamAttempts,
+                    )
                 }
                 writeRecoverySnapshot(
                     profileId = staged.profileId,
@@ -257,6 +268,15 @@ class ImportApplier(
                     recoveryGenerationId = plan.pointer.previousGenerationId,
                     restoredExamAttempts =
                         staged.backupSections?.studySystems?.examAttempts?.size ?: 0,
+                    restoredProperExams = if (
+                        staged.source == GenerationSource.BACKUP_RESTORE
+                    ) {
+                        staged.properExams.size
+                    } else {
+                        0
+                    },
+                    restoredProperExamAttempts =
+                        staged.properExamAttempts.size,
                     restoredLearningPaths =
                         staged.backupSections?.studySystems?.learningPaths?.size ?: 0,
                     restoredAchievementUnlocks = staged.backupSections
@@ -658,6 +678,16 @@ class ImportApplier(
                     profileKey,
                     targetSnapshot.studySystems,
                 )
+                // Papers revert with the library when the snapshot
+                // captured them; a pre-carriage snapshot (null)
+                // leaves papers untouched rather than guessing.
+                targetSnapshot.properExams?.let { papers ->
+                    replaceProperExams(
+                        profileKey,
+                        papers.exams,
+                        papers.attempts,
+                    )
+                }
             }
             writeRecoverySnapshot(
                 profileId = profileId,
@@ -688,6 +718,25 @@ class ImportApplier(
         )
         deleteGenerations(toPrune)
         toPrune
+    }
+
+    /** Whole-profile paper+attempt replace; caller owns the txn. */
+    private suspend fun replaceProperExams(
+        profileKey: String,
+        exams: List<io.github.frxdwashere.knowly.core.model.Exam>,
+        attempts: List<io.github.frxdwashere.knowly.core.model.ExamAttempt>,
+    ) {
+        val dao = database.properExamDao()
+        dao.deleteAllAttempts(profileKey)
+        dao.deleteAllExams(profileKey)
+        if (exams.isNotEmpty()) {
+            dao.upsertExams(exams.map { it.toProperExamEntity(profileKey) })
+        }
+        if (attempts.isNotEmpty()) {
+            dao.upsertAttempts(
+                attempts.map { it.toProperExamAttemptEntity(profileKey) },
+            )
+        }
     }
 
     // ------------------------------------------------------------ internals

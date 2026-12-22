@@ -22,7 +22,7 @@ object BlobPromotionRegistry {
 
     enum class FieldClass { MODELLED, OPAQUE, DEVICE_LOCAL }
 
-    /** Web AppState fields (types.ts `AppState`, v9). */
+    /** Web AppState fields (types.ts `AppState`, v10). */
     val appStateFields: List<String> = listOf(
         "version",
         "onboardingComplete",
@@ -44,6 +44,8 @@ object BlobPromotionRegistry {
         "labels",
         "papers",
         "readingHighlights",
+        "exams",
+        "examAttempts",
     )
 
     val classification: Map<String, FieldClass> = mapOf(
@@ -59,6 +61,11 @@ object BlobPromotionRegistry {
         "modules" to FieldClass.MODELLED,
         "moduleProgress" to FieldClass.MODELLED,
         "cheatSheets" to FieldClass.MODELLED,
+        // Promoted with backup/sync carriage (web state v10,
+        // PR #94/#95): Proper Exam papers + attempts are modelled
+        // rows; a stale state:exams blob must never resurrect.
+        "exams" to FieldClass.MODELLED,
+        "examAttempts" to FieldClass.MODELLED,
         // Still opaque preservation.
         "onboardingComplete" to FieldClass.OPAQUE,
         "leagueXpByWeek" to FieldClass.OPAQUE,
@@ -90,6 +97,9 @@ object BlobPromotionRegistry {
     val structuredFields: Set<String> = setOf(
         "courses", "courseProgress", "modules", "moduleProgress", "cheatSheets",
     )
+
+    /** Proper Exam fields modelled outside the generations (v6 tables). */
+    val examFields: Set<String> = setOf("exams", "examAttempts")
 
     /**
      * Opaque-blob key recording that structured promotion has run for a
