@@ -18,6 +18,7 @@ import io.github.frxdwashere.knowly.core.model.ExamQuestionType
 import io.github.frxdwashere.knowly.core.model.Lesson
 import io.github.frxdwashere.knowly.core.model.LessonId
 import io.github.frxdwashere.knowly.core.model.ModuleId
+import io.github.frxdwashere.knowly.core.model.NumericAnswer
 import io.github.frxdwashere.knowly.core.model.StudyModule
 import io.github.frxdwashere.knowly.core.model.DeckId
 import io.github.frxdwashere.knowly.core.model.Progress
@@ -419,14 +420,21 @@ class GatewayTest {
     ) = PreservedExamQuestion(
         container = container,
         containerId = containerId,
+        // A real preserved question always carries its numeric
+        // payload: parsePreservedExamQuestions drops anything the
+        // strict exam parser refuses, and computation requires
+        // numeric {value}. Keep the fixture in that shape or the
+        // payload validation on save rightly refuses it.
         question = ExamQuestion(
             id = id,
             type = ExamQuestionType.COMPUTATION,
             question = "6 * 8?",
             answer = "48",
+            numeric = NumericAnswer(value = 48.0),
         ),
         rawJson = "{\"id\":\"$id\",\"type\":\"computation\"," +
-            "\"question\":\"6 * 8?\",\"answer\":\"48\"}",
+            "\"question\":\"6 * 8?\",\"answer\":\"48\"," +
+            "\"numeric\":{\"value\":48}}",
     )
 
     @Test
