@@ -45,16 +45,10 @@ jobs:
           code="$(grep '^knowly.versionCode=' gradle.properties | cut -d= -f2)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "code=$code" >> "$GITHUB_OUTPUT"
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match knowly.versionName=$version in gradle.properties"
-            exit 1
-          fi
-          case "$version" in
-            *-dev|*-dev.*)
-              echo "::error::Refusing to release a -dev version ($version); set the release versionName first (docs/RELEASING.md)"
-              exit 1
-              ;;
-          esac
+          # Tag/version/changelog gate: -dev refused, -rc.N allowed
+          # as a prerelease, CHANGELOG section must exist.
+          python3 scripts/release/verify_release_metadata.py \
+            --tag "$GITHUB_REF_NAME"
 
       - name: Verify fixture corpus hashes
         run: python3 fixtures/verify_manifest.py
@@ -92,7 +86,16 @@ jobs:
             ls app/build/outputs/apk/release/ || true
             exit 1
           fi
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk" \
+            | tee "build/release-artifacts/knowly-$version-certificate.txt"
+          # The APK itself must carry the metadata the tag claims:
+          # applicationId, versionCode/Name and the API 26 floor.
+          badging="$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")"
+          echo "$badging" | head -5
+          echo "$badging" | grep -q "package: name='io.github.frxdwashere.knowly' versionCode='${{ steps.version.outputs.code }}' versionName='$version'" \
+            || { echo "::error::APK badging does not match gradle.properties (applicationId/versionCode/versionName)"; exit 1; }
+          echo "$badging" | grep -q "sdkVersion:'26'" \
+            || { echo "::error::APK minSdk is not 26 (the Android 8.0 floor)"; exit 1; }
           cp "$apk" "build/release-artifacts/knowly-$version.apk"
           cp app/build/outputs/mapping/release/mapping.txt \
             "build/release-artifacts/knowly-$version-mapping.txt"
@@ -106,7 +109,7 @@ jobs:
 
       - name: Checksums
         working-directory: build/release-artifacts
-        run: sha256sum knowly-*.apk > SHA256SUMS.txt && cat SHA256SUMS.txt
+        run: sha256sum knowly-* THIRD-PARTY-NOTICES.md > SHA256SUMS.txt && cat SHA256SUMS.txt
 
       - name: Remove keystore from runner
         if: always()
@@ -117,11 +120,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${{ steps.version.outputs.version }}"
-          gh release create "$GITHUB_REF_NAME" \
+          prerelease=""
+          case "$version" in *-rc.*) prerelease="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" $prerelease \
             --title "Knowly $version" \
             --notes "Signed universal APK (Android 8.0 / API 26+). Verify the download against SHA256SUMS.txt. SBOM (CycloneDX) and third-party notices attached; mapping.txt retained for crash retracing. See CHANGELOG.md and docs/RELEASING.md." \
             build/release-artifacts/knowly-"$version".apk \
             build/release-artifacts/SHA256SUMS.txt \
             build/release-artifacts/knowly-"$version"-sbom.cdx.json \
             build/release-artifacts/THIRD-PARTY-NOTICES.md \
-            build/release-artifacts/knowly-"$version"-mapping.txt
+            build/release-artifacts/knowly-"$version"-mapping.txt \
+            build/release-artifacts/knowly-"$version"-certificate.txt

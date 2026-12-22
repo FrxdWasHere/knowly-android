@@ -834,15 +834,20 @@ fun AssessmentScreen(
             return@LaunchedEffect
         }
         while (true) {
-            nowMs = System.currentTimeMillis()
+            val tick = System.currentTimeMillis()
             val remaining = remainingMs(
-                assessment.timeLimitMinutes, viewModel.startedAtMs, nowMs,
+                assessment.timeLimitMinutes, viewModel.startedAtMs, tick,
             )
             if (remaining != null && remaining <= 0L) {
+                nowMs = tick
                 viewModel.submit(fromTimeout = true)
                 break
             }
-            delay(500)
+            // The countdown renders whole seconds; updating state
+            // twice a second recomposed the whole answering screen
+            // (question input included) for no visible change.
+            if (tick / 1_000 != nowMs / 1_000) nowMs = tick
+            delay(250)
         }
     }
 

@@ -7,6 +7,14 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Release-metadata gate (`scripts/release/verify_release_metadata.py`)
+  in CI and bound to the tag in the release workflow; release APK
+  badging verified against gradle.properties, checksums over every
+  artifact, signing-certificate report attached, `-rc.N` publishes
+  as a prerelease.
+- Performance: paper/dot-grid background rasters at half resolution
+  (quarter bitmap memory), exam/assessment clock ticks only when
+  timed and the displayed second changes.
 - Assessment exam-grade direct sitting: a course quiz/final exam now
   sits its preserved exam-grade pool directly after the regular
   questions (all 20 exam-grade types through the Proper Exam input),
@@ -63,7 +71,6 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
   attempts stamped on record; presentation shuffles memoised so the
   timer tick does not reshuffle visible questions.
 
-### Added
 - Release readiness: versioning single-sourced in `gradle.properties`,
   secret-free signing config (environment / gitignored
   `keystore.properties`, unsigned fallback so CI proves R8), tag-driven
@@ -75,7 +82,6 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
   for count strings; Filipino terminology normalized (Aklatan) and
   reviewed.
 
-### Added
 - Repository foundation: docs, licence + brand/sample carve-out, templates, CI.
 - Gradle scaffold: pinned proven stack, version catalog, module skeleton
   (`:app`, `:core:model`, `:core:contracts`, `:core:domain`,

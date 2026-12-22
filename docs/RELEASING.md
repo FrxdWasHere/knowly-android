@@ -24,11 +24,20 @@ knowly.versionName=0.1.0-dev
   strands testers). Never decrease it.
 - `versionName` — follows the release ladder (`0.1` Study, `0.2` Read,
   `0.3` Create, `0.4` Sync, `0.5` Social, `0.6` Notebooks/Media/Print,
-  `1.0`). A `-dev` or `-rc.N` suffix marks a build that must not be
-  tagged as a release.
-- Release tag is `v<versionName>` (e.g. `v0.1.0`). The release
-  workflow fails if the tag and `knowly.versionName` disagree, or if
-  the version still carries a `-dev` suffix.
+  `1.0`), as `X.Y.Z` with an optional suffix: `-dev` is a development
+  build and must never be tagged; `-rc.N` is a release candidate and
+  may be tagged, publishing as a GitHub prerelease.
+- Release tag is `v<versionName>` (e.g. `v0.1.0`).
+  `scripts/release/verify_release_metadata.py` is the gate: ordinary
+  CI validates the in-tree metadata on every push, and the release
+  workflow runs it bound to the tag — tag/version disagreement, a
+  `-dev` version, a non-positive/non-integer `versionCode`, or a
+  missing `## [<version>]` CHANGELOG section all fail before any
+  signing material is touched.
+- Debug checkpoint APKs handed to testers between releases keep the
+  in-tree `versionCode` (same-code reinstall is an in-place update,
+  not a downgrade); the bump-by-1 rule applies to every *signed
+  release* APK, including a withdrawn one.
 
 ## Signing
 
@@ -135,14 +144,18 @@ Both files are attached to the GitHub Release.
    pass on the changed screens, Potato Mode still flattens/stills.
 5. Commit, tag `v<version>`, push the tag. The release workflow
    (`.github/workflows/release.yml`) then:
-   - verifies tag ↔ versionName,
+   - verifies tag ↔ versionName ↔ CHANGELOG section
+     (`verify_release_metadata.py --tag`),
    - runs unit tests + lint,
    - builds the signed release APK from the Actions secrets,
-   - verifies the signature with `apksigner`,
+   - verifies the signature with `apksigner` (certificate report
+     attached to the release) and the APK badging itself
+     (applicationId, versionCode/Name, minSdk 26) with `aapt2`,
    - generates the SBOM + notices (fail-on-unknown),
-   - writes `SHA256SUMS.txt`,
-   - creates the GitHub Release with APK, checksums, SBOM, notices,
-     and `mapping.txt` attached.
+   - writes `SHA256SUMS.txt` over every attached artifact,
+   - creates the GitHub Release (prerelease for `-rc.N`) with APK,
+     checksums, SBOM, notices, `mapping.txt`, and the certificate
+     report attached.
 6. Install the published APK on a real device (upgrade over the
    previous release if one exists — this proves versionCode and
    signing continuity), launch, open Library + one study session.

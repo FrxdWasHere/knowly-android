@@ -708,18 +708,22 @@ fun Modifier.knowlyDotGrid(): Modifier {
     // instead of re-issuing every drawCircle on each invalidation
     // behind scrolling content. Potato still skips it entirely.
     return this.drawWithCache {
-        val pitch = 32.dp.toPx()
-        val radius = 1.dp.toPx()
+        // Half-resolution raster: the texture is soft dots at 5%
+        // alpha, so full-res costs ~4x the bitmap memory/bandwidth
+        // (~10 MB at 1080x2400) for no visible gain on device.
+        val scale = 0.5f
+        val pitch = 32.dp.toPx() * scale
+        val radius = 1.dp.toPx() * scale
         val bitmap = ImageBitmap(
-            size.width.toInt().coerceAtLeast(1),
-            size.height.toInt().coerceAtLeast(1),
+            (size.width * scale).toInt().coerceAtLeast(1),
+            (size.height * scale).toInt().coerceAtLeast(1),
         )
         val canvas = Canvas(bitmap)
         val paint = androidx.compose.ui.graphics.Paint().apply { color = dot }
         var x = pitch / 2
-        while (x < size.width) {
+        while (x < size.width * scale) {
             var y = pitch / 2
-            while (y < size.height) {
+            while (y < size.height * scale) {
                 canvas.drawCircle(
                     center = androidx.compose.ui.geometry.Offset(x, y),
                     radius = radius,
@@ -729,7 +733,15 @@ fun Modifier.knowlyDotGrid(): Modifier {
             }
             x += pitch
         }
-        onDrawBehind { drawImage(bitmap) }
+        onDrawBehind {
+            drawImage(
+                bitmap,
+                dstSize = androidx.compose.ui.unit.IntSize(
+                    size.width.toInt().coerceAtLeast(1),
+                    size.height.toInt().coerceAtLeast(1),
+                ),
+            )
+        }
     }
 }
 
@@ -754,8 +766,13 @@ fun Modifier.knowlyPaperBackground(): Modifier {
     val contour = palette.accent.copy(alpha = if (dark) 0.12f else 0.20f)
     val dot = palette.accent.copy(alpha = if (dark) 0.14f else 0.22f)
     return this.drawWithCache {
-        val w = size.width
-        val h = size.height
+        // Half-resolution raster (soft blobs/contours/dots): a
+        // full-screen ARGB bitmap is ~10 MB at 1080x2400 and several
+        // surfaces can hold one at once; half-res is a quarter of
+        // that and indistinguishable behind cards. Potato skips it.
+        val scale = 0.5f
+        val w = size.width * scale
+        val h = size.height * scale
         val bitmap = ImageBitmap(
             w.toInt().coerceAtLeast(1),
             h.toInt().coerceAtLeast(1),
@@ -781,7 +798,7 @@ fun Modifier.knowlyPaperBackground(): Modifier {
         val contourPaint = androidx.compose.ui.graphics.Paint().apply {
             color = contour
             style = androidx.compose.ui.graphics.PaintingStyle.Stroke
-            strokeWidth = 1.2.dp.toPx()
+            strokeWidth = 1.2.dp.toPx() * scale
         }
         for (i in 0 until 4) {
             val inset = w * (0.02f + i * 0.035f)
@@ -806,8 +823,8 @@ fun Modifier.knowlyPaperBackground(): Modifier {
         }
         // Dot-grid clusters near two corners.
         val dotPaint = androidx.compose.ui.graphics.Paint().apply { color = dot }
-        val pitch = 14.dp.toPx()
-        val radius = 1.1.dp.toPx()
+        val pitch = 14.dp.toPx() * scale
+        val radius = 1.1.dp.toPx() * scale
         for (col in 0 until 6) {
             for (row in 0 until 5) {
                 canvas.drawCircle(
@@ -828,7 +845,15 @@ fun Modifier.knowlyPaperBackground(): Modifier {
                 )
             }
         }
-        onDrawBehind { drawImage(bitmap) }
+        onDrawBehind {
+            drawImage(
+                bitmap,
+                dstSize = androidx.compose.ui.unit.IntSize(
+                    size.width.toInt().coerceAtLeast(1),
+                    size.height.toInt().coerceAtLeast(1),
+                ),
+            )
+        }
     }
 }
 

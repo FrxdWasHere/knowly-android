@@ -43,6 +43,18 @@ exists, and what still needs the physical device.
   every keystroke over the whole draft; whitespace/placeholder
   patterns were recompiled per question. Now compiled once.
 
+- **Background rasters at half resolution**: the paper pattern and
+  dot grid rasterised a full-screen ARGB bitmap (~10 MB at
+  1080×2400, several surfaces can hold one). Both are soft shapes
+  behind cards, so they now rasterise at 0.5× and scale up on blit —
+  a quarter of the bitmap memory/bandwidth, visually identical.
+  Potato still skips both.
+- **Clock ticks only when they can change something**: exam papers
+  ticked `nowMs` every second even untimed/submitted, recomposing
+  the whole paper; ticks now run only for a timed, unsubmitted
+  sitting. The assessment countdown updates state only when the
+  displayed second changes (was twice a second).
+
 ## Evidence
 
 - CI emulator job resets `gfxinfo` before the QA crawl and dumps

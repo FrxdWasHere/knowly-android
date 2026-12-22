@@ -501,7 +501,13 @@ internal fun ExamPaperHostScreen(
             missing = true
         }
     }
-    LaunchedEffect(profile, examId) {
+    // Clock only ticks for a timed, unsubmitted paper: an untimed
+    // sitting recomposing every second is pure battery/jank cost.
+    val ticking = sitting?.let {
+        it.exam.timeLimitMinutes != null && it.submitted == null
+    } == true
+    LaunchedEffect(profile, examId, ticking) {
+        if (!ticking) return@LaunchedEffect
         while (true) {
             delay(1_000)
             nowMs = System.currentTimeMillis()
@@ -696,7 +702,11 @@ internal fun ExamPracticeHostScreen(
             missing = true
         }
     }
-    LaunchedEffect(profile, container, containerId) {
+    val ticking = sitting?.let {
+        it.exam.timeLimitMinutes != null && it.submitted == null
+    } == true
+    LaunchedEffect(profile, container, containerId, ticking) {
+        if (!ticking) return@LaunchedEffect
         while (true) {
             delay(1_000)
             nowMs = System.currentTimeMillis()
@@ -873,7 +883,10 @@ internal fun ExamReviewHostScreen(
             }
         }
     }
-    LaunchedEffect(examItems) {
+    val ticking = sitting.exam.timeLimitMinutes != null &&
+        sitting.submitted == null
+    LaunchedEffect(examItems, ticking) {
+        if (!ticking) return@LaunchedEffect
         while (true) {
             delay(1_000)
             nowMs = System.currentTimeMillis()
