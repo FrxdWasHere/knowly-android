@@ -278,7 +278,8 @@ fun arenaQueue(cards: List<StudyCard>, nowMs: Long, count: Int = 20, seed: Int =
     // definition but must not crowd out the shaky ones in a duel.
     val hot = active.filter { (!it.isNew && it.isDueAt(nowMs)) || isWeak(it.srs) }
         .seededShuffled(rng)
-    val rest = active.filter { it !in hot.toSet() }.seededShuffled(rng)
+    val hotSet = hot.toHashSet()
+    val rest = active.filter { it !in hotSet }.seededShuffled(rng)
     val all = hot + rest
     return if (count <= 0) all else all.take(count)
 }
@@ -288,8 +289,10 @@ fun focusQueue(cards: List<StudyCard>, nowMs: Long, count: Int = 50): List<Study
     val active = cards.filter { !it.suspended }
     val due = active.filter { !it.isNew && it.isDueAt(nowMs) }
         .sortedBy { it.srs?.dueMs ?: Long.MAX_VALUE }
-    val weak = collectWeak(active).filter { it !in due.toSet() }
-    val fresh = active.filter { it.isNew && it !in weak.toSet() }
+    val dueSet = due.toHashSet()
+    val weak = collectWeak(active).filter { it !in dueSet }
+    val weakSet = weak.toHashSet()
+    val fresh = active.filter { it.isNew && it !in weakSet }
     val all = (due + weak + fresh).distinctBy { it.key }
     return if (count <= 0) all else all.take(count)
 }

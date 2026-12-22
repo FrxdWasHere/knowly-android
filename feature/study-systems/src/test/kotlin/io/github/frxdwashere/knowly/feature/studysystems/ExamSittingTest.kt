@@ -46,6 +46,8 @@ class ExamSittingTest {
             )
             .answer("exam-sample-q6", "Mitochondria respire to make ATP.")
         assertEquals(6, state.answeredCount)
+        // Re-answering with the same value is an identity no-op.
+        assertSame(state, state.answer("exam-sample-q1", "Mitochondrion"))
 
         state = state.submit(nowMs = 60_000, attemptId = "exa-1")
         val attempt = state.submitted!!
@@ -59,6 +61,9 @@ class ExamSittingTest {
         assertEquals(attempt.score + 5.0, state.submitted!!.score, 1e-6)
         assertTrue(state.submitted.passed)
         assertTrue(state.submitted.items.last().selfMarked)
+
+        // Unchanged self-mark does not re-grade: same instance.
+        assertSame(state, state.selfMark("exam-sample-q6", 1.0))
 
         // Submit is once-only; retake clears and reshuffles.
         assertEquals(state, state.submit(nowMs = 120_000, attemptId = "exa-2"))

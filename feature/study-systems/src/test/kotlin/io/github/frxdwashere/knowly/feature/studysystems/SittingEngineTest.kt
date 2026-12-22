@@ -9,6 +9,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -42,6 +43,16 @@ class SittingEngineTest {
         // Exam never moves SRS.
         assertTrue(submitted.updatedSrs.isEmpty())
         assertTrue(submitted.committedAnswers().all { it.second.srsGrade == null })
+    }
+
+    @Test fun unchangedDraftIsIdentityNoOp() {
+        var state = startSitting("exam-draft", SittingConfig(SittingMode.EXAM),
+            cards, nowMs = 0)
+        state = state.recordDraft(right(cards[0]))
+        // Same draft again: same instance, so the controller can skip
+        // re-encoding/saving the snapshot.
+        assertSame(state, state.recordDraft(right(cards[0])))
+        assertTrue(state.recordDraft(wrong) !== state)
     }
 
     @Test fun examDeadlineAutoSubmits() {

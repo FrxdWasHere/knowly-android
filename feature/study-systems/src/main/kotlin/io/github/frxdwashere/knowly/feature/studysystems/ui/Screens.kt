@@ -537,6 +537,28 @@ fun SittingScreen(
     var pending by remember(state.index, state.phase) {
         mutableStateOf<AnswerSubmission?>(null)
     }
+    // The parent ticks nowMs every second; derivations that do not
+    // depend on the clock must not re-run per tick (presentation
+    // shuffle, queue/attempt set building, result aggregation).
+    val distinctTotal = remember(state.queue) {
+        state.queue.map { it.key }.toSet().size
+    }
+    val presented = remember(
+        state.sessionId, state.index, state.current?.key,
+        state.current?.question, state.config.seed,
+    ) { state.currentPresentation() }
+    val unanswered = remember(state.queue, state.attempts, state.drafts) {
+        state.unansweredCount
+    }
+    val sittingResult = remember(state.attempts, state.queue, state.phase) {
+        if (state.isComplete) state.result() else null
+    }
+    val reviewAttempts = remember(state.attempts) {
+        state.attempts.filter { it.firstAttempt }
+    }
+    val reviewByKey = remember(state.queue) {
+        state.queue.associateBy { it.key }
+    }
     LazyColumn(
         modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
         verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
@@ -550,8 +572,7 @@ fun SittingScreen(
                 SittingMode.REPAIR -> strings.repairQueue
             }
             KnowlyPageHeader(title = title, eyebrow = strings.hubEyebrow)
-            val total = state.queue.map { it.key }.toSet().size
-            if (total > 0 && !state.isComplete) {
+            if (distinctTotal > 0 && !state.isComplete) {
                 Text(
                     strings.questionOf.format(
                         minOf(state.index + 1, state.queue.size), state.queue.size,
@@ -586,8 +607,8 @@ fun SittingScreen(
         }
 
         when {
-            state.isComplete -> item {
-                val result = state.result()
+            state.isComplete && sittingResult != null -> item {
+                val result = sittingResult
                 KnowlyCard {
                     Text(strings.results, style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.semantics { heading() })
@@ -622,7 +643,6 @@ fun SittingScreen(
                 )
             }
             else -> {
-                val presented = state.currentPresentation()
                 val card = state.current
                 if (presented == null || card == null) {
                     item { KnowlyEmptyState(title = strings.noCards, body = strings.noCardsBody) }
@@ -726,7 +746,7 @@ fun SittingScreen(
                                             onClick = onFlag,
                                         )
                                         KnowlyChip(
-                                            text = "${strings.unanswered}: ${state.unansweredCount}",
+                                            text = "${strings.unanswered}: $unanswered",
                                         )
                                     }
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
@@ -780,9 +800,8 @@ fun SittingScreen(
             }
         }
         if (state.isComplete) {
-            val byKey = state.queue.associateBy { it.key }
-            items(state.attempts.filter { it.firstAttempt }, key = { it.eventId }) { attempt ->
-                val card = byKey[attempt.cardKey]
+            items(reviewAttempts, key = { it.eventId }) { attempt ->
+                val card = reviewByKey[attempt.cardKey]
                 if (card != null) KnowlyCard {
                     KnowlyEyebrow(
                         when {

@@ -363,6 +363,22 @@ fun scrollReadFraction(
     return ((firstVisibleIndex + within) / maxFirst).coerceIn(0.0, 1.0)
 }
 
+/**
+ * Scroll read fraction snapped down to whole-percent steps (1.0 kept
+ * exact). The raw fraction changes on every scroll pixel, and each
+ * change used to write ViewModel progress state and recompose the
+ * whole reader screen — visible blocks included — at scroll frame
+ * rate. Display is whole-percent ([percentOf]), so finer steps buy
+ * nothing visible; snapping caps a full-lesson scroll at ~100 state
+ * writes instead of ~1000. NaN/non-finite reads as 0.
+ */
+fun quantizeReadFraction(fraction: Double): Double {
+    if (!fraction.isFinite()) return 0.0
+    val clamped = fraction.coerceIn(0.0, 1.0)
+    if (clamped >= 1.0) return 1.0
+    return (clamped * 100).toInt() / 100.0
+}
+
 /** Percent for display: rounded, clamped 0–100, NaN-safe. */
 fun percentOf(fraction: Double): Int =
     if (!fraction.isFinite()) {

@@ -129,6 +129,10 @@ class StudySystemsController(
     }
 
     private suspend fun publish(state: SittingState): SittingState {
+        // No-op transitions return the current instance (recordDraft
+        // unchanged, flag/skip/goTo guards, tick): publishing them
+        // re-encoded and re-saved the whole snapshot for nothing.
+        if (state === _sitting.value) return state
         _sitting.value = state
         if (state.isComplete) repository.store.clearSnapshot(profile)
         else repository.store.saveSnapshot(profile, state.encodeSnapshot())

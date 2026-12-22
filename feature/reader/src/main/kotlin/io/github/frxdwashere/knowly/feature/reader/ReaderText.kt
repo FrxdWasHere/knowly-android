@@ -268,8 +268,11 @@ fun LatexText(
     color: Color = LocalKnowlyPalette.current.foreground,
 ) {
     val spans = remember(latex) { latexSpans(latex) }
+    val annotated = remember(spans) {
+        buildAnnotatedString { appendLatexSpans(spans) }
+    }
     Text(
-        text = buildAnnotatedString { appendLatexSpans(spans) },
+        text = annotated,
         style = style,
         color = color,
         modifier = modifier.semantics { contentDescription = latex },

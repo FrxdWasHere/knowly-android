@@ -78,12 +78,16 @@ private fun TrackReadProgress(
         snapshotFlow {
             val info = listState.layoutInfo
             val first = info.visibleItemsInfo.firstOrNull()
-            scrollReadFraction(
-                firstVisibleIndex = listState.firstVisibleItemIndex,
-                firstVisibleOffsetPx = listState.firstVisibleItemScrollOffset,
-                firstVisibleSizePx = first?.size ?: 0,
-                totalItems = info.totalItemsCount,
-                visibleItems = info.visibleItemsInfo.size,
+            // Whole-percent steps only: the raw fraction moves every
+            // scroll pixel and each emission recomposed the reader.
+            quantizeReadFraction(
+                scrollReadFraction(
+                    firstVisibleIndex = listState.firstVisibleItemIndex,
+                    firstVisibleOffsetPx = listState.firstVisibleItemScrollOffset,
+                    firstVisibleSizePx = first?.size ?: 0,
+                    totalItems = info.totalItemsCount,
+                    visibleItems = info.visibleItemsInfo.size,
+                ),
             )
         }.distinctUntilChanged().collect { fraction ->
             onFraction(fraction)
@@ -121,29 +125,38 @@ private fun NotesEditor(
 
 @Composable
 private fun BookmarkedBlocksRow(
-    bookmarkedBlockIds: List<String>,
-    blockIndexFor: (String) -> Int?,
+    // Precomputed by the caller (remembered): resolving each chip
+    // with a linear block scan re-ran on every reader recomposition.
+    bookmarkedIndices: List<Int>,
     onJump: (Int) -> Unit,
 ) {
-    if (bookmarkedBlockIds.isEmpty()) return
+    if (bookmarkedIndices.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
         KnowlyEyebrow(text = stringResource(R.string.reader_bookmarked_blocks))
         Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
-            bookmarkedBlockIds.forEach { blockId ->
-                val index = blockIndexFor(blockId)
-                if (index != null) {
-                    KnowlyChip(
-                        text = stringResource(
-                            R.string.reader_bookmark_block_n, index + 1,
-                        ),
-                        icon = KnowlyIcons.Bookmark,
-                        selected = true,
-                        onClick = { onJump(index) },
-                    )
-                }
+            bookmarkedIndices.forEach { index ->
+                KnowlyChip(
+                    text = stringResource(
+                        R.string.reader_bookmark_block_n, index + 1,
+                    ),
+                    icon = KnowlyIcons.Bookmark,
+                    selected = true,
+                    onClick = { onJump(index) },
+                )
             }
         }
     }
+}
+
+/** Indices of [bookmarkedIds] within [blocks], in bookmark order. */
+private fun bookmarkedIndices(
+    blocks: List<io.github.frxdwashere.knowly.core.model.ContentBlock>,
+    bookmarkedIds: List<String>,
+): List<Int> {
+    if (bookmarkedIds.isEmpty()) return emptyList()
+    val indexById = HashMap<String, Int>(blocks.size)
+    blocks.forEachIndexed { index, block -> indexById[block.id.value] = index }
+    return bookmarkedIds.mapNotNull { indexById[it] }
 }
 
 // ------------------------------------------------------------ lesson reader
@@ -199,16 +212,52 @@ fun LessonReaderScreen(
             viewModel.phase == LoadPhase.NOT_FOUND ||
                 course == null || lesson == null -> ReaderNotFound()
             else -> {
-                val lessonIndex = course.lessons.indexOfFirst {
-                    it.id.value == lessonId
+                // course.lessons flatMaps every module on each access;
+                // progress writes recompose this screen, so derive the
+                // static pieces once per course/lesson instead.
+                val lessons = remember(course) { course.lessons }
+                val lessonIndex = remember(lessons, lessonId) {
+                    lessons.indexOfFirst { it.id.value == lessonId }
                 }
                 val progress = viewModel.lessonProgress
                 val stats = viewModel.progress?.questionStats.orEmpty()
-                val lessonQuestionIds = lesson.questions.map { it.id }.toSet()
-                val attempts = stats.filterKeys { it in lessonQuestionIds }
-                    .values.sumOf { it.attempts }
-                val correctCount = stats.filterKeys { it in lessonQuestionIds }
-                    .values.sumOf { it.correct }
+                val (attempts, correctCount) = remember(stats, lesson) {
+                    val ids = lesson.questions.mapTo(HashSet()) { it.id }
+                    var attemptTotal = 0
+                    var correctTotal = 0
+                    for ((id, stat) in stats) {
+                        if (id in ids) {
+                            attemptTotal += stat.attempts
+                            correctTotal += stat.correct
+                        }
+                    }
+                    attemptTotal to correctTotal
+                }
+                val bookmarked = remember(lesson, progress.bookmarks) {
+                    bookmarkedIndices(lesson.blocks, progress.bookmarks)
+                }
+                val bookmarkSet = remember(progress.bookmarks) {
+                    progress.bookmarks.toHashSet()
+                }
+                // One stable render context for every block: a fresh
+                // context + lambdas per item per recomposition defeated
+                // skipping for all visible blocks on any progress write.
+                // Question lookup is a map, not a linear pool scan.
+                val blockContext = remember(lesson, viewModel, callbacks.onOpenDeck) {
+                    val questionsById = lesson.questions.associateBy { it.id }
+                    BlockRenderContext(
+                        questionFor = { id -> questionsById[id] },
+                        onCheckpointAnswered = { question, correct ->
+                            viewModel.recordCheckpoint(question, correct)
+                        },
+                        onOpenDeck = callbacks.onOpenDeck,
+                        seedBase = lessonId.hashCode(),
+                        examQuestionFor = { id -> viewModel.examQuestions[id] },
+                        onExamCheckpointAnswered = { question, fraction ->
+                            viewModel.recordExamCheckpoint(question, fraction)
+                        },
+                    )
+                }
                 LazyColumn(
                     state = listState,
                     verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
@@ -225,7 +274,7 @@ fun LessonReaderScreen(
                                         stringResource(
                                             R.string.reader_lesson_of,
                                             lessonIndex + 1,
-                                            course.lessons.size,
+                                            lessons.size,
                                         )
                                     } else {
                                         null
@@ -247,12 +296,7 @@ fun LessonReaderScreen(
                             )
                             ReaderProgressRow(progress.readFraction ?: 0.0)
                             BookmarkedBlocksRow(
-                                bookmarkedBlockIds = progress.bookmarks,
-                                blockIndexFor = { blockId ->
-                                    lesson.blocks.indexOfFirst {
-                                        it.id.value == blockId
-                                    }.takeIf { it >= 0 }
-                                },
+                                bookmarkedIndices = bookmarked,
                                 onJump = { index ->
                                     // Scroll handled by focus effect on
                                     // re-entry; immediate jump below.
@@ -299,30 +343,16 @@ fun LessonReaderScreen(
                     itemsIndexed(
                         lesson.blocks,
                         key = { _, block -> "block:${block.id.value}" },
+                        contentType = { _, block -> block.typeName },
                     ) { _, block ->
+                        val toggleBookmark = remember(block.id, viewModel) {
+                            { viewModel.toggleBookmark(block.id.value) }
+                        }
                         ContentBlockView(
                             block = block,
-                            context = BlockRenderContext(
-                                questionFor = { id -> lesson.question(id) },
-                                onCheckpointAnswered = { question, correct ->
-                                    viewModel.recordCheckpoint(question, correct)
-                                },
-                                onOpenDeck = callbacks.onOpenDeck,
-                                seedBase = lessonId.hashCode(),
-                                examQuestionFor = { id ->
-                                    viewModel.examQuestions[id]
-                                },
-                                onExamCheckpointAnswered =
-                                    { question, fraction ->
-                                        viewModel.recordExamCheckpoint(
-                                            question, fraction,
-                                        )
-                                    },
-                            ),
-                            bookmarked = block.id.value in progress.bookmarks,
-                            onToggleBookmark = {
-                                viewModel.toggleBookmark(block.id.value)
-                            },
+                            context = blockContext,
+                            bookmarked = block.id.value in bookmarkSet,
+                            onToggleBookmark = toggleBookmark,
                         )
                     }
                     item(key = "footer") {
@@ -387,9 +417,9 @@ fun LessonReaderScreen(
                                     KnowlySpacing.Xs,
                                 ),
                             ) {
-                                val previous = course.lessons
+                                val previous = lessons
                                     .getOrNull(lessonIndex - 1)
-                                val next = course.lessons
+                                val next = lessons
                                     .getOrNull(lessonIndex + 1)
                                 if (previous != null) {
                                     KnowlySecondaryButton(
@@ -494,8 +524,33 @@ fun ModuleReaderScreen(
             else -> {
                 val progress = viewModel.progress
                 val stats = progress?.questionStats.orEmpty()
-                val attempts = stats.values.sumOf { it.attempts }
-                val correctCount = stats.values.sumOf { it.correct }
+                val (attempts, correctCount) = remember(stats) {
+                    stats.values.sumOf { it.attempts } to
+                        stats.values.sumOf { it.correct }
+                }
+                val bookmarked = remember(module, progress?.bookmarks) {
+                    bookmarkedIndices(
+                        module.blocks, progress?.bookmarks.orEmpty(),
+                    )
+                }
+                val bookmarkSet = remember(progress?.bookmarks) {
+                    progress?.bookmarks.orEmpty().toHashSet()
+                }
+                val blockContext = remember(module, viewModel, callbacks.onOpenDeck) {
+                    val questionsById = module.questions.associateBy { it.id }
+                    BlockRenderContext(
+                        questionFor = { id -> questionsById[id] },
+                        onCheckpointAnswered = { question, correct ->
+                            viewModel.recordCheckpoint(question, correct)
+                        },
+                        onOpenDeck = callbacks.onOpenDeck,
+                        seedBase = moduleId.hashCode(),
+                        examQuestionFor = { id -> viewModel.examQuestions[id] },
+                        onExamCheckpointAnswered = { question, fraction ->
+                            viewModel.recordExamCheckpoint(question, fraction)
+                        },
+                    )
+                }
                 LazyColumn(
                     state = listState,
                     verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
@@ -581,13 +636,7 @@ fun ModuleReaderScreen(
                                 )
                             }
                             BookmarkedBlocksRow(
-                                bookmarkedBlockIds = progress?.bookmarks
-                                    .orEmpty(),
-                                blockIndexFor = { blockId ->
-                                    module.blocks.indexOfFirst {
-                                        it.id.value == blockId
-                                    }.takeIf { it >= 0 }
-                                },
+                                bookmarkedIndices = bookmarked,
                                 onJump = { index ->
                                     jumpToBlock(listState, headerItems + index)
                                 },
@@ -632,31 +681,16 @@ fun ModuleReaderScreen(
                     itemsIndexed(
                         module.blocks,
                         key = { _, block -> "block:${block.id.value}" },
+                        contentType = { _, block -> block.typeName },
                     ) { _, block ->
+                        val toggleBookmark = remember(block.id, viewModel) {
+                            { viewModel.toggleBookmark(block.id.value) }
+                        }
                         ContentBlockView(
                             block = block,
-                            context = BlockRenderContext(
-                                questionFor = { id -> module.question(id) },
-                                onCheckpointAnswered = { question, correct ->
-                                    viewModel.recordCheckpoint(question, correct)
-                                },
-                                onOpenDeck = callbacks.onOpenDeck,
-                                seedBase = moduleId.hashCode(),
-                                examQuestionFor = { id ->
-                                    viewModel.examQuestions[id]
-                                },
-                                onExamCheckpointAnswered =
-                                    { question, fraction ->
-                                        viewModel.recordExamCheckpoint(
-                                            question, fraction,
-                                        )
-                                    },
-                            ),
-                            bookmarked = block.id.value in
-                                (progress?.bookmarks ?: emptyList()),
-                            onToggleBookmark = {
-                                viewModel.toggleBookmark(block.id.value)
-                            },
+                            context = blockContext,
+                            bookmarked = block.id.value in bookmarkSet,
+                            onToggleBookmark = toggleBookmark,
                         )
                     }
                     item(key = "footer") {

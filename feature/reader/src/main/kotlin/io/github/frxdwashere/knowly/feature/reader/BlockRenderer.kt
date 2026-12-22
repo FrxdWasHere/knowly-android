@@ -83,8 +83,9 @@ import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.QuestionId
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.SupervisorJob
 
 /**
  * Renderer for all 17 structured block types plus the unknown/future
@@ -549,28 +550,51 @@ private val imageBitmapCache = ByteLruCache<String, ImageBitmap>(
     sizeOf = { bitmap -> bitmap.width.toLong() * bitmap.height * 4 },
 )
 
+/**
+ * Process-wide image loading: duplicate blocks/scroll-backs share one
+ * in-flight download+decode (single-flight), and a failed source is
+ * not retried on every scroll-back (60s negative cache). The scope
+ * outlives composition so scrolling away does not cancel a load
+ * other blocks await; it lands in [imageBitmapCache] instead.
+ */
+private val imageLoader = SingleFlightLoader<String, ImageBitmap?>(
+    CoroutineScope(SupervisorJob() + Dispatchers.IO),
+)
+private val imageFailures = ImageFailureCache(ttlMs = 60_000L)
+
 @Composable
 private fun ImageBlock(block: ContentBlock) {
     val url = block.url.orEmpty()
     val androidContext = LocalContext.current
     val uriHandler = LocalUriHandler.current
+    val key = remember(url) { imageCacheKey(url) }
     // Cache hit renders on the first frame: no skeleton, no reload.
+    // A recently failed source renders its fallback at once instead
+    // of re-downloading behind a skeleton on every scroll-back.
     var state by remember(url) {
         mutableStateOf<ImageState>(
-            imageBitmapCache.get(imageCacheKey(url))
-                ?.let { ImageState.Loaded(it) } ?: ImageState.Loading,
+            imageBitmapCache.get(key)?.let { ImageState.Loaded(it) }
+                ?: if (imageFailures.isFailed(key, System.currentTimeMillis())) {
+                    ImageState.Failed
+                } else {
+                    ImageState.Loading
+                },
         )
     }
     LaunchedEffect(url) {
-        if (state is ImageState.Loaded) return@LaunchedEffect
-        state = withContext(Dispatchers.IO) {
-            val key = imageCacheKey(url)
-            val bitmap = imageBitmapCache.get(key)
-                ?: loadImageBitmap(androidContext, url)?.also { decoded ->
+        if (state !is ImageState.Loading) return@LaunchedEffect
+        val appContext = androidContext.applicationContext
+        val bitmap = imageLoader.load(key) {
+            imageBitmapCache.get(key)
+                ?: loadImageBitmap(appContext, url)?.also { decoded ->
                     imageBitmapCache.put(key, decoded)
+                    imageFailures.clear(key)
+                } ?: run {
+                    imageFailures.record(key, System.currentTimeMillis())
+                    null
                 }
-            bitmap?.let { ImageState.Loaded(it) } ?: ImageState.Failed
         }
+        state = bitmap?.let { ImageState.Loaded(it) } ?: ImageState.Failed
     }
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
         block.title?.takeIf { it.isNotBlank() }?.let { BlockTitle(it) }

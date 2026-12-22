@@ -2,6 +2,9 @@ package io.github.frxdwashere.knowly.feature.reader
 
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 
 /**
  * Reader image-block memory budget. A lesson image renders at most
@@ -111,4 +114,74 @@ internal class ByteLruCache<K, V>(
 
     @Synchronized
     fun size(): Int = entries.size
+}
+
+/**
+ * Negative cache for failed image loads, with a TTL. Without it a
+ * broken/unreachable URL re-downloaded (and re-flashed the skeleton)
+ * on every scroll-back into composition, forever. Within [ttlMs] a
+ * failed source renders its fallback immediately; after the TTL the
+ * next composition retries once. Bounded to [maxEntries] keys,
+ * eldest evicted. Thread-safe; loads finish on IO.
+ */
+internal class ImageFailureCache(
+    private val ttlMs: Long,
+    private val maxEntries: Int = 128,
+) {
+    private val failedAtMs = LinkedHashMap<String, Long>()
+
+    @Synchronized
+    fun isFailed(key: String, nowMs: Long): Boolean {
+        val failedAt = failedAtMs[key] ?: return false
+        if (nowMs - failedAt >= ttlMs) {
+            failedAtMs.remove(key)
+            return false
+        }
+        return true
+    }
+
+    @Synchronized
+    fun record(key: String, nowMs: Long) {
+        failedAtMs.remove(key)
+        failedAtMs[key] = nowMs
+        while (failedAtMs.size > maxEntries) {
+            failedAtMs.remove(failedAtMs.keys.first())
+        }
+    }
+
+    @Synchronized
+    fun clear(key: String) {
+        failedAtMs.remove(key)
+    }
+}
+
+/**
+ * Single-flight loader: concurrent loads of the same key share one
+ * [Deferred] instead of each downloading/decoding the same image
+ * (the same source in two blocks, or scroll-back while the first
+ * load is still running). Loads run in [scope], not the caller's,
+ * so a block scrolling out of composition does not cancel a load
+ * other blocks are awaiting — it finishes into the bitmap cache.
+ * Completed loads are forgotten; the caller's own cache decides
+ * whether a later load is needed at all.
+ */
+internal class SingleFlightLoader<K, V>(
+    private val scope: CoroutineScope,
+) {
+    private val inFlight = HashMap<K, Deferred<V>>()
+
+    suspend fun load(key: K, loader: suspend () -> V): V {
+        val deferred = synchronized(inFlight) {
+            inFlight.getOrPut(key) {
+                scope.async {
+                    try {
+                        loader()
+                    } finally {
+                        synchronized(inFlight) { inFlight.remove(key) }
+                    }
+                }
+            }
+        }
+        return deferred.await()
+    }
 }

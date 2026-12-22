@@ -1,8 +1,15 @@
 package io.github.frxdwashere.knowly.feature.reader
 
 import java.io.ByteArrayInputStream
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -109,5 +116,52 @@ class ReaderImageTest {
         cache.put("b", "12345678")
         assertEquals(10L, cache.retainedBytes())
         assertEquals("12", cache.get("a"))
+    }
+
+    @Test fun failureCacheExpiresAfterTtlAndClearsOnSuccess() {
+        val cache = ImageFailureCache(ttlMs = 60_000)
+        assertFalse(cache.isFailed("a", nowMs = 0))
+        cache.record("a", nowMs = 1_000)
+        assertTrue(cache.isFailed("a", nowMs = 1_000))
+        assertTrue(cache.isFailed("a", nowMs = 60_999))
+        // At the TTL the next composition may retry once.
+        assertFalse(cache.isFailed("a", nowMs = 61_000))
+        cache.record("a", nowMs = 100_000)
+        cache.clear("a")
+        assertFalse(cache.isFailed("a", nowMs = 100_001))
+    }
+
+    @Test fun failureCacheEvictsEldestOverBound() {
+        val cache = ImageFailureCache(ttlMs = 60_000, maxEntries = 2)
+        cache.record("a", nowMs = 0)
+        cache.record("b", nowMs = 1)
+        cache.record("c", nowMs = 2)
+        assertFalse(cache.isFailed("a", nowMs = 3))
+        assertTrue(cache.isFailed("b", nowMs = 3))
+        assertTrue(cache.isFailed("c", nowMs = 3))
+    }
+
+    @Test fun singleFlightSharesOneLoadPerKey() = runBlocking {
+        val loader = SingleFlightLoader<String, Int>(
+            CoroutineScope(Dispatchers.Default),
+        )
+        val calls = AtomicInteger(0)
+        val load: suspend () -> Int = {
+            calls.incrementAndGet()
+            delay(50)
+            7
+        }
+        val first = async { loader.load("img", load) }
+        val second = async { loader.load("img", load) }
+        assertEquals(7, first.await())
+        assertEquals(7, second.await())
+        assertEquals(1, calls.get())
+        // Completed loads are forgotten: a later load runs again
+        // (the bitmap/failure caches decide if it is needed).
+        assertEquals(7, loader.load("img", load))
+        assertEquals(2, calls.get())
+        // Different keys load independently.
+        assertEquals(7, loader.load("other", load))
+        assertEquals(3, calls.get())
     }
 }

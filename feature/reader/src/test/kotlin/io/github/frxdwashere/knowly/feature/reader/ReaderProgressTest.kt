@@ -77,6 +77,24 @@ class ReaderProgressTest {
     }
 
     @Test
+    fun readFractionQuantizesToWholePercentSteps() {
+        assertEquals(0.0, quantizeReadFraction(0.0), 0.0)
+        assertEquals(0.0, quantizeReadFraction(0.009), 0.0)
+        assertEquals(0.42, quantizeReadFraction(0.4237), 1e-9)
+        assertEquals(0.99, quantizeReadFraction(0.999), 1e-9)
+        // Completion stays exact so the last step still lands.
+        assertEquals(1.0, quantizeReadFraction(1.0), 0.0)
+        assertEquals(1.0, quantizeReadFraction(1.5), 0.0)
+        assertEquals(0.0, quantizeReadFraction(-0.2), 0.0)
+        assertEquals(0.0, quantizeReadFraction(Double.NaN), 0.0)
+        assertEquals(0.0, quantizeReadFraction(Double.POSITIVE_INFINITY), 0.0)
+        // A full scroll emits at most 101 distinct values.
+        val emitted = (0..10_000).map { quantizeReadFraction(it / 10_000.0) }
+            .distinct()
+        assertEquals(101, emitted.size)
+    }
+
+    @Test
     fun checkpointStatsAccumulate() {
         var progress = CourseProgress(courseId)
         val questionId = QuestionId("q1")

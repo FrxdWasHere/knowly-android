@@ -209,7 +209,11 @@ fun decodeSubmission(encoded: String): AnswerSubmission? {
 fun SittingState.recordDraft(submission: AnswerSubmission): SittingState {
     if (config.mode != SittingMode.EXAM || phase != SittingPhase.ANSWERING) return this
     val card = current ?: return this
-    return copy(drafts = drafts + (card.key to encodeSubmission(submission)))
+    val encoded = encodeSubmission(submission)
+    // Unchanged draft: return this so callers can skip the snapshot
+    // encode+save every transition otherwise pays for.
+    if (drafts[card.key] == encoded) return this
+    return copy(drafts = drafts + (card.key to encoded))
 }
 
 fun SittingState.toggleFlag(): SittingState {

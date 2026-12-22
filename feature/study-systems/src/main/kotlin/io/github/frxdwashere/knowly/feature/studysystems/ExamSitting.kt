@@ -72,7 +72,11 @@ data class ExamSittingState(
 
     /** Record/change a draft answer. No grading until submit. */
     fun answer(questionId: String, given: String): ExamSittingState =
-        if (isSubmitted) this else copy(answers = answers + (questionId to given))
+        if (isSubmitted || answers[questionId] == given) {
+            this
+        } else {
+            copy(answers = answers + (questionId to given))
+        }
 
     fun toggleFlag(questionId: String): ExamSittingState =
         copy(flagged = if (questionId in flagged) flagged - questionId else flagged + questionId)
@@ -97,10 +101,14 @@ data class ExamSittingState(
      * review, so marks are never recomputed against different questions.
      */
     fun selfMark(questionId: String, fraction: Double): ExamSittingState {
+        val clamped = fraction.coerceIn(0.0, 1.0)
+        // The self-mark slider emits continuously; an unchanged mark
+        // must not re-grade the whole paper (see regrade below).
+        if (selfMarks[questionId] == clamped) return this
         val attempt = submitted ?: return copy(
-            selfMarks = selfMarks + (questionId to fraction.coerceIn(0.0, 1.0)),
+            selfMarks = selfMarks + (questionId to clamped),
         )
-        val nextMarks = selfMarks + (questionId to fraction.coerceIn(0.0, 1.0))
+        val nextMarks = selfMarks + (questionId to clamped)
         val next = copy(selfMarks = nextMarks)
         val regraded = regradeExamAttempt(exam, attempt, next.responses())
             ?: return copy(reviewStale = true)

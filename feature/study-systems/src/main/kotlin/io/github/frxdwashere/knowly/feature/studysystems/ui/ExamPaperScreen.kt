@@ -51,6 +51,7 @@ import io.github.frxdwashere.knowly.core.domain.encodePairAnswer
 import io.github.frxdwashere.knowly.core.domain.examDisplayAnswer
 import io.github.frxdwashere.knowly.core.model.ASSERTION_REASON_VERDICTS
 import io.github.frxdwashere.knowly.core.model.Exam
+import io.github.frxdwashere.knowly.core.model.ExamAttemptItem
 import io.github.frxdwashere.knowly.core.model.ExamQuestion
 import io.github.frxdwashere.knowly.core.model.ExamSection
 import io.github.frxdwashere.knowly.core.model.ExamQuestionType
@@ -182,6 +183,19 @@ fun ExamPaperScreen(
     val numbers = remember(exam) {
         exam.questions.mapIndexed { index, q -> q.id to index + 1 }.toMap()
     }
+    // Presentation shuffles are pure in (exam, seed); holding one
+    // stable state for them keeps their memo cache alive across
+    // answer copies (state.copy() reset it, reshuffling every
+    // visible question on every keystroke) and across timer ticks.
+    val presentation = remember(exam, state.seed) {
+        ExamSittingState(exam = exam, seed = state.seed, startedAt = 0L)
+    }
+    // Attempt lookup by id, not a linear scan per visible item.
+    val attemptItems = remember(submitted) {
+        submitted?.items?.associateBy { it.questionId }.orEmpty()
+    }
+    // Answered count only moves when answers do, not on timer ticks.
+    val answeredCount = remember(state.answers, exam) { state.answeredCount }
     LazyColumn(
         modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
         verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
@@ -196,7 +210,7 @@ fun ExamPaperScreen(
             Text(
                 buildString {
                     append(
-                        strings.answeredOf.format(state.answeredCount, exam.questions.size),
+                        strings.answeredOf.format(answeredCount, exam.questions.size),
                     )
                     if (remaining != null) {
                         append(" · ")
@@ -256,98 +270,136 @@ fun ExamPaperScreen(
                     }
                 }
             }
-            itemsIndexed(section.questions, key = { _, q -> q.id }) { _, question ->
-                val itemNumber = numbers[question.id] ?: 0
-                val attemptItem = submitted?.items?.firstOrNull { it.questionId == question.id }
-                KnowlyCard {
-                    Row(
-                        horizontalArrangement =
-                            Arrangement.spacedBy(KnowlySpacing.Xs),
-                        verticalAlignment =
-                            androidx.compose.ui.Alignment.CenterVertically,
-                    ) {
-                        KnowlyEyebrow(
-                            "$itemNumber. ${question.type.label} · " +
-                                strings.marks.format(formatMarks(question.points)),
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (submitted == null) {
-                            KnowlyChip(
-                                text = if (question.id in state.flagged) {
-                                    strings.flagged
-                                } else {
-                                    strings.flag
-                                },
-                                selected = question.id in state.flagged,
-                                onClick = { onFlag(question.id) },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(KnowlySpacing.Xs))
-                    Text(question.question, style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(KnowlySpacing.Sm))
-                    ExamQuestionInput(
-                        state = state,
-                        question = question,
-                        value = state.answers[question.id] ?: "",
-                        enabled = submitted == null,
-                        revealed = submitted != null,
-                        strings = strings,
-                        onChange = { given -> onAnswer(question.id, given) },
-                    )
-                    if (submitted != null && attemptItem != null) {
-                        Spacer(Modifier.height(KnowlySpacing.Sm))
-                        Text(
-                            "${formatMarks(attemptItem.earned)} / " +
-                                "${formatMarks(attemptItem.possible)}" +
-                                if (attemptItem.selfMarked) " (${strings.selfMarked})" else "",
-                            style = MaterialTheme.typography.titleSmall,
-                            modifier = Modifier.semantics {
-                                liveRegion = LiveRegionMode.Polite
-                            },
-                        )
-                        Spacer(Modifier.height(KnowlySpacing.Xxs))
-                        KnowlyEyebrow(strings.answerKey)
-                        Text(
-                            examDisplayAnswer(question),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        question.explanation?.takeIf { it.isNotBlank() }?.let {
-                            Spacer(Modifier.height(KnowlySpacing.Xxs))
-                            Text(it, style = MaterialTheme.typography.bodyMedium)
-                        }
-                        if (question.type == ExamQuestionType.SHORT_RESPONSE ||
-                            question.type == ExamQuestionType.ESSAY
-                        ) {
-                            val fraction = state.selfMarks[question.id] ?: 0.0
-                            Spacer(Modifier.height(KnowlySpacing.Xs))
-                            Text(
-                                strings.selfMark.format(
-                                    formatMarks(fraction * question.points),
-                                    formatMarks(question.points),
-                                ),
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                            Slider(
-                                value = fraction.toFloat(),
-                                onValueChange = { onSelfMark(question.id, it.toDouble()) },
-                                valueRange = 0f..1f,
-                                enabled = !state.reviewStale,
-                                modifier = Modifier.semantics {
-                                    contentDescription = strings.selfMark.format(
-                                        formatMarks(fraction * question.points),
-                                        formatMarks(question.points),
-                                    )
-                                },
-                            )
-                        }
-                    }
-                }
+            itemsIndexed(
+                section.questions,
+                key = { _, q -> q.id },
+                contentType = { _, q -> q.type },
+            ) { _, question ->
+                ExamPaperQuestionItem(
+                    question = question,
+                    itemNumber = numbers[question.id] ?: 0,
+                    presentation = presentation,
+                    value = state.answers[question.id] ?: "",
+                    flagged = question.id in state.flagged,
+                    submitted = submitted != null,
+                    attemptItem = attemptItems[question.id],
+                    selfMarkFraction = state.selfMarks[question.id] ?: 0.0,
+                    reviewStale = state.reviewStale,
+                    strings = strings,
+                    onAnswer = onAnswer,
+                    onFlag = onFlag,
+                    onSelfMark = onSelfMark,
+                )
             }
         }
         if (submitted == null) {
             item {
                 KnowlyButton(text = strings.submit, onClick = onSubmit)
+            }
+        }
+    }
+}
+
+/**
+ * One paper item, extracted as its own composable with narrow
+ * params: inline in the LazyColumn it recomposed on every 1s timer
+ * tick and on every answer to any other question (whole-state
+ * param). Now an item only recomposes when its own value/flag/
+ * attempt/self-mark changes.
+ */
+@Composable
+private fun ExamPaperQuestionItem(
+    question: ExamQuestion,
+    itemNumber: Int,
+    presentation: ExamSittingState,
+    value: String,
+    flagged: Boolean,
+    submitted: Boolean,
+    attemptItem: ExamAttemptItem?,
+    selfMarkFraction: Double,
+    reviewStale: Boolean,
+    strings: ExamPaperStrings,
+    onAnswer: (questionId: String, given: String) -> Unit,
+    onFlag: (questionId: String) -> Unit,
+    onSelfMark: (questionId: String, fraction: Double) -> Unit,
+) {
+    KnowlyCard {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            KnowlyEyebrow(
+                "$itemNumber. ${question.type.label} · " +
+                    strings.marks.format(formatMarks(question.points)),
+                modifier = Modifier.weight(1f),
+            )
+            if (!submitted) {
+                KnowlyChip(
+                    text = if (flagged) strings.flagged else strings.flag,
+                    selected = flagged,
+                    onClick = { onFlag(question.id) },
+                )
+            }
+        }
+        Spacer(Modifier.height(KnowlySpacing.Xs))
+        Text(question.question, style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(KnowlySpacing.Sm))
+        ExamQuestionInput(
+            state = presentation,
+            question = question,
+            value = value,
+            enabled = !submitted,
+            revealed = submitted,
+            strings = strings,
+            onChange = { given -> onAnswer(question.id, given) },
+        )
+        if (submitted && attemptItem != null) {
+            Spacer(Modifier.height(KnowlySpacing.Sm))
+            Text(
+                "${formatMarks(attemptItem.earned)} / " +
+                    "${formatMarks(attemptItem.possible)}" +
+                    if (attemptItem.selfMarked) " (${strings.selfMarked})" else "",
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.semantics {
+                    liveRegion = LiveRegionMode.Polite
+                },
+            )
+            Spacer(Modifier.height(KnowlySpacing.Xxs))
+            KnowlyEyebrow(strings.answerKey)
+            Text(
+                examDisplayAnswer(question),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            question.explanation?.takeIf { it.isNotBlank() }?.let {
+                Spacer(Modifier.height(KnowlySpacing.Xxs))
+                Text(it, style = MaterialTheme.typography.bodyMedium)
+            }
+            if (question.type == ExamQuestionType.SHORT_RESPONSE ||
+                question.type == ExamQuestionType.ESSAY
+            ) {
+                Spacer(Modifier.height(KnowlySpacing.Xs))
+                Text(
+                    strings.selfMark.format(
+                        formatMarks(selfMarkFraction * question.points),
+                        formatMarks(question.points),
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                Slider(
+                    value = selfMarkFraction.toFloat(),
+                    onValueChange = { onSelfMark(question.id, it.toDouble()) },
+                    valueRange = 0f..1f,
+                    // 5% steps: a continuous slider re-graded the
+                    // whole paper on every movement event.
+                    steps = 19,
+                    enabled = !reviewStale,
+                    modifier = Modifier.semantics {
+                        contentDescription = strings.selfMark.format(
+                            formatMarks(selfMarkFraction * question.points),
+                            formatMarks(question.points),
+                        )
+                    },
+                )
             }
         }
     }

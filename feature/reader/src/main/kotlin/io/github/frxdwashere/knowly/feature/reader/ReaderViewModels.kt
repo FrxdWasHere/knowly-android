@@ -375,7 +375,10 @@ class LessonReaderViewModel(
     }
 
     /** Scroll progress; throttled, monotone (domain readTo only grows). */
-    fun onReadFraction(fraction: Double) {
+    fun onReadFraction(rawFraction: Double) {
+        // Whole-percent steps (see quantizeReadFraction): finer
+        // scroll updates only recompose the reader, invisibly.
+        val fraction = quantizeReadFraction(rawFraction)
         val current = progress ?: return
         val existing = lessonProgress.readFraction ?: 0.0
         if (fraction <= existing + READ_EPSILON && fraction < 1.0) return
@@ -563,7 +566,8 @@ class ModuleReaderViewModel(
         if (!ok) message = ReaderMessage.SAVE_FAILED
     }
 
-    fun onReadFraction(fraction: Double) {
+    fun onReadFraction(rawFraction: Double) {
+        val fraction = quantizeReadFraction(rawFraction)
         val current = progress ?: return
         val existing = current.readFraction ?: 0.0
         if (fraction <= existing + 0.001 && fraction < 1.0) return
