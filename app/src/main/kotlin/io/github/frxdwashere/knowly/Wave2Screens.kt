@@ -284,14 +284,14 @@ internal fun StudySystemsRoute(
     val scope = rememberCoroutineScope()
     val library by controller.library.collectAsState()
     val sitting by controller.sitting.collectAsState()
-    var surface by remember(initialSurface) {
+    var surface by remember(initialSurface, profile) {
         mutableStateOf(
             runCatching { StudySurface.valueOf(initialSurface) }.getOrNull(),
         )
     }
-    var sittingVisible by remember { mutableStateOf(false) }
-    var restored by remember { mutableStateOf(false) }
-    var loadFailed by remember { mutableStateOf(false) }
+    var sittingVisible by remember(profile) { mutableStateOf(false) }
+    var restored by remember(profile) { mutableStateOf(false) }
+    var loadFailed by remember(profile) { mutableStateOf(false) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var unlocks by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
 

@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -447,6 +448,17 @@ fun NotebookEditorScreen(
     var editingElement by remember { mutableStateOf<NoteElement?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var showSections by remember { mutableStateOf(false) }
+    // #106: leaving the editor mid-recording must stop the recorder
+    // and drop the partial file, never leak the mic.
+    DisposableEffect(audioRecorder) {
+        onDispose {
+            if (audioRecorder?.state?.value?.recording == true) {
+                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                    audioRecorder.cancel()
+                }
+            }
+        }
+    }
     val micDenied = stringResource(R.string.nb_mic_permission)
     val pdfTruncatedText = stringResource(R.string.nb_pdf_truncated, 100)
 

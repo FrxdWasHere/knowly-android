@@ -7,6 +7,8 @@ import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Stateful glue the shell binds to: loads the real library, starts
@@ -28,6 +30,14 @@ class StudySystemsController(
 
     private var committedSessionId: String? = null
     private var eventCounter: Long = 0L
+
+    /**
+     * Serialises every sitting transition (#104 double-fire): two
+     * taps in one tick used to both compute from the same state and
+     * race their snapshot saves, so an older snapshot could land
+     * last. Transitions now apply one at a time against fresh state.
+     */
+    private val transitionMutex = Mutex()
 
     suspend fun load(): StudyLibrary {
         val loaded = repository.loadLibrary(profile)
@@ -112,10 +122,10 @@ class StudySystemsController(
     private suspend fun begin(
         sessionId: String, config: SittingConfig,
         queue: List<StudyCard>, nowMs: Long,
-    ): SittingState {
+    ): SittingState = transitionMutex.withLock {
         val state = startSitting(sessionId, config, queue, nowMs)
         committedSessionId = null
-        return publish(state)
+        publish(state)
     }
 
     private suspend fun publish(state: SittingState): SittingState {
@@ -128,40 +138,60 @@ class StudySystemsController(
     private fun nextEventId(): String = "ui:${++eventCounter}:${UUID.randomUUID()}"
 
     suspend fun draft(submission: AnswerSubmission): SittingState? =
-        _sitting.value?.let { publish(it.recordDraft(submission)) }
+        transitionMutex.withLock {
+            _sitting.value?.let { publish(it.recordDraft(submission)) }
+        }
 
     suspend fun answer(
         submission: AnswerSubmission, nowMs: Long, timeMs: Long = 0L,
-    ): SittingState? = _sitting.value?.let {
-        publish(it.answerCurrent(submission, nowMs, nextEventId(), timeMs))
+    ): SittingState? = transitionMutex.withLock {
+        _sitting.value?.let {
+            publish(it.answerCurrent(submission, nowMs, nextEventId(), timeMs))
+        }
     }
 
     suspend fun skip(nowMs: Long): SittingState? =
-        _sitting.value?.let { publish(it.skipCurrent(nowMs, nextEventId())) }
+        transitionMutex.withLock {
+            _sitting.value?.let { publish(it.skipCurrent(nowMs, nextEventId())) }
+        }
 
     suspend fun next(nowMs: Long): SittingState? =
-        _sitting.value?.let { publish(it.next(nowMs)) }
+        transitionMutex.withLock {
+            _sitting.value?.let { publish(it.next(nowMs)) }
+        }
 
     suspend fun flag(): SittingState? =
-        _sitting.value?.let { publish(it.toggleFlag()) }
+        transitionMutex.withLock {
+            _sitting.value?.let { publish(it.toggleFlag()) }
+        }
 
     suspend fun goTo(index: Int, nowMs: Long): SittingState? =
-        _sitting.value?.let { publish(it.goTo(index, nowMs)) }
+        transitionMutex.withLock {
+            _sitting.value?.let { publish(it.goTo(index, nowMs)) }
+        }
 
     suspend fun tick(nowMs: Long): SittingState? =
-        _sitting.value?.let { current ->
-            val ticked = current.tick(nowMs)
-            if (ticked == current) current else publish(ticked)
+        transitionMutex.withLock {
+            _sitting.value?.let { current ->
+                val ticked = current.tick(nowMs)
+                if (ticked == current) current else publish(ticked)
+            }
         }
 
     suspend fun submitExam(nowMs: Long): SittingState? =
-        _sitting.value?.let { publish(it.submitExam(nowMs)) }
+        transitionMutex.withLock {
+            _sitting.value?.let { publish(it.submitExam(nowMs)) }
+        }
 
     suspend fun finishEarly(nowMs: Long): SittingState? =
-        _sitting.value?.let { publish(it.finishEarly(nowMs)) }
+        transitionMutex.withLock {
+            _sitting.value?.let { publish(it.finishEarly(nowMs)) }
+        }
 
     suspend fun resumeBreak(nowMs: Long): SittingState? =
-        _sitting.value?.let { publish(it.resumeFromBreak(nowMs)) }
+        transitionMutex.withLock {
+            _sitting.value?.let { publish(it.resumeFromBreak(nowMs)) }
+        }
 
     /**
      * Commit the completed sitting once in this process (and
@@ -170,9 +200,11 @@ class StudySystemsController(
      */
     suspend fun commitCompleted(
         todayKey: String, yesterdayKey: String, nowMs: Long,
-    ): Progress? {
-        val state = _sitting.value ?: return null
-        if (!state.isComplete || committedSessionId == state.sessionId) return null
+    ): Progress? = transitionMutex.withLock {
+        val state = _sitting.value ?: return@withLock null
+        if (!state.isComplete || committedSessionId == state.sessionId) {
+            return@withLock null
+        }
         val progress = repository.commitSitting(
             profile, state, todayKey, yesterdayKey, nowMs,
         )
@@ -182,7 +214,7 @@ class StudySystemsController(
         if (fresh.isNotEmpty()) {
             repository.store.recordAchievementUnlocks(profile, fresh, nowMs)
         }
-        return progress
+        progress
     }
 
     suspend fun toggleBookmarked(card: StudyCard) {

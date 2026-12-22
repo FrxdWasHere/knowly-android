@@ -79,14 +79,22 @@ class NotebookController(
     private val histories = mutableMapOf<String, NoteHistory<List<NoteElement>>>()
     private var saveJob: Job? = null
 
+    /** Monotonic open generation: a slow load for a previous notebook
+     * must never land after a newer open (#104 param-change stale). */
+    private var openGeneration: Long = 0L
+
     private fun historyFor(pageId: String): NoteHistory<List<NoteElement>> =
         histories.getOrPut(pageId) { NoteHistory() }
 
     suspend fun open(notebookId: String): Boolean {
+        val generation = ++openGeneration
         val notebook = store.load(notebookId) ?: run {
-            _state.value = _state.value.copy(error = "Notebook not found")
+            if (generation == openGeneration) {
+                _state.value = _state.value.copy(error = "Notebook not found")
+            }
             return false
         }
+        if (generation != openGeneration) return false
         val opened = notebook.copy(
             meta = notebook.meta.withDefaultSection().copy(
                 lastOpenedAtMs = System.currentTimeMillis(),
@@ -403,9 +411,16 @@ class NotebookController(
             if (saveDebounceMs > 0) delay(saveDebounceMs)
             try {
                 store.save(notebook)
-                _state.value = _state.value.copy(saving = false, error = null)
+                // A save for a notebook no longer open must not touch
+                // the current notebook's saving/error state (#104).
+                if (_state.value.notebook?.meta?.id == notebook.meta.id) {
+                    _state.value = _state.value.copy(saving = false, error = null)
+                }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(saving = false, error = e.message)
+                if (_state.value.notebook?.meta?.id == notebook.meta.id) {
+                    _state.value =
+                        _state.value.copy(saving = false, error = e.message)
+                }
             }
         }
     }
