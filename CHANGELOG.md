@@ -7,6 +7,12 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Performance: Reader image blocks decode sampled to a 1,600 px
+  longest edge (was full-size, ~48 MB for a camera photo) under a
+  streaming 8 MB cap on every source, with a byte-budget LRU cache
+  so scroll-back no longer re-downloads/re-decodes behind a
+  skeleton; comparison-table parsing and the Home continue-rail
+  sort are memoised.
 - Performance: UI flows collect lifecycle-aware
   (`collectAsStateWithLifecycle`, CI-gated against regression) and
   Library/Reader list sorting/filtering is memoised instead of

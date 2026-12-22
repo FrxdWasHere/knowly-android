@@ -536,17 +536,40 @@ private sealed interface ImageState {
     data object Failed : ImageState
 }
 
+/**
+ * Decoded-image cache, process-wide: scrolling an image block out of
+ * the LazyColumn disposes it, and without this every scroll-back
+ * re-downloaded and re-decoded it behind a skeleton flash. Budget is
+ * a sixteenth of the heap, clamped so low-end devices keep a small
+ * cache and large heaps do not hoard bitmaps.
+ */
+private val imageBitmapCache = ByteLruCache<String, ImageBitmap>(
+    maxBytes = (Runtime.getRuntime().maxMemory() / 16)
+        .coerceIn(8L * 1024 * 1024, 32L * 1024 * 1024),
+    sizeOf = { bitmap -> bitmap.width.toLong() * bitmap.height * 4 },
+)
+
 @Composable
 private fun ImageBlock(block: ContentBlock) {
     val url = block.url.orEmpty()
     val androidContext = LocalContext.current
     val uriHandler = LocalUriHandler.current
-    var state by remember(url) { mutableStateOf<ImageState>(ImageState.Loading) }
+    // Cache hit renders on the first frame: no skeleton, no reload.
+    var state by remember(url) {
+        mutableStateOf<ImageState>(
+            imageBitmapCache.get(imageCacheKey(url))
+                ?.let { ImageState.Loaded(it) } ?: ImageState.Loading,
+        )
+    }
     LaunchedEffect(url) {
-        state = ImageState.Loading
+        if (state is ImageState.Loaded) return@LaunchedEffect
         state = withContext(Dispatchers.IO) {
-            loadImageBitmap(androidContext, url)
-                ?.let { ImageState.Loaded(it) } ?: ImageState.Failed
+            val key = imageCacheKey(url)
+            val bitmap = imageBitmapCache.get(key)
+                ?: loadImageBitmap(androidContext, url)?.also { decoded ->
+                    imageBitmapCache.put(key, decoded)
+                }
+            bitmap?.let { ImageState.Loaded(it) } ?: ImageState.Failed
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
@@ -603,9 +626,12 @@ private fun ImageBlock(block: ContentBlock) {
     }
 }
 
-private const val MAX_IMAGE_BYTES = 8 * 1024 * 1024
-
-/** Load http(s)/content/file/data-URI images; null on any failure. */
+/**
+ * Load http(s)/content/file/data-URI images; null on any failure.
+ * Every source is capped while reading (never after materialising),
+ * and decoding is bounds-first with sampling to the display budget
+ * in ReaderImage.kt instead of allocating the full-size bitmap.
+ */
 private fun loadImageBitmap(
     context: android.content.Context,
     url: String,
@@ -614,6 +640,8 @@ private fun loadImageBitmap(
         url.startsWith("data:") -> {
             val base64 = url.substringAfter("base64,", "")
             if (base64.isEmpty()) return null
+            // Reject before decoding allocates: base64 expands 3->4.
+            if (base64.length > (MAX_IMAGE_BYTES / 3 + 1) * 4) return null
             Base64.decode(base64, Base64.DEFAULT)
         }
         url.startsWith("http://") || url.startsWith("https://") -> {
@@ -624,25 +652,27 @@ private fun loadImageBitmap(
             try {
                 if (connection.responseCode !in 200..299) return null
                 connection.inputStream.use { input ->
-                    val buffer = ByteArray(MAX_IMAGE_BYTES + 1)
-                    var total = 0
-                    while (total < buffer.size) {
-                        val read = input.read(buffer, total, buffer.size - total)
-                        if (read < 0) break
-                        total += read
-                    }
-                    if (total > MAX_IMAGE_BYTES) return null
-                    buffer.copyOf(total)
-                }
+                    readCapped(input, MAX_IMAGE_BYTES)
+                } ?: return null
             } finally {
                 connection.disconnect()
             }
         }
         else -> context.contentResolver.openInputStream(Uri.parse(url))
-            ?.use { it.readBytes() } ?: return null
+            ?.use { readCapped(it, MAX_IMAGE_BYTES) } ?: return null
     }
     if (bytes.size > MAX_IMAGE_BYTES) return null
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    BitmapFactory.decodeByteArray(
+        bytes,
+        0,
+        bytes.size,
+        BitmapFactory.Options().apply {
+            inSampleSize = imageSampleSize(bounds.outWidth, bounds.outHeight)
+        },
+    )?.asImageBitmap()
 }.getOrNull()
 
 // ------------------------------------------------------------ structured
@@ -782,16 +812,20 @@ private fun ComparisonTableBlock(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
         BlockHeading(block, R.string.reader_comparison_table_heading)
-        val table = MdNode.Table(
-            headers = listOf(emptyList<MdInline>()) +
-                data.columns.map { parseInlines(it) },
-            rows = data.rows.map { row ->
-                listOf(listOf(MdInline.Strong(parseInlines(row.label)))) +
-                    List(data.columns.size) { index ->
-                        parseInlines(row.cells.getOrElse(index) { "" })
-                    }
-            },
-        )
+        // Inline parsing is per-cell work; do it once per table, not
+        // on every recomposition of the surrounding lesson.
+        val table = remember(data) {
+            MdNode.Table(
+                headers = listOf(emptyList<MdInline>()) +
+                    data.columns.map { parseInlines(it) },
+                rows = data.rows.map { row ->
+                    listOf(listOf(MdInline.Strong(parseInlines(row.label)))) +
+                        List(data.columns.size) { index ->
+                            parseInlines(row.cells.getOrElse(index) { "" })
+                        }
+                },
+            )
+        }
         MarkdownNodes(nodes = listOf(table))
     }
 }

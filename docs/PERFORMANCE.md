@@ -77,6 +77,19 @@ exists, and what still needs the physical device.
   so search keystrokes and selection toggles no longer re-sort or
   re-filter the whole library per recomposition.
 
+- **Reader image blocks decode to display size and cache**: image
+  blocks decoded the full-size original (a 4000×3000 photo is a
+  ~48 MB bitmap for a sub-1,600 px slot), the content/file path
+  `readBytes()`-ed unbounded before its size check, and LazyColumn
+  disposal meant every scroll-back re-downloaded and re-decoded
+  behind a skeleton flash. Now every source is read under the 8 MB
+  cap while streaming (data URIs rejected by encoded length before
+  decoding), decoding is bounds-first sampled to a 1,600 px longest
+  edge, and decoded bitmaps sit in a byte-budget LRU (heap/16,
+  clamped 8–32 MB) so scroll-back renders on the first frame.
+  Comparison-table inline parsing and the Home continue-rail sort
+  are likewise `remember`-keyed instead of per-recomposition.
+
 ## Evidence
 
 - CI emulator job resets `gfxinfo` before the QA crawl and dumps

@@ -177,6 +177,9 @@ fun HomeScreen(
     preferredMode: String = "",
 ) {
     val summary = remember(state) { reviewSummary(state) }
+    // Sorted once per library state, not per recomposition: the sort
+    // lowercases titles inside its comparator.
+    val continueOrdered = remember(state.decks) { continueDecks(state.decks) }
     val palette = LocalKnowlyPalette.current
     val progress = state.progress
     // #109: a stored streak decays on display — today/yesterday or 0.
@@ -360,7 +363,7 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
                     ) {
                         items(
-                            continueDecks(state.decks),
+                            continueOrdered,
                             key = { it.id.value },
                             contentType = { "deck-card" },
                         ) { deck ->
