@@ -752,7 +752,7 @@ class HomeQaTest {
         fun errorComposed(): Boolean =
             rule.onAllNodes(hasTestTag("import-export-error"))
                 .fetchSemanticsNodes().isNotEmpty()
-        for (_ in 0 until 20) {
+        for (attempt in 0 until 20) {
             if (errorComposed()) break
             runCatching {
                 rule.onNodeWithTag("import-export-list")
