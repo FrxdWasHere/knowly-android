@@ -125,6 +125,113 @@ object PdfGenerator {
                 ).toByteArray(Charsets.ISO_8859_1)
         }
 
+        return writePdf(objects, catalogId, infoId)
+    }
+
+    /** One flattened sheet: JPEG bytes plus its pixel dimensions. */
+    data class FlattenedSheet(
+        val jpeg: ByteArray,
+        val widthPx: Int,
+        val heightPx: Int,
+    ) {
+        override fun equals(other: Any?): Boolean =
+            other is FlattenedSheet && widthPx == other.widthPx &&
+                heightPx == other.heightPx && jpeg.contentEquals(other.jpeg)
+
+        override fun hashCode(): Int =
+            31 * (31 * widthPx + heightPx) + jpeg.contentHashCode()
+    }
+
+    /**
+     * Flattened printer-safe PDF (#115): one JPEG image per sheet
+     * and nothing else — no fonts, no transparency, no per-glyph
+     * operators — so a printer RIP sees a single DCTDecode image
+     * per page. Rasterizing the sheets is the caller's job (the
+     * Android canvas layer); assembly stays pure and testable.
+     */
+    fun renderFlattened(
+        pages: List<PrintPage>,
+        title: String,
+        sheets: List<FlattenedSheet>,
+        shouldContinue: () -> Boolean = { true },
+    ): ByteArray {
+        require(pages.isNotEmpty()) { "Nothing to print" }
+        require(sheets.size == pages.size) {
+            "Flattened PDF needs one image per page"
+        }
+        val objects = mutableListOf<ByteArray>()
+        fun addObject(body: ByteArray): Int {
+            objects += body
+            return objects.size
+        }
+        fun addTextObject(text: String): Int =
+            addObject(text.toByteArray(Charsets.ISO_8859_1))
+
+        val catalogId = 1
+        val pagesId = 2
+        repeat(2) { addTextObject("") }
+
+        val pageIds = mutableListOf<Int>()
+        pages.forEachIndexed { index, page ->
+            if (!shouldContinue()) {
+                throw PdfCancelledException()
+            }
+            val sheet = sheets[index]
+            require(
+                sheet.widthPx > 0 && sheet.heightPx > 0 &&
+                    sheet.jpeg.size > 2 &&
+                    sheet.jpeg[0] == 0xFF.toByte() &&
+                    sheet.jpeg[1] == 0xD8.toByte(),
+            ) { "Flattened sheet $index is not a JPEG image" }
+            val imageId = addObject(
+                (
+                    "<< /Type /XObject /Subtype /Image " +
+                        "/Width ${sheet.widthPx} /Height ${sheet.heightPx} " +
+                        "/ColorSpace /DeviceRGB /BitsPerComponent 8 " +
+                        "/Filter /DCTDecode /Length ${sheet.jpeg.size} >>\n" +
+                        "stream\n"
+                    ).toByteArray(Charsets.ISO_8859_1) +
+                    sheet.jpeg +
+                    "\nendstream".toByteArray(Charsets.ISO_8859_1),
+            )
+            val content = (
+                "q ${fmt(page.geometry.widthPt)} 0 0 " +
+                    "${fmt(page.geometry.heightPt)} 0 0 cm /Im0 Do Q\n"
+                ).toByteArray(Charsets.ISO_8859_1)
+            val contentId = addObject(
+                "<< /Length ${content.size} >>\nstream\n"
+                    .toByteArray(Charsets.ISO_8859_1) +
+                    content + "\nendstream".toByteArray(Charsets.ISO_8859_1),
+            )
+            pageIds += addTextObject(
+                "<< /Type /Page /Parent $pagesId 0 R " +
+                    "/MediaBox [0 0 ${fmt(page.geometry.widthPt)} " +
+                    "${fmt(page.geometry.heightPt)}] " +
+                    "/Resources << /XObject << /Im0 $imageId 0 R >> >> " +
+                    "/Contents $contentId 0 R >>",
+            )
+        }
+        val infoId = addTextObject(
+            "<< /Title (${escapePdfText(title)}) /Creator (Knowly) " +
+                "/Producer (Knowly) >>",
+        )
+        objects[catalogId - 1] =
+            "<< /Type /Catalog /Pages $pagesId 0 R >>"
+                .toByteArray(Charsets.ISO_8859_1)
+        objects[pagesId - 1] = (
+            "<< /Type /Pages /Kids [" +
+                pageIds.joinToString(" ") { "$it 0 R" } +
+                "] /Count ${pageIds.size} >>"
+            ).toByteArray(Charsets.ISO_8859_1)
+        return writePdf(objects, catalogId, infoId)
+    }
+
+    /** Serialize indirect objects with a classic xref table. */
+    private fun writePdf(
+        objects: List<ByteArray>,
+        catalogId: Int,
+        infoId: Int,
+    ): ByteArray {
         val out = ByteArrayOutputStream()
         out.write("%PDF-1.4\n%âãÏÓ\n".toByteArray(Charsets.ISO_8859_1))
         val offsets = IntArray(objects.size + 1)

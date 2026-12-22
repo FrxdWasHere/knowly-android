@@ -67,10 +67,15 @@ object PrintDocumentBuilders {
                         italic = true,
                     )
                 }
+                // At 6+ cards per page the backs are answer-only
+                // (#116) in preview, PDF, DOCX and system print
+                // alike, because the block itself carries no
+                // explanation to leak into any of them.
+                val omitExplanation = options.flashcardBacksAnswerOnly()
                 questions.forEach { question ->
                     blocks += PrintBlock.Flashcard(
                         front = flashcardFront(question),
-                        back = flashcardBack(question),
+                        back = flashcardBack(question, omitExplanation),
                     )
                 }
             }
@@ -156,10 +161,15 @@ object PrintDocumentBuilders {
     /**
      * Flashcard back: the canonical display answer, then the
      * explanation when it adds something the answer does not
-     * already say (no duplication, #112).
+     * already say (no duplication, #112). With [omitExplanation]
+     * (6+ cards per page, #116) the back is the answer only.
      */
-    fun flashcardBack(question: Question): String {
+    fun flashcardBack(
+        question: Question,
+        omitExplanation: Boolean = false,
+    ): String {
         val answer = stripMarkdown(displayAnswer(question))
+        if (omitExplanation) return answer.ifBlank { "—" }
         val explanation = (question.explanation ?: question.tutor?.whyCorrect)
             ?.let { stripMarkdown(it) }
             ?.takeIf { it.isNotBlank() }

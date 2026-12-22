@@ -4,6 +4,7 @@ import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.feature.print.model.CustomPaperSize
 import io.github.frxdwashere.knowly.feature.print.model.DeckPrintMode
 import io.github.frxdwashere.knowly.feature.print.model.FlashcardSelectionMode
+import io.github.frxdwashere.knowly.feature.print.model.FlashcardSheetLayout
 import io.github.frxdwashere.knowly.feature.print.model.FlashcardSubset
 import io.github.frxdwashere.knowly.feature.print.model.HeaderAlign
 import io.github.frxdwashere.knowly.feature.print.model.NumberStyle
@@ -14,8 +15,9 @@ import io.github.frxdwashere.knowly.feature.print.model.PaperFooterStyle
 import io.github.frxdwashere.knowly.feature.print.model.PaperOrientation
 import io.github.frxdwashere.knowly.feature.print.model.PaperSizeId
 import io.github.frxdwashere.knowly.feature.print.model.PaperTypeface
-import io.github.frxdwashere.knowly.feature.print.model.PrintMarginsMm
+import io.github.frxdwashere.knowly.feature.print.model.PdfExportMode
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocThemes
+import io.github.frxdwashere.knowly.feature.print.model.PrintMarginsMm
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
 import io.github.frxdwashere.knowly.feature.print.model.PrintStyle
 import java.io.File
@@ -158,6 +160,9 @@ object PrintOptionsCodec {
         "flashcardSelectionStart" to options.flashcardSelectionStart.toString(),
         "flashcardSelectionEnd" to options.flashcardSelectionEnd.toString(),
         "flashcardSelectionSeed" to options.flashcardSelectionSeed,
+        "flashcardCardsPerPage" to options.flashcardCardsPerPage.toString(),
+        "pdfMode" to options.pdfMode.name,
+        "flattenedDpi" to options.flattenedDpi.toString(),
     )
 
     fun decode(values: Map<String, String>): PrintOptions {
@@ -251,6 +256,16 @@ object PrintOptionsCodec {
             flashcardSelectionSeed = values["flashcardSelectionSeed"]
                 ?.takeIf { it.isNotEmpty() }
                 ?: defaults.flashcardSelectionSeed,
+            // Typed cards per page (#116): stored as typed, clamped
+            // to the sheet ceiling when used; corrupt -> default.
+            flashcardCardsPerPage = FlashcardSheetLayout.clampCardsPerPage(
+                values["flashcardCardsPerPage"]?.toIntOrNull(),
+            ),
+            // Flattened printer-safe PDF (#115).
+            pdfMode = enumOr(values["pdfMode"], defaults.pdfMode),
+            flattenedDpi = int("flattenedDpi", defaults.flattenedDpi)
+                .takeIf { it in PrintOptions.FLATTENED_DPI_CHOICES }
+                ?: defaults.flattenedDpi,
         )
     }
 

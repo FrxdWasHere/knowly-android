@@ -114,4 +114,14 @@
     <string name="pr_no_cards">No cards match these filters, so there is nothing to draw from.</string>
     <string name="pr_preparing">Preparing file…</string>
     <string name="pr_cancel_export">Cancel</string>
+    <string name="pr_columns_hint">Two columns flows the content newspaper-style; covers and section headings stay full-width.</string>
+    <string name="pr_pdf_mode">PDF export mode</string>
+    <string name="pr_pdf_vector">Vector (small, sharp)</string>
+    <string name="pr_pdf_flattened">Flattened (printer-safe)</string>
+    <string name="pr_pdf_flattened_dpi">Flattened quality</string>
+    <string name="pr_pdf_flattened_hint">One picture per page at %1$d DPI: a larger file, but printers that crash on complex PDFs handle it. 150 DPI is the lightest choice for huge decks.</string>
+    <string name="pr_pdf_large_hint">%1$d pages: if your printer crashes printing this, use Flattened — one picture per page, like converting pages to images.</string>
+    <string name="pr_cards_per_page">Cards per page</string>
+    <string name="pr_cards_per_page_max">Type any count from 1 to %1$d on this sheet. Fronts and mirrored backs print as sheet pairs for double-sided printing (flip on the long edge).</string>
+    <string name="pr_answer_only_backs">At %1$d per page, card backs print the answer only — explanations are omitted so the answer keeps the room.</string>
 </resources>

@@ -1,11 +1,14 @@
 package io.github.frxdwashere.knowly.feature.print.layout
 
+import io.github.frxdwashere.knowly.feature.print.model.DeckPrintMode
+import io.github.frxdwashere.knowly.feature.print.model.FlashcardSheetLayout
 import io.github.frxdwashere.knowly.feature.print.model.HeaderAlign
 import io.github.frxdwashere.knowly.feature.print.model.PaperGeometry
 import io.github.frxdwashere.knowly.feature.print.model.PrintBlock
-import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
-import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocTheme
+import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
+import io.github.frxdwashere.knowly.feature.print.model.PrintDocumentKind
+import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
 import io.github.frxdwashere.knowly.feature.print.model.PrintPalette
 import io.github.frxdwashere.knowly.feature.print.model.optionLetter
 import io.github.frxdwashere.knowly.feature.print.model.questionNumberLabel
@@ -159,6 +162,12 @@ object PrintPaginator {
         val keepTogether: Boolean = false,
         val pageBreakBefore: Boolean = false,
         /**
+         * Spans both columns in two-column mode (#114): compact
+         * cover, exam header and level-1 section headings stay
+         * full-width while the flow below them columns.
+         */
+        val fullWidth: Boolean = false,
+        /**
          * Table header lines redrawn when this item starts a new
          * column/page (#102: headers repeat, rows never clip).
          */
@@ -183,6 +192,56 @@ object PrintPaginator {
         val serif = options.typeface.name == "SERIF" ||
             (options.typeface.name == "THEME" &&
                 theme.typeface.name == "SERIF")
+
+        // Flashcard sheets (#116): in flashcard mode the cards are
+        // cut cards on an N-up grid — fronts sheet, then its
+        // mirrored backs sheet — not flowing text, and the flowing
+        // columns option does not apply (#114). Non-card blocks
+        // (deck description, the empty-pool explanation) still flow
+        // first so nothing is silently dropped; with no leading
+        // blocks there is no cover page, so front/back sheet pairs
+        // stay adjacent for duplex printing.
+        val cards = document.blocks.filterIsInstance<PrintBlock.Flashcard>()
+        if (document.kind == PrintDocumentKind.DECK &&
+            options.deckPrintMode == DeckPrintMode.FLASHCARDS &&
+            cards.isNotEmpty()
+        ) {
+            val leading = document.blocks.filter {
+                it !is PrintBlock.Flashcard
+            }
+            val builders = mutableListOf<PageBuilder>()
+            if (leading.isNotEmpty()) {
+                builders += flowPages(
+                    document.copy(blocks = leading),
+                    options, geometry, measurer, serif, theme, accent,
+                )
+            }
+            builders += flashcardSheets(
+                cards, options, geometry, measurer, serif, theme, accent,
+            )
+            return finishPages(
+                builders, document, options, geometry, theme, accent,
+            )
+        }
+
+        val builders = flowPages(
+            document, options, geometry, measurer, serif, theme, accent,
+        )
+        return finishPages(
+            builders, document, options, geometry, theme, accent,
+        )
+    }
+
+    /** Flowing-document pagination (every subdivision but flashcards). */
+    private fun flowPages(
+        document: PrintDocument,
+        options: PrintOptions,
+        geometry: PaperGeometry,
+        measurer: PrintTextMeasurer,
+        serif: Boolean,
+        theme: PrintDocTheme,
+        accent: String,
+    ): List<PageBuilder> {
         val pages = mutableListOf<PageBuilder>()
 
         if (options.includeCover && options.coverAsPage) {
@@ -194,12 +253,17 @@ object PrintPaginator {
         val columnWidth = options.columnWidthPt(geometry)
         val columnHeight = geometry.contentHeightPt - headerReserve - footerReserve
         val contentTop = geometry.marginTopPt + headerReserve
+        val columnBottom = contentTop + columnHeight
         val columns = options.columnCount
 
         var page = PageBuilder(geometry)
         pages += page
         var column = 0
         var cursorY = contentTop
+        // Top of the current column band: full-width items (compact
+        // cover, exam header, level-1 headings in two-column mode,
+        // #114) span both columns and push the band below them.
+        var flowTop = contentTop
 
         fun columnX(): Double = geometry.marginLeftPt +
             column * (columnWidth + PrintOptions.COLUMN_GAP_PT)
@@ -211,11 +275,20 @@ object PrintPaginator {
                 column = 0
                 page = PageBuilder(geometry)
                 pages += page
+                flowTop = contentTop
             }
-            cursorY = contentTop
+            cursorY = flowTop
         }
 
-        val items = flowItems(document, options, columnWidth, measurer, serif, theme, accent)
+        fun advancePage() {
+            column = columns - 1
+            advanceColumnOrPage()
+        }
+
+        val items = flowItems(
+            document, options, columnWidth, geometry.contentWidthPt,
+            measurer, serif, theme, accent,
+        )
         var index = 0
         while (index < items.size) {
             val item = items[index]
@@ -223,20 +296,39 @@ object PrintPaginator {
                 // No blank page at the very start of the flow.
                 val atStart = page.texts.isEmpty() && page.rects.isEmpty() && column == 0
                 if (!atStart) {
-                    column = columns - 1
-                    advanceColumnOrPage()
+                    advancePage()
                 }
                 index++
                 continue
             }
-            val remaining = contentTop + columnHeight - cursorY
             // Keep-with-next: heading + first line of the next item.
             val needed = if (item.keepWithNext && index + 1 < items.size) {
                 item.heightPt + minOf(items[index + 1].heightPt, options.bodyPt * 2.2)
             } else {
                 item.heightPt
             }
-            val fits = needed <= remaining || cursorY <= contentTop + 0.5
+            if (item.fullWidth && columns == 2) {
+                // A full-width band can only start in the first
+                // column; from the second column (or when it cannot
+                // fit above the footer) it opens the next page.
+                val fitsHere = column == 0 &&
+                    (needed <= columnBottom - cursorY ||
+                        cursorY <= contentTop + 0.5)
+                if (!fitsHere) {
+                    advancePage()
+                    continue
+                }
+                item.draw(
+                    geometry.marginLeftPt, cursorY,
+                    geometry.contentWidthPt, page,
+                )
+                cursorY += item.heightPt
+                flowTop = cursorY
+                index++
+                continue
+            }
+            val remaining = columnBottom - cursorY
+            val fits = needed <= remaining || cursorY <= flowTop + 0.5
             if (!fits) {
                 advanceColumnOrPage()
                 // Continued table: repeat its header at the top of the
@@ -252,13 +344,153 @@ object PrintPaginator {
             index++
         }
 
-        // Drop a trailing empty flow page (e.g. cover-only documents keep 1).
-        val nonEmpty = pages.filterIndexed { i, builder ->
-            i == 0 || builder.texts.isNotEmpty() || builder.rects.isNotEmpty() ||
-                builder.rules.isNotEmpty()
+        // Drop empty flow pages (a cover-only document keeps its cover).
+        val nonEmpty = pages.filter { builder ->
+            builder.isCover || builder.texts.isNotEmpty() ||
+                builder.rects.isNotEmpty() || builder.rules.isNotEmpty()
         }
-        val total = nonEmpty.size
-        return nonEmpty.mapIndexed { i, builder ->
+        return nonEmpty.ifEmpty { pages.take(1) }
+    }
+
+    /**
+     * N-up flashcard sheets (#116): chunks of the effective
+     * cards-per-page, each chunk a fronts sheet followed by its
+     * mirrored backs sheet (long-edge duplex), cut guides on every
+     * occupied cell. Header/footer reserves match the flowing
+     * layout so the grid geometry is identical on both sides.
+     */
+    private fun flashcardSheets(
+        cards: List<PrintBlock.Flashcard>,
+        options: PrintOptions,
+        geometry: PaperGeometry,
+        measurer: PrintTextMeasurer,
+        serif: Boolean,
+        theme: PrintDocTheme,
+        accent: String,
+    ): List<PageBuilder> {
+        val perPage = options.effectiveCardsPerPage()
+        val (sheetWmm, sheetHmm) = options.sheetSizeMm()
+        val grid = FlashcardSheetLayout.multiCardGrid(
+            perPage, sheetWmm, sheetHmm,
+        )
+        val landscape = geometry.widthPt > geometry.heightPt
+        val headerReserve = if (options.runningHeader) 26.0 else 0.0
+        val footerReserve = if (options.footerStyle.name != "NONE") 22.0 else 0.0
+        val gridX = geometry.marginLeftPt
+        val gridY = geometry.marginTopPt + headerReserve
+        val cellWidth = geometry.contentWidthPt / grid.cols
+        val cellHeight = (geometry.contentHeightPt -
+            headerReserve - footerReserve) / grid.rows
+        val friendly = options.printStyle.name == "FRIENDLY"
+
+        fun drawCell(
+            page: PageBuilder,
+            cellIndex: Int,
+            text: String,
+            bold: Boolean,
+            cardNumber: Int,
+        ) {
+            val col = cellIndex % grid.cols
+            val row = cellIndex / grid.cols
+            val x = gridX + col * cellWidth
+            val y = gridY + row * cellHeight
+            page.rects += PlacedRect(
+                x, y, cellWidth, cellHeight,
+                fillHex = if (friendly) null else theme.washHex,
+                strokeHex = theme.borderHex,
+            )
+            val inset = minOf(12.0, cellWidth / 6, cellHeight / 6)
+            val textWidth = max(24.0, cellWidth - inset * 2)
+            // Shrink to fit the cell (web shrink-to-fit); only when
+            // even the floor size overflows does the last line clip
+            // with an ellipsis instead of spilling over the guide.
+            var fontSize = options.bodyPt * if (bold) 1.05 else 1.0
+            var lines = wrapText(text, textWidth, fontSize, bold, serif, measurer)
+            fun fits(size: Double, wrapped: List<String>): Boolean =
+                wrapped.size * size * 1.35 <= cellHeight - inset * 2 - 14.0
+            while (!fits(fontSize, lines) && fontSize > 7.0) {
+                fontSize = max(7.0, fontSize - 0.5)
+                lines = wrapText(text, textWidth, fontSize, bold, serif, measurer)
+            }
+            val lineHeight = fontSize * 1.35
+            val maxLines = max(
+                1,
+                ((cellHeight - inset * 2 - 14.0) / lineHeight).toInt(),
+            )
+            val shown = if (lines.size > maxLines) {
+                lines.take(maxLines).toMutableList().also { clipped ->
+                    clipped[clipped.lastIndex] =
+                        clipped[clipped.lastIndex] + " …"
+                }
+            } else {
+                lines
+            }
+            shown.forEachIndexed { lineIndex, line ->
+                page.texts += PlacedText(
+                    text = line,
+                    xPt = x + inset,
+                    yPt = y + inset + lineIndex * lineHeight,
+                    widthPt = textWidth,
+                    fontSizePt = fontSize,
+                    bold = bold,
+                )
+            }
+            page.texts += PlacedText(
+                text = "$cardNumber / ${cards.size}",
+                xPt = x + inset,
+                yPt = y + cellHeight - inset - 10.0,
+                widthPt = textWidth,
+                fontSizePt = 8.0,
+                colorHex = theme.mutedHex,
+                align = PlacedAlign.RIGHT,
+            )
+            // Accent tick so fronts and backs read as one set.
+            if (!friendly) {
+                page.rules += PlacedRule(
+                    x + inset, y + inset - 4.0,
+                    x + inset + minOf(28.0, textWidth), y + inset - 4.0,
+                    colorHex = accent, widthPt = 2.0,
+                )
+            }
+        }
+
+        val builders = mutableListOf<PageBuilder>()
+        cards.chunked(perPage).forEachIndexed { chunkIndex, chunk ->
+            val fronts = PageBuilder(geometry)
+            chunk.forEachIndexed { offset, card ->
+                drawCell(
+                    fronts, offset, card.front, bold = true,
+                    cardNumber = chunkIndex * perPage + offset + 1,
+                )
+            }
+            builders += fronts
+            val backs = PageBuilder(geometry)
+            chunk.forEachIndexed { offset, card ->
+                drawCell(
+                    backs,
+                    FlashcardSheetLayout.mirroredCellIndex(
+                        offset, grid, landscape,
+                    ),
+                    card.back, bold = false,
+                    cardNumber = chunkIndex * perPage + offset + 1,
+                )
+            }
+            builders += backs
+        }
+        return builders
+    }
+
+    /** Number the sheets and stamp running header + footer. */
+    private fun finishPages(
+        builders: List<PageBuilder>,
+        document: PrintDocument,
+        options: PrintOptions,
+        geometry: PaperGeometry,
+        theme: PrintDocTheme,
+        accent: String,
+    ): List<PrintPage> {
+        val total = builders.size
+        return builders.mapIndexed { i, builder ->
             val texts = builder.texts.toMutableList()
             val rules = builder.rules.toMutableList()
             if (!builder.isCover) {
@@ -389,6 +621,7 @@ object PrintPaginator {
         document: PrintDocument,
         options: PrintOptions,
         columnWidth: Double,
+        contentWidth: Double,
         measurer: PrintTextMeasurer,
         serif: Boolean,
         theme: PrintDocTheme,
@@ -410,9 +643,11 @@ object PrintPaginator {
             spaceAfter: Double = gap,
             keepWithNext: Boolean = false,
             align: PlacedAlign = PlacedAlign.LEFT,
+            fullWidth: Boolean = false,
         ) {
+            val lineWidth = if (fullWidth) contentWidth else columnWidth
             val wrapped = wrapText(
-                text, columnWidth - indent, fontSize, bold, serif, measurer,
+                text, lineWidth - indent, fontSize, bold, serif, measurer,
             )
             wrapped.forEachIndexed { i, line ->
                 val isLast = i == wrapped.lastIndex
@@ -420,12 +655,13 @@ object PrintPaginator {
                     heightPt = fontSize * 1.42 * options.spacingFactor +
                         if (isLast) spaceAfter else 0.0,
                     keepWithNext = keepWithNext && isLast,
-                ) { x, y, _, page ->
+                    fullWidth = fullWidth,
+                ) { x, y, width, page ->
                     page.texts += PlacedText(
                         text = line,
                         xPt = x + indent,
                         yPt = y,
-                        widthPt = columnWidth - indent,
+                        widthPt = width - indent,
                         fontSizePt = fontSize,
                         bold = bold,
                         italic = italic,
@@ -436,16 +672,28 @@ object PrintPaginator {
             }
         }
 
-        // Compact cover (not a page) + exam header come first.
+        // Compact cover (not a page) + exam header come first and
+        // stay full-width in two-column mode (#114).
         if (options.includeCover && !options.coverAsPage) {
             document.subject?.let {
-                textLines(it.uppercase(), 9.5, bold = true, colorHex = accent, spaceAfter = 2.0)
+                textLines(
+                    it.uppercase(), 9.5, bold = true, colorHex = accent,
+                    spaceAfter = 2.0, fullWidth = true,
+                )
             }
-            textLines(document.title, body * 2.0, bold = true, spaceAfter = 4.0)
+            textLines(
+                document.title, body * 2.0, bold = true,
+                spaceAfter = 4.0, fullWidth = true,
+            )
             document.subtitle?.let {
-                textLines(it, body * 1.05, colorHex = theme.mutedHex)
+                textLines(
+                    it, body * 1.05, colorHex = theme.mutedHex,
+                    fullWidth = true,
+                )
             }
-            items += FlowItem(heightPt = gap + 6.0) { x, y, width, page ->
+            items += FlowItem(
+                heightPt = gap + 6.0, fullWidth = true,
+            ) { x, y, width, page ->
                 page.rules += PlacedRule(
                     x, y + 2.0, x + minOf(width, 120.0), y + 2.0,
                     colorHex = accent, widthPt = 2.5,
@@ -460,7 +708,9 @@ object PrintPaginator {
                     "Date" to header.date,
                 )
                 for ((label, value) in fields) {
-                    items += FlowItem(heightPt = lineHeight + gap) { x, y, width, page ->
+                    items += FlowItem(
+                        heightPt = lineHeight + gap, fullWidth = true,
+                    ) { x, y, width, page ->
                         page.texts += PlacedText(
                             "$label:", x, y, 110.0, body, bold = true,
                         )
@@ -478,10 +728,13 @@ object PrintPaginator {
                 header.timeLimitMinutes?.let { "Time: ${formatPoints(it)} minutes" },
             )
             if (meta.isNotEmpty()) {
-                textLines(meta.joinToString(" · "), body, bold = true)
+                textLines(
+                    meta.joinToString(" · "), body, bold = true,
+                    fullWidth = true,
+                )
             }
             header.instructions?.takeIf { it.isNotBlank() }?.let {
-                textLines(it, body, italic = true)
+                textLines(it, body, italic = true, fullWidth = true)
             }
         }
 
@@ -498,6 +751,9 @@ object PrintPaginator {
                         colorHex = if (friendly) theme.inkHex else accent,
                         spaceAfter = gap * 0.8,
                         keepWithNext = true,
+                        // Section headings stay full-width while the
+                        // questions/lesson below them column (#114).
+                        fullWidth = block.level == 1,
                     )
                 }
                 is PrintBlock.Paragraph ->

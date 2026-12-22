@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -27,13 +28,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -48,8 +50,9 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -65,7 +68,9 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlySwitch
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextField
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.designsystem.PaperSurface
+import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.feature.print.R
+import io.github.frxdwashere.knowly.feature.print.builders.FlashcardSelection
 import io.github.frxdwashere.knowly.feature.print.export.PrintExportFormat
 import io.github.frxdwashere.knowly.feature.print.export.createDocumentIntent
 import io.github.frxdwashere.knowly.feature.print.export.printDocument
@@ -74,25 +79,25 @@ import io.github.frxdwashere.knowly.feature.print.export.writeExportToUri
 import io.github.frxdwashere.knowly.feature.print.layout.PlacedAlign
 import io.github.frxdwashere.knowly.feature.print.layout.PrintPage
 import io.github.frxdwashere.knowly.feature.print.layout.PrintPaginator
-import io.github.frxdwashere.knowly.core.model.QuestionType
-import io.github.frxdwashere.knowly.feature.print.builders.FlashcardSelection
 import io.github.frxdwashere.knowly.feature.print.model.DeckPrintMode
 import io.github.frxdwashere.knowly.feature.print.model.FlashcardSelectionMode
+import io.github.frxdwashere.knowly.feature.print.model.FlashcardSheetLayout
 import io.github.frxdwashere.knowly.feature.print.model.FlashcardSubset
 import io.github.frxdwashere.knowly.feature.print.model.HeaderAlign
 import io.github.frxdwashere.knowly.feature.print.model.NumberStyle
 import io.github.frxdwashere.knowly.feature.print.model.OptionCase
 import io.github.frxdwashere.knowly.feature.print.model.PaperBreaks
 import io.github.frxdwashere.knowly.feature.print.model.PaperFontScale
+import io.github.frxdwashere.knowly.feature.print.model.PaperFooterStyle
 import io.github.frxdwashere.knowly.feature.print.model.PaperOrientation
 import io.github.frxdwashere.knowly.feature.print.model.PaperSizeId
 import io.github.frxdwashere.knowly.feature.print.model.PaperTypeface
+import io.github.frxdwashere.knowly.feature.print.model.PdfExportMode
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocThemes
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
+import io.github.frxdwashere.knowly.feature.print.model.PrintDocumentKind
 import io.github.frxdwashere.knowly.feature.print.model.PrintMarginsMm
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
-import io.github.frxdwashere.knowly.feature.print.model.PaperFooterStyle
-import io.github.frxdwashere.knowly.feature.print.model.PrintDocumentKind
 import io.github.frxdwashere.knowly.feature.print.model.PrintStyle
 import io.github.frxdwashere.knowly.feature.print.settings.FilePrintSettingsStore
 import io.github.frxdwashere.knowly.feature.print.settings.PrintSettingsStore
@@ -309,7 +314,7 @@ fun PrintStudioScreen(
                 onClick = {
                     pendingSaveFormat = PrintExportFormat.PDF
                     saveLauncher.launch(
-                        createDocumentIntent(currentDocument, PrintExportFormat.PDF),
+                        createDocumentIntent(currentDocument, PrintExportFormat.PDF, options),
                     )
                 },
                 modifier = Modifier.weight(1f),
@@ -319,7 +324,7 @@ fun PrintStudioScreen(
                 onClick = {
                     pendingSaveFormat = PrintExportFormat.DOCX
                     saveLauncher.launch(
-                        createDocumentIntent(currentDocument, PrintExportFormat.DOCX),
+                        createDocumentIntent(currentDocument, PrintExportFormat.DOCX, options),
                     )
                 },
                 modifier = Modifier.weight(1f),
@@ -433,18 +438,63 @@ fun PrintStudioScreen(
                 onClick = { options = options.copy(orientation = PaperOrientation.LANDSCAPE) },
             )
         }
-        OptionLabel(stringResource(R.string.pr_columns))
+        // Flowing subdivisions get the columns choice (#114);
+        // flashcards are cut cards on an N-up grid — the grid is
+        // their column layout, so no columns control there.
+        val flashcardStudio = currentDocument.kind ==
+            PrintDocumentKind.DECK &&
+            options.deckPrintMode == DeckPrintMode.FLASHCARDS
+        if (!flashcardStudio) {
+            OptionLabel(stringResource(R.string.pr_columns))
+            ChipRow {
+                KnowlyChip(
+                    text = stringResource(R.string.pr_one_column),
+                    selected = options.columnCount == 1,
+                    onClick = { options = options.copy(columns = 1) },
+                )
+                KnowlyChip(
+                    text = stringResource(R.string.pr_two_columns),
+                    selected = options.columnCount == 2,
+                    onClick = { options = options.copy(columns = 2) },
+                )
+            }
+            HintText(stringResource(R.string.pr_columns_hint))
+        }
+        // PDF export mode (#115): vector vs flattened printer-safe.
+        OptionLabel(stringResource(R.string.pr_pdf_mode))
         ChipRow {
             KnowlyChip(
-                text = stringResource(R.string.pr_one_column),
-                selected = options.columnCount == 1,
-                onClick = { options = options.copy(columns = 1) },
+                text = stringResource(R.string.pr_pdf_vector),
+                selected = options.pdfMode == PdfExportMode.VECTOR,
+                onClick = { options = options.copy(pdfMode = PdfExportMode.VECTOR) },
             )
             KnowlyChip(
-                text = stringResource(R.string.pr_two_columns),
-                selected = options.columnCount == 2,
-                onClick = { options = options.copy(columns = 2) },
+                text = stringResource(R.string.pr_pdf_flattened),
+                selected = options.pdfMode == PdfExportMode.FLATTENED,
+                onClick = {
+                    options = options.copy(pdfMode = PdfExportMode.FLATTENED)
+                },
             )
+        }
+        if (options.pdfMode == PdfExportMode.FLATTENED) {
+            OptionLabel(stringResource(R.string.pr_pdf_flattened_dpi))
+            ChipRow {
+                PrintOptions.FLATTENED_DPI_CHOICES.forEach { dpi ->
+                    KnowlyChip(
+                        text = "$dpi DPI",
+                        selected = options.effectiveFlattenedDpi == dpi,
+                        onClick = { options = options.copy(flattenedDpi = dpi) },
+                    )
+                }
+            }
+            HintText(
+                stringResource(
+                    R.string.pr_pdf_flattened_hint,
+                    options.effectiveFlattenedDpi,
+                ),
+            )
+        } else if (pages.size > 60) {
+            HintText(stringResource(R.string.pr_pdf_large_hint, pages.size))
         }
         OptionLabel(stringResource(R.string.pr_font_size))
         ChipRow {
@@ -668,16 +718,18 @@ fun PrintStudioScreen(
                 )
             }
         }
-        SwitchRow(
-            label = stringResource(R.string.pr_cover),
-            checked = options.includeCover,
-            onCheckedChange = { options = options.copy(includeCover = it) },
-        )
-        SwitchRow(
-            label = stringResource(R.string.pr_cover_as_page),
-            checked = options.coverAsPage,
-            onCheckedChange = { options = options.copy(coverAsPage = it) },
-        )
+        if (!flashcardStudio) {
+            SwitchRow(
+                label = stringResource(R.string.pr_cover),
+                checked = options.includeCover,
+                onCheckedChange = { options = options.copy(includeCover = it) },
+            )
+            SwitchRow(
+                label = stringResource(R.string.pr_cover_as_page),
+                checked = options.coverAsPage,
+                onCheckedChange = { options = options.copy(coverAsPage = it) },
+            )
+        }
         SwitchRow(
             label = stringResource(R.string.pr_toc),
             checked = options.includeToc,
@@ -851,6 +903,22 @@ private fun FlashcardControls(
         }
         FlashcardSelectionMode.ALL -> Unit
     }
+    // Typable cards per page (#116): any count up to the sheet's
+    // ceiling; at 6+ the backs are answer-only.
+    val ceiling = options.cardsPerPageCeiling()
+    val perPage = options.effectiveCardsPerPage()
+    OptionLabel(stringResource(R.string.pr_cards_per_page))
+    CardsPerPageField(
+        value = perPage,
+        max = ceiling,
+        label = stringResource(R.string.pr_cards_per_page),
+    ) { count ->
+        onOptionsChange(options.copy(flashcardCardsPerPage = count))
+    }
+    HintText(stringResource(R.string.pr_cards_per_page_max, ceiling))
+    if (FlashcardSheetLayout.flashcardBackOmitsExplanation(perPage)) {
+        HintText(stringResource(R.string.pr_answer_only_backs, perPage))
+    }
     Text(
         text = if (pool == 0) {
             stringResource(R.string.pr_no_cards)
@@ -862,6 +930,79 @@ private fun FlashcardControls(
         modifier = Modifier
             .padding(top = KnowlySpacing.Xs)
             .semantics { liveRegion = LiveRegionMode.Polite },
+    )
+}
+
+/** Small muted explanation under an option group. */
+@Composable
+private fun HintText(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = LocalKnowlyPalette.current.mutedForeground,
+        modifier = Modifier
+            .padding(top = KnowlySpacing.Xs)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+    )
+}
+
+/**
+ * Typable cards-per-page count (#116). The draft is the only thing
+ * typing changes: the count commits on focus loss / IME Done,
+ * clamped to the sheet ceiling, and merely tabbing through commits
+ * nothing — so intermediate keystrokes ("1" on the way to "12")
+ * never rebuild the preview or flash explanations back on, and an
+ * untouched effective value never overwrites a larger typed count
+ * after a paper change. Invalid/empty drafts revert.
+ */
+@Composable
+private fun CardsPerPageField(
+    value: Int,
+    max: Int,
+    label: String,
+    onValueChange: (Int) -> Unit,
+) {
+    var draft by remember { mutableStateOf(value.toString()) }
+    var focused by remember { mutableStateOf(false) }
+    var dirty by remember { mutableStateOf(false) }
+    // Follow external changes (paper ceiling, reset) only while the
+    // field is not being edited.
+    LaunchedEffect(value, focused) {
+        if (!focused) {
+            draft = value.toString()
+            dirty = false
+        }
+    }
+    fun commit() {
+        if (!dirty) return
+        val parsed = draft.toIntOrNull()
+        if (parsed != null) {
+            val clamped = FlashcardSheetLayout.clampCardsPerPage(parsed, max)
+            onValueChange(clamped)
+            draft = clamped.toString()
+        } else {
+            draft = value.toString()
+        }
+        dirty = false
+    }
+    KnowlyTextField(
+        value = draft,
+        onValueChange = { raw ->
+            draft = raw.filter { it.isDigit() }.take(3)
+            dirty = true
+        },
+        label = label,
+        supportingText = "1–$max",
+        modifier = Modifier.onFocusChanged { state ->
+            val wasFocused = focused
+            focused = state.isFocused
+            if (wasFocused && !state.isFocused) commit()
+        },
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+            keyboardType = KeyboardType.Number,
+            imeAction = ImeAction.Done,
+        ),
+        keyboardActions = KeyboardActions(onDone = { commit() }),
     )
 }
 

@@ -55,6 +55,14 @@ enum class HeaderAlign { LEFT, CENTER }
 /** Deck print subdivision: question paper or flashcard fronts/backs. */
 enum class DeckPrintMode { QUESTIONS, FLASHCARDS }
 
+/**
+ * PDF export mode (web #115): [VECTOR] draws text/rules directly
+ * (small, sharp, selectable); [FLATTENED] is printer-safe — one
+ * JPEG picture per sheet, no fonts and no per-glyph operators, for
+ * printers/spoolers that crash on complex PDFs.
+ */
+enum class PdfExportMode { VECTOR, FLATTENED }
+
 /** Which cards enter the flashcard pool (web `FlashcardSubset`, #113). */
 enum class FlashcardSubset { ALL, DUE, MISSED, BOOKMARKED }
 
@@ -169,6 +177,17 @@ data class PrintOptions(
      * on screen; Redraw mints a fresh seed.
      */
     val flashcardSelectionSeed: String = DEFAULT_FLASHCARD_SEED,
+    /**
+     * Typable cards per flashcard sheet (web #116); clamped to the
+     * sheet's ceiling by [effectiveCardsPerPage]. At 6+ the card
+     * backs print the answer only.
+     */
+    val flashcardCardsPerPage: Int =
+        FlashcardSheetLayout.DEFAULT_CARDS_PER_PAGE,
+    /** Vector vs flattened printer-safe PDF (web #115). */
+    val pdfMode: PdfExportMode = PdfExportMode.VECTOR,
+    /** Flattened sheet DPI: 150 / 200 / 300 (200 default, web). */
+    val flattenedDpi: Int = DEFAULT_FLATTENED_DPI,
 ) {
     /** Theme this print run wears for [documentThemeId]. */
     fun resolvedDocTheme(documentThemeId: String?): PrintDocTheme =
@@ -208,6 +227,40 @@ data class PrintOptions(
         )
     }
 
+    /** Flattened DPI snapped to the offered choices (web rule). */
+    val effectiveFlattenedDpi: Int
+        get() = if (flattenedDpi in FLATTENED_DPI_CHOICES) {
+            flattenedDpi
+        } else {
+            DEFAULT_FLATTENED_DPI
+        }
+
+    /** Sheet size in millimetres, orientation applied. */
+    fun sheetSizeMm(): Pair<Double, Double> {
+        val geometry = geometry()
+        return PaperGeometry.ptToMm(geometry.widthPt) to
+            PaperGeometry.ptToMm(geometry.heightPt)
+    }
+
+    /** Most cards one sheet of the chosen paper may hold (#116). */
+    fun cardsPerPageCeiling(): Int {
+        val (widthMm, heightMm) = sheetSizeMm()
+        return FlashcardSheetLayout.ceilingForSheet(widthMm, heightMm)
+    }
+
+    /** Typed cards-per-page clamped to this sheet's ceiling. */
+    fun effectiveCardsPerPage(): Int =
+        FlashcardSheetLayout.clampCardsPerPage(
+            flashcardCardsPerPage,
+            cardsPerPageCeiling(),
+        )
+
+    /** True when backs print the answer only (6+ per page, #116). */
+    fun flashcardBacksAnswerOnly(): Boolean =
+        FlashcardSheetLayout.flashcardBackOmitsExplanation(
+            effectiveCardsPerPage(),
+        )
+
     /** Width of one column inside the content area (web `columnWidth`). */
     fun columnWidthPt(geometry: PaperGeometry = geometry()): Double =
         if (columnCount == 2) {
@@ -224,6 +277,8 @@ data class PrintOptions(
         const val SPACING_STEP: Int = 5
         const val SPACING_DEFAULT: Int = 85
         const val DEFAULT_FLASHCARD_SEED: String = "flashcard-print"
+        const val DEFAULT_FLATTENED_DPI: Int = 200
+        val FLATTENED_DPI_CHOICES: List<Int> = listOf(150, 200, 300)
     }
 }
 

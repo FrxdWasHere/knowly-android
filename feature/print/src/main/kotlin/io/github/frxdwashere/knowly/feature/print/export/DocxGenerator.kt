@@ -1,13 +1,15 @@
 package io.github.frxdwashere.knowly.feature.print.export
 
+import io.github.frxdwashere.knowly.feature.print.model.DeckPrintMode
 import io.github.frxdwashere.knowly.feature.print.model.HeaderAlign
 import io.github.frxdwashere.knowly.feature.print.model.PaperGeometry
 import io.github.frxdwashere.knowly.feature.print.model.PaperTypeface
 import io.github.frxdwashere.knowly.feature.print.model.PrintBlock
-import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
-import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocTheme
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocThemes
+import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
+import io.github.frxdwashere.knowly.feature.print.model.PrintDocumentKind
+import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
 import io.github.frxdwashere.knowly.feature.print.model.optionLetter
 import io.github.frxdwashere.knowly.feature.print.model.questionNumberLabel
 import java.io.ByteArrayOutputStream
@@ -19,9 +21,12 @@ import kotlin.math.roundToInt
  * Real DOCX (Office Open XML) generation with no third-party library:
  * a zip of `[Content_Types].xml`, package rels, `word/document.xml`,
  * styles, numbering, a footer with a page-number field, and core
- * properties. Paper size/margins come from [PrintOptions]; the document
- * is single-column (web rule: two-column DOCX squeezes covers/tables)
- * and always light — no dark background is ever emitted.
+ * properties. Paper size/margins come from [PrintOptions] and the
+ * document is always light — no dark background is ever emitted.
+ * Two columns (#114) is a continuous two-column section after the
+ * cover/title/exam-header prefix, which stays full-width; the
+ * flashcard grid is its own column layout, so flashcard DOCX stays
+ * single-column.
  */
 object DocxGenerator {
     const val MIME: String =
@@ -58,34 +63,37 @@ object DocxGenerator {
         geometry: PaperGeometry,
     ): String {
         val theme = options.resolvedDocTheme(document.themeId)
-        val body = StringBuilder()
+        // Cover/title + exam header: the full-width prefix a
+        // two-column export keeps single-column (#114).
+        val prefix = StringBuilder()
         if (options.includeCover) {
             document.subject?.takeIf { it.isNotBlank() }?.let {
-                body.append(paragraph(it.uppercase(), style = "Eyebrow", options = options, theme = theme))
+                prefix.append(paragraph(it.uppercase(), style = "Eyebrow", options = options, theme = theme))
             }
-            body.append(paragraph(document.title, style = "Title", options = options, theme = theme))
+            prefix.append(paragraph(document.title, style = "Title", options = options, theme = theme))
             document.subtitle?.takeIf { it.isNotBlank() }?.let {
-                body.append(paragraph(it, style = "Subtitle", options = options, theme = theme))
+                prefix.append(paragraph(it, style = "Subtitle", options = options, theme = theme))
             }
-            if (options.coverAsPage) body.append(pageBreakParagraph())
+            if (options.coverAsPage) prefix.append(pageBreakParagraph())
         }
         document.examHeader?.let { header ->
             if (header.showNameLines) {
-                body.append(paragraph("Name: ${header.studentName.ifBlank { "________________________" }}", options = options, theme = theme))
-                body.append(paragraph("Class / Section: ${header.studentClass.ifBlank { "________________________" }}", options = options, theme = theme))
-                body.append(paragraph("Date: ${header.date.ifBlank { "________________________" }}", options = options, theme = theme))
+                prefix.append(paragraph("Name: ${header.studentName.ifBlank { "________________________" }}", options = options, theme = theme))
+                prefix.append(paragraph("Class / Section: ${header.studentClass.ifBlank { "________________________" }}", options = options, theme = theme))
+                prefix.append(paragraph("Date: ${header.date.ifBlank { "________________________" }}", options = options, theme = theme))
             }
             val meta = listOfNotNull(
                 header.totalPoints?.let { "Total: ${formatPoints(it)} points" },
                 header.timeLimitMinutes?.let { "Time: ${formatPoints(it)} minutes" },
             )
             if (meta.isNotEmpty()) {
-                body.append(paragraph(meta.joinToString(" · "), bold = true, options = options, theme = theme))
+                prefix.append(paragraph(meta.joinToString(" · "), bold = true, options = options, theme = theme))
             }
             header.instructions?.takeIf { it.isNotBlank() }?.let {
-                body.append(paragraph(it, italic = true, options = options, theme = theme))
+                prefix.append(paragraph(it, italic = true, options = options, theme = theme))
             }
         }
+        val body = StringBuilder()
         for (block in document.blocks) {
             body.append(blockXml(block, options, theme))
         }
@@ -94,9 +102,10 @@ object DocxGenerator {
         val heightTwips = (geometry.heightPt * 20).roundToInt()
         fun marginTwips(mm: Double): Int = (PaperGeometry.mmToPt(mm) * 20).roundToInt()
         val orient = if (geometry.widthPt > geometry.heightPt) "landscape" else "portrait"
-        body.append(
+        fun sectionProperties(twoColumns: Boolean, continuous: Boolean): String =
             """
             <w:sectPr>
+              ${if (continuous) "<w:type w:val=\"continuous\"/>" else ""}
               <w:footerReference w:type="default" r:id="rIdFooter"/>
               <w:pgSz w:w="$widthTwips" w:h="$heightTwips" w:orient="$orient"/>
               <w:pgMar w:top="${marginTwips(geometry.margins.top)}"
@@ -104,13 +113,30 @@ object DocxGenerator {
                        w:bottom="${marginTwips(geometry.margins.bottom)}"
                        w:left="${marginTwips(geometry.margins.left)}"
                        w:header="360" w:footer="360" w:gutter="0"/>
+              ${if (twoColumns) "<w:cols w:space=\"480\" w:num=\"2\" w:equalWidth=\"1\"/>" else ""}
             </w:sectPr>
-            """.trimIndent(),
-        )
+            """.trimIndent()
+        val twoColumns = options.columnCount == 2 &&
+            !(document.kind == PrintDocumentKind.DECK &&
+                options.deckPrintMode == DeckPrintMode.FLASHCARDS)
+        val documentBody = if (twoColumns && prefix.isNotEmpty()) {
+            // Cover/title full-width, body in two columns on the
+            // same page flow: a continuous section break, never a
+            // forced new page (compact covers share page 1).
+            prefix.toString() +
+                "<w:p><w:pPr>" +
+                sectionProperties(twoColumns = false, continuous = false) +
+                "</w:pPr></w:p>" +
+                body.toString() +
+                sectionProperties(twoColumns = true, continuous = true)
+        } else {
+            prefix.toString() + body.toString() +
+                sectionProperties(twoColumns = twoColumns, continuous = false)
+        }
         return xmlHeader() + """
             <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
                         xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-              <w:body>$body</w:body>
+              <w:body>$documentBody</w:body>
             </w:document>
         """.trimIndent()
     }
