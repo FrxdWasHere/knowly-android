@@ -15,7 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -283,8 +283,8 @@ internal fun StudySystemsRoute(
         StudySystemsController(KnowlyStudySystemsRepository(repository, store), profile)
     }
     val scope = rememberCoroutineScope()
-    val library by controller.library.collectAsState()
-    val sitting by controller.sitting.collectAsState()
+    val library by controller.library.collectAsStateWithLifecycle()
+    val sitting by controller.sitting.collectAsStateWithLifecycle()
     var surface by remember(initialSurface, profile) {
         mutableStateOf(
             runCatching { StudySurface.valueOf(initialSurface) }.getOrNull(),

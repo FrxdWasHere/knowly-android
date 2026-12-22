@@ -89,8 +89,12 @@ fun LibraryScreen(
     onBulkExport: (List<String>) -> Unit = {},
 ) {
     val trimmedQuery = query.trim()
-    val groups = groupSearchResults(searchResults)
-    val decks = libraryDecks(state.decks)
+    // Sorting/grouping/filtering the whole library on every
+    // recomposition (each search keystroke, selection toggle) was
+    // pure waste: memoise on the inputs that actually change them.
+    val groups = remember(searchResults) { groupSearchResults(searchResults) }
+    val decks = remember(state.decks) { libraryDecks(state.decks) }
+    val deckIds = remember(decks) { decks.map { it.id.value } }
     var selection by remember { mutableStateOf(LibrarySelection()) }
     var showTagDialog by remember { mutableStateOf(false) }
     var showDuplicateDialog by remember { mutableStateOf(false) }
@@ -98,14 +102,16 @@ fun LibraryScreen(
     // Picks follow deck ids: prune vanished decks, and leave selection
     // mode for demo/search so the toolbar never floats over a list it
     // does not apply to.
-    LaunchedEffect(state.isDemo, trimmedQuery, decks.map { it.id.value }) {
+    LaunchedEffect(state.isDemo, trimmedQuery, deckIds) {
         selection = if (state.isDemo || trimmedQuery.isNotEmpty()) {
             selection.exit()
         } else {
-            selection.prune(decks.map { it.id.value })
+            selection.prune(deckIds)
         }
     }
-    val selectedDecks = decks.filter { selection.isSelected(it.id.value) }
+    val selectedDecks = remember(decks, selection) {
+        decks.filter { selection.isSelected(it.id.value) }
+    }
     ScreenScaffold(
         title = stringResource(R.string.library_title),
         eyebrow = stringResource(R.string.w5_library_eyebrow),

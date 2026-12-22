@@ -32,7 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -106,7 +106,7 @@ fun NotebookLibraryScreen(
     onExportZip: (notebookId: String, title: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
-    val state by library.state.collectAsState()
+    val state by library.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var showCreate by remember { mutableStateOf(false) }
@@ -439,7 +439,7 @@ fun NotebookEditorScreen(
     onExportZip: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val state by controller.state.collectAsState()
+    val state by controller.state.collectAsStateWithLifecycle()
     val notebook = state.notebook
     val page = state.currentPage
     val scope = rememberCoroutineScope()
@@ -871,7 +871,7 @@ fun NotebookEditorScreen(
                 )
             }
             if (audioRecorder != null) {
-                val recorderState by audioRecorder.state.collectAsState()
+                val recorderState by audioRecorder.state.collectAsStateWithLifecycle()
                 if (recorderState.recording) {
                     KnowlyChip(
                         text = stringResource(

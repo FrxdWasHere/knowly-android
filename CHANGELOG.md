@@ -7,6 +7,11 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Performance: UI flows collect lifecycle-aware
+  (`collectAsStateWithLifecycle`, CI-gated against regression) and
+  Library/Reader list sorting/filtering is memoised instead of
+  re-running per recomposition. Web re-checked: main still
+  `7c39406`, #114–#116 open and tracked only, nothing merged to port.
 - Web #113 flashcard selection: deck print gains a Flashcards
   subdivision with subset (all/due/missed/bookmarked) and
   question-type filters, then How many — all, random N under a

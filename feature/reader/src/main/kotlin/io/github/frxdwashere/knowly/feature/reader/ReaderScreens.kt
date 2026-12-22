@@ -93,6 +93,35 @@ fun ReaderLibraryScreen(
     val library = viewModel.library
     val isEmpty = library.courses.isEmpty() && library.modules.isEmpty() &&
         library.cheatSheets.isEmpty()
+    // All / Reading / Saved filtering memoised here, not re-run inside
+    // the LazyColumn DSL on every recomposition (search keystrokes
+    // recompose this screen while the lists sit below).
+    val courses = remember(library.courses, tab) {
+        library.courses.filter { course ->
+            when (tab) {
+                1 -> course.completionFraction > 0.0 &&
+                    course.completionFraction < 1.0
+                2 -> course.favorite
+                else -> true
+            }
+        }
+    }
+    val modules = remember(library.modules, tab) {
+        library.modules.filter { module ->
+            when (tab) {
+                1 -> module.completionFraction > 0.0 &&
+                    module.completionFraction < 1.0
+                2 -> module.favorite
+                else -> true
+            }
+        }
+    }
+    val sheets = if (tab == 0) library.cheatSheets else emptyList()
+    val inProgress = remember(courses) {
+        courses.filter {
+            it.completionFraction > 0.0 && it.completionFraction < 1.0
+        }
+    }
 
     ReaderScaffold(
         title = stringResource(R.string.reader_library_title),
@@ -228,23 +257,6 @@ fun ReaderLibraryScreen(
                             onSelect = { tab = it },
                         )
                     }
-                    val courses = library.courses.filter { course ->
-                        when (tab) {
-                            1 -> course.completionFraction > 0.0 &&
-                                course.completionFraction < 1.0
-                            2 -> course.favorite
-                            else -> true
-                        }
-                    }
-                    val modules = library.modules.filter { module ->
-                        when (tab) {
-                            1 -> module.completionFraction > 0.0 &&
-                                module.completionFraction < 1.0
-                            2 -> module.favorite
-                            else -> true
-                        }
-                    }
-                    val sheets = if (tab == 0) library.cheatSheets else emptyList()
                     if (courses.isEmpty() && modules.isEmpty() && sheets.isEmpty()) {
                         item(key = "filter-empty", contentType = "empty") {
                             KnowlyEmptyState(
@@ -268,9 +280,6 @@ fun ReaderLibraryScreen(
                     }
                     // Continue rail: in-progress first (All tab only,
                     // Reading tab already is that list).
-                    val inProgress = courses.filter {
-                        it.completionFraction > 0.0 && it.completionFraction < 1.0
-                    }
                     if (tab == 0 && inProgress.isNotEmpty()) {
                         item(key = "continue-header", contentType = "header") {
                             KnowlySectionHeader(

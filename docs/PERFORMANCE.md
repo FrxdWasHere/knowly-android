@@ -62,6 +62,21 @@ exists, and what still needs the physical device.
   sitting. The assessment countdown updates state only when the
   displayed second changes (was twice a second).
 
+- **Lifecycle-aware flow collection**: all seven UI
+  `collectAsState` sites (auth state, study-systems library/sitting,
+  notebooks library/editor/recorder, productivity store) now use
+  `collectAsStateWithLifecycle`, so collection — and the
+  recompositions it drives — stops while the app is below STARTED
+  instead of running in the background. A CI gate
+  (`scripts/qa/check_perf_patterns.py`, verified to fail on a planted
+  violation) keeps the plain variant out of main sources.
+- **Memoised list derivations**: Library sorted decks, search
+  grouping, deck-id list and selection filter, and Reader
+  All/Reading/Saved course/module filtering (previously re-run
+  inside the LazyColumn DSL) are `remember`-keyed on their inputs,
+  so search keystrokes and selection toggles no longer re-sort or
+  re-filter the whole library per recomposition.
+
 ## Evidence
 
 - CI emulator job resets `gfxinfo` before the QA crawl and dumps

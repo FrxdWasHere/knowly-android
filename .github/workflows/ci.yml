@@ -44,6 +44,10 @@ jobs:
           ls "$ANDROID_HOME/platforms"
       - name: Verify fixture corpus hashes
         run: python3 fixtures/verify_manifest.py
+      - name: Perf-pattern gate
+        # Plain collectAsState keeps collecting/recomposing while
+        # backgrounded; UI flows must use collectAsStateWithLifecycle.
+        run: python3 scripts/qa/check_perf_patterns.py
       - name: Verify release metadata
         # versionCode/versionName/changelog gate (docs/RELEASING.md);
         # the release workflow runs the same script bound to the tag.

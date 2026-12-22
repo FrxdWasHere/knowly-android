@@ -41,7 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -802,7 +802,7 @@ private fun KnowlyShellContent(
     // onboarding, existing -> dashboard. Awaiting-confirmation stays
     // on the login page with the reason shown; the email link comes
     // back as a deep link and finishes the pending choice.
-    val authState by authGateway.state.collectAsState()
+    val authState by authGateway.state.collectAsStateWithLifecycle()
     var authBusy by remember { mutableStateOf(false) }
     var authError by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingAuthChoice by rememberSaveable { mutableStateOf<String?>(null) }
