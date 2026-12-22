@@ -339,9 +339,11 @@ class BlockRendererTest {
             }
         }
         rule.onNodeWithText("What is 6 x 7?").assertIsDisplayed()
-        rule.onNodeWithText("Your answer").performTextInput("42")
-        rule.onNodeWithText("Check answer").performClick()
-        rule.onNodeWithText("Correct").assertIsDisplayed()
+        rule.onNode(androidx.compose.ui.test.hasSetTextAction())
+            .performScrollTo().performTextInput("42")
+        rule.onNodeWithText("Check answer")
+            .performScrollTo().performClick()
+        rule.scrollToText("Correct").assertIsDisplayed()
         assertEquals(listOf(1.0), fractions)
     }
 

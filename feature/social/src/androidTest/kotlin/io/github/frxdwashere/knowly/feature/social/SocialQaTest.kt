@@ -328,7 +328,7 @@ class SocialQaTest {
         }
         click("Keep this device's library")
         click("Use the cloud library")
-        click("Export mine, then use cloud")
+        click("Keep both libraries")
         assertEquals(3, choices.size)
         assertEquals(3, choices.toSet().size)
     }
