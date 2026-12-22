@@ -48,6 +48,16 @@ jobs:
         # Plain collectAsState keeps collecting/recomposing while
         # backgrounded; UI flows must use collectAsStateWithLifecycle.
         run: python3 scripts/qa/check_perf_patterns.py
+      - name: Instrumentation-coverage gate
+        # Every module with src/androidTest sources must be named in
+        # both the compile step below and the emulator job's connected
+        # step; :app (onboarding) was missing from both and its tests
+        # never ran in CI. The gate derives the module list from
+        # settings.gradle.kts so a new androidTest source set cannot
+        # silently go unwired again.
+        run: |
+          python3 scripts/qa/test_check_instrumentation_coverage.py
+          python3 scripts/qa/check_instrumentation_coverage.py
       - name: Verify release metadata
         # versionCode/versionName/changelog gate (docs/RELEASING.md);
         # the release workflow runs the same script bound to the tag.
@@ -66,7 +76,7 @@ jobs:
         # emulator.
         run: |
           set -o pipefail
-          ./gradlew :feature:home:assembleDebugAndroidTest :feature:reader:assembleDebugAndroidTest :feature:create:assembleDebugAndroidTest :feature:social:assembleDebugAndroidTest :feature:study-systems:assembleDebugAndroidTest :feature:notebooks:assembleDebugAndroidTest :feature:print:assembleDebugAndroidTest --stacktrace 2>&1 | tee /tmp/androidtest.log || {
+          ./gradlew :app:assembleDebugAndroidTest :feature:home:assembleDebugAndroidTest :feature:reader:assembleDebugAndroidTest :feature:create:assembleDebugAndroidTest :feature:social:assembleDebugAndroidTest :feature:study-systems:assembleDebugAndroidTest :feature:notebooks:assembleDebugAndroidTest :feature:print:assembleDebugAndroidTest --stacktrace 2>&1 | tee /tmp/androidtest.log || {
             grep -A12 -E "What went wrong" /tmp/androidtest.log | head -80 | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           }
@@ -182,9 +192,9 @@ jobs:
             if adb logcat -d | grep -E "FATAL EXCEPTION|Process io.github.frxdwashere.knowly .* has died"; then echo "::error::app crashed during QA crawl"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
             if adb logcat -d | grep -E "FATAL EXCEPTION|Process io.github.frxdwashere.knowly .* has died"; then echo "::error::app crashed during demo review study smoke"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
             mkdir -p screenshots; adb shell dumpsys gfxinfo io.github.frxdwashere.knowly framestats > screenshots/gfxinfo-framestats.txt || true; grep -E "Total frames rendered|Janky frames|50th percentile|90th percentile|95th percentile|99th percentile|Number Missed Vsync|Number Slow UI thread|Number Slow draw commands" screenshots/gfxinfo-framestats.txt || true
-            ./gradlew :feature:home:connectedDebugAndroidTest :feature:reader:connectedDebugAndroidTest :feature:create:connectedDebugAndroidTest :feature:social:connectedDebugAndroidTest :feature:study-systems:connectedDebugAndroidTest :feature:notebooks:connectedDebugAndroidTest :feature:print:connectedDebugAndroidTest --stacktrace > /tmp/study_tests.log 2>&1; status=$?; tail -40 /tmp/study_tests.log; if [ $status -ne 0 ]; then echo "::error::instrumentation tests failed (Wave 3 click-every-button + Check-answer UI coverage)"; grep -B2 -A8 -E "FAILED|What went wrong" /tmp/study_tests.log | head -80; python3 -c "import glob,xml.etree.ElementTree as ET; [print('::error::FAILED',c.get('classname'),c.get('name'),chr(10),(f.text or '')[:6000]) for x in glob.glob('feature/*/build/outputs/androidTest-results/connected/debug/*.xml') for c in ET.parse(x).getroot().iter('testcase') for f in c.iter('failure')]"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
+            ./gradlew :app:connectedDebugAndroidTest :feature:home:connectedDebugAndroidTest :feature:reader:connectedDebugAndroidTest :feature:create:connectedDebugAndroidTest :feature:social:connectedDebugAndroidTest :feature:study-systems:connectedDebugAndroidTest :feature:notebooks:connectedDebugAndroidTest :feature:print:connectedDebugAndroidTest --stacktrace > /tmp/study_tests.log 2>&1; status=$?; tail -40 /tmp/study_tests.log; if [ $status -ne 0 ]; then echo "::error::instrumentation tests failed (Wave 3 click-every-button + Check-answer UI coverage)"; grep -B2 -A8 -E "FAILED|What went wrong" /tmp/study_tests.log | head -80; python3 -c "import glob,xml.etree.ElementTree as ET; [print('::error::FAILED',c.get('classname'),c.get('name'),chr(10),(f.text or '')[:6000]) for x in glob.glob('feature/*/build/outputs/androidTest-results/connected/debug/*.xml')+glob.glob('app/build/outputs/androidTest-results/connected/debug/*.xml') for c in ET.parse(x).getroot().iter('testcase') for f in c.iter('failure')]"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
             if adb logcat -d | grep -E "FATAL EXCEPTION"; then echo "::error::fatal crash in logcat after study tests"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
-            echo "Emulator smoke OK: process alive, MainActivity resumed, past loading screen, demo review reached feedback, QA crawl destinations/variant screenshots captured, all feature instrumentation tests passed, no fatal crash in logcat."
+            echo "Emulator smoke OK: process alive, MainActivity resumed, past loading screen, demo review reached feedback, QA crawl destinations/variant screenshots captured, all app + feature instrumentation tests passed, no fatal crash in logcat."
       - name: Upload emulator screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -193,4 +203,5 @@ jobs:
           path: |
             screenshots/
             feature/*/build/reports/androidTests/**
+            app/build/reports/androidTests/**
           if-no-files-found: ignore
