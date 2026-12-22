@@ -1,12 +1,13 @@
 package io.github.frxdwashere.knowly.core.designsystem
 
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,7 +44,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
@@ -73,6 +77,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.launch
 
 /** Minimum interactive target everywhere (ruling: 48dp, superseding web 44px). */
 val KnowlyMinTarget = 48.dp
@@ -156,13 +161,67 @@ fun KnowlyCard(
 enum class KnowlyButtonVariant { Primary, Outline, Secondary, Ghost, Link, Destructive }
 
 /**
- * Knowly button. Primary is a pill (ruling 10) carrying the one
- * surviving hard offset shadow — 3dp ink, 1dp pressed, light mode only,
- * removed by Potato. Outline is a white sheet with hairline + sheet
- * shadow; Secondary is the inset surface-2 fill; Ghost/Link are quiet;
- * Destructive is solid destructive. Disabled is 50% opacity of the
- * solid (web), loading keeps the label beside a spinner and blocks
- * clicks. Content-width by default; [fillWidth] opts into full width.
+ * Hard offset ink shadow (Bound Edition) for one button variant:
+ * [rest] offset at rest, [pressed] offset left showing while pressed.
+ * The button itself travels `rest - pressed` toward the shadow, so
+ * the shadow never moves or repaints — only the button's layer does.
+ */
+internal data class KnowlyButtonShadow(val rest: Dp, val pressed: Dp) {
+    val travel: Dp get() = rest - pressed
+}
+
+/**
+ * Shadow per variant: solid pills (Primary/Destructive) carry the
+ * full 3dp ink offset, sheet buttons (Outline/Secondary) a quieter
+ * 2dp, Ghost/Link none. Light mode only (dark keeps the hairline,
+ * per the surviving-shadow ruling). Potato reduces to a 1dp static
+ * offset instead of removing it; reduced-motion keeps the offset
+ * and snaps the press (duration 0 via [KnowlyMotionPolicy]).
+ */
+internal fun knowlyButtonShadow(
+    variant: KnowlyButtonVariant,
+    isDark: Boolean,
+    potato: Boolean,
+): KnowlyButtonShadow {
+    val base = when (variant) {
+        KnowlyButtonVariant.Primary, KnowlyButtonVariant.Destructive ->
+            KnowlyButtonShadow(rest = 3.dp, pressed = 1.dp)
+        KnowlyButtonVariant.Outline, KnowlyButtonVariant.Secondary ->
+            KnowlyButtonShadow(rest = 2.dp, pressed = 1.dp)
+        KnowlyButtonVariant.Ghost, KnowlyButtonVariant.Link ->
+            KnowlyButtonShadow(rest = 0.dp, pressed = 0.dp)
+    }
+    return when {
+        isDark -> KnowlyButtonShadow(rest = 0.dp, pressed = 0.dp)
+        potato && base.rest > 0.dp ->
+            KnowlyButtonShadow(rest = 1.dp, pressed = 0.dp)
+        else -> base
+    }
+}
+
+/**
+ * Layout space reserved for the shadow, by variant alone: geometry
+ * must not jump when a button disables, loads, enters Potato, or the
+ * theme flips to dark (where the offset is not drawn).
+ */
+internal fun knowlyButtonShadowReserve(variant: KnowlyButtonVariant): Dp =
+    when (variant) {
+        KnowlyButtonVariant.Primary, KnowlyButtonVariant.Destructive -> 3.dp
+        KnowlyButtonVariant.Outline, KnowlyButtonVariant.Secondary -> 2.dp
+        KnowlyButtonVariant.Ghost, KnowlyButtonVariant.Link -> 0.dp
+    }
+
+/**
+ * Knowly button. Primary/Destructive are pills (ruling 10); Outline
+ * is a white sheet with hairline; Secondary is the inset surface-2
+ * fill; Ghost/Link are quiet. Solid and sheet buttons carry the
+ * hard offset ink shadow above, pressed by travelling toward it on
+ * the layer phase only — press progress is driven straight from the
+ * interaction stream into an [Animatable] read inside
+ * `graphicsLayer`, so a press recomposes nothing and relayouts
+ * nothing. Disabled is 50% opacity of solid and shadow alike (web),
+ * loading keeps the label beside a spinner and blocks clicks.
+ * Content-width by default; [fillWidth] opts into full width.
  */
 @Composable
 fun KnowlyButton(
@@ -180,7 +239,6 @@ fun KnowlyButton(
     val palette = LocalKnowlyPalette.current
     val motion = LocalKnowlyMotion.current
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
     val focus = rememberKnowlyFocus()
     val shape = when (variant) {
         KnowlyButtonVariant.Primary, KnowlyButtonVariant.Destructive ->
@@ -200,13 +258,36 @@ fun KnowlyButton(
         KnowlyButtonVariant.Link -> palette.primary
         else -> palette.foreground
     }
-    val offsetShadow = variant == KnowlyButtonVariant.Primary &&
-        !palette.isDark && !motion.potato && enabled && !loading
-    val offset by animateDpAsState(
-        targetValue = if (pressed) 1.dp else 3.dp,
-        animationSpec = tween(motion.duration(KnowlyMotion.FAST_MS), easing = KnowlyMotion.EaseOutPaper),
-        label = "buttonOffsetShadow",
-    )
+    val shadow = knowlyButtonShadow(variant, palette.isDark, motion.potato)
+    val reserve = knowlyButtonShadowReserve(variant)
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // Press progress 0..1, fed by the interaction stream and read
+    // only in the layer phase below: no recomposition on press, no
+    // per-frame relayout while it animates.
+    val pressProgress = remember { Animatable(0f) }
+    LaunchedEffect(interaction, motion.still, shadow.travel) {
+        if (shadow.travel == 0.dp) return@LaunchedEffect
+        interaction.interactions.collect { event ->
+            val target = when (event) {
+                is PressInteraction.Press -> 1f
+                is PressInteraction.Release, is PressInteraction.Cancel -> 0f
+                else -> null
+            }
+            if (target != null) {
+                launch {
+                    pressProgress.animateTo(
+                        targetValue = target,
+                        animationSpec = tween(
+                            durationMillis = motion.duration(
+                                KnowlyMotion.FAST_MS,
+                            ),
+                            easing = KnowlyMotion.EaseOutPaper,
+                        ),
+                    )
+                }
+            }
+        }
+    }
     val buttonModifier = Modifier
         .onFocusChanged { focus.focused = it.isFocused }
         .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
@@ -240,15 +321,9 @@ fun KnowlyButton(
                     BorderStroke(KnowlyBorder.Hairline, palette.border)
                 else -> null
             },
-            elevation = if (variant == KnowlyButtonVariant.Outline) {
-                ButtonDefaults.buttonElevation(
-                    defaultElevation = motion.elevation(KnowlyElevation.Sheet, palette.isDark),
-                    pressedElevation = motion.elevation(KnowlyElevation.Sheet, palette.isDark),
-                    disabledElevation = 0.dp,
-                )
-            } else {
-                null
-            },
+            // No M3 elevation anywhere: the hard ink offset is the
+            // shadow (a soft elevation under it reads as blur/lag).
+            elevation = null,
             contentPadding = PaddingValues(horizontal = size.horizontalPadding),
         ) {
             if (loading) {
@@ -278,25 +353,72 @@ fun KnowlyButton(
             )
         }
     }
-    if (offsetShadow) {
-        // Reserve the 3dp offset inside the layout bounds: drawn past
-        // the edge it clipped against scroll/sheet bounds (login CTA).
-        Box(
-            modifier = modifier
-                .semantics(mergeDescendants = true) {}
-                .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
-                .padding(end = 3.dp, bottom = 3.dp),
-        ) {
+    // Reserve the offset inside the layout bounds: drawn past the
+    // edge it clipped against scroll/sheet bounds (login CTA). The
+    // shadow is one drawBehind round-rect at the rest offset (toward
+    // the end edge, mirrored in RTL); pressing translates the button
+    // toward it, shrinking the visible offset to the pressed value.
+    Box(
+        modifier = modifier
+            .semantics(mergeDescendants = true) {}
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+            .then(
+                if (reserve > 0.dp) {
+                    Modifier
+                        .drawBehind {
+                            if (shadow.rest > 0.dp) {
+                                val reservePx = reserve.toPx()
+                                val restPx = shadow.rest.toPx()
+                                // this.size is the DrawScope size; the
+                                // bare name is the control-size param.
+                                val buttonWidth = this.size.width - reservePx
+                                val buttonHeight = this.size.height - reservePx
+                                val pill = variant ==
+                                    KnowlyButtonVariant.Primary ||
+                                    variant ==
+                                    KnowlyButtonVariant.Destructive
+                                drawRoundRect(
+                                    color = palette.shadowInk.copy(
+                                        alpha = if (enabled) 1f else 0.5f,
+                                    ),
+                                    topLeft = Offset(
+                                        x = if (rtl) {
+                                            reservePx - restPx
+                                        } else {
+                                            restPx
+                                        },
+                                        y = restPx,
+                                    ),
+                                    size = Size(buttonWidth, buttonHeight),
+                                    cornerRadius = CornerRadius(
+                                        if (pill) {
+                                            buttonHeight / 2f
+                                        } else {
+                                            KnowlyRadius.Md.toPx()
+                                        },
+                                    ),
+                                )
+                            }
+                        }
+                        .padding(end = reserve, bottom = reserve)
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
+        if (shadow.travel > 0.dp) {
             Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .offset { androidx.compose.ui.unit.IntOffset(offset.roundToPx(), offset.roundToPx()) }
-                    .background(palette.shadowInk, shape),
-            )
+                modifier = Modifier.graphicsLayer {
+                    val travelPx = shadow.travel.toPx() * pressProgress.value
+                    translationX = if (rtl) -travelPx else travelPx
+                    translationY = travelPx
+                },
+            ) {
+                buttonBody()
+            }
+        } else {
             buttonBody()
         }
-    } else {
-        Box(modifier = modifier.semantics(mergeDescendants = true) {}) { buttonBody() }
     }
 }
 

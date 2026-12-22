@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.statusBars
@@ -1125,10 +1126,17 @@ private fun KnowlyShellContent(
     val tabKeys = listOf(
         HomeKey, ReviewKey, LibraryKey, ImportExportKey, MoreKey,
     )
+    // Expanded-sheet grouping: Study destinations first, then Manage
+    // (Import keeps its own item there, never buried in More).
+    // Keywords are search synonyms only, never shown.
+    val studyGroup = stringResource(R.string.sidebar_group_study)
+    val manageGroup = stringResource(R.string.sidebar_group_manage)
     val navItems = listOf(
         KnowlyNavItem(
             label = stringResource(R.string.tab_home),
             icon = KnowlyIcons.Home,
+            group = studyGroup,
+            keywords = "dashboard start today",
         ),
         KnowlyNavItem(
             label = stringResource(R.string.tab_review),
@@ -1139,23 +1147,34 @@ private fun KnowlyShellContent(
             } else {
                 null
             },
+            group = studyGroup,
+            keywords = "due cards srs study",
         ),
         KnowlyNavItem(
             label = stringResource(R.string.tab_library),
             icon = KnowlyIcons.Library,
+            group = studyGroup,
+            keywords = "decks courses notebooks exams",
         ),
         KnowlyNavItem(
             label = stringResource(R.string.tab_import),
             icon = KnowlyIcons.Download,
+            group = manageGroup,
+            keywords = "upload json file export",
         ),
         KnowlyNavItem(
             label = stringResource(R.string.tab_more),
             icon = KnowlyIcons.Ellipsis,
+            group = manageGroup,
+            keywords = "settings account profile social",
         ),
     )
     val selectedIndex = tabKeys.indexOf(selectedTab).coerceAtLeast(0)
-    val collapseSidebarDescription =
-        stringResource(R.string.sidebar_collapse)
+    val sidebarNavigationLabel = stringResource(R.string.sidebar_navigation)
+    val sidebarSearchLabel = stringResource(R.string.sidebar_search)
+    val sidebarClearSearchLabel =
+        stringResource(R.string.sidebar_clear_search)
+    val sidebarNoResultsLabel = stringResource(R.string.sidebar_no_results)
     // Login and onboarding own the whole window (full-bleed panel
     // color, their own inset-safe content): the shell must not wrap
     // them in the paper pattern, status-bar padding, demo strip, or
@@ -1179,9 +1198,10 @@ private fun KnowlyShellContent(
             .then(if (entryActive) Modifier else Modifier.knowlyPaperBackground()),
     ) {
         // Adaptive sidebar: expanded sheet on wide windows, icon rail
-        // on phones/medium; the user's toggle overrides the width
-        // default. An expanded sidebar on a compact window overlays
-        // the content with a scrim instead of taking layout space.
+        // below that; the user's toggle overrides the width default.
+        // Expanding the rail below the wide breakpoint overlays the
+        // content as a sheet with a scrim instead of taking layout
+        // space and crushing the destination beside it.
         val sidebarForm = sidebarMode(
             widthDp = maxWidth.value.toInt(),
             userExpanded = when (sidebarOverride) {
@@ -1232,6 +1252,10 @@ private fun KnowlyShellContent(
                     brandLabel = stringResource(R.string.w5_brand),
                     expandLabel = stringResource(R.string.sidebar_expand),
                     collapseLabel = stringResource(R.string.sidebar_collapse),
+                    navigationLabel = sidebarNavigationLabel,
+                    searchLabel = sidebarSearchLabel,
+                    clearSearchLabel = sidebarClearSearchLabel,
+                    noResultsLabel = sidebarNoResultsLabel,
                     // The sheet bleeds to the top/bottom edges; only
                     // its content is inset from status bar/gesture bar.
                     contentPadding = PaddingValues(
@@ -2187,11 +2211,12 @@ private fun KnowlyShellContent(
                 }
             }
         }
-        // Compact-window expanded sidebar: overlay sheet + scrim over
-        // the content. Selecting, the toggle, the scrim, or Back all
-        // return to the rail. The sheet bleeds to the start/top/bottom
-        // edges; its content is inset from status bar, cutout, and
-        // gesture bar here (the Row's insets do not reach it).
+        // Expanded rail below the wide breakpoint: overlay sheet +
+        // scrim over the content. Selecting, the toggle, the scrim,
+        // or Back all return to the rail. The sheet bleeds to the
+        // start/top/bottom edges; its content is inset from status
+        // bar, cutout, gesture bar, and the search keyboard (IME)
+        // here, since the Row's insets do not reach it.
         if (navVisible && sidebarOverlay) {
             Box(
                 modifier = Modifier
@@ -2204,9 +2229,11 @@ private fun KnowlyShellContent(
                         indication = null,
                         onClick = { sidebarOverride = 0 },
                     )
-                    .semantics {
-                        contentDescription = collapseSidebarDescription
-                    },
+                    // Touch dismiss only: as a semantics node the
+                    // full-screen scrim was a TalkBack stop duplicating
+                    // the sheet's collapse toggle. Back, the toggle,
+                    // and selecting all dismiss for assistive tech.
+                    .clearAndSetSemantics {},
             )
             KnowlySidebar(
                 items = navItems,
@@ -2220,11 +2247,16 @@ private fun KnowlyShellContent(
                 brandLabel = stringResource(R.string.w5_brand),
                 expandLabel = stringResource(R.string.sidebar_expand),
                 collapseLabel = stringResource(R.string.sidebar_collapse),
+                navigationLabel = sidebarNavigationLabel,
+                searchLabel = sidebarSearchLabel,
+                clearSearchLabel = sidebarClearSearchLabel,
+                noResultsLabel = sidebarNoResultsLabel,
                 overlay = true,
                 modifier = Modifier.align(Alignment.CenterStart),
                 contentPadding = WindowInsets.statusBars
                     .union(WindowInsets.displayCutout)
                     .union(WindowInsets.navigationBars)
+                    .union(WindowInsets.ime)
                     .only(
                         WindowInsetsSides.Top +
                             WindowInsetsSides.Bottom +

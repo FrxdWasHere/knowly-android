@@ -51,12 +51,19 @@ class ShellLogicTest {
         assertEquals(SidebarMode.RAIL, sidebarMode(1280, false))
     }
 
-    @Test fun expandedSidebarOverlaysOnlyCompactWindows() {
+    @Test fun expandedRailOverlaysBelowWideBreakpoint() {
+        // Wherever the rail is the resting form, expanding it opens a
+        // sheet over the content — phones and medium windows alike.
         assertTrue(sidebarOverlaysContent(360, SidebarMode.EXPANDED))
         assertTrue(sidebarOverlaysContent(599, SidebarMode.EXPANDED))
-        assertFalse(sidebarOverlaysContent(600, SidebarMode.EXPANDED))
+        assertTrue(sidebarOverlaysContent(600, SidebarMode.EXPANDED))
+        assertTrue(sidebarOverlaysContent(839, SidebarMode.EXPANDED))
+        // Wide windows: expanded is the default and takes layout space.
         assertFalse(sidebarOverlaysContent(840, SidebarMode.EXPANDED))
+        assertFalse(sidebarOverlaysContent(1280, SidebarMode.EXPANDED))
+        // The rail itself never overlays.
         assertFalse(sidebarOverlaysContent(360, SidebarMode.RAIL))
+        assertFalse(sidebarOverlaysContent(1280, SidebarMode.RAIL))
     }
 
     @Test fun retappingCurrentTabIsNoOp() {

@@ -7,6 +7,12 @@
     <string name="tab_import">Import</string>
     <string name="sidebar_expand">Expand sidebar</string>
     <string name="sidebar_collapse">Collapse sidebar</string>
+    <string name="sidebar_navigation">Navigation</string>
+    <string name="sidebar_search">Search destinations</string>
+    <string name="sidebar_clear_search">Clear search</string>
+    <string name="sidebar_no_results">No destinations match your search.</string>
+    <string name="sidebar_group_study">Study</string>
+    <string name="sidebar_group_manage">Manage</string>
     <string name="tab_more">More</string>
     <string name="study_mixed_title">Daily Review</string>
     <string name="shell_loading">Loading…</string>

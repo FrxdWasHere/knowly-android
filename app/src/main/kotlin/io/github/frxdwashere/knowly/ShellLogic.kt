@@ -62,8 +62,14 @@ internal enum class SidebarMode { RAIL, EXPANDED }
 /** At/above this window width the sidebar defaults to expanded. */
 internal const val SIDEBAR_EXPANDED_MIN_WIDTH_DP = 840
 
-/** Below this width an expanded sidebar overlays content with a scrim. */
-internal const val SIDEBAR_OVERLAY_MAX_WIDTH_DP = 600
+/**
+ * Below this width an expanded sidebar overlays content with a scrim.
+ * Same breakpoint as the expanded default: wherever the rail is the
+ * resting form, expanding it opens a sheet over the content instead
+ * of pushing the content into the remaining strip; only wide
+ * windows (where expanded is the default) take layout space.
+ */
+internal const val SIDEBAR_OVERLAY_MAX_WIDTH_DP = SIDEBAR_EXPANDED_MIN_WIDTH_DP
 
 /**
  * Adaptive sidebar mode for a window [widthDp] wide. Wide windows get
@@ -84,9 +90,9 @@ internal fun sidebarMode(widthDp: Int, userExpanded: Boolean?): SidebarMode =
     }
 
 /**
- * An expanded sidebar on a compact window floats over the content
- * (scrim + dismiss on select) instead of crushing it into the
- * remaining strip; at medium width and up it takes layout space.
+ * An expanded sidebar below the wide breakpoint floats over the
+ * content (scrim + dismiss on select) instead of crushing it into
+ * the remaining strip; on wide windows it takes layout space.
  */
 internal fun sidebarOverlaysContent(widthDp: Int, mode: SidebarMode): Boolean =
     mode == SidebarMode.EXPANDED && widthDp < SIDEBAR_OVERLAY_MAX_WIDTH_DP
