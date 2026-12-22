@@ -530,6 +530,10 @@ fun StatsScreen(stats: LibraryStats, strings: StudyStrings, modifier: Modifier =
 /**
  * Sitting UI for every mode. The parent owns [state] and a 1s timer
  * calling `tick(nowMs)`; this screen renders and emits intents.
+ * The tick arrives as [nowMsProvider], a deferred read invoked
+ * only by the countdown text, so a tick recomposes that one Text
+ * instead of the whole sitting (question card, controls, jump
+ * grid) every second.
  * Exam: draft-on-change, flag, jump grid, submit. Others: Check →
  * feedback (live region) → Next. Arena shows lives/combo/countdown,
  * Focus shows the break surface. Results replace the question.
@@ -539,7 +543,7 @@ fun StatsScreen(stats: LibraryStats, strings: StudyStrings, modifier: Modifier =
 fun SittingScreen(
     state: SittingState,
     strings: StudyStrings,
-    nowMs: Long,
+    nowMsProvider: () -> Long,
     onDraft: (AnswerSubmission) -> Unit,
     onAnswer: (AnswerSubmission) -> Unit,
     onSkip: () -> Unit,
@@ -555,8 +559,8 @@ fun SittingScreen(
     var pending by remember(state.index, state.phase) {
         mutableStateOf<AnswerSubmission?>(null)
     }
-    // The parent ticks nowMs every second; derivations that do not
-    // depend on the clock must not re-run per tick (presentation
+    // Derivations that do not depend on the clock must not re-run
+    // when state changes (presentation
     // shuffle, queue/attempt set building, result aggregation).
     val distinctTotal = remember(state.queue) {
         state.queue.map { it.key }.toSet().size
@@ -605,16 +609,7 @@ fun SittingScreen(
                     },
                 )
             }
-            val remaining = state.remainingMs(nowMs) ?: state.questionRemainingMs(nowMs)
-            if (remaining != null && !state.isComplete) {
-                Text(
-                    strings.timeLeft.format(formatClock(remaining)),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.semantics {
-                        contentDescription = strings.timeLeft.format(formatClock(remaining))
-                    },
-                )
-            }
+            SittingCountdownText(state, strings, nowMsProvider)
             if (state.config.mode == SittingMode.ARENA && !state.isComplete) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
                     KnowlyChip(strings.livesLeft.format(state.livesLeft))
@@ -838,3 +833,32 @@ fun SittingScreen(
 }
 
 private fun Boolean?.orFalse(): Boolean = this == true
+
+/**
+ * Countdown line (overall deadline, else Arena per-question
+ * clock). The only composable in the sitting that reads the
+ * tick, so each second recomposes this one Text. Sittings with
+ * no clock (untimed, or already complete) never subscribe.
+ */
+@Composable
+private fun SittingCountdownText(
+    state: SittingState,
+    strings: StudyStrings,
+    nowMsProvider: () -> Long,
+) {
+    val hasClock = !state.isComplete && (state.deadlineMs != null ||
+        (state.config.mode == SittingMode.ARENA &&
+            state.phase == SittingPhase.ANSWERING))
+    if (!hasClock) return
+    val nowMs = nowMsProvider()
+    val remaining = state.remainingMs(nowMs)
+        ?: state.questionRemainingMs(nowMs)
+        ?: return
+    Text(
+        strings.timeLeft.format(formatClock(remaining)),
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.semantics {
+            contentDescription = strings.timeLeft.format(formatClock(remaining))
+        },
+    )
+}

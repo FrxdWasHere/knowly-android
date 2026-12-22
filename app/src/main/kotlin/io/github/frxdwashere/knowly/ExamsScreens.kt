@@ -483,9 +483,15 @@ internal fun ExamPaperHostScreen(
         mutableStateOf<ExamSittingState?>(null)
     }
     var missing by remember(profile, examId) { mutableStateOf(false) }
-    var nowMs by remember(profile, examId) {
+    // Tick state is held, never read in this host's composition:
+    // the paper reads it through the provider in its countdown /
+    // expiry leaf composables only, so the 1s tick no longer
+    // recomposes this host (and, via fresh lambdas, every visible
+    // question item) each second.
+    val nowMsState = remember(profile, examId) {
         mutableLongStateOf(System.currentTimeMillis())
     }
+    val nowMsProvider = remember(nowMsState) { { nowMsState.longValue } }
 
     LaunchedEffect(profile, examId) {
         try {
@@ -494,7 +500,7 @@ internal fun ExamPaperHostScreen(
                 missing = true
             } else {
                 val now = System.currentTimeMillis()
-                nowMs = now
+                nowMsState.longValue = now
                 sitting = ExamSittingState(
                     exam = exam,
                     seed = (now and 0x7fffffff).toInt(),
@@ -516,7 +522,7 @@ internal fun ExamPaperHostScreen(
         if (!ticking) return@LaunchedEffect
         while (true) {
             delay(1_000)
-            nowMs = System.currentTimeMillis()
+            nowMsState.longValue = System.currentTimeMillis()
         }
     }
 
@@ -556,7 +562,7 @@ internal fun ExamPaperHostScreen(
         }
         else -> ExamPaperScreen(
             state = state,
-            nowMs = nowMs,
+            nowMsProvider = nowMsProvider,
             onAnswer = { questionId, given ->
                 sitting = state.answer(questionId, given)
             },
@@ -578,7 +584,7 @@ internal fun ExamPaperHostScreen(
             },
             onRetake = {
                 val now = System.currentTimeMillis()
-                nowMs = now
+                nowMsState.longValue = now
                 sitting = state.retake(now, (now and 0x7fffffff).toInt())
             },
             onDone = onDone,
@@ -615,9 +621,15 @@ internal fun ExamPracticeHostScreen(
     var missing by remember(profile, container, containerId) {
         mutableStateOf(false)
     }
-    var nowMs by remember(profile, container, containerId) {
+    // Tick state is held, never read in this host's composition:
+    // the paper reads it through the provider in its countdown /
+    // expiry leaf composables only, so the 1s tick no longer
+    // recomposes this host (and, via fresh lambdas, every visible
+    // question item) each second.
+    val nowMsState = remember(profile, container, containerId) {
         mutableLongStateOf(System.currentTimeMillis())
     }
+    val nowMsProvider = remember(nowMsState) { { nowMsState.longValue } }
     val scope = rememberCoroutineScope()
     // 29-type unification: deck practice commits SRS per question,
     // idempotent by attempt+question event id. Self-marked items
@@ -684,7 +696,7 @@ internal fun ExamPracticeHostScreen(
                 missing = true
             } else {
                 val now = System.currentTimeMillis()
-                nowMs = now
+                nowMsState.longValue = now
                 // Direct paper, never buildExamFromQuestions: that
                 // shuffles the pool and reassigns ids by position,
                 // which would credit SRS to the wrong card.
@@ -715,7 +727,7 @@ internal fun ExamPracticeHostScreen(
         if (!ticking) return@LaunchedEffect
         while (true) {
             delay(1_000)
-            nowMs = System.currentTimeMillis()
+            nowMsState.longValue = System.currentTimeMillis()
         }
     }
 
@@ -741,7 +753,7 @@ internal fun ExamPracticeHostScreen(
         }
         else -> ExamPaperScreen(
             state = state,
-            nowMs = nowMs,
+            nowMsProvider = nowMsProvider,
             onAnswer = { questionId, given ->
                 sitting = state.answer(questionId, given)
             },
@@ -763,7 +775,7 @@ internal fun ExamPracticeHostScreen(
             },
             onRetake = {
                 val now = System.currentTimeMillis()
-                nowMs = now
+                nowMsState.longValue = now
                 sitting = state.retake(now, (now and 0x7fffffff).toInt())
             },
             onDone = onDone,
@@ -840,9 +852,15 @@ internal fun ExamReviewHostScreen(
             ),
         )
     }
-    var nowMs by remember(examItems) {
+    // Tick state is held, never read in this host's composition:
+    // the paper reads it through the provider in its countdown /
+    // expiry leaf composables only, so the 1s tick no longer
+    // recomposes this host (and, via fresh lambdas, every visible
+    // question item) each second.
+    val nowMsState = remember(examItems) {
         mutableLongStateOf(System.currentTimeMillis())
     }
+    val nowMsProvider = remember(nowMsState) { { nowMsState.longValue } }
     val scope = rememberCoroutineScope()
     val srsCommitted = remember(examItems) { mutableSetOf<String>() }
     fun commitSrs(state: ExamSittingState, onlyQuestionId: String? = null) {
@@ -895,13 +913,13 @@ internal fun ExamReviewHostScreen(
         if (!ticking) return@LaunchedEffect
         while (true) {
             delay(1_000)
-            nowMs = System.currentTimeMillis()
+            nowMsState.longValue = System.currentTimeMillis()
         }
     }
     val state = sitting
     ExamPaperScreen(
         state = state,
-        nowMs = nowMs,
+        nowMsProvider = nowMsProvider,
         onAnswer = { questionId, given ->
             sitting = state.answer(questionId, given)
         },
@@ -923,7 +941,7 @@ internal fun ExamReviewHostScreen(
         },
         onRetake = {
             val now = System.currentTimeMillis()
-            nowMs = now
+            nowMsState.longValue = now
             sitting = state.retake(now, (now and 0x7fffffff).toInt())
         },
         onDone = onDone,

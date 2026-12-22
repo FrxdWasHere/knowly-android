@@ -501,7 +501,7 @@ class StudySystemsQaTest {
                     }
                     var events by remember { mutableStateOf(0) }
                     SittingScreen(
-                        state = state, strings = strings, nowMs = now,
+                        state = state, strings = strings, nowMsProvider = { now },
                         onDraft = { state = state.recordDraft(it) },
                         onAnswer = {
                             state = state.answerCurrent(it, now, "ev-${events++}")

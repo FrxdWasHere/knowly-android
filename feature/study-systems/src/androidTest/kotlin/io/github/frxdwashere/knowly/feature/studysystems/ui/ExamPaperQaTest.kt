@@ -40,7 +40,7 @@ class ExamPaperQaTest {
                 }
                 ExamPaperScreen(
                     state = state,
-                    nowMs = 0,
+                    nowMsProvider = { 0L },
                     onAnswer = { id, given -> state = state.answer(id, given) },
                     onFlag = { id -> state = state.toggleFlag(id) },
                     onSubmit = {

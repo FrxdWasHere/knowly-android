@@ -295,7 +295,14 @@ internal fun StudySystemsRoute(
     var sittingVisible by remember(profile) { mutableStateOf(false) }
     var restored by remember(profile) { mutableStateOf(false) }
     var loadFailed by remember(profile) { mutableStateOf(false) }
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    // Tick state is held, never read in this route's composition
+    // while a sitting is visible: SittingScreen reads it through
+    // the provider in its countdown leaf only, so the 1s tick no
+    // longer recomposes the whole route/sitting each second.
+    // Non-sitting surfaces below read the value directly; they are
+    // not composed while the timer runs.
+    val nowMsState = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val nowMsProvider = remember(nowMsState) { { nowMsState.longValue } }
     var unlocks by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
 
     LaunchedEffect(controller) {
@@ -329,8 +336,8 @@ internal fun StudySystemsRoute(
         controller.tick(System.currentTimeMillis())
         while (true) {
             delay(1_000)
-            nowMs = System.currentTimeMillis()
-            controller.tick(nowMs)
+            nowMsState.longValue = System.currentTimeMillis()
+            controller.tick(nowMsState.longValue)
             if (controller.sitting.value?.isComplete == true) break
         }
     }
@@ -401,7 +408,7 @@ internal fun StudySystemsRoute(
             sittingVisible && sitting != null -> SittingScreen(
                 state = sitting!!,
                 strings = strings,
-                nowMs = nowMs,
+                nowMsProvider = nowMsProvider,
                 onDraft = { submission -> scope.launch { controller.draft(submission) } },
                 onAnswer = { submission ->
                     scope.launch {
@@ -442,7 +449,7 @@ internal fun StudySystemsRoute(
                 StudySystemsHub(
                     library = lib,
                     strings = strings,
-                    nowMs = nowMs,
+                    nowMs = nowMsState.longValue,
                     onOpen = { surface = it },
                 )
             }
@@ -484,7 +491,7 @@ internal fun StudySystemsRoute(
                     }
                 }
                 StudySurface.REPAIR -> RepairQueueScreen(
-                    library = lib, strings = strings, nowMs = nowMs,
+                    library = lib, strings = strings, nowMs = nowMsState.longValue,
                     onStart = { cards ->
                         startSitting {
                             controller.startDrill(
@@ -496,7 +503,7 @@ internal fun StudySystemsRoute(
                     },
                 )
                 StudySurface.LEECHES -> LeechesScreen(
-                    library = lib, strings = strings, nowMs = nowMs,
+                    library = lib, strings = strings, nowMs = nowMsState.longValue,
                     onDrill = { cards ->
                         startSitting {
                             controller.startDrill(
@@ -511,7 +518,7 @@ internal fun StudySystemsRoute(
                     },
                 )
                 StudySurface.WEAK_SPOTS -> WeakSpotsScreen(
-                    library = lib, strings = strings, nowMs = nowMs,
+                    library = lib, strings = strings, nowMs = nowMsState.longValue,
                     onDrillConcept = { concept ->
                         val cards = lib.cards.filter {
                             it.question.concept == concept && !it.suspended
@@ -526,7 +533,7 @@ internal fun StudySystemsRoute(
                     },
                 )
                 StudySurface.TAGS -> TagExplorerScreen(
-                    library = lib, strings = strings, nowMs = nowMs,
+                    library = lib, strings = strings, nowMs = nowMsState.longValue,
                     onOpenTag = { tag ->
                         val cards = lib.cards.filter {
                             tag in it.allTags && !it.suspended
@@ -541,7 +548,7 @@ internal fun StudySystemsRoute(
                     },
                 )
                 StudySurface.QUESTION_BANK -> QuestionBankScreen(
-                    library = lib, strings = strings, nowMs = nowMs,
+                    library = lib, strings = strings, nowMs = nowMsState.longValue,
                     onToggleBookmark = { card ->
                         scope.launch { controller.toggleBookmarked(card) }
                     },
@@ -550,7 +557,7 @@ internal fun StudySystemsRoute(
                     },
                 )
                 StudySurface.CARD_BROWSER -> CardBrowserScreen(
-                    library = lib, strings = strings, nowMs = nowMs,
+                    library = lib, strings = strings, nowMs = nowMsState.longValue,
                     onToggleBookmark = { card ->
                         scope.launch { controller.toggleBookmarked(card) }
                     },
@@ -594,7 +601,7 @@ internal fun StudySystemsRoute(
                     strings = strings,
                 )
                 StudySurface.STATS -> StatsScreen(
-                    stats = libraryStats(lib.decks, lib.progress, nowMs),
+                    stats = libraryStats(lib.decks, lib.progress, nowMsState.longValue),
                     strings = strings,
                 )
                 null -> Unit

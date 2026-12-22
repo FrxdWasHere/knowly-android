@@ -163,13 +163,17 @@ private fun formatClock(ms: Long): String {
  * submit → marking with partial credit, answer key/review and rubric
  * self-mark sliders, retake with reshuffled answers.
  *
- * Stateless: the parent owns [ExamSittingState], a 1s tick for [nowMs],
- * and persistence of the submitted attempt.
+ * Stateless: the parent owns [ExamSittingState], a 1s tick, and
+ * persistence of the submitted attempt. The tick arrives as
+ * [nowMsProvider], a deferred read: only the countdown text and
+ * the expiry effect invoke it, so a tick recomposes those two
+ * leaf composables instead of the whole paper (header, sections,
+ * and every visible question item via fresh parent lambdas).
  */
 @Composable
 fun ExamPaperScreen(
     state: ExamSittingState,
-    nowMs: Long,
+    nowMsProvider: () -> Long,
     onAnswer: (questionId: String, given: String) -> Unit,
     onFlag: (questionId: String) -> Unit,
     onSubmit: () -> Unit,
@@ -181,10 +185,7 @@ fun ExamPaperScreen(
 ) {
     val exam = state.exam
     val submitted = state.submitted
-    // Timer expiry auto-submits exactly once (state flips to submitted).
-    LaunchedEffect(nowMs, submitted) {
-        if (submitted == null && state.isExpired(nowMs)) onSubmit()
-    }
+    ExamExpiryEffect(state, nowMsProvider, onSubmit)
     val numbers = remember(exam) {
         exam.questions.mapIndexed { index, q -> q.id to index + 1 }.toMap()
     }
@@ -211,19 +212,12 @@ fun ExamPaperScreen(
                 Text(exam.instructions, style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(KnowlySpacing.Xs))
             }
-            val remaining = state.remainingMs(nowMs)
-            Text(
-                buildString {
-                    append(
-                        strings.answeredOf.format(answeredCount, exam.questions.size),
-                    )
-                    if (remaining != null) {
-                        append(" · ")
-                        append(strings.timeLeft.format(formatClock(remaining)))
-                    }
-                },
-                style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            ExamPaperStatusText(
+                state = state,
+                answeredCount = answeredCount,
+                totalCount = exam.questions.size,
+                strings = strings,
+                nowMsProvider = nowMsProvider,
             )
             if (state.reviewStale) {
                 Spacer(Modifier.height(KnowlySpacing.Xs))
@@ -303,6 +297,63 @@ fun ExamPaperScreen(
             }
         }
     }
+}
+
+/**
+ * Timer expiry auto-submits exactly once (state flips to
+ * submitted). Kept outside the LazyColumn so scrolling the header
+ * off-screen cannot dispose it, and isolated as its own
+ * composable so the per-second tick read invalidates only this
+ * effect host — no UI, no paper recomposition. Untimed/submitted
+ * papers never read the tick at all.
+ */
+@Composable
+private fun ExamExpiryEffect(
+    state: ExamSittingState,
+    nowMsProvider: () -> Long,
+    onSubmit: () -> Unit,
+) {
+    val submitted = state.submitted
+    if (submitted != null || state.exam.timeLimitMinutes == null) return
+    val nowMs = nowMsProvider()
+    LaunchedEffect(nowMs, submitted) {
+        if (state.isExpired(nowMs)) onSubmit()
+    }
+}
+
+/**
+ * Answered count + countdown line. The only header composable
+ * that reads the tick, so each second recomposes this one Text
+ * instead of the header item (or, as before, the whole screen).
+ * Untimed/submitted papers render the answered count without
+ * subscribing to the tick.
+ */
+@Composable
+private fun ExamPaperStatusText(
+    state: ExamSittingState,
+    answeredCount: Int,
+    totalCount: Int,
+    strings: ExamPaperStrings,
+    nowMsProvider: () -> Long,
+) {
+    val remaining = if (state.submitted == null &&
+        state.exam.timeLimitMinutes != null
+    ) {
+        state.remainingMs(nowMsProvider())
+    } else {
+        null
+    }
+    Text(
+        buildString {
+            append(strings.answeredOf.format(answeredCount, totalCount))
+            if (remaining != null) {
+                append(" · ")
+                append(strings.timeLeft.format(formatClock(remaining)))
+            }
+        },
+        style = MaterialTheme.typography.labelMedium,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
 }
 
 /**
