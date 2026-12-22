@@ -744,12 +744,14 @@ fun DeckDetailScreen(
                         items(
                             deck.questions.take(visibleQuestions),
                             key = { it.id.value },
+                            contentType = { "question-row" },
                         ) { question ->
                             val bookmarked = question.id in deck.bookmarks
                             val suspended = question.id in deck.suspended
                             val note = deck.notes[question.id]
                                 ?.takeIf { it.isNotBlank() }
-                            KnowlyCard {
+                            // List row: Flat, no per-item shadow layer.
+                            KnowlyCard(variant = KnowlyCardVariant.Flat) {
                                 KnowlyEyebrow(
                                     text = if (question.concept.isNullOrBlank()) {
                                         stringResource(

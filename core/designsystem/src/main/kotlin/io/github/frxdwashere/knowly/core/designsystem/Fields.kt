@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ripple
 import androidx.compose.foundation.shape.CircleShape
@@ -125,7 +126,23 @@ fun KnowlyTextField(
                     borderColor,
                     RoundedCornerShape(KnowlyRadius.Field),
                 )
-                .padding(horizontal = KnowlySpacing.Md, vertical = 14.dp),
+                .padding(
+                    horizontal = KnowlySpacing.Md,
+                    // A clickable trailing icon is a full 48dp target;
+                    // in a single-line field the row's vertical padding
+                    // shrinks around it so the field stays 52dp tall
+                    // (and does not jump when the clear icon appears).
+                    vertical = if (
+                        singleLine &&
+                        trailingIcon != null &&
+                        onTrailingClick != null &&
+                        trailingContentDescription != null
+                    ) {
+                        2.dp
+                    } else {
+                        14.dp
+                    },
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (leadingIcon != null) {
@@ -174,6 +191,9 @@ fun KnowlyTextField(
                 if (onTrailingClick != null && trailingContentDescription != null) {
                     Box(
                         modifier = Modifier
+                            // 48dp minimum target (KnowlyMinTarget);
+                            // the 16dp glyph alone was a 24dp target.
+                            .size(KnowlyMinTarget)
                             .clip(CircleShape)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
@@ -182,8 +202,8 @@ fun KnowlyTextField(
                                 role = Role.Button,
                                 onClick = onTrailingClick,
                             )
-                            .semantics { contentDescription = trailingContentDescription }
-                            .padding(4.dp),
+                            .semantics { contentDescription = trailingContentDescription },
+                        contentAlignment = Alignment.Center,
                     ) {
                         KnowlyIcon(
                             icon = trailingIcon,

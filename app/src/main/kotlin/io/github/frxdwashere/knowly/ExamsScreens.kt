@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEmptyState
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
@@ -267,10 +268,15 @@ internal fun ExamsListScreen(
                     onAction = if (isDemo) null else onImport,
                 )
             }
-            else -> items(loaded, key = { it.exam.id }) { row ->
+            else -> items(
+                loaded,
+                key = { it.exam.id },
+                contentType = { "exam-row" },
+            ) { row ->
                 val exam = row.exam
                 val best = examBestPercentage(exam, row.attempts)
-                KnowlyCard {
+                // List row: Flat, no per-item shadow layer while scrolling.
+                KnowlyCard(variant = KnowlyCardVariant.Flat) {
                     Column {
                         Text(
                             exam.title,

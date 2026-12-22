@@ -29,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.core.content.FileProvider
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyBanner
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEmptyState
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
@@ -946,10 +947,15 @@ internal fun PrintRoute(
                                     ),
                                 )
                             }
-                            items(group, key = { it.kind + ":" + it.id }) { choice ->
+                            items(
+                                group,
+                                key = { it.kind + ":" + it.id },
+                                contentType = { "print-choice" },
+                            ) { choice ->
                                 KnowlyCard(
                                     onClick = { onOpenPrint(choice.kind, choice.id) },
                                     contentDescription = choice.title,
+                                    variant = KnowlyCardVariant.Flat,
                                 ) {
                                     Text(
                                         text = choice.title,
@@ -958,12 +964,17 @@ internal fun PrintRoute(
                                 }
                             }
                             if (groupKind == "deck") {
-                                items(group, key = { "flashcards:" + it.id }) { choice ->
+                                items(
+                                    group,
+                                    key = { "flashcards:" + it.id },
+                                    contentType = { "print-choice" },
+                                ) { choice ->
                                     KnowlyCard(
                                         onClick = {
                                             onOpenPrint("flashcards", choice.id)
                                         },
                                         contentDescription = choice.title + " flashcards",
+                                        variant = KnowlyCardVariant.Flat,
                                     ) {
                                         Text(
                                             text = choice.title + " — " +
@@ -974,10 +985,15 @@ internal fun PrintRoute(
                                         )
                                     }
                                 }
-                                items(group, key = { "exam:" + it.id }) { choice ->
+                                items(
+                                    group,
+                                    key = { "exam:" + it.id },
+                                    contentType = { "print-choice" },
+                                ) { choice ->
                                     KnowlyCard(
                                         onClick = { onOpenPrint("exam", choice.id) },
                                         contentDescription = choice.title + " exam",
+                                        variant = KnowlyCardVariant.Flat,
                                     ) {
                                         Text(
                                             text = choice.title + " — Exam",

@@ -66,6 +66,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyBorder
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyConfirmDialog
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEmptyState
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcon
@@ -1201,6 +1202,7 @@ fun ImportExportScreen(
                     itemsIndexed(
                         staged.report.errors,
                         key = { index, issue -> "error-$index-${issue.code}-${issue.path}" },
+                        contentType = { _, _ -> "issue-row" },
                     ) { _, issue ->
                         IssueCard(issue = issue, isError = true)
                     }
@@ -1224,6 +1226,7 @@ fun ImportExportScreen(
                     itemsIndexed(
                         staged.report.warnings,
                         key = { index, issue -> "warning-$index-${issue.code}-${issue.path}" },
+                        contentType = { _, _ -> "issue-row" },
                     ) { _, issue ->
                         IssueCard(issue = issue, isError = false)
                     }
@@ -1437,7 +1440,8 @@ private fun LabelCountRow(label: String, count: Int) {
  */
 @Composable
 private fun IssueCard(issue: ValidationError, isError: Boolean) {
-    KnowlyCard {
+    // List row (a bad import can list many): Flat, no shadow layer.
+    KnowlyCard(variant = KnowlyCardVariant.Flat) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             StatusIcon(if (isError) KnowlyStatus.Destructive else KnowlyStatus.Warning)
             Spacer(Modifier.width(KnowlySpacing.Sm))

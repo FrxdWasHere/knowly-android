@@ -83,6 +83,7 @@ import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyMotion
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.feature.notebooks.R
 import io.github.frxdwashere.knowly.feature.notebooks.data.BundleException
+import io.github.frxdwashere.knowly.feature.notebooks.data.BundleLimits
 import io.github.frxdwashere.knowly.feature.notebooks.data.NotebookBundleCodec
 import io.github.frxdwashere.knowly.feature.notebooks.data.NotebookLibrary
 import io.github.frxdwashere.knowly.feature.notebooks.media.NotebookAudioPlayer
@@ -90,6 +91,7 @@ import io.github.frxdwashere.knowly.feature.notebooks.media.NotebookAudioRecorde
 import io.github.frxdwashere.knowly.feature.notebooks.media.NotebookImageImporter
 import io.github.frxdwashere.knowly.feature.notebooks.media.NotebookPdfImporter
 import io.github.frxdwashere.knowly.feature.notebooks.media.formatRecordingTime
+import io.github.frxdwashere.knowly.feature.notebooks.media.mediaDecodeSampleSize
 import io.github.frxdwashere.knowly.feature.notebooks.model.EraserMode
 import io.github.frxdwashere.knowly.feature.notebooks.model.HIGHLIGHTER_COLORS
 import io.github.frxdwashere.knowly.feature.notebooks.model.NOTE_COLORS
@@ -604,15 +606,20 @@ fun NotebookEditorScreen(
     }
 
     // Decode media bitmaps for the current page (images + PDF background).
+    // Keyed on the page id + the distinct media sources only: keying on
+    // the element list re-decoded every bitmap on each stroke/edit,
+    // even though the sources had not changed. The page id stays in
+    // the key because mediaBitmaps resets per page, so landing on a
+    // page whose sources equal the previous page's must still decode.
     var mediaBitmaps by remember(page?.id) { mutableStateOf<Map<String, ImageBitmap>>(emptyMap()) }
-    LaunchedEffect(page?.id, page?.elements, page?.background) {
-        val current = page ?: return@LaunchedEffect
-        val srcs = buildList {
-            current.background?.let { add(it) }
-            current.elements.filterIsInstance<NoteElement.ImageBox>().forEach { add(it.src) }
-        }.distinct()
+    val mediaSrcs = buildList {
+        page?.background?.let { add(it) }
+        page?.elements?.filterIsInstance<NoteElement.ImageBox>()?.forEach { add(it.src) }
+    }.distinct()
+    LaunchedEffect(page?.id, mediaSrcs) {
+        if (page == null) return@LaunchedEffect
         mediaBitmaps = withContext(Dispatchers.IO) {
-            srcs.mapNotNull { src ->
+            mediaSrcs.mapNotNull { src ->
                 val bitmap = decodeMediaBitmap(src, mediaFileFor) ?: return@mapNotNull null
                 src to bitmap
             }.toMap()
@@ -1259,9 +1266,26 @@ private fun boxedElementForTool(
 private fun decodeMediaBitmap(src: String, mediaFileFor: (String) -> File?): ImageBitmap? {
     val mediaId = NotebookBundleCodec.mediaIdOf(src)
     val bytes = when {
-        mediaId != null -> mediaFileFor(mediaId)?.takeIf { it.isFile }?.readBytes()
+        // Never materialise an oversized media file: bundle media is
+        // capped at MAX_MEDIA_BYTES, so anything larger is not ours
+        // to decode (and readBytes() would allocate it whole).
+        mediaId != null -> mediaFileFor(mediaId)
+            ?.takeIf { it.isFile && it.length() in 1..BundleLimits.MAX_MEDIA_BYTES.toLong() }
+            ?.readBytes()
         src.startsWith("data:") -> NotebookBundleCodec.parseDataUrl(src)?.first
         else -> null
     } ?: return null
-    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+    // Bounds first, then a sampled decode: bundle/web media can be
+    // camera-sized even though app-produced media never is.
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    return BitmapFactory.decodeByteArray(
+        bytes,
+        0,
+        bytes.size,
+        BitmapFactory.Options().apply {
+            inSampleSize = mediaDecodeSampleSize(bounds.outWidth, bounds.outHeight)
+        },
+    )?.asImageBitmap()
 }

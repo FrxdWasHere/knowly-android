@@ -46,6 +46,15 @@ import kotlinx.coroutines.launch
 // ------------------------------------------------------------ pure helpers
 
 const val MAX_STORED_IMAGE_DIMENSION: Int = 1600
+
+/**
+ * Longest edge a page-media bitmap may decode to. App-produced media
+ * is already inside this (stored images cap at
+ * [MAX_STORED_IMAGE_DIMENSION], PDF backgrounds render at
+ * [PDF_RENDER_SCALE]), so the cap only bites oversized bundle/web
+ * media, which previously decoded at full camera resolution.
+ */
+const val MAX_DECODED_MEDIA_DIMENSION: Int = 2048
 const val AUDIO_MAX_DURATION_MS: Long = 10 * 60 * 1000L
 const val AUDIO_WAVEFORM_BARS: Int = 48
 const val AUDIO_TRANSCRIPT_MAX_LENGTH: Int = 10_000
@@ -60,6 +69,25 @@ fun scaledDimensions(width: Int, height: Int, maxDimension: Int = MAX_STORED_IMA
     if (longest <= maxDimension) return width to height
     val scale = maxDimension.toDouble() / longest
     return max(1, (width * scale).roundToInt()) to max(1, (height * scale).roundToInt())
+}
+
+/**
+ * Power-of-two `inSampleSize` bringing the longest edge to at most
+ * [maxDimension]. Sampling only ever shrinks: media already inside
+ * the budget (and undecodable bounds) sample by 1.
+ */
+fun mediaDecodeSampleSize(
+    width: Int,
+    height: Int,
+    maxDimension: Int = MAX_DECODED_MEDIA_DIMENSION,
+): Int {
+    if (width <= 0 || height <= 0 || maxDimension <= 0) return 1
+    val longest = max(width, height)
+    var sample = 1
+    while (longest / sample > maxDimension) {
+        sample *= 2
+    }
+    return sample
 }
 
 /** `m:ss` recording clock (web `formatRecordingTime`). */
