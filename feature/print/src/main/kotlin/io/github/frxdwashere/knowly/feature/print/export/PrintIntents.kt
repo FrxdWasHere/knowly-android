@@ -15,6 +15,7 @@ import androidx.core.content.FileProvider
 import io.github.frxdwashere.knowly.feature.print.model.PaperOrientation
 import io.github.frxdwashere.knowly.feature.print.model.PaperSizeId
 import io.github.frxdwashere.knowly.feature.print.model.PdfExportMode
+import io.github.frxdwashere.knowly.feature.print.model.PreparedPrintImage
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
 import java.io.File
@@ -35,6 +36,14 @@ class KnowlyPrintAdapter(
     private val document: PrintDocument,
     private val options: PrintOptions,
     private val jobName: String = document.title,
+    /** Prepared content images to embed (studio preloads them). */
+    private val images: Map<String, PreparedPrintImage> = emptyMap(),
+    /**
+     * When set and [images] is empty, sources are prepared at
+     * layout time (data/content URIs; http may fail on the print
+     * thread and degrade to placeholders).
+     */
+    private val context: Context? = null,
 ) : PrintDocumentAdapter() {
 
     @Volatile
@@ -55,7 +64,13 @@ class KnowlyPrintAdapter(
             return
         }
         try {
-            val bytes = generateExport(document, options, PrintExportFormat.PDF)
+            val prepared = images.ifEmpty {
+                context?.let { PrintImageLoader.load(it, document) }
+                    ?: emptyMap()
+            }
+            val bytes = generateExport(
+                document, options, PrintExportFormat.PDF, prepared,
+            )
             pdfBytes = bytes
             pageCount = countPdfPages(bytes)
             val info = PrintDocumentInfo.Builder(
@@ -81,7 +96,7 @@ class KnowlyPrintAdapter(
     ) {
         try {
             val bytes = pdfBytes ?: generateExport(
-                document, options, PrintExportFormat.PDF,
+                document, options, PrintExportFormat.PDF, images,
             )
             if (cancellationSignal?.isCanceled == true) {
                 callback.onWriteCancelled()
@@ -147,12 +162,20 @@ fun printAttributesFor(options: PrintOptions): PrintAttributes {
 }
 
 /** Open the system print dialog for [document]. */
-fun printDocument(context: Context, document: PrintDocument, options: PrintOptions) {
+fun printDocument(
+    context: Context,
+    document: PrintDocument,
+    options: PrintOptions,
+    images: Map<String, PreparedPrintImage> = emptyMap(),
+) {
     val manager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
         ?: error("Printing is not available on this device")
     manager.print(
         document.title,
-        KnowlyPrintAdapter(document, options),
+        KnowlyPrintAdapter(
+            document, options, images = images,
+            context = context.applicationContext,
+        ),
         printAttributesFor(options),
     )
 }
@@ -162,20 +185,26 @@ enum class PrintExportFormat(val extension: String, val mimeType: String) {
     DOCX("docx", DocxGenerator.MIME),
 }
 
-/** Generate export bytes for [format]. */
+/**
+ * Generate export bytes for [format], embedding [images] (prepared
+ * content images keyed by source; absent sources print as labelled
+ * placeholders).
+ */
 fun generateExport(
     document: PrintDocument,
     options: PrintOptions,
     format: PrintExportFormat,
+    images: Map<String, PreparedPrintImage> = emptyMap(),
 ): ByteArray = when (format) {
-    // Flattened (#115) rasterizes each sheet to one JPEG page;
-    // vector keeps selectable text in the smallest file.
+    // Flattened (#115) rasterizes each sheet to one JPEG page,
+    // figures baked in; vector keeps selectable text and embeds
+    // each figure as an image XObject.
     PrintExportFormat.PDF -> if (options.pdfMode == PdfExportMode.FLATTENED) {
-        FlattenedPdf.generate(document, options)
+        FlattenedPdf.generate(document, options, images)
     } else {
-        PdfGenerator.generate(document, options)
+        PdfGenerator.generate(document, options, images)
     }
-    PrintExportFormat.DOCX -> DocxGenerator.generate(document, options)
+    PrintExportFormat.DOCX -> DocxGenerator.generate(document, options, images)
 }
 
 /**
@@ -220,7 +249,8 @@ fun writeExportToCache(
 ): Uri {
     val dir = File(context.cacheDir, "print").apply { mkdirs() }
     val file = File(dir, exportFileName(document, format, options))
-    file.writeBytes(generateExport(document, options, format))
+    val images = PrintImageLoader.load(context, document)
+    file.writeBytes(generateExport(document, options, format, images))
     return FileProvider.getUriForFile(context, fileProviderAuthority, file)
 }
 
@@ -263,7 +293,8 @@ fun writeExportToUri(
     options: PrintOptions,
     format: PrintExportFormat,
 ) {
-    val bytes = generateExport(document, options, format)
+    val images = PrintImageLoader.load(context, document)
+    val bytes = generateExport(document, options, format, images)
     context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
         ?: error("Could not open the chosen file")
 }

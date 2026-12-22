@@ -331,6 +331,22 @@ sealed interface PrintBlock {
     ) : PrintBlock
 
     data class Flashcard(val front: String, val back: String) : PrintBlock
+
+    /**
+     * A content image (web print figure): [source] is the stored
+     * image reference (`data:` URI, http(s) URL, content/file URI),
+     * embedded for real in preview, PDF and DOCX once the loader has
+     * prepared it (see `PrintImages.kt`); an unprepared/failed source
+     * prints as a labelled placeholder figure. [caption] prints
+     * centred, italic and muted under the image (web `figcaption`);
+     * [alt] is the accessibility text and placeholder label.
+     */
+    data class Image(
+        val source: String,
+        val alt: String? = null,
+        val caption: String? = null,
+    ) : PrintBlock
+
     data class RuledLines(val count: Int) : PrintBlock
     data object Divider : PrintBlock
     data object PageBreak : PrintBlock

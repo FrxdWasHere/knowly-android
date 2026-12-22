@@ -8,8 +8,10 @@ import io.github.frxdwashere.knowly.feature.print.model.PrintBlock
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocTheme
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocThemes
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
+import io.github.frxdwashere.knowly.feature.print.model.PreparedPrintImage
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocumentKind
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
+import io.github.frxdwashere.knowly.feature.print.model.fitImageDisplayPt
 import io.github.frxdwashere.knowly.feature.print.model.optionLetter
 import io.github.frxdwashere.knowly.feature.print.model.questionNumberLabel
 import java.io.ByteArrayOutputStream
@@ -32,28 +34,72 @@ object DocxGenerator {
     const val MIME: String =
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
-    fun generate(document: PrintDocument, options: PrintOptions): ByteArray {
+    /**
+     * Generate the DOCX. [images] holds the prepared raster per
+     * image source: a prepared source embeds for real as a
+     * `word/media/` part with a DrawingML inline figure; an absent
+     * source (fetch/decode failed, or no loader ran) prints the
+     * labelled `[Image: …]` placeholder paragraph, as web does.
+     */
+    fun generate(
+        document: PrintDocument,
+        options: PrintOptions,
+        images: Map<String, PreparedPrintImage> = emptyMap(),
+    ): ByteArray {
         val geometry = options.geometry()
-        val entries = linkedMapOf(
-            "[Content_Types].xml" to contentTypes(),
-            "_rels/.rels" to packageRels(),
-            "word/document.xml" to documentXml(document, options, geometry),
-            "word/styles.xml" to stylesXml(document, options),
-            "word/numbering.xml" to numberingXml(),
-            "word/footer1.xml" to footerXml(document, options),
-            "word/_rels/document.xml.rels" to documentRels(),
-            "docProps/core.xml" to coreProps(document),
+        // One media part per distinct prepared source the document
+        // actually prints, in first-use order.
+        val media = document.blocks
+            .filterIsInstance<PrintBlock.Image>()
+            .mapNotNull { images[it.source] }
+            .distinctBy { it.source }
+            .mapIndexed { index, image ->
+                DocxMedia(
+                    image = image,
+                    partName = "word/media/image${index + 1}." +
+                        image.format.extension,
+                    relId = "rIdImage${index + 1}",
+                )
+            }
+        val mediaBySource = media.associateBy { it.image.source }
+        val entries = linkedMapOf<String, ByteArray>(
+            "[Content_Types].xml" to
+                contentTypes(media).toByteArray(Charsets.UTF_8),
+            "_rels/.rels" to packageRels().toByteArray(Charsets.UTF_8),
+            "word/document.xml" to documentXml(
+                document, options, geometry, mediaBySource,
+            ).toByteArray(Charsets.UTF_8),
+            "word/styles.xml" to
+                stylesXml(document, options).toByteArray(Charsets.UTF_8),
+            "word/numbering.xml" to
+                numberingXml().toByteArray(Charsets.UTF_8),
+            "word/footer1.xml" to
+                footerXml(document, options).toByteArray(Charsets.UTF_8),
+            "word/_rels/document.xml.rels" to
+                documentRels(media).toByteArray(Charsets.UTF_8),
+            "docProps/core.xml" to
+                coreProps(document).toByteArray(Charsets.UTF_8),
         )
+        for (part in media) {
+            entries[part.partName] = part.image.bytes
+        }
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { zip ->
-            for ((name, xml) in entries) {
+            for ((name, bytes) in entries) {
                 zip.putNextEntry(ZipEntry(name))
-                zip.write(xml.toByteArray(Charsets.UTF_8))
+                zip.write(bytes)
                 zip.closeEntry()
             }
         }
         return out.toByteArray()
     }
+
+    /** One embedded media part + its relationship id. */
+    private data class DocxMedia(
+        val image: PreparedPrintImage,
+        val partName: String,
+        val relId: String,
+    )
 
     // ------------------------------------------------------------ document
 
@@ -61,6 +107,7 @@ object DocxGenerator {
         document: PrintDocument,
         options: PrintOptions,
         geometry: PaperGeometry,
+        mediaBySource: Map<String, DocxMedia>,
     ): String {
         val theme = options.resolvedDocTheme(document.themeId)
         // Cover/title + exam header: the full-width prefix a
@@ -95,7 +142,7 @@ object DocxGenerator {
         }
         val body = StringBuilder()
         for (block in document.blocks) {
-            body.append(blockXml(block, options, theme))
+            body.append(blockXml(block, options, theme, mediaBySource))
         }
         // Section properties: paper size + margins in twips (1/1440in).
         val widthTwips = (geometry.widthPt * 20).roundToInt()
@@ -141,7 +188,12 @@ object DocxGenerator {
         """.trimIndent()
     }
 
-    private fun blockXml(block: PrintBlock, options: PrintOptions, theme: PrintDocTheme): String = when (block) {
+    private fun blockXml(
+        block: PrintBlock,
+        options: PrintOptions,
+        theme: PrintDocTheme,
+        mediaBySource: Map<String, DocxMedia> = emptyMap(),
+    ): String = when (block) {
         is PrintBlock.Heading -> paragraph(
             block.text,
             style = "Heading${block.level.coerceIn(1, 3)}",
@@ -169,6 +221,7 @@ object DocxGenerator {
         is PrintBlock.Flashcard ->
             paragraph(block.front, bold = true, style = "Callout", options = options, theme = theme) +
                 paragraph(block.back, style = "Callout", options = options, theme = theme)
+        is PrintBlock.Image -> imageXml(block, options, theme, mediaBySource)
         is PrintBlock.RuledLines -> buildString {
             repeat(block.count.coerceIn(0, 60)) {
                 append(paragraph("________________________________________________________________", options = options, theme = theme))
@@ -180,6 +233,59 @@ object DocxGenerator {
             options = options, theme = theme,
         )
         PrintBlock.PageBreak -> pageBreakParagraph()
+    }
+
+    /**
+     * Figure paragraph(s): the embedded DrawingML inline image
+     * centred at the same display size pagination uses (column
+     * width, web max-h-64 cap, never upscaled), then the caption
+     * centred/italic/muted. Without a prepared media part this is
+     * web's labelled `[Image: …]` placeholder — never a silent drop.
+     */
+    private fun imageXml(
+        block: PrintBlock.Image,
+        options: PrintOptions,
+        theme: PrintDocTheme,
+        mediaBySource: Map<String, DocxMedia>,
+    ): String {
+        val caption = block.caption?.takeIf { it.isNotBlank() }
+        val captionXml = caption?.let {
+            paragraph(it, style = "Caption", italic = true, options = options, theme = theme)
+        } ?: ""
+        val media = mediaBySource[block.source]
+            ?: return paragraph(
+                "[Image: ${block.alt?.takeIf { it.isNotBlank() } ?: caption ?: "image"}]",
+                style = "Caption",
+                italic = true,
+                options = options,
+                theme = theme,
+            ) + captionXml
+        val image = media.image
+        val (widthPt, heightPt) = fitImageDisplayPt(
+            image.widthPx, image.heightPx, options.columnWidthPt(),
+        )
+        // DrawingML extent is in EMUs: 12700 per point.
+        val cx = (widthPt * 12700).roundToInt().coerceAtLeast(1)
+        val cy = (heightPt * 12700).roundToInt().coerceAtLeast(1)
+        val name = escapeXml(
+            block.alt?.takeIf { it.isNotBlank() } ?: caption ?: "Image",
+        )
+        val drawing = """
+            <w:p><w:pPr><w:jc w:val="center"/><w:keepNext/></w:pPr><w:r><w:drawing>
+            <wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0">
+            <wp:extent cx="$cx" cy="$cy"/>
+            <wp:docPr id="${media.relId.removePrefix("rIdImage")}" name="$name" descr="$name"/>
+            <a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+            <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+            <pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
+            <pic:nvPicPr><pic:cNvPr id="0" name="$name" descr="$name"/><pic:cNvPicPr/></pic:nvPicPr>
+            <pic:blipFill><a:blip r:embed="${media.relId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>
+            <pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="$cx" cy="$cy"/></a:xfrm>
+            <a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>
+            </pic:pic></a:graphicData></a:graphic></wp:inline>
+            </w:drawing></w:r></w:p>
+        """.trimIndent().replace("\n", "")
+        return drawing + captionXml
     }
 
     private fun questionXml(block: PrintBlock.QuestionBlock, options: PrintOptions, theme: PrintDocTheme): String {
@@ -328,10 +434,19 @@ object DocxGenerator {
     private fun xmlHeader(): String =
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
 
-    private fun contentTypes(): String = xmlHeader() + """
+    private fun contentTypes(media: List<DocxMedia>): String {
+        val imageDefaults = media
+            .map { it.image.format }
+            .distinct()
+            .joinToString("") { format ->
+                "  <Default Extension=\"${format.extension}\" " +
+                    "ContentType=\"${format.mimeType}\"/>\n"
+            }
+        return xmlHeader() + """
         <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
           <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
           <Default Extension="xml" ContentType="application/xml"/>
+        $imageDefaults
           <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
           <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
           <Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>
@@ -339,6 +454,7 @@ object DocxGenerator {
           <Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>
         </Types>
     """.trimIndent()
+    }
 
     private fun packageRels(): String = xmlHeader() + """
         <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
@@ -347,13 +463,20 @@ object DocxGenerator {
         </Relationships>
     """.trimIndent()
 
-    private fun documentRels(): String = xmlHeader() + """
+    private fun documentRels(media: List<DocxMedia>): String {
+        val imageRels = media.joinToString("") { part ->
+            "  <Relationship Id=\"${part.relId}\" " +
+                "Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" " +
+                "Target=\"${part.partName.removePrefix("word/")}\"/>\n"
+        }
+        return xmlHeader() + """
         <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
           <Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
           <Relationship Id="rIdNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>
           <Relationship Id="rIdFooter" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>
-        </Relationships>
+        $imageRels</Relationships>
     """.trimIndent()
+    }
 
     private fun stylesXml(document: PrintDocument, options: PrintOptions): String {
         val theme = options.resolvedDocTheme(document.themeId)
@@ -408,6 +531,7 @@ object DocxGenerator {
               ${style("Heading2", "heading 2", (options.bodyPt * 2 * 1.3).roundToInt(), bold = true, color = accent, before = 220, after = 100, extra = "<w:keepNext/>")}
               ${style("Heading3", "heading 3", (options.bodyPt * 2 * 1.12).roundToInt(), bold = true, before = 180, after = 80, extra = "<w:keepNext/>")}
               ${style("Callout", "Callout", bodyHalfPoints, after = 80, extra = "<w:ind w:left=\"240\" w:right=\"240\"/>")}
+              ${style("Caption", "Caption", (options.bodyPt * 2 * 0.85).roundToInt(), color = muted, after = 120, extra = "<w:jc w:val=\"center\"/>")}
               <w:style w:type="paragraph" w:styleId="ListBullet">
                 <w:name w:val="List Bullet"/><w:basedOn w:val="Normal"/>
                 <w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>

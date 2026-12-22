@@ -3,7 +3,10 @@ package io.github.frxdwashere.knowly.feature.print.layout
 import io.github.frxdwashere.knowly.feature.print.model.DeckPrintMode
 import io.github.frxdwashere.knowly.feature.print.model.FlashcardSheetLayout
 import io.github.frxdwashere.knowly.feature.print.model.HeaderAlign
+import io.github.frxdwashere.knowly.feature.print.model.MAX_IMAGE_DISPLAY_HEIGHT_PT
 import io.github.frxdwashere.knowly.feature.print.model.PaperGeometry
+import io.github.frxdwashere.knowly.feature.print.model.PreparedPrintImage
+import io.github.frxdwashere.knowly.feature.print.model.fitImageDisplayPt
 import io.github.frxdwashere.knowly.feature.print.model.PrintBlock
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocTheme
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
@@ -81,6 +84,20 @@ data class PlacedRule(
     val widthPt: Double = 0.75,
 )
 
+/**
+ * One embedded figure on a sheet, in points from the sheet's
+ * top-left. [source] keys into the prepared-image map the renderers
+ * share; the caption (if any) is ordinary [PlacedText] below it.
+ */
+data class PlacedImage(
+    val source: String,
+    val xPt: Double,
+    val yPt: Double,
+    val widthPt: Double,
+    val heightPt: Double,
+    val alt: String? = null,
+)
+
 data class PrintPage(
     val number: Int,
     val totalPages: Int,
@@ -91,6 +108,8 @@ data class PrintPage(
     val isCover: Boolean = false,
     /** Themed light-paper colour for this sheet. */
     val paperHex: String = PrintPalette.PAPER,
+    /** Embedded figures on this sheet (empty when none prepared). */
+    val images: List<PlacedImage> = emptyList(),
 )
 
 /** Word-wrap [text] to [maxWidthPt]; long words are hard-split. */
@@ -179,12 +198,24 @@ object PrintPaginator {
         val texts = mutableListOf<PlacedText>()
         val rects = mutableListOf<PlacedRect>()
         val rules = mutableListOf<PlacedRule>()
+        val images = mutableListOf<PlacedImage>()
     }
 
+    /**
+     * Paginate [document]. [images] holds the prepared raster per
+     * image source (see `PrintImages.kt`): a prepared source lays
+     * out as a real figure at its aspect ratio, a source in
+     * [pendingImageSources] reserves a figure box while it loads
+     * (preview), and any other image source lays out as a labelled
+     * placeholder figure — the export fallback when a fetch/decode
+     * failed, so the sheet never silently loses the image.
+     */
     fun paginate(
         document: PrintDocument,
         options: PrintOptions,
         measurer: PrintTextMeasurer = ApproxTextMeasurer,
+        images: Map<String, PreparedPrintImage> = emptyMap(),
+        pendingImageSources: Set<String> = emptySet(),
     ): List<PrintPage> {
         val geometry = options.geometry()
         val theme = options.resolvedDocTheme(document.themeId)
@@ -214,6 +245,7 @@ object PrintPaginator {
                 builders += flowPages(
                     document.copy(blocks = leading),
                     options, geometry, measurer, serif, theme, accent,
+                    images, pendingImageSources,
                 )
             }
             builders += flashcardSheets(
@@ -226,6 +258,7 @@ object PrintPaginator {
 
         val builders = flowPages(
             document, options, geometry, measurer, serif, theme, accent,
+            images, pendingImageSources,
         )
         return finishPages(
             builders, document, options, geometry, theme, accent,
@@ -241,6 +274,8 @@ object PrintPaginator {
         serif: Boolean,
         theme: PrintDocTheme,
         accent: String,
+        images: Map<String, PreparedPrintImage>,
+        pendingImageSources: Set<String>,
     ): List<PageBuilder> {
         val pages = mutableListOf<PageBuilder>()
 
@@ -287,14 +322,16 @@ object PrintPaginator {
 
         val items = flowItems(
             document, options, columnWidth, geometry.contentWidthPt,
-            measurer, serif, theme, accent,
+            columnHeight, measurer, serif, theme, accent,
+            images, pendingImageSources,
         )
         var index = 0
         while (index < items.size) {
             val item = items[index]
             if (item.pageBreakBefore) {
                 // No blank page at the very start of the flow.
-                val atStart = page.texts.isEmpty() && page.rects.isEmpty() && column == 0
+                val atStart = page.texts.isEmpty() && page.rects.isEmpty() &&
+                    page.images.isEmpty() && column == 0
                 if (!atStart) {
                     advancePage()
                 }
@@ -347,7 +384,8 @@ object PrintPaginator {
         // Drop empty flow pages (a cover-only document keeps its cover).
         val nonEmpty = pages.filter { builder ->
             builder.isCover || builder.texts.isNotEmpty() ||
-                builder.rects.isNotEmpty() || builder.rules.isNotEmpty()
+                builder.rects.isNotEmpty() || builder.rules.isNotEmpty() ||
+                builder.images.isNotEmpty()
         }
         return nonEmpty.ifEmpty { pages.take(1) }
     }
@@ -538,6 +576,7 @@ object PrintPaginator {
                 rules = rules,
                 isCover = builder.isCover,
                 paperHex = theme.paperHex,
+                images = builder.images,
             )
         }
     }
@@ -622,10 +661,13 @@ object PrintPaginator {
         options: PrintOptions,
         columnWidth: Double,
         contentWidth: Double,
+        columnHeight: Double,
         measurer: PrintTextMeasurer,
         serif: Boolean,
         theme: PrintDocTheme,
         accent: String,
+        images: Map<String, PreparedPrintImage>,
+        pendingImageSources: Set<String>,
     ): List<FlowItem> {
         val items = mutableListOf<FlowItem>()
         val body = options.bodyPt
@@ -863,6 +905,105 @@ object PrintPaginator {
                             line, bold = false, size = body, first = false,
                             last = i == back.lastIndex,
                         )
+                    }
+                }
+                is PrintBlock.Image -> {
+                    // Web figure: centred, break-inside-avoid,
+                    // max-h-64, hairline border, italic muted
+                    // caption under it. One flow item, so the
+                    // figure + caption never split across sheets;
+                    // the height cap also keeps it inside one
+                    // column on small paper.
+                    val captionSize = body * 0.85
+                    val captionLines = block.caption?.takeIf { it.isNotBlank() }
+                        ?.let {
+                            wrapText(
+                                it, columnWidth, captionSize,
+                                false, serif, measurer,
+                            )
+                        } ?: emptyList()
+                    val captionHeight = if (captionLines.isEmpty()) {
+                        0.0
+                    } else {
+                        4.0 + captionLines.size *
+                            captionSize * 1.42 * options.spacingFactor
+                    }
+                    val maxFigureHeight = minOf(
+                        MAX_IMAGE_DISPLAY_HEIGHT_PT,
+                        max(36.0, columnHeight - captionHeight - gap),
+                    )
+                    val prepared = images[block.source]
+                    val pending = prepared == null &&
+                        block.source in pendingImageSources
+                    val (figureWidth, figureHeight) = when {
+                        prepared != null -> fitImageDisplayPt(
+                            prepared.widthPx, prepared.heightPx,
+                            columnWidth, maxFigureHeight,
+                        )
+                        pending -> {
+                            val w = minOf(columnWidth, 288.0)
+                            w to minOf(maxFigureHeight, w * 2.0 / 3.0)
+                        }
+                        else -> minOf(columnWidth, 288.0) to
+                            minOf(maxFigureHeight, 72.0)
+                    }
+                    val label = block.alt?.takeIf { it.isNotBlank() }
+                        ?: block.caption?.takeIf { it.isNotBlank() }
+                        ?: "image"
+                    items += FlowItem(
+                        heightPt = figureHeight + captionHeight + gap,
+                    ) { x, y, width, page ->
+                        val figureX = x + (width - figureWidth) / 2
+                        if (prepared != null) {
+                            page.images += PlacedImage(
+                                source = block.source,
+                                xPt = figureX,
+                                yPt = y,
+                                widthPt = figureWidth,
+                                heightPt = figureHeight,
+                                alt = block.alt,
+                            )
+                            page.rects += PlacedRect(
+                                figureX, y, figureWidth, figureHeight,
+                                strokeHex = theme.borderHex,
+                            )
+                        } else {
+                            // Loading (preview) or failed/absent
+                            // (export): a labelled figure box on
+                            // the light paper, never a silent gap.
+                            page.rects += PlacedRect(
+                                figureX, y, figureWidth, figureHeight,
+                                fillHex = if (friendly) null else theme.washHex,
+                                strokeHex = theme.borderHex,
+                            )
+                            page.texts += PlacedText(
+                                text = "[Image: $label]",
+                                xPt = figureX,
+                                yPt = y + max(
+                                    0.0,
+                                    (figureHeight - body * 1.42) / 2,
+                                ),
+                                widthPt = figureWidth,
+                                fontSizePt = body,
+                                italic = true,
+                                align = PlacedAlign.CENTER,
+                                colorHex = theme.mutedHex,
+                            )
+                        }
+                        captionLines.forEachIndexed { i, line ->
+                            page.texts += PlacedText(
+                                text = line,
+                                xPt = x,
+                                yPt = y + figureHeight + 4.0 + i *
+                                    captionSize * 1.42 *
+                                    options.spacingFactor,
+                                widthPt = width,
+                                fontSizePt = captionSize,
+                                italic = true,
+                                align = PlacedAlign.CENTER,
+                                colorHex = theme.mutedHex,
+                            )
+                        }
                     }
                 }
                 is PrintBlock.RuledLines -> {

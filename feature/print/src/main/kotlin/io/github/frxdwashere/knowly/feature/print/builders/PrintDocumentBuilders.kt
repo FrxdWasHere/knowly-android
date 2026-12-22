@@ -302,20 +302,41 @@ object PrintDocumentBuilders {
                     block.title?.let { blocks += PrintBlock.Heading(3, it) }
                     block.markdown?.let { blocks += markdownToBlocks(it) }
                 }
-                BlockType.CALLOUT -> blocks += PrintBlock.Callout(
-                    title = block.title ?: block.tone?.wireName?.replaceFirstChar { it.uppercase() },
-                    text = stripMarkdown(block.markdown.orEmpty()),
-                    tone = block.tone?.wireName ?: "info",
-                )
-                BlockType.EXAMPLE -> blocks += PrintBlock.Callout(
-                    title = block.title ?: "Example",
-                    text = stripMarkdown(block.markdown.orEmpty()),
-                    tone = "example",
-                )
-                BlockType.IMAGE -> blocks += PrintBlock.Paragraph(
-                    text = "[Image: ${block.alt ?: block.caption ?: "image"}]",
-                    italic = true,
-                )
+                BlockType.CALLOUT -> {
+                    blocks += PrintBlock.Callout(
+                        title = block.title ?: block.tone?.wireName?.replaceFirstChar { it.uppercase() },
+                        text = stripMarkdown(block.markdown.orEmpty()),
+                        tone = block.tone?.wireName ?: "info",
+                    )
+                    // Images inside the callout markdown print as
+                    // figures after it, never stripped to alt text.
+                    blocks += markdownImages(block.markdown.orEmpty())
+                }
+                BlockType.EXAMPLE -> {
+                    blocks += PrintBlock.Callout(
+                        title = block.title ?: "Example",
+                        text = stripMarkdown(block.markdown.orEmpty()),
+                        tone = "example",
+                    )
+                    blocks += markdownImages(block.markdown.orEmpty())
+                }
+                BlockType.IMAGE -> {
+                    val source = block.url?.trim().orEmpty()
+                    if (source.isEmpty()) {
+                        // No source to embed: keep the labelled
+                        // placeholder line instead of dropping it.
+                        blocks += PrintBlock.Paragraph(
+                            text = "[Image: ${block.alt ?: block.caption ?: "image"}]",
+                            italic = true,
+                        )
+                    } else {
+                        blocks += PrintBlock.Image(
+                            source = source,
+                            alt = block.alt?.takeIf { it.isNotBlank() },
+                            caption = block.caption?.takeIf { it.isNotBlank() },
+                        )
+                    }
+                }
                 BlockType.DIVIDER -> blocks += PrintBlock.Divider
                 BlockType.CHECKPOINT -> {
                     val question = block.questionId?.let { id ->
@@ -834,7 +855,10 @@ object PrintDocumentBuilders {
         var paragraph = mutableListOf<String>()
         fun flushParagraph() {
             if (paragraph.isNotEmpty()) {
-                blocks += PrintBlock.Paragraph(stripMarkdown(paragraph.joinToString(" ")))
+                // Inline/standalone markdown images become real
+                // figure blocks in reading order (web prints them
+                // in the flow); the text around them stays text.
+                blocks += splitMarkdownImages(paragraph.joinToString(" "))
                 paragraph = mutableListOf()
             }
         }
@@ -895,6 +919,50 @@ object PrintDocumentBuilders {
 
     private fun splitTableRow(line: String): List<String> =
         line.trim().trim('|').split('|').map { stripMarkdown(it.trim()) }
+
+    /** `![alt](source)` / `![alt](source "title")` in markdown. */
+    private val MARKDOWN_IMAGE =
+        Regex("""!\[([^\]]*)\]\(\s*([^)\s]+)(?:\s+"[^"]*")?\s*\)""")
+
+    /** Every markdown image in [markdown], as figure blocks. */
+    fun markdownImages(markdown: String): List<PrintBlock.Image> =
+        MARKDOWN_IMAGE.findAll(markdown).map { match ->
+            PrintBlock.Image(
+                source = match.groupValues[2],
+                alt = match.groupValues[1].takeIf { it.isNotBlank() },
+            )
+        }.toList()
+
+    /**
+     * Paragraph text split around its markdown images: text segments
+     * become paragraphs, images become figures, order preserved.
+     * A paragraph with no image is the plain paragraph it always was.
+     */
+    fun splitMarkdownImages(text: String): List<PrintBlock> {
+        val matches = MARKDOWN_IMAGE.findAll(text).toList()
+        if (matches.isEmpty()) {
+            val stripped = stripMarkdown(text)
+            return if (stripped.isEmpty()) {
+                emptyList()
+            } else {
+                listOf(PrintBlock.Paragraph(stripped))
+            }
+        }
+        val blocks = mutableListOf<PrintBlock>()
+        var cursor = 0
+        for (match in matches) {
+            val before = stripMarkdown(text.substring(cursor, match.range.first))
+            if (before.isNotEmpty()) blocks += PrintBlock.Paragraph(before)
+            blocks += PrintBlock.Image(
+                source = match.groupValues[2],
+                alt = match.groupValues[1].takeIf { it.isNotBlank() },
+            )
+            cursor = match.range.last + 1
+        }
+        val after = stripMarkdown(text.substring(cursor))
+        if (after.isNotEmpty()) blocks += PrintBlock.Paragraph(after)
+        return blocks
+    }
 
     /** Strip inline markdown, keeping the readable text. */
     fun stripMarkdown(text: String): String {

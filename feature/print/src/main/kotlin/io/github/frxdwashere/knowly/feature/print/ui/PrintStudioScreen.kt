@@ -1,5 +1,6 @@
 package io.github.frxdwashere.knowly.feature.print.ui
 
+import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -39,6 +40,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -55,6 +58,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
@@ -72,6 +77,7 @@ import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.feature.print.R
 import io.github.frxdwashere.knowly.feature.print.builders.FlashcardSelection
 import io.github.frxdwashere.knowly.feature.print.export.PrintExportFormat
+import io.github.frxdwashere.knowly.feature.print.export.PrintImageLoader
 import io.github.frxdwashere.knowly.feature.print.export.createDocumentIntent
 import io.github.frxdwashere.knowly.feature.print.export.printDocument
 import io.github.frxdwashere.knowly.feature.print.export.shareExportIntent
@@ -94,11 +100,13 @@ import io.github.frxdwashere.knowly.feature.print.model.PaperSizeId
 import io.github.frxdwashere.knowly.feature.print.model.PaperTypeface
 import io.github.frxdwashere.knowly.feature.print.model.PdfExportMode
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocThemes
+import io.github.frxdwashere.knowly.feature.print.model.PreparedPrintImage
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocumentKind
 import io.github.frxdwashere.knowly.feature.print.model.PrintMarginsMm
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
 import io.github.frxdwashere.knowly.feature.print.model.PrintStyle
+import io.github.frxdwashere.knowly.feature.print.model.imageSources
 import io.github.frxdwashere.knowly.feature.print.settings.FilePrintSettingsStore
 import io.github.frxdwashere.knowly.feature.print.settings.PrintSettingsStore
 import kotlinx.coroutines.CancellationException
@@ -156,18 +164,62 @@ fun PrintStudioScreen(
         }
     }
     val currentDocument = remember(options, document) { rebuildDocument(options) }
+    // Content images: fetched/decoded bounded off the main thread,
+    // keyed by the document's image sources so option changes that
+    // rebuild the same document do not refetch. Until a source
+    // lands (or fails) pagination reserves its figure box; once
+    // prepared, the preview embeds the real image at its aspect
+    // ratio — the same prepared map export embeds. A failed source
+    // settles as the labelled placeholder figure.
+    val imageSources = remember(currentDocument) {
+        currentDocument.imageSources()
+    }
+    val imageState by produceState<Pair<
+        Map<String, PreparedPrintImage>, Boolean,
+        >?>(
+        initialValue = null,
+        imageSources,
+    ) {
+        value = null
+        value = if (imageSources.isEmpty()) {
+            emptyMap<String, PreparedPrintImage>() to true
+        } else {
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching {
+                    PrintImageLoader.load(context, currentDocument)
+                }.getOrDefault(emptyMap())
+            }
+            loaded to true
+        }
+    }
+    val preparedImages = imageState?.first ?: emptyMap()
+    val pendingImages = if (imageState == null) {
+        imageSources.toSet()
+    } else {
+        emptySet()
+    }
     // Pagination of a huge deck is real work: the first sheet set is
     // synchronous (no blank preview), later option changes coalesce
     // for a beat and paginate off the main thread, keeping the old
     // sheets visible meanwhile. Export never uses these pages — it
     // regenerates from the current document + options directly.
     val initialPages = remember(document.title) {
-        PrintPaginator.paginate(currentDocument, options)
+        PrintPaginator.paginate(
+            currentDocument, options,
+            pendingImageSources = imageSources.toSet(),
+        )
     }
-    val pages by produceState(initialPages, currentDocument, options) {
+    val pages by produceState(
+        initialPages, currentDocument, options,
+        preparedImages, pendingImages,
+    ) {
         delay(60)
         value = withContext(Dispatchers.Default) {
-            PrintPaginator.paginate(currentDocument, options)
+            PrintPaginator.paginate(
+                currentDocument, options,
+                images = preparedImages,
+                pendingImageSources = pendingImages,
+            )
         }
     }
     var pageIndex by remember(pages.size) { mutableIntStateOf(0) }
@@ -253,6 +305,7 @@ fun PrintStudioScreen(
                 PrintPagePreview(
                     page = page,
                     options = options,
+                    images = preparedImages,
                     contentDescription = stringResource(
                         R.string.pr_preview_desc, page.number, page.totalPages,
                     ),
@@ -288,7 +341,12 @@ fun PrintStudioScreen(
             KnowlyPrimaryButton(
                 text = stringResource(R.string.pr_print),
                 onClick = {
-                    runCatching { printDocument(context, currentDocument, options) }
+                    runCatching {
+                        printDocument(
+                            context, currentDocument, options,
+                            preparedImages,
+                        )
+                    }
                         .onFailure { message = failedText }
                 },
                 modifier = Modifier.weight(1f),
@@ -1173,8 +1231,23 @@ fun PrintPagePreview(
     options: PrintOptions,
     contentDescription: String,
     modifier: Modifier = Modifier,
+    /** Prepared content images to embed on the sheet. */
+    images: Map<String, PreparedPrintImage> = emptyMap(),
 ) {
     val textMeasurer = rememberTextMeasurer()
+    // Decode this sheet's figures once per prepared set (bytes are
+    // already bounded to 1200px by the loader).
+    val bitmaps = remember(page.images, images) {
+        page.images.mapNotNull { placed ->
+            val prepared = images[placed.source] ?: return@mapNotNull null
+            val bitmap = runCatching {
+                BitmapFactory.decodeByteArray(
+                    prepared.bytes, 0, prepared.bytes.size,
+                )
+            }.getOrNull() ?: return@mapNotNull null
+            placed.source to bitmap.asImageBitmap()
+        }.toMap()
+    }
     val palette = LocalKnowlyPalette.current
     val aspect = (page.geometry.widthPt / page.geometry.heightPt).toFloat()
     Box(
@@ -1189,6 +1262,21 @@ fun PrintPagePreview(
             val scale = size.width / page.geometry.widthPt.toFloat()
             // Themed light paper, always.
             drawRect(parsePrintColor(page.paperHex), size = size)
+            // Embedded figures first, border rects stroke on top.
+            for (placed in page.images) {
+                val bitmap: ImageBitmap = bitmaps[placed.source] ?: continue
+                drawImage(
+                    image = bitmap,
+                    dstOffset = IntOffset(
+                        (placed.xPt * scale).toInt(),
+                        (placed.yPt * scale).toInt(),
+                    ),
+                    dstSize = IntSize(
+                        (placed.widthPt * scale).toInt().coerceAtLeast(1),
+                        (placed.heightPt * scale).toInt().coerceAtLeast(1),
+                    ),
+                )
+            }
             for (rect in page.rects) {
                 val topLeft = Offset(rect.xPt.toFloat() * scale, rect.yPt.toFloat() * scale)
                 val rectSize = Size(

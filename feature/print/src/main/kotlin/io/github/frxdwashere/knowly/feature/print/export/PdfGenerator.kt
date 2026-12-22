@@ -5,7 +5,9 @@ import io.github.frxdwashere.knowly.feature.print.layout.PlacedAlign
 import io.github.frxdwashere.knowly.feature.print.layout.PrintPage
 import io.github.frxdwashere.knowly.feature.print.layout.PrintPaginator
 import io.github.frxdwashere.knowly.feature.print.model.PaperTypeface
+import io.github.frxdwashere.knowly.feature.print.model.PreparedPrintImage
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
+import io.github.frxdwashere.knowly.feature.print.model.PrintImageFormat
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
 import java.io.ByteArrayOutputStream
 import java.util.Locale
@@ -32,10 +34,16 @@ object PdfGenerator {
     fun generate(
         document: PrintDocument,
         options: PrintOptions,
+        images: Map<String, PreparedPrintImage> = emptyMap(),
         shouldContinue: () -> Boolean = { true },
     ): ByteArray {
-        val pages = PrintPaginator.paginate(document, options)
-        return render(pages, document.title, options, document.themeId, shouldContinue)
+        val pages = PrintPaginator.paginate(
+            document, options, images = images,
+        )
+        return render(
+            pages, document.title, options, document.themeId,
+            images, shouldContinue,
+        )
     }
 
     fun render(
@@ -43,6 +51,7 @@ object PdfGenerator {
         title: String,
         options: PrintOptions,
         documentThemeId: String? = null,
+        images: Map<String, PreparedPrintImage> = emptyMap(),
         shouldContinue: () -> Boolean = { true },
     ): ByteArray {
         require(pages.isNotEmpty()) { "Nothing to print" }
@@ -82,22 +91,57 @@ object PdfGenerator {
         // Placeholders replaced once page object ids are known.
         repeat(6) { addTextObject("") }
 
+        // Embedded figures: one XObject per distinct source in the
+        // whole document (a repeated diagram embeds once), named
+        // /Im0, /Im1, … in first-use order. A placed image whose
+        // source was not prepared simply has no XObject and no
+        // draw operator — pagination already drew its placeholder.
+        val imageObjectIds = linkedMapOf<String, Int>()
+        fun imageObjectId(image: PreparedPrintImage): Int =
+            imageObjectIds.getOrPut(image.source) {
+                addImageObject(image, ::addObject)
+            }
+
         val pageIds = mutableListOf<Int>()
         for (page in pages) {
             // Huge decks: cancellable per sheet (#112).
             if (!shouldContinue()) {
                 throw PdfCancelledException()
             }
-            val content = contentStream(page, serif, mono)
+            val pageImages = page.images
+                .mapNotNull { placed -> images[placed.source] }
+                // Embeddable only: JPEG as-is, PNG via its raster.
+                // Anything else degrades to the placeholder figure
+                // pagination drew, never a failed export.
+                .filter {
+                    it.format == PrintImageFormat.JPEG || it.raster != null
+                }
+                .distinctBy { it.source }
+            // Resource names are page-local; object ids dedupe
+            // document-wide via imageObjectId.
+            val imageNames = pageImages.mapIndexed { index, image ->
+                imageObjectId(image)
+                image.source to "Im$index"
+            }.toMap()
+            val content = contentStream(page, serif, mono, imageNames)
             val contentId = addObject(
                 "<< /Length ${content.size} >>\nstream\n".toByteArray(Charsets.ISO_8859_1) +
                     content + "\nendstream".toByteArray(Charsets.ISO_8859_1),
             )
+            val xObjects = if (pageImages.isEmpty()) {
+                ""
+            } else {
+                "/XObject << " + pageImages.joinToString(" ") { image ->
+                    "/${imageNames.getValue(image.source)} " +
+                        "${imageObjectIds.getValue(image.source)} 0 R"
+                } + " >> "
+            }
             val pageId = addTextObject(
                 "<< /Type /Page /Parent $pagesId 0 R " +
                     "/MediaBox [0 0 ${fmt(page.geometry.widthPt)} ${fmt(page.geometry.heightPt)}] " +
                     "/Resources << /Font << /F1 $fontRegular 0 R /F2 $fontBold 0 R " +
-                    "/F3 $fontItalic 0 R /F4 $fontBoldItalic 0 R >> >> " +
+                    "/F3 $fontItalic 0 R /F4 $fontBoldItalic 0 R >> " +
+                    xObjects + ">> " +
                     "/Contents $contentId 0 R >>",
             )
             pageIds += pageId
@@ -256,7 +300,64 @@ object PdfGenerator {
         return out.toByteArray()
     }
 
-    private fun contentStream(page: PrintPage, serif: Boolean, mono: Boolean): ByteArray {
+    /**
+     * One image XObject: JPEG embeds as-is (DCTDecode); PNG embeds
+     * its prepared raster losslessly (FlateDecode DeviceRGB, with a
+     * grayscale /SMask when the source had transparency, composited
+     * over the light paper). Returns the object id.
+     */
+    private fun addImageObject(
+        image: PreparedPrintImage,
+        addObject: (ByteArray) -> Int,
+    ): Int {
+        fun streamObject(dict: String, data: ByteArray): Int = addObject(
+            ("<< $dict /Length ${data.size} >>\nstream\n")
+                .toByteArray(Charsets.ISO_8859_1) + data +
+                "\nendstream".toByteArray(Charsets.ISO_8859_1),
+        )
+        val raster = image.raster
+        return if (image.format == PrintImageFormat.JPEG || raster == null) {
+            // A PNG without a raster (should not happen from the
+            // loader) still embeds its bytes under DCTDecode only
+            // when they really are JPEG; otherwise the caller
+            // treats the figure as unprepared. Guard by format:
+            check(image.format == PrintImageFormat.JPEG) {
+                "PNG print image is missing its PDF raster"
+            }
+            streamObject(
+                "/Type /XObject /Subtype /Image " +
+                    "/Width ${image.widthPx} /Height ${image.heightPx} " +
+                    "/ColorSpace /DeviceRGB /BitsPerComponent 8 " +
+                    "/Filter /DCTDecode",
+                image.bytes,
+            )
+        } else {
+            val smask = raster.alphaFlate?.let { alpha ->
+                " /SMask " + streamObject(
+                    "/Type /XObject /Subtype /Image " +
+                        "/Width ${raster.widthPx} " +
+                        "/Height ${raster.heightPx} " +
+                        "/ColorSpace /DeviceGray " +
+                        "/BitsPerComponent 8 /Filter /FlateDecode",
+                    alpha,
+                ) + " 0 R"
+            } ?: ""
+            streamObject(
+                "/Type /XObject /Subtype /Image " +
+                    "/Width ${raster.widthPx} /Height ${raster.heightPx} " +
+                    "/ColorSpace /DeviceRGB /BitsPerComponent 8 " +
+                    "/Filter /FlateDecode$smask",
+                raster.rgbFlate,
+            )
+        }
+    }
+
+    private fun contentStream(
+        page: PrintPage,
+        serif: Boolean,
+        mono: Boolean,
+        imageNames: Map<String, String> = emptyMap(),
+    ): ByteArray {
         val height = page.geometry.heightPt
         val sb = StringBuilder()
         // Always-light paper.
@@ -265,6 +366,16 @@ object PdfGenerator {
         sb.append(
             "0 0 ${fmt(page.geometry.widthPt)} ${fmt(height)} re f\n",
         )
+        // Embedded figures first, so their hairline border rects
+        // (drawn below) stroke on top of the image edge.
+        for (placed in page.images) {
+            val name = imageNames[placed.source] ?: continue
+            val y = height - placed.yPt - placed.heightPt
+            sb.append(
+                "q ${fmt(placed.widthPt)} 0 0 ${fmt(placed.heightPt)} " +
+                    "${fmt(placed.xPt)} ${fmt(y)} cm /$name Do Q\n",
+            )
+        }
         for (rect in page.rects) {
             val y = height - rect.yPt - rect.heightPt
             rect.fillHex?.let { fill ->

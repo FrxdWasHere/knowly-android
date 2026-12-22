@@ -1,6 +1,7 @@
 package io.github.frxdwashere.knowly.feature.print.export
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -9,6 +10,7 @@ import io.github.frxdwashere.knowly.feature.print.layout.PlacedAlign
 import io.github.frxdwashere.knowly.feature.print.layout.PrintPage
 import io.github.frxdwashere.knowly.feature.print.layout.PrintPaginator
 import io.github.frxdwashere.knowly.feature.print.model.PaperTypeface
+import io.github.frxdwashere.knowly.feature.print.model.PreparedPrintImage
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
 import java.io.ByteArrayOutputStream
@@ -36,12 +38,15 @@ object FlattenedPdf {
     fun generate(
         document: PrintDocument,
         options: PrintOptions,
+        images: Map<String, PreparedPrintImage> = emptyMap(),
         shouldContinue: () -> Boolean = { true },
     ): ByteArray {
-        val pages = PrintPaginator.paginate(document, options)
+        val pages = PrintPaginator.paginate(
+            document, options, images = images,
+        )
         val sheets = pages.map { page ->
             if (!shouldContinue()) throw PdfCancelledException()
-            rasterizeSheet(page, options)
+            rasterizeSheet(page, options, images)
         }
         return PdfGenerator.renderFlattened(
             pages, document.title, sheets, shouldContinue,
@@ -69,6 +74,7 @@ object FlattenedPdf {
     private fun rasterizeSheet(
         page: PrintPage,
         options: PrintOptions,
+        images: Map<String, PreparedPrintImage> = emptyMap(),
     ): PdfGenerator.FlattenedSheet {
         val (widthPx, heightPx) = sheetPixelSize(
             page.geometry.widthPt,
@@ -85,6 +91,31 @@ object FlattenedPdf {
             // printer RIP to flatten.
             canvas.drawColor(parseColor(page.paperHex))
             val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            // Embedded figures under their border rects, decoded
+            // from the prepared (already bounded) bytes one at a
+            // time and recycled — the flattened sheet stays a
+            // single JPEG with the image baked in (#115).
+            for (placed in page.images) {
+                val prepared = images[placed.source] ?: continue
+                val bitmap = BitmapFactory.decodeByteArray(
+                    prepared.bytes, 0, prepared.bytes.size,
+                ) ?: continue
+                try {
+                    canvas.drawBitmap(
+                        bitmap,
+                        null,
+                        RectF(
+                            placed.xPt.toFloat() * scale,
+                            placed.yPt.toFloat() * scale,
+                            (placed.xPt + placed.widthPt).toFloat() * scale,
+                            (placed.yPt + placed.heightPt).toFloat() * scale,
+                        ),
+                        Paint(Paint.FILTER_BITMAP_FLAG),
+                    )
+                } finally {
+                    bitmap.recycle()
+                }
+            }
             for (rect in page.rects) {
                 val bounds = RectF(
                     rect.xPt.toFloat() * scale,
