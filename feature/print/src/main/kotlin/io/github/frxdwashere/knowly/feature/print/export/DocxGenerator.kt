@@ -11,6 +11,7 @@ import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
 import io.github.frxdwashere.knowly.feature.print.model.PreparedPrintImage
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocumentKind
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
+import io.github.frxdwashere.knowly.feature.print.model.figures
 import io.github.frxdwashere.knowly.feature.print.model.fitImageDisplayPt
 import io.github.frxdwashere.knowly.feature.print.model.optionLetter
 import io.github.frxdwashere.knowly.feature.print.model.questionNumberLabel
@@ -50,7 +51,7 @@ object DocxGenerator {
         // One media part per distinct prepared source the document
         // actually prints, in first-use order.
         val media = document.blocks
-            .filterIsInstance<PrintBlock.Image>()
+            .flatMap { it.figures() }
             .mapNotNull { images[it.source] }
             .distinctBy { it.source }
             .mapIndexed { index, image ->
@@ -212,7 +213,8 @@ object DocxGenerator {
             sb.toString()
         }
         is PrintBlock.Table -> tableXml(block, options, theme)
-        is PrintBlock.QuestionBlock -> questionXml(block, options, theme)
+        is PrintBlock.QuestionBlock ->
+            questionXml(block, options, theme, mediaBySource)
         is PrintBlock.AnswerKeyEntry -> paragraph(
             "${questionNumberLabel(block.number, options.numberStyle)} ${block.answer}" +
                 (block.explanation?.let { " — $it" } ?: ""),
@@ -220,6 +222,9 @@ object DocxGenerator {
         )
         is PrintBlock.Flashcard ->
             paragraph(block.front, bold = true, style = "Callout", options = options, theme = theme) +
+                block.promptImages.joinToString("") { figure ->
+                    imageXml(figure, options, theme, mediaBySource)
+                } +
                 paragraph(block.back, style = "Callout", options = options, theme = theme)
         is PrintBlock.Image -> imageXml(block, options, theme, mediaBySource)
         is PrintBlock.RuledLines -> buildString {
@@ -288,7 +293,12 @@ object DocxGenerator {
         return drawing + captionXml
     }
 
-    private fun questionXml(block: PrintBlock.QuestionBlock, options: PrintOptions, theme: PrintDocTheme): String {
+    private fun questionXml(
+        block: PrintBlock.QuestionBlock,
+        options: PrintOptions,
+        theme: PrintDocTheme,
+        mediaBySource: Map<String, DocxMedia> = emptyMap(),
+    ): String {
         val sb = StringBuilder()
         val points = block.points?.let { " (${formatPoints(it)} pt)" } ?: ""
         sb.append(
@@ -298,6 +308,11 @@ object DocxGenerator {
                 keepNext = true,
             ),
         )
+        // Prompt figures embed between the prompt and the word
+        // bank / options, exactly where pagination places them.
+        for (figure in block.promptImages) {
+            sb.append(imageXml(figure, options, theme, mediaBySource))
+        }
         if (block.wordBank.isNotEmpty()) {
             sb.append(
                 paragraph(

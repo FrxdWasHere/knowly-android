@@ -76,6 +76,7 @@ object PrintDocumentBuilders {
                     blocks += PrintBlock.Flashcard(
                         front = flashcardFront(question),
                         back = flashcardBack(question, omitExplanation),
+                        promptImages = markdownImages(question.question),
                     )
                 }
             }
@@ -121,7 +122,7 @@ object PrintDocumentBuilders {
      * word-bank pool.
      */
     fun flashcardFront(question: Question): String {
-        val lines = mutableListOf(stripMarkdown(question.question))
+        val lines = mutableListOf(promptText(question.question))
         val id = question.id.value
         fun lettered(values: List<String>) {
             values.forEachIndexed { index, value ->
@@ -533,6 +534,7 @@ object PrintDocumentBuilders {
                     text = stripMarkdown(it),
                     tone = "info",
                 )
+                blocks += markdownImages(it)
             }
             for (question in section.questions) {
                 number++
@@ -602,6 +604,7 @@ object PrintDocumentBuilders {
         val blocks = mutableListOf<PrintBlock>()
         question.stimulus?.takeIf { it.isNotBlank() }?.let {
             blocks += PrintBlock.Callout(null, stripMarkdown(it), "info")
+            blocks += markdownImages(it)
         }
         question.stimulusTable?.let { table ->
             blocks += PrintBlock.Table(
@@ -619,20 +622,23 @@ object PrintDocumentBuilders {
         }
         question.assertion?.let {
             blocks += PrintBlock.Paragraph("Assertion: ${stripMarkdown(it)}")
+            blocks += markdownImages(it)
         }
         question.reason?.let {
             blocks += PrintBlock.Paragraph("Reason: ${stripMarkdown(it)}")
+            blocks += markdownImages(it)
         }
         question.diagram?.let {
             blocks += PrintBlock.Callout("Diagram", stripMarkdown(it), "info")
+            blocks += markdownImages(it)
         }
-        val prompt = buildString {
-            append(stripMarkdown(question.question))
+        val rawPrompt = buildString {
+            append(question.question)
             if (question.type == ExamQuestionType.MULTI_PART &&
                 question.parts.isNotEmpty()
             ) {
                 question.parts.forEach { part ->
-                    append("\n${part.label} ${stripMarkdown(part.question)}")
+                    append("\n${part.label} ${part.question}")
                     part.points?.let { append(" (${trimPoints(it)})") }
                     if (part.options.isNotEmpty()) {
                         append(
@@ -646,7 +652,7 @@ object PrintDocumentBuilders {
             }
             if (question.type == ExamQuestionType.TWO_TIER) {
                 question.tier2?.let { tier2 ->
-                    append("\nTier 2: ${stripMarkdown(tier2.question)}")
+                    append("\nTier 2: ${tier2.question}")
                     append(
                         tier2.options.joinToString(
                             prefix = "\n   ",
@@ -664,6 +670,7 @@ object PrintDocumentBuilders {
                 }
             }
         }
+        val prompt = promptText(rawPrompt)
         val fixedOrder = question.type in setOf(
             ExamQuestionType.ERROR_SPOTTING,
             ExamQuestionType.ASSERTION_REASON,
@@ -705,6 +712,7 @@ object PrintDocumentBuilders {
             matchLeft = question.pairs.map { stripMarkdown(it.left) },
             matchRight = question.pairs.map { stripMarkdown(it.right) }
                 .shuffled(Random(shuffleSeed + number)),
+            promptImages = markdownImages(rawPrompt),
         )
         return blocks
     }
@@ -764,8 +772,8 @@ object PrintDocumentBuilders {
         points: Double? = null,
         matchShuffleSeed: Long = 42L,
     ): PrintBlock.QuestionBlock {
-        val prompt = stripMarkdown(question.question)
-        return when (question.type) {
+        val prompt = promptText(question.question)
+        val block = when (question.type) {
             QuestionType.MULTIPLE_CHOICE, QuestionType.MULTIPLE_SELECT ->
                 PrintBlock.QuestionBlock(
                     number = number,
@@ -815,6 +823,9 @@ object PrintDocumentBuilders {
                 answerLines = 0,
             )
         }
+        return block.copy(
+            promptImages = markdownImages(question.question),
+        )
     }
 
     fun answerKeyEntry(number: Int, question: Question): PrintBlock.AnswerKeyEntry =
@@ -923,6 +934,29 @@ object PrintDocumentBuilders {
     /** `![alt](source)` / `![alt](source "title")` in markdown. */
     private val MARKDOWN_IMAGE =
         Regex("""!\[([^\]]*)\]\(\s*([^)\s]+)(?:\s+"[^"]*")?\s*\)""")
+
+    /**
+     * Prompt text with its markdown images taken out: the images
+     * print as real figures (see [PrintBlock.QuestionBlock
+     * .promptImages]), so the alt text must not also sit inline in
+     * the prompt. An image-only prompt keeps its alt text as the
+     * prompt line, so the numbered item still says what it asks.
+     */
+    fun promptText(markdown: String): String {
+        val images = markdownImages(markdown)
+        // Strip line by line: an exam prompt joins sub-questions
+        // with newlines, and whole-text stripping could pair
+        // underscores/bold markers across those lines.
+        val text = markdown.replace(MARKDOWN_IMAGE, "")
+            .lines().joinToString("\n") { line ->
+                stripMarkdown(line)
+                    .replace(Regex("[ \t]+"), " ").trim()
+            }.trim()
+        if (images.isEmpty()) return text
+        return text.ifBlank {
+            images.mapNotNull { it.alt }.joinToString("; ")
+        }
+    }
 
     /** Every markdown image in [markdown], as figure blocks. */
     fun markdownImages(markdown: String): List<PrintBlock.Image> =

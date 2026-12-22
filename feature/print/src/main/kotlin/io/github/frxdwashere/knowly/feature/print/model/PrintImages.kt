@@ -124,12 +124,31 @@ const val MAX_IMAGE_DISPLAY_HEIGHT_PT: Double = 192.0
 /** CSS px → pt, the natural-size basis web figures print at. */
 const val IMAGE_PX_TO_PT: Double = 0.75
 
-/** Distinct image sources a document prints, in document order. */
+/**
+ * Distinct image sources a document prints, in document order:
+ * standalone figures plus the figures embedded in question and
+ * flashcard prompts, so the loader prepares (and the preview
+ * reserves boxes for) every source any renderer will place.
+ */
 fun PrintDocument.imageSources(): List<String> =
-    blocks.filterIsInstance<PrintBlock.Image>()
-        .map { it.source }
-        .filter { it.isNotBlank() }
-        .distinct()
+    blocks.flatMap { block ->
+        when (block) {
+            is PrintBlock.Image -> listOf(block.source)
+            is PrintBlock.QuestionBlock ->
+                block.promptImages.map { it.source }
+            is PrintBlock.Flashcard ->
+                block.promptImages.map { it.source }
+            else -> emptyList()
+        }
+    }.filter { it.isNotBlank() }.distinct()
+
+/** Every figure a block prints, in order (for DOCX media order). */
+fun PrintBlock.figures(): List<PrintBlock.Image> = when (this) {
+    is PrintBlock.Image -> listOf(this)
+    is PrintBlock.QuestionBlock -> promptImages
+    is PrintBlock.Flashcard -> promptImages
+    else -> emptyList()
+}
 
 /**
  * Scale pixel dimensions down so neither side exceeds

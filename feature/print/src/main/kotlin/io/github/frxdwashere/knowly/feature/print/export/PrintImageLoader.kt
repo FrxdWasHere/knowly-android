@@ -16,6 +16,7 @@ import io.github.frxdwashere.knowly.feature.print.model.PreparedPrintImage
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
 import io.github.frxdwashere.knowly.feature.print.model.PrintImageBudget
 import io.github.frxdwashere.knowly.feature.print.model.PrintImageFormat
+import io.github.frxdwashere.knowly.feature.print.model.PrintSvg
 import io.github.frxdwashere.knowly.feature.print.model.fitImageDimensions
 import io.github.frxdwashere.knowly.feature.print.model.imageSampleSize
 import io.github.frxdwashere.knowly.feature.print.model.imageSources
@@ -44,7 +45,12 @@ import java.net.URL
  *   its packed raster for the vector PDF;
  * - per-image and whole-document budgets cap the export; an image
  *   that fails any step is absent from the result and prints as a
- *   labelled placeholder instead of failing the export.
+ *   labelled placeholder instead of failing the export;
+ * - SVG sources (no platform decoder exists) rasterize through
+ *   the bounded pure-Kotlin subset renderer in `PrintSvg.kt` and
+ *   then follow the same PNG encode/cap path as any diagram.
+ *   Formats Android cannot decode and the subset does not cover
+ *   (e.g. TIFF) keep the labelled placeholder.
  *
  * Blocking IO: call off the main thread. Cancellation is checked
  * between images via [shouldContinue].
@@ -93,6 +99,9 @@ object PrintImageLoader {
      * fetching so the decode policy is one place.
      */
     fun prepareBytes(source: String, bytes: ByteArray): PreparedPrintImage? {
+        if (PrintSvg.isSvg(bytes)) {
+            return prepareSvgBytes(source, bytes)
+        }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
@@ -150,6 +159,28 @@ object PrintImageLoader {
                 }
             }
             return encode(source, bitmap, sniffed)
+        } finally {
+            if (!bitmap.isRecycled) bitmap.recycle()
+        }
+    }
+
+    /**
+     * Rasterize an SVG source into a bitmap and encode it like any
+     * other diagram (PNG + PDF raster, caps enforced by [encode]).
+     * Null when the subset renderer cannot draw it — the labelled
+     * placeholder prints instead.
+     */
+    private fun prepareSvgBytes(
+        source: String,
+        bytes: ByteArray,
+    ): PreparedPrintImage? {
+        val raster = PrintSvg.rasterize(bytes) ?: return null
+        val bitmap = Bitmap.createBitmap(
+            raster.argb, raster.widthPx, raster.heightPx,
+            Bitmap.Config.ARGB_8888,
+        )
+        try {
+            return encode(source, bitmap, sniffed = null)
         } finally {
             if (!bitmap.isRecycled) bitmap.recycle()
         }
@@ -306,17 +337,7 @@ object PrintImageLoader {
     private fun fetchBytes(context: Context, source: String): ByteArray? =
         runCatching {
             when {
-                source.startsWith("data:") -> {
-                    val base64 = source.substringAfter("base64,", "")
-                    if (base64.isEmpty()) return null
-                    // Reject before decoding allocates: 3 -> 4.
-                    if (base64.length >
-                        (MAX_IMAGE_SOURCE_BYTES / 3 + 1) * 4
-                    ) {
-                        return null
-                    }
-                    Base64.decode(base64, Base64.DEFAULT)
-                }
+                source.startsWith("data:") -> decodeDataUri(source)
                 source.startsWith("http://") ||
                     source.startsWith("https://") -> {
                     val connection = URL(source).openConnection()
@@ -340,6 +361,50 @@ object PrintImageLoader {
                     ?.use { readCapped(it, MAX_IMAGE_SOURCE_BYTES) }
             }
         }.getOrNull()
+
+    /**
+     * Decode a `data:` URI: base64 payloads, and plain /
+     * percent-encoded payloads (how SVG usually travels:
+     * `data:image/svg+xml;utf8,<svg …>`). Both reject before
+     * decoding allocates past the source cap. A raw `+` stays a
+     * plus (this is not form encoding).
+     */
+    internal fun decodeDataUri(source: String): ByteArray? {
+        val comma = source.indexOf(',')
+        if (comma < 0) return null
+        val header = source.substring(5, comma).lowercase()
+        val payload = source.substring(comma + 1)
+        if (header.split(';').contains("base64")) {
+            if (payload.isEmpty()) return null
+            // Reject before decoding allocates: 3 -> 4.
+            if (payload.length >
+                (MAX_IMAGE_SOURCE_BYTES / 3 + 1) * 4
+            ) {
+                return null
+            }
+            return Base64.decode(payload, Base64.DEFAULT)
+        }
+        if (payload.length > MAX_IMAGE_SOURCE_BYTES * 3) return null
+        val out = ByteArrayOutputStream()
+        var i = 0
+        while (i < payload.length) {
+            val ch = payload[i]
+            if (ch == '%' && i + 2 < payload.length) {
+                val hex = payload.substring(i + 1, i + 3)
+                    .toIntOrNull(16)
+                if (hex != null) {
+                    out.write(hex)
+                    i += 3
+                    continue
+                }
+            }
+            val encoded = ch.toString().toByteArray(Charsets.UTF_8)
+            out.write(encoded)
+            i++
+            if (out.size() > MAX_IMAGE_SOURCE_BYTES) return null
+        }
+        return out.toByteArray().takeIf { it.isNotEmpty() }
+    }
 
     /** Read at most [maxBytes]; null the moment the cap is exceeded. */
     internal fun readCapped(input: InputStream, maxBytes: Int): ByteArray? {

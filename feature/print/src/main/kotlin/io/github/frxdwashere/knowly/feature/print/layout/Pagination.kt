@@ -250,6 +250,7 @@ object PrintPaginator {
             }
             builders += flashcardSheets(
                 cards, options, geometry, measurer, serif, theme, accent,
+                images,
             )
             return finishPages(
                 builders, document, options, geometry, theme, accent,
@@ -405,6 +406,7 @@ object PrintPaginator {
         serif: Boolean,
         theme: PrintDocTheme,
         accent: String,
+        images: Map<String, PreparedPrintImage> = emptyMap(),
     ): List<PageBuilder> {
         val perPage = options.effectiveCardsPerPage()
         val (sheetWmm, sheetHmm) = options.sheetSizeMm()
@@ -427,6 +429,7 @@ object PrintPaginator {
             text: String,
             bold: Boolean,
             cardNumber: Int,
+            promptImages: List<PrintBlock.Image> = emptyList(),
         ) {
             val col = cellIndex % grid.cols
             val row = cellIndex / grid.cols
@@ -442,10 +445,23 @@ object PrintPaginator {
             // Shrink to fit the cell (web shrink-to-fit); only when
             // even the floor size overflows does the last line clip
             // with an ellipsis instead of spilling over the guide.
+            // Prompt figures share the front cell under the text:
+            // reserve up to 42% of the cell for them and shrink
+            // the text into what remains, so neither spills over
+            // the cut guide.
+            val figureAreaHeight = if (promptImages.isEmpty()) {
+                0.0
+            } else {
+                minOf(
+                    cellHeight * 0.42,
+                    max(0.0, cellHeight - inset * 2 - 14.0 - 28.0),
+                )
+            }
             var fontSize = options.bodyPt * if (bold) 1.05 else 1.0
             var lines = wrapText(text, textWidth, fontSize, bold, serif, measurer)
             fun fits(size: Double, wrapped: List<String>): Boolean =
-                wrapped.size * size * 1.35 <= cellHeight - inset * 2 - 14.0
+                wrapped.size * size * 1.35 <=
+                    cellHeight - inset * 2 - 14.0 - figureAreaHeight
             while (!fits(fontSize, lines) && fontSize > 7.0) {
                 fontSize = max(7.0, fontSize - 0.5)
                 lines = wrapText(text, textWidth, fontSize, bold, serif, measurer)
@@ -453,7 +469,8 @@ object PrintPaginator {
             val lineHeight = fontSize * 1.35
             val maxLines = max(
                 1,
-                ((cellHeight - inset * 2 - 14.0) / lineHeight).toInt(),
+                ((cellHeight - inset * 2 - 14.0 - figureAreaHeight) /
+                    lineHeight).toInt(),
             )
             val shown = if (lines.size > maxLines) {
                 lines.take(maxLines).toMutableList().also { clipped ->
@@ -472,6 +489,67 @@ object PrintPaginator {
                     fontSizePt = fontSize,
                     bold = bold,
                 )
+            }
+            if (promptImages.isNotEmpty() && figureAreaHeight > 8.0) {
+                val slotHeight = figureAreaHeight / promptImages.size
+                var figureY = y + inset + shown.size * lineHeight + 4.0
+                for (figure in promptImages) {
+                    val prepared = images[figure.source]
+                    val (figureWidth, figureHeight) = if (prepared != null) {
+                        fitImageDisplayPt(
+                            prepared.widthPx, prepared.heightPx,
+                            textWidth, max(8.0, slotHeight - 4.0),
+                        ).let { (w, h) ->
+                            // fitImageDisplayPt never upscales past
+                            // natural size; a small prompt figure
+                            // still centres in its slot.
+                            w to h
+                        }
+                    } else {
+                        minOf(textWidth, 288.0) to
+                            max(8.0, slotHeight - 4.0)
+                    }
+                    val figureX = x + inset +
+                        (textWidth - figureWidth) / 2
+                    if (prepared != null) {
+                        page.images += PlacedImage(
+                            source = figure.source,
+                            xPt = figureX,
+                            yPt = figureY,
+                            widthPt = figureWidth,
+                            heightPt = figureHeight,
+                            alt = figure.alt,
+                        )
+                        page.rects += PlacedRect(
+                            figureX, figureY, figureWidth, figureHeight,
+                            strokeHex = theme.borderHex,
+                        )
+                    } else {
+                        page.rects += PlacedRect(
+                            figureX, figureY, figureWidth, figureHeight,
+                            fillHex = if (friendly) null else theme.paperHex,
+                            strokeHex = theme.borderHex,
+                        )
+                        // Pending (preview) and failed (export)
+                        // share the labelled placeholder in-cell.
+                        page.texts += PlacedText(
+                            text = "[Image: " +
+                                (figure.alt?.takeIf { it.isNotBlank() }
+                                    ?: "image") + "]",
+                            xPt = figureX,
+                            yPt = figureY + max(
+                                0.0,
+                                (figureHeight - fontSize * 1.35) / 2,
+                            ),
+                            widthPt = figureWidth,
+                            fontSizePt = fontSize,
+                            italic = true,
+                            align = PlacedAlign.CENTER,
+                            colorHex = theme.mutedHex,
+                        )
+                    }
+                    figureY += slotHeight
+                }
             }
             page.texts += PlacedText(
                 text = "$cardNumber / ${cards.size}",
@@ -499,6 +577,7 @@ object PrintPaginator {
                 drawCell(
                     fronts, offset, card.front, bold = true,
                     cardNumber = chunkIndex * perPage + offset + 1,
+                    promptImages = card.promptImages,
                 )
             }
             builders += fronts
@@ -860,7 +939,11 @@ object PrintPaginator {
                 }
                 is PrintBlock.Table -> appendTable(items, block, options, columnWidth, measurer, serif, friendly, theme)
                 is PrintBlock.QuestionBlock ->
-                    appendQuestion(items, block, options, columnWidth, measurer, serif, friendly, theme, accent)
+                    appendQuestion(
+                        items, block, options, columnWidth, columnHeight,
+                        measurer, serif, friendly, theme, accent,
+                        images, pendingImageSources,
+                    )
                 is PrintBlock.AnswerKeyEntry -> {
                     val text = "${questionNumberLabel(block.number, options.numberStyle)} ${block.answer}" +
                         (block.explanation?.let { " — $it" } ?: "")
@@ -890,6 +973,19 @@ object PrintPaginator {
                     front.forEachIndexed { i, line ->
                         cardLine(line, bold = true, size = body * 1.05, first = i == 0, last = false)
                     }
+                    for (figure in block.promptImages) {
+                        appendFigure(
+                            items, figure, options, columnWidth,
+                            columnHeight, measurer, serif, friendly,
+                            theme, images, pendingImageSources,
+                            indentPt = 12.0,
+                            backgroundHex = if (friendly) {
+                                null
+                            } else {
+                                theme.washHex
+                            },
+                        )
+                    }
                     items += FlowItem(heightPt = 12.0) { x, y, width, page ->
                         page.rects += PlacedRect(
                             x, y, width, 12.0,
@@ -907,105 +1003,11 @@ object PrintPaginator {
                         )
                     }
                 }
-                is PrintBlock.Image -> {
-                    // Web figure: centred, break-inside-avoid,
-                    // max-h-64, hairline border, italic muted
-                    // caption under it. One flow item, so the
-                    // figure + caption never split across sheets;
-                    // the height cap also keeps it inside one
-                    // column on small paper.
-                    val captionSize = body * 0.85
-                    val captionLines = block.caption?.takeIf { it.isNotBlank() }
-                        ?.let {
-                            wrapText(
-                                it, columnWidth, captionSize,
-                                false, serif, measurer,
-                            )
-                        } ?: emptyList()
-                    val captionHeight = if (captionLines.isEmpty()) {
-                        0.0
-                    } else {
-                        4.0 + captionLines.size *
-                            captionSize * 1.42 * options.spacingFactor
-                    }
-                    val maxFigureHeight = minOf(
-                        MAX_IMAGE_DISPLAY_HEIGHT_PT,
-                        max(36.0, columnHeight - captionHeight - gap),
-                    )
-                    val prepared = images[block.source]
-                    val pending = prepared == null &&
-                        block.source in pendingImageSources
-                    val (figureWidth, figureHeight) = when {
-                        prepared != null -> fitImageDisplayPt(
-                            prepared.widthPx, prepared.heightPx,
-                            columnWidth, maxFigureHeight,
-                        )
-                        pending -> {
-                            val w = minOf(columnWidth, 288.0)
-                            w to minOf(maxFigureHeight, w * 2.0 / 3.0)
-                        }
-                        else -> minOf(columnWidth, 288.0) to
-                            minOf(maxFigureHeight, 72.0)
-                    }
-                    val label = block.alt?.takeIf { it.isNotBlank() }
-                        ?: block.caption?.takeIf { it.isNotBlank() }
-                        ?: "image"
-                    items += FlowItem(
-                        heightPt = figureHeight + captionHeight + gap,
-                    ) { x, y, width, page ->
-                        val figureX = x + (width - figureWidth) / 2
-                        if (prepared != null) {
-                            page.images += PlacedImage(
-                                source = block.source,
-                                xPt = figureX,
-                                yPt = y,
-                                widthPt = figureWidth,
-                                heightPt = figureHeight,
-                                alt = block.alt,
-                            )
-                            page.rects += PlacedRect(
-                                figureX, y, figureWidth, figureHeight,
-                                strokeHex = theme.borderHex,
-                            )
-                        } else {
-                            // Loading (preview) or failed/absent
-                            // (export): a labelled figure box on
-                            // the light paper, never a silent gap.
-                            page.rects += PlacedRect(
-                                figureX, y, figureWidth, figureHeight,
-                                fillHex = if (friendly) null else theme.washHex,
-                                strokeHex = theme.borderHex,
-                            )
-                            page.texts += PlacedText(
-                                text = "[Image: $label]",
-                                xPt = figureX,
-                                yPt = y + max(
-                                    0.0,
-                                    (figureHeight - body * 1.42) / 2,
-                                ),
-                                widthPt = figureWidth,
-                                fontSizePt = body,
-                                italic = true,
-                                align = PlacedAlign.CENTER,
-                                colorHex = theme.mutedHex,
-                            )
-                        }
-                        captionLines.forEachIndexed { i, line ->
-                            page.texts += PlacedText(
-                                text = line,
-                                xPt = x,
-                                yPt = y + figureHeight + 4.0 + i *
-                                    captionSize * 1.42 *
-                                    options.spacingFactor,
-                                widthPt = width,
-                                fontSizePt = captionSize,
-                                italic = true,
-                                align = PlacedAlign.CENTER,
-                                colorHex = theme.mutedHex,
-                            )
-                        }
-                    }
-                }
+                is PrintBlock.Image -> appendFigure(
+                    items, block, options, columnWidth, columnHeight,
+                    measurer, serif, friendly, theme, images,
+                    pendingImageSources,
+                )
                 is PrintBlock.RuledLines -> {
                     repeat(block.count.coerceIn(0, 60)) {
                         items += FlowItem(heightPt = lineHeight * 1.5) { x, y, width, page ->
@@ -1023,6 +1025,135 @@ object PrintPaginator {
             }
         }
         return items
+    }
+
+    /**
+     * One figure as a single flow item: web figure rules (centred,
+     * break-inside-avoid, max-h-64, hairline border, italic muted
+     * caption under it) shared by standalone images, question
+     * prompt figures ([indentPt] aligns them under the prompt) and
+     * flashcard fronts ([backgroundHex] keeps the card wash behind
+     * the figure). A prepared source places a real [PlacedImage];
+     * a pending or failed source places the labelled placeholder
+     * box, never a silent gap. The height cap also keeps the
+     * figure inside one column on small paper.
+     */
+    private fun appendFigure(
+        items: MutableList<FlowItem>,
+        block: PrintBlock.Image,
+        options: PrintOptions,
+        columnWidth: Double,
+        columnHeight: Double,
+        measurer: PrintTextMeasurer,
+        serif: Boolean,
+        friendly: Boolean,
+        theme: PrintDocTheme,
+        images: Map<String, PreparedPrintImage>,
+        pendingImageSources: Set<String>,
+        indentPt: Double = 0.0,
+        backgroundHex: String? = null,
+    ) {
+        val body = options.bodyPt
+        val gap = body * 0.55 * options.spacingFactor
+        val availableWidth = max(48.0, columnWidth - indentPt)
+        val captionSize = body * 0.85
+        val captionLines = block.caption?.takeIf { it.isNotBlank() }
+            ?.let {
+                wrapText(
+                    it, availableWidth, captionSize,
+                    false, serif, measurer,
+                )
+            } ?: emptyList()
+        val captionHeight = if (captionLines.isEmpty()) {
+            0.0
+        } else {
+            4.0 + captionLines.size *
+                captionSize * 1.42 * options.spacingFactor
+        }
+        val maxFigureHeight = minOf(
+            MAX_IMAGE_DISPLAY_HEIGHT_PT,
+            max(36.0, columnHeight - captionHeight - gap),
+        )
+        val prepared = images[block.source]
+        val pending = prepared == null &&
+            block.source in pendingImageSources
+        val (figureWidth, figureHeight) = when {
+            prepared != null -> fitImageDisplayPt(
+                prepared.widthPx, prepared.heightPx,
+                availableWidth, maxFigureHeight,
+            )
+            pending -> {
+                val w = minOf(availableWidth, 288.0)
+                w to minOf(maxFigureHeight, w * 2.0 / 3.0)
+            }
+            else -> minOf(availableWidth, 288.0) to
+                minOf(maxFigureHeight, 72.0)
+        }
+        val label = block.alt?.takeIf { it.isNotBlank() }
+            ?: block.caption?.takeIf { it.isNotBlank() }
+            ?: "image"
+        items += FlowItem(
+            heightPt = figureHeight + captionHeight + gap,
+        ) { x, y, width, page ->
+            if (backgroundHex != null) {
+                page.rects += PlacedRect(
+                    x, y, width,
+                    figureHeight + captionHeight,
+                    fillHex = backgroundHex,
+                    strokeHex = theme.borderHex,
+                )
+            }
+            val figureX = x + indentPt +
+                (width - indentPt - figureWidth) / 2
+            if (prepared != null) {
+                page.images += PlacedImage(
+                    source = block.source,
+                    xPt = figureX,
+                    yPt = y,
+                    widthPt = figureWidth,
+                    heightPt = figureHeight,
+                    alt = block.alt,
+                )
+                page.rects += PlacedRect(
+                    figureX, y, figureWidth, figureHeight,
+                    strokeHex = theme.borderHex,
+                )
+            } else {
+                // Loading (preview) or failed/absent (export): a
+                // labelled figure box on the light paper.
+                page.rects += PlacedRect(
+                    figureX, y, figureWidth, figureHeight,
+                    fillHex = if (friendly) null else theme.washHex,
+                    strokeHex = theme.borderHex,
+                )
+                page.texts += PlacedText(
+                    text = "[Image: $label]",
+                    xPt = figureX,
+                    yPt = y + max(
+                        0.0,
+                        (figureHeight - body * 1.42) / 2,
+                    ),
+                    widthPt = figureWidth,
+                    fontSizePt = body,
+                    italic = true,
+                    align = PlacedAlign.CENTER,
+                    colorHex = theme.mutedHex,
+                )
+            }
+            captionLines.forEachIndexed { i, line ->
+                page.texts += PlacedText(
+                    text = line,
+                    xPt = x + indentPt,
+                    yPt = y + figureHeight + 4.0 + i *
+                        captionSize * 1.42 * options.spacingFactor,
+                    widthPt = width - indentPt,
+                    fontSizePt = captionSize,
+                    italic = true,
+                    align = PlacedAlign.CENTER,
+                    colorHex = theme.mutedHex,
+                )
+            }
+        }
     }
 
     private fun appendTable(
@@ -1109,11 +1240,14 @@ object PrintPaginator {
         block: PrintBlock.QuestionBlock,
         options: PrintOptions,
         columnWidth: Double,
+        columnHeight: Double,
         measurer: PrintTextMeasurer,
         serif: Boolean,
         friendly: Boolean,
         theme: PrintDocTheme,
         accent: String,
+        images: Map<String, PreparedPrintImage>,
+        pendingImageSources: Set<String>,
     ) {
         val body = options.bodyPt
         val lineHeight = body * 1.42 * options.spacingFactor
@@ -1145,6 +1279,16 @@ object PrintPaginator {
                     width - numberWidth - pointsWidth, body,
                 )
             }
+        }
+        // Prompt figures print under the prompt text and above
+        // the word bank / options / answer lines, indented to the
+        // prompt column like every other part of the item.
+        for (figure in block.promptImages) {
+            appendFigure(
+                items, figure, options, columnWidth, columnHeight,
+                measurer, serif, friendly, theme, images,
+                pendingImageSources, indentPt = numberWidth,
+            )
         }
         if (block.wordBank.isNotEmpty()) {
             val bankText = block.wordBank.joinToString("   ·   ")

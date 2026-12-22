@@ -322,6 +322,16 @@ sealed interface PrintBlock {
         /** Matching pairs: left column and (shuffled) right column. */
         val matchLeft: List<String> = emptyList(),
         val matchRight: List<String> = emptyList(),
+        /**
+         * Figures embedded in the question prompt itself (markdown
+         * images in the stored prompt), printed between the prompt
+         * text and the options/answer lines — the same prepared-
+         * image pipeline as standalone [Image] figures, so preview,
+         * PDF, DOCX and flattened sheets all embed them for real
+         * and an unprepared source degrades to the labelled
+         * placeholder instead of alt text inline in the prompt.
+         */
+        val promptImages: List<Image> = emptyList(),
     ) : PrintBlock
 
     data class AnswerKeyEntry(
@@ -330,7 +340,13 @@ sealed interface PrintBlock {
         val explanation: String? = null,
     ) : PrintBlock
 
-    data class Flashcard(val front: String, val back: String) : PrintBlock
+    data class Flashcard(
+        val front: String,
+        val back: String,
+        /** Prompt figures printed on the card front (see
+         * [QuestionBlock.promptImages]). */
+        val promptImages: List<Image> = emptyList(),
+    ) : PrintBlock
 
     /**
      * A content image (web print figure): [source] is the stored
