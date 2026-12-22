@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -92,6 +93,8 @@ class StudySessionScreenTest {
         clickText(CHECK)
         assertFeedback(correct = false)
         rule.waitUntil(timeoutMillis = 5_000) { repo.commits.size == 1 }
+        rule.onNodeWithTag("amend-actually-right")
+            .performScrollTo().assertIsDisplayed()
         clickText("I was actually right")
         rule.waitUntil(timeoutMillis = 5_000) { repo.amends.size == 1 }
         assertFeedback(correct = true)
@@ -101,6 +104,45 @@ class StudySessionScreenTest {
         // Same event id as the miss: corrected, never a second commit.
         assertEquals(repo.commits.single().eventId, amended.eventId)
         finishToSummary()
+    }
+
+    @Test
+    fun check_gradesLatestSelectionOnly_oneCommit() {
+        setStudy(listOf(mcQuestion()))
+        // Changing your mind before Check is free: only the final
+        // selection is graded, and it commits exactly once.
+        clickText("Alpha")
+        clickText("Beta")
+        checkButton().assertIsEnabled()
+        clickText(CHECK)
+        assertFeedback(correct = true)
+        rule.waitUntil(timeoutMillis = 5_000) { repo.commits.size == 1 }
+        assertTrue(repo.commits.single().correct)
+        // A correct answer offers no amend path.
+        rule.onNodeWithTag("amend-actually-right").assertDoesNotExist()
+        finishToSummary()
+        assertEquals(1, repo.commits.size)
+    }
+
+    @Test
+    fun afterCheck_optionsLock_noSecondCommit() {
+        setStudy(listOf(mcQuestion()))
+        clickText("Beta")
+        clickText(CHECK)
+        assertFeedback(correct = true)
+        rule.waitUntil(timeoutMillis = 5_000) { repo.commits.size == 1 }
+        // Check is replaced by Finish; the answer cannot be re-graded.
+        rule.onNodeWithText(CHECK).assertDoesNotExist()
+        // Tapping another option in feedback changes nothing (the
+        // disabled option may reject the click outright; either way
+        // the graded answer must not move).
+        runCatching { clickText("Alpha") }
+        assertFeedback(correct = true)
+        rule.waitForIdle()
+        assertEquals(1, repo.commits.size)
+        assertTrue(repo.commits.single().correct)
+        finishToSummary()
+        assertEquals(1, repo.commits.size)
     }
 
     @Test

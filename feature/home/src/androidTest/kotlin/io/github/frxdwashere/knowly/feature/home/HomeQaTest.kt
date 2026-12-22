@@ -693,6 +693,74 @@ class HomeQaTest {
     }
 
     @Test
+    fun importExport_shareBackup_needsConfirmation_cancelKeepsReview() {
+        rule.setContent {
+            KnowlyTheme {
+                ImportExportScreen(
+                    repository = QaFakeRepository(),
+                    profile = AppProfile.LOCAL, isDemo = false,
+                    onBack = {}, onImported = {},
+                )
+            }
+        }
+        // Idle import side: nothing staged, confirm path absent.
+        assertShown("No file chosen yet")
+        assertShown("Choose a file to import")
+        click("Prepare backup to review")
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText("Share backup as text")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        // Whole-library text share never launches straight from the
+        // button: its own confirmation names what leaves the device.
+        click("Share backup as text")
+        assertShown("Share your whole library as text?")
+        click("Cancel")
+        rule.waitForIdle()
+        assertTrue(
+            rule.onAllNodesWithText("Share your whole library as text?")
+                .fetchSemanticsNodes().isEmpty(),
+        )
+        // Cancelling keeps the reviewed backup ready to save/share.
+        assertShown("Save backup to a file")
+        assertShown("Share backup as text")
+    }
+
+    @Test
+    fun importExport_exportUnavailable_errorShowsDismissAndRetryStays() {
+        rule.setContent {
+            KnowlyTheme {
+                ImportExportScreen(
+                    repository = QaFakeRepository(exportAvailable = false),
+                    profile = AppProfile.LOCAL, isDemo = false,
+                    onBack = {}, onImported = {},
+                )
+            }
+        }
+        click("Prepare backup to review")
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText(
+                "No backup is available to export",
+                substring = true,
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertShown("Something went wrong")
+        click("Dismiss")
+        rule.waitForIdle()
+        assertTrue(
+            rule.onAllNodesWithText("Something went wrong")
+                .fetchSemanticsNodes().isEmpty(),
+        )
+        // Failure is not a dead end: preparing can be retried and
+        // no save/share path appeared without a reviewed payload.
+        assertShown("Prepare backup to review")
+        assertTrue(
+            rule.onAllNodesWithText("Save backup to a file")
+                .fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    @Test
     fun studyChrome_hintBookmarkSuspendSkipLeaveAndDone() {
         var backs = 0
         var finished = 0
@@ -802,7 +870,9 @@ class HomeQaTest {
 }
 
 /** In-memory repository double for study chrome + import/export idle. */
-private class QaFakeRepository : KnowlyRepository {
+private class QaFakeRepository(
+    private val exportAvailable: Boolean = true,
+) : KnowlyRepository {
     override fun observeLibrary(profile: AppProfile): Flow<LibraryState> =
         flowOf(LibraryState(profile = profile, isDemo = profile == AppProfile.DEMO))
 
@@ -831,11 +901,15 @@ private class QaFakeRepository : KnowlyRepository {
 
     override suspend fun cancelImport(previewId: String) = Unit
 
-    override suspend fun exportBackup(profile: AppProfile): ExportPayload =
-        ExportPayload(
-            fileName = "knowly-backup.json", jsonText = "{}",
-            deckCount = 1, questionCount = 48,
-        )
+    override suspend fun exportBackup(profile: AppProfile): ExportPayload? =
+        if (exportAvailable) {
+            ExportPayload(
+                fileName = "knowly-backup.json", jsonText = "{}",
+                deckCount = 1, questionCount = 48,
+            )
+        } else {
+            null
+        }
 
     override suspend fun exportDeck(
         profile: AppProfile, deckId: String,

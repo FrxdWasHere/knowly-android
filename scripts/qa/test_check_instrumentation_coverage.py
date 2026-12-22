@@ -13,12 +13,19 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from check_instrumentation_coverage import (  # noqa: E402
+    android_test_count,
     missing_wiring,
     modules_with_android_tests,
 )
 
 
-def make_repo(root: Path, modules: dict[str, bool], ci_tasks: list[str]):
+def make_repo(
+    root: Path,
+    modules: dict[str, bool],
+    ci_tasks: list[str],
+    source: str = "class ExampleTest { @Test fun works() {} }\n",
+    source_name: str = "ExampleTest.kt",
+):
     """modules: gradle path -> has androidTest Kotlin sources."""
     includes = "\n".join(f'include("{m}")' for m in modules)
     (root / "settings.gradle.kts").write_text(includes + "\n", encoding="utf-8")
@@ -27,15 +34,17 @@ def make_repo(root: Path, modules: dict[str, bool], ci_tasks: list[str]):
         if has_tests:
             test_dir = module_dir / "src" / "androidTest"
             test_dir.mkdir(parents=True)
-            (test_dir / "ExampleTest.kt").write_text(
-                "class ExampleTest\n", encoding="utf-8"
-            )
+            (test_dir / source_name).write_text(source, encoding="utf-8")
         else:
             module_dir.mkdir(parents=True)
     workflow = root / ".github" / "workflows"
     workflow.mkdir(parents=True)
     (workflow / "ci.yml").write_text(
-        "\n".join(f"./gradlew {task}" for task in ci_tasks) + "\n",
+        "\n".join(
+            task if task.startswith("#") else f"./gradlew {task}"
+            for task in ci_tasks
+        )
+        + "\n",
         encoding="utf-8",
     )
 
@@ -92,6 +101,67 @@ class InstrumentationCoverageTest(unittest.TestCase):
         make_repo(self.root, {":app": False}, [])
         (self.root / "app" / "src" / "androidTest").mkdir(parents=True)
         self.assertEqual(modules_with_android_tests(self.root), [])
+
+    def test_task_named_only_in_a_comment_is_not_wiring(self):
+        make_repo(
+            self.root,
+            {":app": True},
+            ["# :app:assembleDebugAndroidTest",
+             "# :app:connectedDebugAndroidTest"],
+        )
+        gaps = missing_wiring(self.root)
+        self.assertEqual(len(gaps), 2)
+
+    def test_longer_task_name_does_not_satisfy_the_gate(self):
+        make_repo(
+            self.root,
+            {":app": True},
+            [":app:assembleDebugAndroidTestFoo",
+             ":app:connectedDebugAndroidTest"],
+        )
+        gaps = missing_wiring(self.root)
+        self.assertEqual(len(gaps), 1)
+        self.assertIn("assembleDebugAndroidTest", gaps[0])
+
+    def test_java_android_test_sources_count(self):
+        make_repo(
+            self.root,
+            {":feature:home": True},
+            [],
+            source="class ExampleTest { @Test void works() {} }\n",
+            source_name="ExampleTest.java",
+        )
+        self.assertEqual(
+            modules_with_android_tests(self.root), [":feature:home"]
+        )
+        self.assertEqual(len(missing_wiring(self.root)), 2)
+
+    def test_sources_without_any_test_fail_even_when_wired(self):
+        # Deleting the last test class must not keep CI green.
+        make_repo(
+            self.root,
+            {":app": True},
+            [":app:assembleDebugAndroidTest",
+             ":app:connectedDebugAndroidTest"],
+            source="class TestHelpers\n",
+        )
+        gaps = missing_wiring(self.root)
+        self.assertEqual(len(gaps), 1)
+        self.assertIn("no @Test", gaps[0])
+        self.assertEqual(android_test_count(self.root, ":app"), 0)
+
+    def test_android_test_count_counts_annotations(self):
+        make_repo(
+            self.root,
+            {":app": True},
+            [":app:assembleDebugAndroidTest",
+             ":app:connectedDebugAndroidTest"],
+            source=(
+                "class T { @Test fun a() {} @Test fun b() {} }\n"
+            ),
+        )
+        self.assertEqual(android_test_count(self.root, ":app"), 2)
+        self.assertEqual(missing_wiring(self.root), [])
 
 
 if __name__ == "__main__":
