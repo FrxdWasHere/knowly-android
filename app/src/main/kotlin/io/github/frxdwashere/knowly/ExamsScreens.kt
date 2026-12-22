@@ -89,8 +89,11 @@ internal fun ExamsListScreen(
                 )
                 exams = repository.exams(profile)
             }
+            // One attempts query for the whole list (was N+1).
+            val attemptsByExam = repository.allExamAttempts(profile)
+                .groupBy { it.examId }
             rows = exams.filterNot { it.archived }.map { exam ->
-                ExamRow(exam, repository.examAttempts(profile, exam.id))
+                ExamRow(exam, attemptsByExam[exam.id].orEmpty())
             }
             if (!isDemo) {
                 deckChoices = repository.observeLibrary(profile)

@@ -509,6 +509,11 @@ interface KnowlyRepository {
         examId: String,
     ): List<ExamAttempt> = emptyList()
 
+    /** Every attempt for [profile] in one query (list screens). */
+    suspend fun allExamAttempts(
+        profile: AppProfile,
+    ): List<ExamAttempt> = emptyList()
+
     /**
      * Persist a submitted attempt (upsert by attempt id, so rubric
      * self-marking updates the same row). Demo attempts stay in the

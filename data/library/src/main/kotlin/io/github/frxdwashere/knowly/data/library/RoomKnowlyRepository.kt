@@ -2234,6 +2234,12 @@ class RoomKnowlyRepository(
         database.properExamDao().attempts(profile.name, examId)
             .mapNotNull { it.toExamAttempt() }
 
+    override suspend fun allExamAttempts(
+        profile: AppProfile,
+    ): List<ExamAttempt> =
+        database.properExamDao().allAttempts(profile.name)
+            .mapNotNull { it.toExamAttempt() }
+
     override suspend fun recordExamAttempt(
         profile: AppProfile,
         attempt: ExamAttempt,

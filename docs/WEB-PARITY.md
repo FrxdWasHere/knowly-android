@@ -37,8 +37,11 @@
 Implemented (local/offline): sidebar shell with Import item,
 login-first entry (login → onboarding for new/local, straight to
 dashboard for existing), Proper Exams (29-type model/grading/import/
-sitting, fingerprint-bound attempts, best-score revision rule),
-library multi-select + selection-export import, Prompt Forge shared
+sitting, fingerprint-bound attempts, best-score revision rule,
+backup carriage state v10, Keep both merge, Exam Print studio,
+Forge Exam preset, build-from-deck), exam-grade deck/checkpoint
+questions preserved verbatim on backup round-trip, library
+multi-select + selection-export import, Prompt Forge shared
 brief + source picker, print base settings, 6.0 compact density
 tokens (sidebar 248/72, gutters 16/20/24, card 16/20, PageHeader
 32/28), notebooks/media/print, study systems, EN/FIL.
@@ -49,13 +52,13 @@ Not implemented / not proven — never faked:
   `SUPABASE_URL` / publishable key compiled in (the CI/default
   build), the account form stays gated and nothing is sent. Live
   proof needs Fred's config + dashboard/moderation gates.
-- **Backup/sync carriage of exams + attempts**, including keep-both
-  divergent-paper copying by fingerprint (web #95, plus #105's
-  no-undo-transfer rule once merged). A backup restore does not
-  delete stored papers.
-- **20 exam types across the app**: decks/courses/checkpoints still
-  model the original nine question types on Android.
-- Exam Print studio + Forge exam preset UI; build-from-deck entry.
+- **Live sync conflict UI** over the implemented Keep both merge
+  (merge itself is unit-tested; no live Supabase proof).
+- **20 exam types in study UI**: decks/courses/checkpoints still
+  sit the original nine question types on Android; exam-grade
+  questions are preserved on backup round-trip, not yet sit-able
+  there. Exam Print doc themes (35) and build-from-course/module
+  entries are not wired.
 - Signed release keystore, Infinix physical-device verdict
   (lag/punch-hole), TalkBack/200%-text/printer/stylus proof,
   Filipino native-speaker review.

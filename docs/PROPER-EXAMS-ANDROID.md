@@ -61,25 +61,57 @@ Persistence, import dispatch, and shell routing were wired in the
 - **Export**: single-paper export in the exact web wire shape
   (`KnowlyRepository.exportExam`); local only.
 
+## Carriage + presets (2026-12-22 wave)
+
+- **Backup carriage**: `state.exams` / `state.examAttempts`
+  (web AppState v10) are modelled fields. Backup export overlays
+  the Room rows (state version 10, preserved-stamp side channel
+  regenerated, stale `state:exams` blobs suppressed); restore
+  replaces papers + attempts whole inside the restore transaction
+  (absent/pre-v10 section = empty, whole-library semantics), with
+  the pre-restore set captured in the external recovery snapshot so
+  generation restore reverts papers too. Preview/outcome/export
+  counts surface papers and attempts.
+- **Sync Keep both**: `mergeKeepBothSnapshots` /
+  `mergeKeepBothExams` (data/library backup) implement web
+  `mergeConflictSnapshots` for decks + exams: unseen papers copy
+  as-is, divergent same-id papers copy only when unseen attempts
+  belong to their revision, each attempt placed by its paper
+  stamp, and an earlier transfer is never undone (the rule in
+  still-open web PR #105, implemented Android-side because carriage
+  lands with it). Live Supabase sync remains fail-closed: no fake
+  live proof, and the merge is not yet wired to a live conflict UI.
+- **Exam-grade questions across decks/courses**: deck and
+  checkpoint/assessment questions of the 20 exam-grade types are
+  preserved verbatim in the web
+  `__knowlyPreservedExamQuestions` side channel on backup restore
+  instead of dropped, and round-trip on export. They do not sit in
+  deck study / checkpoint UI yet — unifying deck `QuestionType`
+  onto the 29-type payload remains the coordinated follow-up.
+- **Exam Print**: Print studio `proper-exam` kind (picker + Exams
+  list Print action): sections/stimulus/table/chart, marks,
+  seeded option shuffling (error-spotting/assertion fixed),
+  answer lines by type, separate answer-key page behind the
+  existing toggle. Doc-theme (35) rendering is not wired; papers
+  render in the light print palette and theme ids still
+  round-trip through import/export.
+- **Prompt Forge Exam preset**: Exam artifact kind with the strict
+  29-type question schema; returned JSON detects/previews/imports
+  through the existing exam path. Exams list links to Forge.
+- **Build from deck**: Exams list builds a 20-question paper from a
+  deck's active pool (`buildExamFromDeck`, source-stamped).
+  Course/module build entries are not wired yet.
+
 ## Still open (not faked)
 
-1. **Backup/sync carriage**: exams + attempts are not yet in the
-   backup envelope or cloud sync; a backup restore does not delete
-   stored papers. Keep-both divergent-paper copying (web PR #95 sync
-   behaviour, plus open PR #105's no-undo-transfer rule once merged)
-   lands with sync carriage. What is done: the 32-hex fingerprint
-   allowlist is enforced at every Android boundary (malformed stamps
-   read/write as legacy-null, non-finite marks sanitise), and
-   recording an unstamped attempt stamps it with the stored paper's
-   fingerprint.
-2. **Across-app types**: web made the 20 types work in decks, courses,
-   checkpoints, quiz engine, editors and print. Android deck
-   `QuestionType` is still the original nine; unifying `Question`
-   onto the exam payload shape is a coordinated follow-up.
-3. **Print/Forge presets**: Exam Print studio (35 themes, answer-key
-   toggle) and Prompt Forge exam preset/buttons are not wired; theme
-   ids round-trip through import/export. Build-from-deck/course/module
-   (`buildExamFromQuestions`) exists but has no UI entry yet.
+1. Live Supabase sync/social proof (fail-closed; Fred dashboard /
+   moderation gates) and a live conflict-resolution UI over the
+   Keep both merge.
+2. **Across-app types in study UI**: deck/course/checkpoint
+   sitting, quiz engine and editors still model the original nine;
+   exam-grade questions are preserved, not yet sit-able there.
+3. Exam Print doc themes (35), Forge course/module Exam buttons,
+   build-from-course/module entries.
 
 ## Verification
 
@@ -87,6 +119,9 @@ Unit tests: `core/model` ExamTest, `core/contracts` ExamImportTest
 (all-20-types paper, round-trip, rejection rules) + ExamDispatchTest
 (dispatch vs cheat sheet, wrapper, stored re-read), `core/domain`
 ExamGradingTest (web parity vectors), `feature/study-systems`
-ExamSittingTest, `data/library` ProperExamMappingTest (entity/attempt
-round-trip, additive migration), plus `ExamPaperQaTest` (Compose,
-androidTest).
+ExamSittingTest (incl. build-from-deck), `data/library`
+ProperExamMappingTest + ProperExamCarriageTest (backup round-trip,
+pre-v10 empty restore, preserved stamps/questions, Keep both
+placement + no-undo, external snapshot), `feature/create` Forge
+exam prompt test, `feature/print` ProperExamPrintTest, plus
+`ExamPaperQaTest` (Compose, androidTest).
