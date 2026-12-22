@@ -98,7 +98,7 @@ internal fun ExamsListScreen(
             if (!isDemo) {
                 deckChoices = repository.observeLibrary(profile)
                     .first().decks
-                    .filter { it.activeQuestions.isNotEmpty() }
+                    .filter { it.cardCount > 0 }
                     .map { it.id.value to it.title }
             }
         } catch (e: CancellationException) {
