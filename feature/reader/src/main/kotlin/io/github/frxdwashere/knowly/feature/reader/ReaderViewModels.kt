@@ -23,7 +23,9 @@ import io.github.frxdwashere.knowly.core.model.LessonId
 import io.github.frxdwashere.knowly.core.model.LessonProgress
 import io.github.frxdwashere.knowly.core.model.ModuleId
 import io.github.frxdwashere.knowly.core.model.ModuleProgress
+import io.github.frxdwashere.knowly.core.model.ExamQuestion
 import io.github.frxdwashere.knowly.core.model.Question
+import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.StudyModule
 import io.github.frxdwashere.knowly.data.library.AppProfile
 import io.github.frxdwashere.knowly.data.library.ExportPayload
@@ -310,6 +312,12 @@ class LessonReaderViewModel(
     var saving by mutableStateOf(false)
         private set
 
+    /** Exam-grade checkpoint questions preserved from web, by id. */
+    var examQuestions by mutableStateOf<Map<String, ExamQuestion>>(
+        emptyMap(),
+    )
+        private set
+
     val lessonProgress: LessonProgress
         get() = progress?.lesson(lessonId) ?: LessonProgress()
 
@@ -331,6 +339,10 @@ class LessonReaderViewModel(
             }
             course = loadedCourse
             lesson = loadedLesson
+            examQuestions = repository.preservedExamQuestions(
+                profile, container = "lesson",
+                containerId = lessonId.value,
+            ).associate { it.question.id to it.question }
             progress = repository.courseProgress(profile, courseId)
                 ?: CourseProgress(courseId)
             lastSavedFraction = lessonProgress.readFraction ?: 0.0
@@ -425,6 +437,29 @@ class LessonReaderViewModel(
         }
     }
 
+    /**
+     * Record an exam-grade checkpoint answer. Fraction >= 0.5 counts
+     * correct for the checkpoint stat/SRS, matching partial credit.
+     */
+    fun recordExamCheckpoint(question: ExamQuestion, fraction: Double) {
+        if (isDemo) {
+            message = ReaderMessage.DEMO_NOT_SAVED
+            return
+        }
+        launch {
+            val updated = repository.recordCourseCheckpointAnswer(
+                profile, courseId, lessonId,
+                QuestionId(question.id), fraction >= 0.5,
+            )
+            if (updated != null) {
+                progress = updated
+                message = ReaderMessage.ANSWER_RECORDED
+            } else {
+                message = ReaderMessage.SAVE_FAILED
+            }
+        }
+    }
+
     /** Record a checkpoint answer (stat + checkpoint SRS in repository). */
     fun recordCheckpoint(question: Question, correct: Boolean) {
         if (isDemo) {
@@ -471,6 +506,12 @@ class ModuleReaderViewModel(
     var saving by mutableStateOf(false)
         private set
 
+    /** Exam-grade checkpoint questions preserved from web, by id. */
+    var examQuestions by mutableStateOf<Map<String, ExamQuestion>>(
+        emptyMap(),
+    )
+        private set
+
     private var readSaveJob: Job? = null
     private var lastSavedFraction: Double = 0.0
 
@@ -487,6 +528,10 @@ class ModuleReaderViewModel(
                 return@launch
             }
             module = loaded
+            examQuestions = repository.preservedExamQuestions(
+                profile, container = "module",
+                containerId = moduleId.value,
+            ).associate { it.question.id to it.question }
             progress = repository.moduleProgress(profile, moduleId)
                 ?: ModuleProgress(moduleId)
             lastSavedFraction = progress?.readFraction ?: 0.0
@@ -568,6 +613,26 @@ class ModuleReaderViewModel(
         launch {
             persist(updated)
             if (message == null) message = ReaderMessage.SAVED
+        }
+    }
+
+    /** Exam-grade checkpoint answer; >= 0.5 counts correct. */
+    fun recordExamCheckpoint(question: ExamQuestion, fraction: Double) {
+        if (isDemo) {
+            message = ReaderMessage.DEMO_NOT_SAVED
+            return
+        }
+        launch {
+            val updated = repository.recordModuleCheckpointAnswer(
+                profile, moduleId,
+                QuestionId(question.id), fraction >= 0.5,
+            )
+            if (updated != null) {
+                progress = updated
+                message = ReaderMessage.ANSWER_RECORDED
+            } else {
+                message = ReaderMessage.SAVE_FAILED
+            }
         }
     }
 

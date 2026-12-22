@@ -26,6 +26,7 @@
     <string name="review_by_deck">Review one deck</string>
     <string name="detail_back">Back</string>
     <string name="detail_study">Study this deck</string>
+    <string name="detail_exam_grade_practice">Exam-grade practice (%1$d)</string>
     <string name="detail_questions_header">Questions in this deck</string>
     <string name="detail_not_found_title">Deck not found</string>
     <string name="detail_not_found_body">This deck is not in the current profile. It may have been removed or replaced by an import.</string>

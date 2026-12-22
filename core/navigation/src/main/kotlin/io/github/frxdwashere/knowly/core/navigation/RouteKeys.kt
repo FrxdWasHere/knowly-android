@@ -84,3 +84,15 @@ data object ExamsKey : NavKey
 /** One Proper Exam paper sitting (web `/exams/$examId`). */
 @Serializable
 data class ExamPaperKey(val examId: String) : NavKey
+
+/**
+ * Ephemeral exam-grade practice sitting for preserved questions of
+ * one container (deck|lesson|module|assessment). Graded in place;
+ * no stored paper or attempt is created.
+ */
+@Serializable
+data class ExamPracticeKey(
+    val container: String,
+    val containerId: String,
+    val title: String = "",
+) : NavKey

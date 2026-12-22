@@ -98,6 +98,7 @@ import io.github.frxdwashere.knowly.core.navigation.AccountKey
 import io.github.frxdwashere.knowly.core.navigation.CreateKey
 import io.github.frxdwashere.knowly.core.navigation.DeckDetailKey
 import io.github.frxdwashere.knowly.core.navigation.ExamPaperKey
+import io.github.frxdwashere.knowly.core.navigation.ExamPracticeKey
 import io.github.frxdwashere.knowly.core.navigation.ExamsKey
 import io.github.frxdwashere.knowly.core.navigation.HomeKey
 import io.github.frxdwashere.knowly.core.navigation.ImportExportKey
@@ -1411,6 +1412,21 @@ private fun KnowlyShellContent(
                                 var deckRetry by rememberSaveable(key.deckId) {
                                     mutableStateOf(0)
                                 }
+                                var examGradeCount by remember(
+                                    key.deckId, profile,
+                                ) { mutableStateOf(0) }
+                                LaunchedEffect(key.deckId, profile) {
+                                    examGradeCount = try {
+                                        repository.preservedExamQuestions(
+                                            profile, container = "deck",
+                                            containerId = key.deckId,
+                                        ).size
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        0
+                                    }
+                                }
                                 LaunchedEffect(key.deckId, profile, deckRetry) {
                                     deckFailed = false
                                     try {
@@ -1517,6 +1533,16 @@ private fun KnowlyShellContent(
                                     },
                                     onPrintDeck = { deckId ->
                                         push(PrintKey("deck", deckId))
+                                    },
+                                    examGradeCount = examGradeCount,
+                                    onExamGradePractice = { deckId ->
+                                        push(
+                                            ExamPracticeKey(
+                                                container = "deck",
+                                                containerId = deckId,
+                                                title = deck?.title ?: "",
+                                            ),
+                                        )
                                     },
                                 )
                             }
@@ -1836,6 +1862,17 @@ private fun KnowlyShellContent(
                                                 ShellMessage.ACTION_FAILED
                                         }
                                     },
+                                )
+                            }
+                            entry<ExamPracticeKey> { key ->
+                                ExamPracticeHostScreen(
+                                    repository = repository,
+                                    profile = profile,
+                                    container = key.container,
+                                    containerId = key.containerId,
+                                    title = key.title,
+                                    languageTag = resolvedLanguage,
+                                    onDone = { goBack() },
                                 )
                             }
                             entry<ExamPaperKey> { key ->

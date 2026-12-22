@@ -549,6 +549,9 @@ fun DeckDetailScreen(
     onToggleFavorite: (Boolean) -> Unit = {},
     onSaveNote: (QuestionId, String?) -> Unit = { _, _ -> },
     onPrintDeck: (String) -> Unit = {},
+    /** Preserved exam-grade questions in this deck (web 20 types). */
+    examGradeCount: Int = 0,
+    onExamGradePractice: (String) -> Unit = {},
 ) {
     var showExportReview by remember { mutableStateOf(false) }
     var noteTarget by remember { mutableStateOf<Pair<QuestionId, String>?>(null) }
@@ -672,6 +675,19 @@ fun DeckDetailScreen(
                                             R.string.w3l_detail_no_active
                                         },
                                     ),
+                                )
+                                Spacer(Modifier.height(KnowlySpacing.Sm))
+                            }
+                            if (examGradeCount > 0) {
+                                KnowlySecondaryButton(
+                                    text = stringResource(
+                                        R.string.detail_exam_grade_practice,
+                                        examGradeCount,
+                                    ),
+                                    onClick = {
+                                        onExamGradePractice(deck.id.value)
+                                    },
+                                    leadingIcon = KnowlyIcons.ListChecks,
                                 )
                                 Spacer(Modifier.height(KnowlySpacing.Sm))
                             }

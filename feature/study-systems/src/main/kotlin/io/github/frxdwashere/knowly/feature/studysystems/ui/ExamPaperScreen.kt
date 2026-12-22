@@ -357,7 +357,7 @@ private fun StimulusText(text: String) {
 }
 
 @Composable
-private fun Stimulus(question: ExamQuestion) {
+internal fun Stimulus(question: ExamQuestion) {
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
         question.diagram?.takeIf { it.isNotBlank() }?.let {
             Text(
@@ -440,7 +440,7 @@ private fun ChoiceList(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ExamQuestionInput(
+internal fun ExamQuestionInput(
     state: ExamSittingState,
     question: ExamQuestion,
     value: String,

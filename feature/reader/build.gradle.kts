@@ -34,6 +34,9 @@ dependencies {
     implementation(project(":core:domain"))
     implementation(project(":core:navigation"))
     implementation(project(":data:library"))
+    // Exam-grade checkpoint questions sit inline through the
+    // Proper Exam 29-type input/grading (single source of truth).
+    implementation(project(":feature:study-systems"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

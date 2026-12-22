@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -27,6 +28,9 @@ import io.github.frxdwashere.knowly.core.model.CalloutTone
 import io.github.frxdwashere.knowly.core.model.ContentBlock
 import io.github.frxdwashere.knowly.core.model.ContentBlockData
 import io.github.frxdwashere.knowly.core.model.DeckId
+import io.github.frxdwashere.knowly.core.model.ExamQuestion
+import io.github.frxdwashere.knowly.core.model.ExamQuestionType
+import io.github.frxdwashere.knowly.core.model.NumericAnswer
 import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.QuestionType
@@ -84,6 +88,7 @@ class BlockRendererTest {
         markdown: String? = null,
         data: ContentBlockData? = null,
         title: String? = null,
+        questionId: QuestionId? = null,
     ) = ContentBlock(
         id = BlockId(id),
         type = type,
@@ -91,6 +96,7 @@ class BlockRendererTest {
         markdown = markdown,
         title = title,
         data = data,
+        questionId = questionId,
     )
 
     private fun allBlocks(): List<ContentBlock> = listOf(
@@ -294,6 +300,49 @@ class BlockRendererTest {
         rule.scrollToText("Show original data")
             .performClick()
         rule.onAllNodes(androidx.compose.ui.test.hasText("hologram", substring = true)).onFirst().assertExists()
+    }
+
+    @Test
+    fun examGradeCheckpointSitsInlineAndGrades() {
+        val fractions = mutableListOf<Double>()
+        val computation = ExamQuestion(
+            id = "q-comp",
+            type = ExamQuestionType.COMPUTATION,
+            question = "What is 6 x 7?",
+            answer = "42",
+            numeric = NumericAnswer(42.0, tolerance = 0.5),
+        )
+        rule.setContent {
+            KnowlyTheme {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    ContentBlockView(
+                        block = block(
+                            "b-exam-check", BlockType.CHECKPOINT,
+                            questionId = QuestionId("q-comp"),
+                        ),
+                        context = BlockRenderContext(
+                            questionFor = { null },
+                            onCheckpointAnswered = { _, _ -> },
+                            onOpenDeck = {},
+                            examQuestionFor = { id ->
+                                computation.takeIf { it.id == id }
+                            },
+                            onExamCheckpointAnswered = { _, fraction ->
+                                fractions += fraction
+                            },
+                        ),
+                    )
+                }
+            }
+        }
+        rule.onNodeWithText("What is 6 x 7?").assertIsDisplayed()
+        rule.onNodeWithText("Your answer").performTextInput("42")
+        rule.onNodeWithText("Check answer").performClick()
+        rule.onNodeWithText("Correct").assertIsDisplayed()
+        assertEquals(listOf(1.0), fractions)
     }
 
     @Test

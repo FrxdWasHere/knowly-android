@@ -36,6 +36,7 @@ import io.github.frxdwashere.knowly.core.model.examBestPercentage
 import io.github.frxdwashere.knowly.data.library.AppProfile
 import io.github.frxdwashere.knowly.data.library.KnowlyRepository
 import io.github.frxdwashere.knowly.feature.studysystems.ExamSittingState
+import io.github.frxdwashere.knowly.feature.studysystems.buildExamFromQuestions
 import io.github.frxdwashere.knowly.feature.studysystems.buildExamFromCourse
 import io.github.frxdwashere.knowly.feature.studysystems.buildExamFromDeck
 import io.github.frxdwashere.knowly.feature.studysystems.buildExamFromModule
@@ -560,6 +561,131 @@ internal fun ExamPaperHostScreen(
                 val next = state.selfMark(questionId, fraction)
                 sitting = next
                 if (!next.reviewStale) persist(next)
+            },
+            onRetake = {
+                val now = System.currentTimeMillis()
+                nowMs = now
+                sitting = state.retake(now, (now and 0x7fffffff).toInt())
+            },
+            onDone = onDone,
+            strings = if (languageTag.startsWith("fil")) {
+                ExamPaperStrings.Filipino
+            } else {
+                ExamPaperStrings.English
+            },
+        )
+    }
+}
+
+/**
+ * Ephemeral exam-grade practice: preserved questions of one
+ * container sat as a paper and graded in place. Nothing is saved
+ * as a stored paper or attempt, so practice never pollutes the
+ * Exams list or attempt history.
+ */
+@Composable
+internal fun ExamPracticeHostScreen(
+    repository: KnowlyRepository,
+    profile: AppProfile,
+    container: String,
+    containerId: String,
+    title: String,
+    languageTag: String,
+    onDone: () -> Unit,
+) {
+    var sitting by remember(profile, container, containerId) {
+        mutableStateOf<ExamSittingState?>(null)
+    }
+    var missing by remember(profile, container, containerId) {
+        mutableStateOf(false)
+    }
+    var nowMs by remember(profile, container, containerId) {
+        mutableLongStateOf(System.currentTimeMillis())
+    }
+    val practiceTitle = stringResource(R.string.exams_practice_title)
+    val practiceInstructions =
+        stringResource(R.string.exams_practice_instructions)
+
+    LaunchedEffect(profile, container, containerId) {
+        try {
+            val preserved = repository.preservedExamQuestions(
+                profile, container = container,
+                containerId = containerId,
+            ).map { it.question }
+            if (preserved.isEmpty()) {
+                missing = true
+            } else {
+                val now = System.currentTimeMillis()
+                nowMs = now
+                val exam = buildExamFromQuestions(
+                    title = title.ifBlank { practiceTitle },
+                    subject = practiceTitle,
+                    pool = preserved,
+                    count = preserved.size,
+                    seed = (now and 0x7fffffff).toInt(),
+                    examId = "practice:$container:$containerId",
+                    sectionId = "practice",
+                    questionIdFactory = { index ->
+                        preserved[index].id
+                    },
+                    nowMs = now,
+                ).copy(instructions = practiceInstructions)
+                sitting = ExamSittingState(
+                    exam = exam,
+                    seed = (now and 0x7fffffff).toInt(),
+                    startedAt = now,
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            missing = true
+        }
+    }
+    LaunchedEffect(profile, container, containerId) {
+        while (true) {
+            delay(1_000)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+
+    val state = sitting
+    when {
+        missing -> Column(
+            Modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
+        ) {
+            KnowlyEmptyState(
+                title = stringResource(R.string.exams_missing_title),
+                body = stringResource(R.string.exams_missing_body),
+                actionText = stringResource(R.string.exams_back),
+                onAction = onDone,
+            )
+        }
+        state == null -> Column(
+            Modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
+        ) {
+            Text(
+                stringResource(R.string.shell_loading),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        else -> ExamPaperScreen(
+            state = state,
+            nowMs = nowMs,
+            onAnswer = { questionId, given ->
+                sitting = state.answer(questionId, given)
+            },
+            onFlag = { questionId ->
+                sitting = state.toggleFlag(questionId)
+            },
+            onSubmit = {
+                sitting = state.submit(
+                    System.currentTimeMillis(),
+                    "practice-attempt-${UUID.randomUUID()}",
+                )
+            },
+            onSelfMark = { questionId, fraction ->
+                sitting = state.selfMark(questionId, fraction)
             },
             onRetake = {
                 val now = System.currentTimeMillis()

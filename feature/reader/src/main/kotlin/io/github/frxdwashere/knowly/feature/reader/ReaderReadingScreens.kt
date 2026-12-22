@@ -307,6 +307,15 @@ fun LessonReaderScreen(
                                 },
                                 onOpenDeck = callbacks.onOpenDeck,
                                 seedBase = lessonId.hashCode(),
+                                examQuestionFor = { id ->
+                                    viewModel.examQuestions[id]
+                                },
+                                onExamCheckpointAnswered =
+                                    { question, fraction ->
+                                        viewModel.recordExamCheckpoint(
+                                            question, fraction,
+                                        )
+                                    },
                             ),
                             bookmarked = block.id.value in progress.bookmarks,
                             onToggleBookmark = {
@@ -631,6 +640,15 @@ fun ModuleReaderScreen(
                                 },
                                 onOpenDeck = callbacks.onOpenDeck,
                                 seedBase = moduleId.hashCode(),
+                                examQuestionFor = { id ->
+                                    viewModel.examQuestions[id]
+                                },
+                                onExamCheckpointAnswered =
+                                    { question, fraction ->
+                                        viewModel.recordExamCheckpoint(
+                                            question, fraction,
+                                        )
+                                    },
                             ),
                             bookmarked = block.id.value in
                                 (progress?.bookmarks ?: emptyList()),

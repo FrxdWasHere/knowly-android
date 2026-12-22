@@ -26,6 +26,7 @@
     <string name="review_by_deck">Balikan ang isang deck</string>
     <string name="detail_back">Bumalik</string>
     <string name="detail_study">Aralin ang deck na ito</string>
+    <string name="detail_exam_grade_practice">Pagsasanay na exam-grade (%1$d)</string>
     <string name="detail_questions_header">Mga tanong sa deck na ito</string>
     <string name="detail_not_found_title">Hindi nahanap ang deck</string>
     <string name="detail_not_found_body">Wala ang deck na ito sa kasalukuyang profile. Maaaring tinanggal ito o pinalitan ng import.</string>

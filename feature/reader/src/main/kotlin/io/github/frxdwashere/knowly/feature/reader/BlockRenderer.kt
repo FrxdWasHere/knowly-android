@@ -78,6 +78,7 @@ import io.github.frxdwashere.knowly.core.model.BlockType
 import io.github.frxdwashere.knowly.core.model.CalloutTone
 import io.github.frxdwashere.knowly.core.model.ContentBlock
 import io.github.frxdwashere.knowly.core.model.ContentBlockData
+import io.github.frxdwashere.knowly.core.model.ExamQuestion
 import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.QuestionId
 import java.net.HttpURLConnection
@@ -100,6 +101,15 @@ data class BlockRenderContext(
     val onOpenDeck: (String) -> Unit,
     /** Base seed for checkpoint presentation shuffles in this reader. */
     val seedBase: Int = 0,
+    /**
+     * Exam-grade checkpoint question preserved from web (20 types
+     * beyond the nine deck types), by question id. When present it
+     * sits inline through the Proper Exam input/grading.
+     */
+    val examQuestionFor: (String) -> ExamQuestion? = { null },
+    /** Earned fraction 0-1 for an exam-grade checkpoint answer. */
+    val onExamCheckpointAnswered: (ExamQuestion, Double) -> Unit =
+        { _, _ -> },
 )
 
 @Composable
@@ -427,7 +437,37 @@ private fun CheckpointBlock(block: ContentBlock, context: BlockRenderContext) {
         )
         Spacer(Modifier.height(KnowlySpacing.Sm))
         val question = block.questionId?.let(context.questionFor)
-        if (question == null) {
+        val examQuestion = block.questionId?.value
+            ?.let(context.examQuestionFor)
+        if (question == null && examQuestion != null) {
+            val filipino = androidx.compose.ui.platform
+                .LocalConfiguration.current.locales[0].language
+                .startsWith("fil")
+            io.github.frxdwashere.knowly.feature.studysystems.ui
+                .ExamQuestionPractice(
+                    question = examQuestion,
+                    seed = context.seedBase + block.id.value.hashCode(),
+                    onAnswered = { fraction ->
+                        context.onExamCheckpointAnswered(
+                            examQuestion, fraction,
+                        )
+                    },
+                    strings = if (filipino) {
+                        io.github.frxdwashere.knowly.feature.studysystems
+                            .ui.ExamPaperStrings.Filipino
+                    } else {
+                        io.github.frxdwashere.knowly.feature.studysystems
+                            .ui.ExamPaperStrings.English
+                    },
+                    practiceStrings = if (filipino) {
+                        io.github.frxdwashere.knowly.feature.studysystems
+                            .ui.ExamPracticeStrings.Filipino
+                    } else {
+                        io.github.frxdwashere.knowly.feature.studysystems
+                            .ui.ExamPracticeStrings.English
+                    },
+                )
+        } else if (question == null) {
             Text(
                 text = stringResource(R.string.reader_question_missing_title),
                 style = MaterialTheme.typography.titleSmall,
