@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.semantics
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEmptyState
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEyebrow
@@ -76,7 +77,11 @@ private fun formatClock(ms: Long): String {
 private fun SurfaceCard(
     title: String, body: String, count: Int?, strings: StudyStrings, onClick: () -> Unit,
 ) {
-    KnowlyCard(onClick = onClick, contentDescription = "$title. $body") {
+    KnowlyCard(
+        onClick = onClick,
+        contentDescription = "$title. $body",
+        variant = KnowlyCardVariant.Flat,
+    ) {
         Text(title, style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(KnowlySpacing.Xxs))
@@ -146,7 +151,7 @@ fun StudyCardRow(
     onToggleBookmark: ((StudyCard) -> Unit)? = null,
     onToggleSuspended: ((StudyCard) -> Unit)? = null,
 ) {
-    KnowlyCard(modifier = modifier) {
+    KnowlyCard(modifier = modifier, variant = KnowlyCardVariant.Flat) {
         KnowlyEyebrow(
             "${card.deckTitle} · ${strings.typeLabel(card.question.type.wireName)}" +
                 " · ${strings.difficultyLabel(card.question.difficulty.wireName)}",
@@ -238,7 +243,10 @@ fun WeakSpotsScreen(
             KnowlyEmptyState(title = strings.noCards, body = strings.noCardsBody)
         }
         items(spots, key = { it.concept }) { spot ->
-            KnowlyCard(onClick = { onDrillConcept(spot.concept) }) {
+            KnowlyCard(
+                onClick = { onDrillConcept(spot.concept) },
+                variant = KnowlyCardVariant.Flat,
+            ) {
                 Text(spot.concept, style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.semantics { heading() })
                 Spacer(Modifier.height(KnowlySpacing.Xxs))
@@ -273,7 +281,10 @@ fun TagExplorerScreen(
             KnowlyEmptyState(title = strings.noCards, body = strings.noCardsBody)
         }
         items(tags, key = { it.tag }) { tag ->
-            KnowlyCard(onClick = { onOpenTag(tag.tag) }) {
+            KnowlyCard(
+                onClick = { onOpenTag(tag.tag) },
+                variant = KnowlyCardVariant.Flat,
+            ) {
                 Text(tag.tag, style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.semantics { heading() })
                 Text(
@@ -400,6 +411,7 @@ fun LearningPathScreen(
             KnowlyCard(
                 onClick = if (node.state == PathNodeState.AVAILABLE)
                     ({ onStartNode(node.cardKeys) }) else null,
+                variant = KnowlyCardVariant.Flat,
             ) {
                 KnowlyEyebrow(strings.pathStateLabel(node.state.name))
                 Text(node.title, style = MaterialTheme.typography.titleMedium,

@@ -64,6 +64,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyBorder
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyConfirmDialog
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyElevation
@@ -289,7 +290,11 @@ private fun NotebookRow(
     onExportZip: () -> Unit,
 ) {
     val palette = LocalKnowlyPalette.current
-    KnowlyCard(onClick = onOpen, contentDescription = meta.title) {
+    KnowlyCard(
+        onClick = onOpen,
+        contentDescription = meta.title,
+        variant = KnowlyCardVariant.Flat,
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier

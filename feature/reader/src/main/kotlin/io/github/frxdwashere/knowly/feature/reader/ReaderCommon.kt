@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyBanner
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEmptyState
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEyebrow
@@ -273,6 +274,7 @@ fun ReaderRowCard(
         modifier = modifier,
         onClick = onClick,
         contentDescription = description,
+        variant = KnowlyCardVariant.Flat,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ReaderIdentityTile(emoji, colorToken, fallbackIcon)

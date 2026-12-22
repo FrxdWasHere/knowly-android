@@ -801,6 +801,7 @@ fun KnowlyDeckRow(
     KnowlyCard(
         modifier = modifier,
         onClick = onClick,
+        variant = KnowlyCardVariant.Flat,
         contentDescription = description,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

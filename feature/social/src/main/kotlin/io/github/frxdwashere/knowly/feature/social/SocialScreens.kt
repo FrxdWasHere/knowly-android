@@ -28,6 +28,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyBanner
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEmptyState
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
@@ -222,7 +223,10 @@ private fun FriendsTab(
     }
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
         for (friend in friends) {
-            KnowlyCard(modifier = Modifier.testTag("friend_${friend.profile.accountId.value}")) {
+            KnowlyCard(
+                modifier = Modifier.testTag("friend_${friend.profile.accountId.value}"),
+                variant = KnowlyCardVariant.Flat,
+            ) {
                 Text(
                     text = friend.profile.displayName,
                     style = KnowlyTextStyles.CardTitle,
@@ -309,6 +313,7 @@ private fun ChatTab(threads: List<ChatThread>, onOpenThread: (String) -> Unit) {
                 onClick = { onOpenThread(thread.id) },
                 contentDescription = thread.title,
                 modifier = Modifier.testTag("thread_${thread.id}"),
+                variant = KnowlyCardVariant.Flat,
             ) {
                 Text(text = thread.title, style = KnowlyTextStyles.CardTitle)
                 thread.lastMessagePreview?.let { preview ->
@@ -345,7 +350,10 @@ private fun RoomsTab(rooms: List<StudyRoom>) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
         for (room in rooms) {
-            KnowlyCard(modifier = Modifier.testTag("room_${room.id}")) {
+            KnowlyCard(
+                modifier = Modifier.testTag("room_${room.id}"),
+                variant = KnowlyCardVariant.Flat,
+            ) {
                 Text(text = room.title, style = KnowlyTextStyles.CardTitle)
                 Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
                     KnowlyChip(
@@ -373,7 +381,10 @@ private fun DuelsTab(duels: List<Duel>) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
         for (duel in duels) {
-            KnowlyCard(modifier = Modifier.testTag("duel_${duel.id}")) {
+            KnowlyCard(
+                modifier = Modifier.testTag("duel_${duel.id}"),
+                variant = KnowlyCardVariant.Flat,
+            ) {
                 Text(text = duel.opponent.displayName, style = KnowlyTextStyles.CardTitle)
                 // Casual labelling is mandatory: scores are client-counted.
                 KnowlyChip(text = stringResource(R.string.social_duel_casual))
@@ -401,7 +412,10 @@ private fun LeagueTab(league: List<LeagueEntry>) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
         for (entry in league) {
-            KnowlyCard(modifier = Modifier.testTag("league_${entry.rank}")) {
+            KnowlyCard(
+                modifier = Modifier.testTag("league_${entry.rank}"),
+                variant = KnowlyCardVariant.Flat,
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -440,7 +454,10 @@ private fun ActivityTab(activity: List<ActivityItem>) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
         for (item in activity) {
-            KnowlyCard(modifier = Modifier.testTag("activity_${item.id}")) {
+            KnowlyCard(
+                modifier = Modifier.testTag("activity_${item.id}"),
+                variant = KnowlyCardVariant.Flat,
+            ) {
                 Text(text = item.actor.displayName, style = KnowlyTextStyles.CardTitle)
                 Text(
                     text = item.summary,

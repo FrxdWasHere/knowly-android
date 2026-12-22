@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyMinTarget
@@ -235,6 +236,7 @@ fun QuestionAnswerView(
                     val correctHere = revealedCorrect != null &&
                         question.items.getOrNull(index) == item
                     KnowlyCard(
+                        variant = KnowlyCardVariant.Flat,
                         contentPadding = androidx.compose.foundation.layout
                             .PaddingValues(KnowlySpacing.Sm),
                     ) {

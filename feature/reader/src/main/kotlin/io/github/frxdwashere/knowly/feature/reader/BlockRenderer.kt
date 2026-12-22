@@ -1127,7 +1127,10 @@ private fun VocabularyBlock(
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
         BlockHeading(block, R.string.reader_vocabulary_heading)
         data.entries.forEach { entry ->
-            KnowlyCard(contentPadding = PaddingValues(KnowlySpacing.Sm)) {
+            KnowlyCard(
+                variant = KnowlyCardVariant.Flat,
+                contentPadding = PaddingValues(KnowlySpacing.Sm),
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = entry.word,
@@ -1251,7 +1254,10 @@ private fun MindMapBlock(block: ContentBlock, data: ContentBlockData.MindMap) {
             )
         }
         data.branches.forEachIndexed { index, branch ->
-            KnowlyCard(contentPadding = PaddingValues(KnowlySpacing.Sm)) {
+            KnowlyCard(
+                variant = KnowlyCardVariant.Flat,
+                contentPadding = PaddingValues(KnowlySpacing.Sm),
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier

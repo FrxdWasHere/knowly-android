@@ -40,6 +40,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyConfirmDialog
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEmptyState
@@ -845,6 +846,7 @@ fun CourseDetailScreen(
                         KnowlyCard(
                             onClick = { expanded = !expanded },
                             contentDescription = source.title,
+                            variant = KnowlyCardVariant.Flat,
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
