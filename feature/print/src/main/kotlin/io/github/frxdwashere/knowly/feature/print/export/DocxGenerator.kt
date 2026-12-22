@@ -61,29 +61,29 @@ object DocxGenerator {
         val body = StringBuilder()
         if (options.includeCover) {
             document.subject?.takeIf { it.isNotBlank() }?.let {
-                body.append(paragraph(it.uppercase(), style = "Eyebrow", options = options, theme = theme, theme = theme))
+                body.append(paragraph(it.uppercase(), style = "Eyebrow", options = options, theme = theme))
             }
-            body.append(paragraph(document.title, style = "Title", options = options, theme = theme, theme = theme))
+            body.append(paragraph(document.title, style = "Title", options = options, theme = theme))
             document.subtitle?.takeIf { it.isNotBlank() }?.let {
-                body.append(paragraph(it, style = "Subtitle", options = options, theme = theme, theme = theme))
+                body.append(paragraph(it, style = "Subtitle", options = options, theme = theme))
             }
             if (options.coverAsPage) body.append(pageBreakParagraph())
         }
         document.examHeader?.let { header ->
             if (header.showNameLines) {
-                body.append(paragraph("Name: ${header.studentName.ifBlank { "________________________" }}", options = options, theme = theme, theme = theme))
-                body.append(paragraph("Class / Section: ${header.studentClass.ifBlank { "________________________" }}", options = options, theme = theme, theme = theme))
-                body.append(paragraph("Date: ${header.date.ifBlank { "________________________" }}", options = options, theme = theme, theme = theme))
+                body.append(paragraph("Name: ${header.studentName.ifBlank { "________________________" }}", options = options, theme = theme))
+                body.append(paragraph("Class / Section: ${header.studentClass.ifBlank { "________________________" }}", options = options, theme = theme))
+                body.append(paragraph("Date: ${header.date.ifBlank { "________________________" }}", options = options, theme = theme))
             }
             val meta = listOfNotNull(
                 header.totalPoints?.let { "Total: ${formatPoints(it)} points" },
                 header.timeLimitMinutes?.let { "Time: ${formatPoints(it)} minutes" },
             )
             if (meta.isNotEmpty()) {
-                body.append(paragraph(meta.joinToString(" · "), bold = true, options = options, theme = theme, theme = theme))
+                body.append(paragraph(meta.joinToString(" · "), bold = true, options = options, theme = theme))
             }
             header.instructions?.takeIf { it.isNotBlank() }?.let {
-                body.append(paragraph(it, italic = true, options = options, theme = theme, theme = theme))
+                body.append(paragraph(it, italic = true, options = options, theme = theme))
             }
         }
         for (block in document.blocks) {
@@ -121,7 +121,7 @@ object DocxGenerator {
             style = "Heading${block.level.coerceIn(1, 3)}",
             options = options, theme = theme,
         )
-        is PrintBlock.Paragraph -> paragraph(block.text, italic = block.italic, options = options, theme = theme, theme = theme)
+        is PrintBlock.Paragraph -> paragraph(block.text, italic = block.italic, options = options, theme = theme)
         is PrintBlock.Bullet -> paragraph(
             block.text,
             style = if (block.level > 0) "ListBullet2" else "ListBullet",
@@ -129,8 +129,8 @@ object DocxGenerator {
         )
         is PrintBlock.Callout -> {
             val sb = StringBuilder()
-            block.title?.let { sb.append(paragraph(it, bold = true, style = "Callout", options = options, theme = theme, theme = theme)) }
-            sb.append(paragraph(block.text, style = "Callout", options = options, theme = theme, theme = theme))
+            block.title?.let { sb.append(paragraph(it, bold = true, style = "Callout", options = options, theme = theme)) }
+            sb.append(paragraph(block.text, style = "Callout", options = options, theme = theme))
             sb.toString()
         }
         is PrintBlock.Table -> tableXml(block, options, theme)
@@ -141,11 +141,11 @@ object DocxGenerator {
             options = options, theme = theme,
         )
         is PrintBlock.Flashcard ->
-            paragraph(block.front, bold = true, style = "Callout", options = options, theme = theme, theme = theme) +
-                paragraph(block.back, style = "Callout", options = options, theme = theme, theme = theme)
+            paragraph(block.front, bold = true, style = "Callout", options = options, theme = theme) +
+                paragraph(block.back, style = "Callout", options = options, theme = theme)
         is PrintBlock.RuledLines -> buildString {
             repeat(block.count.coerceIn(0, 60)) {
-                append(paragraph("________________________________________________________________", options = options, theme = theme, theme = theme))
+                append(paragraph("________________________________________________________________", options = options, theme = theme))
             }
         }
         PrintBlock.Divider -> paragraph(
@@ -199,7 +199,7 @@ object DocxGenerator {
             sb.append(tableXml(PrintBlock.Table(emptyList(), tableRows), options, theme))
         }
         repeat(block.answerLines.coerceIn(0, 8)) {
-            sb.append(paragraph("________________________________________________________________", options = options, theme = theme, theme = theme))
+            sb.append(paragraph("________________________________________________________________", options = options, theme = theme))
         }
         return sb.toString()
     }
@@ -227,7 +227,7 @@ object DocxGenerator {
                     )
                 }
                 sb.append("</w:tcPr>")
-                sb.append(paragraph(cell, bold = bold, options = options, theme = theme, theme = theme))
+                sb.append(paragraph(cell, bold = bold, options = options, theme = theme))
                 sb.append("</w:tc>")
             }
             sb.append("</w:tr>")
@@ -249,7 +249,7 @@ object DocxGenerator {
             )
         }
         sb.append("</w:tbl>")
-        sb.append(paragraph("", options = options, theme = theme, theme = theme))
+        sb.append(paragraph("", options = options, theme = theme))
         return sb.toString()
     }
 
