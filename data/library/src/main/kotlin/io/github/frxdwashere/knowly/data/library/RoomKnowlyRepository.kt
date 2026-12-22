@@ -110,7 +110,6 @@ import io.github.frxdwashere.knowly.data.library.mapping.validateDeckContentUpda
 import io.github.frxdwashere.knowly.data.library.mapping.deckSlug
 import io.github.frxdwashere.knowly.data.library.mapping.deckToStrictJson
 import io.github.frxdwashere.knowly.data.library.mapping.demoSeedToStagedImport
-import io.github.frxdwashere.knowly.data.library.mapping.isFlagOnlySrs
 import io.github.frxdwashere.knowly.data.library.mapping.parsedBackupToStagedImport
 import io.github.frxdwashere.knowly.data.library.mapping.parseJsonObjectOrNull
 import io.github.frxdwashere.knowly.data.library.mapping.progressToJson
@@ -124,6 +123,7 @@ import io.github.frxdwashere.knowly.data.library.mapping.unlockedAchievementsFro
 import io.github.frxdwashere.knowly.data.library.search.SearchHit
 import io.github.frxdwashere.knowly.data.library.search.SearchQuery
 import io.github.frxdwashere.knowly.data.library.search.SearchReranker
+import io.github.frxdwashere.knowly.data.library.search.examGradeSearchHits
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -339,18 +339,37 @@ class RoomKnowlyRepository(
 
     // ------------------------------------------------------------ deck
 
-    override suspend fun deck(profile: AppProfile, deckId: String): Deck? =
-        // One transaction: pointer, deck, questions, and cards are a
-        // single snapshot even if an import swaps generations (M8).
-        database.withTransaction {
+    override suspend fun deck(profile: AppProfile, deckId: String): Deck? {
+        // One transaction: pointer, deck, questions, cards, and the
+        // preserved-questions blob are a single snapshot even if an
+        // import swaps generations (M8). The blob parse (cached by
+        // blob text) runs after the transaction so a first parse
+        // never holds it against writers, as in loadLibraryState.
+        val snapshot = database.withTransaction {
             val generationId = activeGenerationId(profile)
                 ?: return@withTransaction null
             val deck = database.deckDao().deck(generationId, deckId)
                 ?: return@withTransaction null
-            val questions = database.questionDao().questions(generationId, deckId)
-            val cards = database.srsDao().cardsForDeck(generationId, deckId)
-            deck.toModel(questions, cards)
-        }
+            DeckSnapshot(
+                deck = deck,
+                questions = database.questionDao()
+                    .questions(generationId, deckId),
+                cards = database.srsDao()
+                    .cardsForDeck(generationId, deckId),
+                preservedBlobJson = database.settingsDao().opaqueBlob(
+                    generationId, "state:$PRESERVED_QUESTIONS_KEY",
+                )?.blobJson,
+            )
+        } ?: return null
+        return snapshot.deck.toModel(
+            questions = snapshot.questions,
+            cards = snapshot.cards,
+            preservedQuestionIds = preservedDeckQuestionIds(
+                preservedDeckQuestions(snapshot.preservedBlobJson),
+                deckId,
+            ),
+        )
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeDeck(profile: AppProfile, deckId: String): Flow<Deck?> =
@@ -369,8 +388,27 @@ class RoomKnowlyRepository(
                             .observeQuestions(generationId, deckId),
                         database.srsDao()
                             .observeCardsForDeck(generationId, deckId),
-                    ) { deck, questions, cards ->
-                        deck?.toModel(questions, cards)
+                        // Pool membership is part of deck state: a
+                        // preserved-blob write must re-emit with the
+                        // new exam-grade ids admitted (or dropped).
+                        // The parse is cached by blob text, so card
+                        // writes reuse it.
+                        database.settingsDao().observeOpaqueBlob(
+                            generationId,
+                            "state:$PRESERVED_QUESTIONS_KEY",
+                        ),
+                    ) { deck, questions, cards, preservedBlob ->
+                        deck?.toModel(
+                            questions = questions,
+                            cards = cards,
+                            preservedQuestionIds =
+                                preservedDeckQuestionIds(
+                                    preservedDeckQuestions(
+                                        preservedBlob?.blobJson,
+                                    ),
+                                    deckId,
+                                ),
+                        )
                     }
                 }
             }
@@ -445,10 +483,16 @@ class RoomKnowlyRepository(
     private fun DeckEntity.toModel(
         questions: List<QuestionEntity>,
         cards: List<SrsCardEntity>,
+        preservedQuestionIds: Set<String>,
     ): Deck {
         val payload = parseJsonObjectOrNull(payloadJson)
-        val questionIds = questions.map { it.questionId }.toSet()
-        val rows = cards.filter { it.questionId in questionIds }
+        // Card state covers the whole pool (native ∪ preserved
+        // exam-grade); orphan rows stay excluded. See DeckCardState.
+        val cardState = deckCardState(
+            cards = cards,
+            nativeQuestionIds = questions.map { it.questionId }.toSet(),
+            preservedQuestionIds = preservedQuestionIds,
+        )
         return Deck(
             id = DeckId(deckId),
             title = title,
@@ -464,15 +508,11 @@ class RoomKnowlyRepository(
             needsEquations = needsEquations,
             needsGraphs = needsGraphs,
             questions = questions.map { it.toModel() },
-            masteredIds = rows.filter { it.mastered }.map { QuestionId(it.questionId) }.toSet(),
-            bookmarks = rows.filter { it.bookmarked }.map { QuestionId(it.questionId) }.toSet(),
-            suspended = rows.filter { it.suspended }.map { QuestionId(it.questionId) }.toSet(),
-            notes = rows.mapNotNull { row ->
-                row.note?.let { QuestionId(row.questionId) to it }
-            }.toMap(),
-            srs = rows.filter { !it.isFlagOnly() }.associate { row ->
-                QuestionId(row.questionId) to row.toSrsCard()
-            },
+            masteredIds = cardState.masteredIds,
+            bookmarks = cardState.bookmarks,
+            suspended = cardState.suspended,
+            notes = cardState.notes,
+            srs = cardState.srs,
             labelIds = payload?.stringList("labelIds") ?: emptyList(),
             linkedModuleIds = payload?.stringList("linkedModuleIds") ?: emptyList(),
         )
@@ -619,6 +659,18 @@ class RoomKnowlyRepository(
         )
         val deckTitles = database.deckDao().decks(generationId)
             .associate { it.deckId to it.title }
+        // Preserved exam-grade deck questions have no FTS document
+        // (they live in the opaque blob, not the questions table);
+        // merge query-time hits so their prompt text is findable
+        // and reranked on the same scale. FTS wins a docId tie.
+        val preservedBlob = database.settingsDao()
+            .opaqueBlob(generationId, "state:$PRESERVED_QUESTIONS_KEY")
+            ?.blobJson
+        val examHits = examGradeSearchHits(
+            preserved = preservedDeckQuestions(preservedBlob),
+            deckTitles = deckTitles,
+            rawQuery = query,
+        )
         val hits = candidates.map { doc ->
             SearchHit(
                 docId = doc.docId,
@@ -632,7 +684,11 @@ class RoomKnowlyRepository(
                 bodyShadow = doc.bodyShadow,
             )
         }
-        SearchReranker.rerank(hits, query)
+        val ftsDocIds = hits.mapTo(HashSet()) { it.docId }
+        SearchReranker.rerank(
+            hits + examHits.filter { it.docId !in ftsDocIds },
+            query,
+        )
             .take(SEARCH_RESULT_LIMIT)
             .map { scored ->
                 SearchResult(
@@ -1006,8 +1062,16 @@ class RoomKnowlyRepository(
             kind = kind,
             title = title,
             deckCount = staged.decks.size,
+            // Preserved exam-grade questions ride in the staged
+            // opaque blob, not staged.questions; count the ones
+            // that validate (the ones that will actually land).
             questionCount = staged.questions.size +
-                staged.properExams.sumOf { it.questions.size },
+                staged.properExams.sumOf { it.questions.size } +
+                parsePreservedExamQuestions(
+                    staged.opaqueBlobs.firstOrNull {
+                        it.blobKey == "state:$PRESERVED_QUESTIONS_KEY"
+                    }?.blobJson,
+                ).size,
             structuredKind = structuredKind,
             courseCount = staged.structured.courses.size,
             moduleCount = staged.structured.modules.size,
@@ -1465,8 +1529,13 @@ class RoomKnowlyRepository(
             fileName = "knowly-backup-$stamp.json",
             jsonText = text,
             deckCount = input.decks.size,
+            // Plus the preserved exam-grade pool, which exports
+            // inside the opaque state blob rather than deck rows.
             questionCount = input.decks.sumOf { it.questions.size } +
-                input.structuredQuestions.size,
+                input.structuredQuestions.size +
+                parsePreservedExamQuestions(
+                    input.opaqueBlobs["state:$PRESERVED_QUESTIONS_KEY"],
+                ).size,
             courseCount = input.structured?.courses?.size ?: 0,
             moduleCount = input.structured?.modules?.size ?: 0,
             cheatSheetCount = input.structured?.cheatSheets?.size ?: 0,
@@ -3339,14 +3408,22 @@ questionCount = countExportedQuestions(json),
         deckId: String,
         questionId: QuestionId,
         bookmarked: Boolean,
-    ) = updateCardFlags(profile, deckId, questionId) { it.copy(bookmarked = bookmarked) }
+    ) {
+        updateCardFlags(profile, deckId, questionId) {
+            it.copy(bookmarked = bookmarked)
+        }
+    }
 
     override suspend fun setSuspended(
         profile: AppProfile,
         deckId: String,
         questionId: QuestionId,
         suspended: Boolean,
-    ) = updateCardFlags(profile, deckId, questionId) { it.copy(suspended = suspended) }
+    ) {
+        updateCardFlags(profile, deckId, questionId) {
+            it.copy(suspended = suspended)
+        }
+    }
 
     override suspend fun setDeckFavorite(
         profile: AppProfile,
@@ -3373,56 +3450,58 @@ questionCount = countExportedQuestions(json),
     ): Boolean {
         if (profile == AppProfile.DEMO) return false
         val cleaned = note?.trim()?.takeIf { it.isNotEmpty() }
-        var applied = false
-        // Reuse the flag-row path: it refuses bogus question ids and
-        // creates a flag-only SRS row when the card was never reviewed.
-        // Detect application by re-reading through the deck projection
-        // is racy; instead check existence first under the same mutex
-        // discipline via a deck read.
-        val deck = deck(profile, deckId) ?: return false
-        if (deck.questions.none { it.id == questionId }) return false
-        updateCardFlags(profile, deckId, questionId) { it.copy(note = cleaned) }
-        applied = true
-        return applied
+        // Reuse the flag-row path: it refuses bogus question ids
+        // (native and preserved exam-grade ids of the deck are
+        // both writable) and creates a flag-only SRS row when the
+        // card was never reviewed.
+        return updateCardFlags(profile, deckId, questionId) {
+            it.copy(note = cleaned)
+        }
     }
 
+    /**
+     * Apply a flag/note update to one card row, creating a
+     * flag-only row when the question was never reviewed. False
+     * (nothing written) for a missing deck or a question outside
+     * the deck's pool — native nine-type and preserved exam-grade
+     * questions are both writable; bogus ids get no orphan flag
+     * row (M7).
+     */
     private suspend fun updateCardFlags(
         profile: AppProfile,
         deckId: String,
         questionId: QuestionId,
         update: (SrsCardEntity) -> SrsCardEntity,
-    ) {
-        writeMutex.withLock {
-            ensureProfileLocked(profile)
-            val generationId = activeGenerationId(profile) ?: return@withLock
-            database.withTransaction {
-                // No orphan flag rows for bogus ids (M7).
-                if (database.questionDao()
-                        .question(generationId, deckId, questionId.value) == null
-                ) {
-                    return@withTransaction
-                }
-                val existing = database.srsDao()
-                    .card(generationId, deckId, questionId.value)
-                    ?: SrsCardEntity(
-                        generationId = generationId,
-                        deckId = deckId,
-                        questionId = questionId.value,
-                        ease = 2.5,
-                        intervalDays = 0.0,
-                        dueAtMs = 0L,
-                        reps = 0,
-                        lapses = 0,
-                        lastReviewedAtMs = 0L,
-                        streak = 0,
-                        suspended = false,
-                        bookmarked = false,
-                        mastered = false,
-                        note = null,
-                    )
-                database.srsDao().upsertCard(update(existing))
-                database.profileDao().bumpLibraryVersion(profile.profileId, clock())
+    ): Boolean = writeMutex.withLock {
+        ensureProfileLocked(profile)
+        val generationId = activeGenerationId(profile)
+            ?: return@withLock false
+        database.withTransaction {
+            if (database.deckDao().deck(generationId, deckId) == null) {
+                return@withTransaction false
             }
+            val nativeExists = database.questionDao()
+                .question(generationId, deckId, questionId.value) != null
+            // The preserved blob is read (cached parse) only when
+            // the id is not native, keeping the common flag write
+            // off the blob entirely.
+            val known = nativeExists || isKnownDeckQuestion(
+                questionId = questionId.value,
+                deckId = deckId,
+                nativeExists = false,
+                preserved = preservedDeckQuestions(
+                    database.settingsDao().opaqueBlob(
+                        generationId, "state:$PRESERVED_QUESTIONS_KEY",
+                    )?.blobJson,
+                ),
+            )
+            if (!known) return@withTransaction false
+            val existing = database.srsDao()
+                .card(generationId, deckId, questionId.value)
+                ?: newFlagCardEntity(generationId, deckId, questionId.value)
+            database.srsDao().upsertCard(update(existing))
+            database.profileDao().bumpLibraryVersion(profile.profileId, clock())
+            true
         }
     }
 
@@ -3449,24 +3528,19 @@ private data class LibrarySnapshot(
     val preservedBlobJson: String?,
 )
 
+/** Raw reads for one deck load; see deck(). */
+private data class DeckSnapshot(
+    val deck: DeckEntity,
+    val questions: List<QuestionEntity>,
+    val cards: List<SrsCardEntity>,
+    val preservedBlobJson: String?,
+)
+
 private val AppProfile.profileId: String
     get() = if (this == AppProfile.DEMO) ProfileIds.DEMO else ProfileIds.LOCAL
 
 private val AppProfile.profileKind: ProfileKind
     get() = if (this == AppProfile.DEMO) ProfileKind.DEMO else ProfileKind.LOCAL
-
-private fun SrsCardEntity.isFlagOnly(): Boolean =
-    isFlagOnlySrs(reps, lastReviewedAtMs, intervalDays)
-
-private fun SrsCardEntity.toSrsCard(): SrsCard = SrsCard(
-    ease = ease,
-    intervalDays = intervalDays,
-    dueMs = dueAtMs,
-    reps = reps,
-    lapses = lapses,
-    lastReviewedMs = lastReviewedAtMs,
-    streak = streak,
-)
 
 private fun QuestionEntity.toModel() = questionPayloadToModel(
     payloadJson = payloadJson,

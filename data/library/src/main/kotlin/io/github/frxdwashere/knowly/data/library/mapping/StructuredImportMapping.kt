@@ -6,6 +6,8 @@ import io.github.frxdwashere.knowly.core.contracts.CourseDto
 import io.github.frxdwashere.knowly.core.contracts.ModuleDto
 import io.github.frxdwashere.knowly.core.contracts.QuestionDto
 import io.github.frxdwashere.knowly.core.model.ExamQuestionType
+import io.github.frxdwashere.knowly.data.library.backup.PRESERVED_POSITION_KEY
+import io.github.frxdwashere.knowly.data.library.backup.normalizePreservedEntries
 import io.github.frxdwashere.knowly.data.library.importing.StagedAssessment
 import io.github.frxdwashere.knowly.data.library.importing.StagedAssessmentResult
 import io.github.frxdwashere.knowly.data.library.importing.StagedBlock
@@ -61,17 +63,39 @@ data class StructuredStagedImport(
 fun structuredContentId(kind: String, title: String, fingerprint: String): String =
     "$kind-" + deckSlug(title) + "-" + strongContentHash(fingerprint)
 
-/** One preserved side-channel entry for [raw] exam-grade question. */
+/**
+ * One preserved side-channel entry for [raw] exam-grade question.
+ * [position] is the authored index in the full (native +
+ * exam-grade) pool when the import path saw the interleaving;
+ * null when the pool arrived already split by regime.
+ */
 internal fun preservedEntry(
     container: String,
     containerId: String,
     raw: JsonObject,
-): JsonObject = JsonObject(
-    mapOf(
-        "container" to JsonPrimitive(container),
-        "containerId" to JsonPrimitive(containerId),
-        "question" to stripPotatoModeFromObject(raw),
-    ),
+    position: Int? = null,
+): JsonObject {
+    val fields = LinkedHashMap<String, JsonElement>()
+    fields["container"] = JsonPrimitive(container)
+    fields["containerId"] = JsonPrimitive(containerId)
+    if (position != null) {
+        fields[PRESERVED_POSITION_KEY] = JsonPrimitive(position)
+    }
+    fields["question"] = stripPotatoModeFromObject(raw)
+    return JsonObject(fields)
+}
+
+/**
+ * Preserved entries for one container's exam-grade pool,
+ * normalized so blank/duplicate ids cannot collapse distinct
+ * questions (see normalizePreservedEntries).
+ */
+internal fun preservedEntriesFor(
+    container: String,
+    containerId: String,
+    raws: List<JsonObject>,
+): List<JsonObject> = normalizePreservedEntries(
+    raws.map { raw -> preservedEntry(container, containerId, raw) },
 )
 
 // ------------------------------------------------------------ helpers
@@ -122,6 +146,9 @@ internal fun stageQuestionPool(
     ownerId: String,
     dtos: List<QuestionDto>,
     rawPayloads: List<JsonObject?> = List(dtos.size) { null },
+    // Authored index of each DTO in the full pool when exam-grade
+    // questions were interleaved with it; null = native-only index.
+    sortIndices: List<Int>? = null,
 ): Pair<List<StagedQuestion>, Map<String, String>> {
     val scope = structuredQuestionScope(ownerKind, courseId, ownerId)
     val resolvedIds = resolveChildIds(scope, dtos.map { it.id })
@@ -136,7 +163,7 @@ internal fun stageQuestionPool(
         questionDtoToStaged(
             deckId = scope,
             dto = dto,
-            index = index,
+            index = sortIndices?.getOrNull(index) ?: index,
             rawPayload = rawPayloads.getOrNull(index),
             resolvedQuestionId = resolvedIds[index],
         ).copy(
@@ -228,9 +255,10 @@ fun moduleDtoToStructuredImport(
             ),
         ),
         questions = questions,
-        preservedExamQuestions = dto.preservedExamQuestions.map { raw ->
-            preservedEntry(StructuredOwnerKind.MODULE, moduleId, raw)
-        },
+        preservedExamQuestions = preservedEntriesFor(
+            StructuredOwnerKind.MODULE, moduleId,
+            dto.preservedExamQuestions,
+        ),
     )
 }
 
@@ -303,9 +331,10 @@ fun courseDtoToStructuredImport(
                 StructuredOwnerKind.LESSON, courseId, lessonId, lesson.questions,
             )
             questions += pool
-            preserved += lesson.preservedExamQuestions.map { raw ->
-                preservedEntry(StructuredOwnerKind.LESSON, lessonId, raw)
-            }
+            preserved += preservedEntriesFor(
+                StructuredOwnerKind.LESSON, lessonId,
+                lesson.preservedExamQuestions,
+            )
             blocks += stageBlocksDto(
                 StructuredOwnerKind.LESSON, courseId, lessonId, lesson.blocks, remap,
             )
@@ -325,11 +354,10 @@ fun courseDtoToStructuredImport(
             questions += stageQuestionPool(
                 StructuredOwnerKind.ASSESSMENT, courseId, assessmentId, quiz.questions,
             ).first
-            preserved += quiz.preservedExamQuestions.map { raw ->
-                preservedEntry(
-                    StructuredOwnerKind.ASSESSMENT, assessmentId, raw,
-                )
-            }
+            preserved += preservedEntriesFor(
+                StructuredOwnerKind.ASSESSMENT, assessmentId,
+                quiz.preservedExamQuestions,
+            )
         }
     }
     dto.finalExam?.let { exam ->
@@ -347,9 +375,10 @@ fun courseDtoToStructuredImport(
         questions += stageQuestionPool(
             StructuredOwnerKind.ASSESSMENT, courseId, assessmentId, exam.questions,
         ).first
-        preserved += exam.preservedExamQuestions.map { raw ->
-            preservedEntry(StructuredOwnerKind.ASSESSMENT, assessmentId, raw)
-        }
+        preserved += preservedEntriesFor(
+            StructuredOwnerKind.ASSESSMENT, assessmentId,
+            exam.preservedExamQuestions,
+        )
     }
 
     return StructuredStagedImport(
@@ -525,10 +554,21 @@ private class StructuredBackupBuilder {
         ),
         questions = questions,
         droppedEntries = dropped,
-        preservedExamQuestions = preservedExamQuestions,
+        preservedExamQuestions = normalizePreservedEntries(
+            preservedExamQuestions,
+        ),
     )
 
-    /** Tolerant question pool from raw JSON; unusable questions dropped. */
+    /**
+     * Tolerant question pool from raw JSON; unusable questions
+     * dropped. Exam-grade questions are preserved with their
+     * authored index in the full pool (native sort indices share
+     * that axis), so export can reproduce the interleaving.
+     * Blank-id exam-grade questions are minted a deterministic
+     * id instead of dropped; an exam-grade id colliding with a
+     * native or earlier exam-grade id is suffixed, first copy
+     * keeping the authored id checkpoint blocks reference.
+     */
     fun questionPool(
         ownerKind: String,
         courseId: String?,
@@ -537,37 +577,80 @@ private class StructuredBackupBuilder {
     ): Map<String, String> {
         val entries = (raw as? JsonArray)?.mapNotNull { it as? JsonObject }
             ?: return emptyMap()
+        // Reserve every authored id up front so minted/suffixed
+        // exam-grade ids never steal a native question's id.
+        val classified = entries.map { it to questionJsonToDto(it) }
+        val reserved = entries.mapNotNull {
+            it.stringOrNull("id")?.takeIf { id -> id.isNotBlank() }
+        }.toMutableSet()
+        val nativeIds = classified.mapNotNull { (entry, dto) ->
+            if (dto == null) {
+                null
+            } else {
+                entry.stringOrNull("id")?.takeIf { it.isNotBlank() }
+            }
+        }.toSet()
+        val usedExamIds = mutableSetOf<String>()
         val dtos = mutableListOf<QuestionDto>()
         val raws = mutableListOf<JsonObject?>()
-        val examIds = mutableListOf<String>()
-        for (entry in entries) {
-            val dto = questionJsonToDto(entry)
+        val sortIndices = mutableListOf<Int>()
+        val examRemap = LinkedHashMap<String, String>()
+        classified.forEachIndexed { index, (entry, dto) ->
             if (dto == null) {
                 val examType = entry.stringOrNull("type")
                     ?.let { ExamQuestionType.fromWireName(it) }
-                val questionId = entry.stringOrNull("id")
-                    ?.takeIf { it.isNotBlank() }
                 if (examType != null && examType.examGrade &&
-                    questionId != null && ownerId.isNotBlank()
+                    ownerId.isNotBlank()
                 ) {
+                    val authoredId = entry.stringOrNull("id")
+                        ?.takeIf { it.isNotBlank() }
+                    val resolvedId = when {
+                        // First exam-grade use keeps the authored
+                        // id, unless a native question authored it
+                        // too — then the exam-grade copy suffixes.
+                        authoredId != null &&
+                            authoredId !in nativeIds &&
+                            usedExamIds.add(authoredId) -> authoredId
+                        else -> {
+                            val base = authoredId
+                                ?: "$ownerId-exam-${index + 1}"
+                            var candidate = base
+                            var suffix = 2
+                            while (candidate in usedExamIds ||
+                                candidate in reserved
+                            ) {
+                                candidate = "$base-$suffix"
+                                suffix++
+                            }
+                            usedExamIds += candidate
+                            candidate
+                        }
+                    }
+                    if (authoredId != null && authoredId !in examRemap) {
+                        examRemap[authoredId] = resolvedId
+                    }
                     preservedExamQuestions += preservedEntry(
-                        ownerKind, ownerId, entry,
+                        ownerKind,
+                        ownerId,
+                        entry.overlay(
+                            mapOf("id" to JsonPrimitive(resolvedId)),
+                        ),
+                        position = index,
                     )
-                    // Checkpoint blocks reference the authored id;
-                    // without this remap entry the block was
-                    // dropped as dangling on backup restore.
-                    examIds += questionId
                 } else {
                     dropped++
                 }
             } else {
                 dtos += dto
                 raws += entry
+                sortIndices += index
             }
         }
-        val (pool, remap) = stageQuestionPool(ownerKind, courseId, ownerId, dtos, raws)
+        val (pool, remap) = stageQuestionPool(
+            ownerKind, courseId, ownerId, dtos, raws, sortIndices,
+        )
         questions += pool
-        return remap + examIds.associateWith { it }
+        return remap + examRemap
     }
 
     fun blocks(

@@ -35,7 +35,12 @@ class PreservedExamQuestionsTest {
     @Test
     fun `parses exam-grade only, dedupes, drops malformed`() {
         val all = parsePreservedExamQuestions(blob)
-        assertEquals(listOf("q-comp", "q-essay"), all.map { it.question.id })
+        // The second q-comp has distinct content: it is suffixed
+        // and kept, not collapsed into the first copy.
+        assertEquals(
+            listOf("q-comp", "q-essay", "q-comp-2"),
+            all.map { it.question.id },
+        )
         assertEquals(
             ExamQuestionType.COMPUTATION,
             all[0].question.type,
@@ -149,5 +154,147 @@ class PreservedExamQuestionsTest {
         assertEquals(existing, mergePreservedEntries(existing, "[]"))
         assertEquals(existing, mergePreservedEntries(existing, "junk"))
         assertEquals("[]", mergePreservedEntries(null, "junk"))
+    }
+
+    @Test
+    fun `blank-id questions are minted distinct stable ids`() {
+        val blankBlob = """
+            [
+              {"container":"deck","containerId":"d1","position":1,
+               "question":{"type":"computation","question":"6*7?",
+                 "answer":"42","numeric":{"value":42}}},
+              {"container":"deck","containerId":"d1","position":3,
+               "question":{"id":"","type":"computation",
+                 "question":"6*8?","answer":"48",
+                 "numeric":{"value":48}}},
+              {"container":"deck","containerId":"d1","position":1,
+               "question":{"type":"computation","question":"6*7?",
+                 "answer":"42","numeric":{"value":42}}}
+            ]
+        """.trimIndent()
+        val all = parsePreservedExamQuestions(blankBlob)
+        // Distinct blank-id questions survive with distinct minted
+        // ids; the exact duplicate does not resurrect.
+        assertEquals(
+            listOf("d1-exam-2", "d1-exam-4"),
+            all.map { it.question.id },
+        )
+        assertEquals(listOf(1, 3), all.map { it.position })
+        // Raw JSON carries the minted id, never the position mirror.
+        assertTrue(all[0].rawJson.contains("d1-exam-2"))
+        assertTrue(!all[0].rawJson.contains("__knowlyAuthoredPosition"))
+        // Re-importing the normalized blob is a no-op.
+        val entries = kotlinx.serialization.json.Json
+            .parseToJsonElement(blankBlob)
+            as kotlinx.serialization.json.JsonArray
+        val normalized = normalizePreservedEntries(
+            entries.mapNotNull {
+                it as? kotlinx.serialization.json.JsonObject
+            },
+        )
+        assertEquals(
+            normalized.toString(),
+            normalizePreservedEntries(normalized).toString(),
+        )
+        assertEquals(
+            all.map { it.question.id },
+            parsePreservedExamQuestions(
+                kotlinx.serialization.json.JsonArray(normalized)
+                    .toString(),
+            ).map { it.question.id },
+        )
+    }
+
+    @Test
+    fun `merge carries stored position and is idempotent`() {
+        val existing = """
+            [{"container":"deck","containerId":"d1","position":1,
+              "question":{"id":"e1","type":"computation",
+                "question":"6*7?","answer":"42",
+                "numeric":{"value":42}}}]
+        """.trimIndent()
+        // Re-imported pool without positions (split upstream):
+        // the stored slot is inherited, not demoted to the end.
+        val staged = """
+            [{"container":"deck","containerId":"d1",
+              "question":{"id":"e1","type":"computation",
+                "question":"6*7?","answer":"42",
+                "numeric":{"value":42}}}]
+        """.trimIndent()
+        val merged = mergePreservedEntries(existing, staged)
+        assertEquals(
+            listOf(1),
+            parsePreservedExamQuestions(merged).map { it.position },
+        )
+        // Re-importing the same staged pool again changes nothing.
+        assertEquals(merged, mergePreservedEntries(merged, staged))
+    }
+
+    @Test
+    fun `replace keeps authored slots and mints blank ids`() {
+        val positioned = """
+            [
+              {"container":"deck","containerId":"d1","position":1,
+               "question":{"id":"e1","type":"computation",
+                 "question":"6*7?","answer":"42",
+                 "numeric":{"value":42}}},
+              {"container":"deck","containerId":"d1","position":3,
+               "question":{"id":"e2","type":"computation",
+                 "question":"6*8?","answer":"48",
+                 "numeric":{"value":48}}}
+            ]
+        """.trimIndent()
+        // Pure reorder permutes the old slots.
+        val reordered = replacePreservedEntries(
+            positioned, "deck", "d1",
+            listOf(
+                """{"id":"e2","type":"computation","question":"6*8?",
+                    "answer":"48","numeric":{"value":48}}""",
+                """{"id":"e1","type":"computation","question":"6*7?",
+                    "answer":"42","numeric":{"value":42}}""",
+            ),
+        )
+        assertEquals(
+            listOf("e2" to 1, "e1" to 3),
+            parsePreservedExamQuestions(reordered)
+                .map { it.question.id to it.position },
+        )
+        // A new blank-id question appends after the last slot with
+        // a minted id instead of refusing the save.
+        val appended = replacePreservedEntries(
+            positioned, "deck", "d1",
+            listOf(
+                """{"id":"e1","type":"computation","question":"6*7?",
+                    "answer":"42","numeric":{"value":42}}""",
+                """{"type":"computation","question":"6*9?",
+                    "answer":"54","numeric":{"value":54}}""",
+            ),
+        )
+        assertNotNull(appended)
+        val parsed = parsePreservedExamQuestions(appended)
+        assertEquals(2, parsed.size)
+        assertEquals(1, parsed[0].position)
+        assertEquals(4, parsed[1].position)
+        assertTrue(parsed[1].question.id.isNotBlank())
+    }
+
+    @Test
+    fun `interleave reproduces authored order, legacy appends`() {
+        fun q(id: String) = kotlinx.serialization.json.JsonObject(
+            mapOf(
+                "id" to kotlinx.serialization.json.JsonPrimitive(id),
+            ),
+        )
+        val merged = interleaveByAuthoredPosition(
+            listOf(q("n0"), q("n2"), q("n4")),
+            listOf(1 to q("e1"), 3 to q("e3"), null to q("legacy")),
+        )
+        assertEquals(
+            listOf("n0", "e1", "n2", "e3", "n4", "legacy"),
+            merged.map {
+                (it["id"] as kotlinx.serialization.json.JsonPrimitive)
+                    .content
+            },
+        )
     }
 }

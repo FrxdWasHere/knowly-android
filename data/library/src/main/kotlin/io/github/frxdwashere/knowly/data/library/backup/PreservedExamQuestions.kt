@@ -2,11 +2,15 @@ package io.github.frxdwashere.knowly.data.library.backup
 
 import io.github.frxdwashere.knowly.core.contracts.ExamImportParser
 import io.github.frxdwashere.knowly.core.model.ExamQuestion
+import io.github.frxdwashere.knowly.data.library.mapping.overlay
 import io.github.frxdwashere.knowly.data.library.mapping.stringOrNull
+import io.github.frxdwashere.knowly.data.library.mapping.withoutKeys
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
@@ -19,7 +23,10 @@ import kotlinx.serialization.json.putJsonArray
  * (`deck` | `lesson` | `module` | `assessment`) and
  * [containerId] the owning entity's id; [question] is the fully
  * parsed 29-type question, sit-able and gradeable through the
- * Proper Exam machinery.
+ * Proper Exam machinery. [position] is the authored index of the
+ * question in its full pool (native + exam-grade interleaved),
+ * when the import path knew it; null for legacy blobs and for
+ * pools whose authored interleaving was already split upstream.
  */
 data class PreservedExamQuestion(
     val container: String,
@@ -27,15 +34,227 @@ data class PreservedExamQuestion(
     val question: ExamQuestion,
     /** Verbatim stored question JSON (unknown fields survive edits). */
     val rawJson: String = "",
+    /** Authored index in the full pool, when known. */
+    val position: Int? = null,
 )
+
+/** Envelope key carrying the authored pool index of an entry. */
+const val PRESERVED_POSITION_KEY: String = "position"
+
+/**
+ * Mirror of [PRESERVED_POSITION_KEY] inside the question object.
+ * Some export callers hand over bare question objects (the entry
+ * envelope is stripped before the mapping layer sees it), so the
+ * position rides inside the question while stored and is stripped
+ * by every export/validation path before the question leaves the
+ * side channel — it never reaches an authored file or a backup's
+ * question objects (backup export keeps only the envelope key).
+ */
+const val PRESERVED_POSITION_QUESTION_KEY: String =
+    "__knowlyAuthoredPosition"
+
+private fun positionValue(element: kotlinx.serialization.json.JsonElement?): Int? {
+    val primitive = element as? JsonPrimitive ?: return null
+    if (primitive.isString) return null
+    val value = primitive.longOrNull ?: return null
+    return value.takeIf { it in 0..Int.MAX_VALUE.toLong() }?.toInt()
+}
+
+/** Authored pool index of a preserved entry, envelope or mirror. */
+fun preservedEntryPosition(entry: JsonObject): Int? =
+    positionValue(entry[PRESERVED_POSITION_KEY])
+        ?: (entry["question"] as? JsonObject)
+            ?.let { positionValue(it[PRESERVED_POSITION_QUESTION_KEY]) }
+
+/** Authored pool index mirrored in a bare question object. */
+fun preservedQuestionPosition(question: JsonObject): Int? =
+    positionValue(question[PRESERVED_POSITION_QUESTION_KEY])
+
+/** Question object with the internal position mirror removed. */
+fun stripPreservedPositionMirror(question: JsonObject): JsonObject =
+    question.withoutKeys(setOf(PRESERVED_POSITION_QUESTION_KEY))
+
+/**
+ * Normalize preserved side-channel entries so identity is total
+ * and stable:
+ * - a blank/missing question id is minted deterministically as
+ *   `<containerId>-exam-<position+1>` (or the entry's occurrence
+ *   within its container when no position is known), suffixed
+ *   until unique — distinct blank-id questions never collapse
+ *   into one, and re-importing the normalized blob is a no-op;
+ * - a duplicate authored id with distinct content is suffixed
+ *   `-2`, `-3`, … (first copy keeps the id checkpoint blocks
+ *   reference), mirroring native `resolveChildIds`;
+ * - an exact duplicate (same container, same authored id, same
+ *   content, compatible positions) is dropped, upgrading the
+ *   kept copy's position when only the duplicate carried one —
+ *   the same question arriving via both the stored blob and a
+ *   freshly extracted pool cannot resurrect as a second copy;
+ * - a valid authored [PRESERVED_POSITION_KEY] is kept on the
+ *   envelope and mirrored into the question object (see
+ *   [PRESERVED_POSITION_QUESTION_KEY]); an invalid one is removed.
+ * Malformed entries (no container/containerId/question object)
+ * are kept verbatim; normalization never silently drops data it
+ * cannot interpret. Input order is preserved.
+ */
+fun normalizePreservedEntries(
+    entries: List<JsonObject>,
+): List<JsonObject> {
+    // Authored ids are reserved up front per container so a minted
+    // or suffixed id never steals an id some entry authored.
+    val reserved = HashMap<Pair<String, String>, MutableSet<String>>()
+    for (entry in entries) {
+        val container = entry.stringOrNull("container")
+            ?.takeIf { it.isNotBlank() } ?: continue
+        val containerId = entry.stringOrNull("containerId")
+            ?.takeIf { it.isNotBlank() } ?: continue
+        val question = entry["question"] as? JsonObject ?: continue
+        val id = question.stringOrNull("id")
+            ?.takeIf { it.isNotBlank() } ?: continue
+        reserved.getOrPut(container to containerId) { mutableSetOf() } += id
+    }
+    val used = HashMap<Pair<String, String>, MutableSet<String>>()
+    val occurrence = HashMap<Pair<String, String>, Int>()
+    val out = mutableListOf<JsonObject>()
+    // Exact-duplicate index: identity -> index into [out].
+    data class ExactKey(
+        val container: String,
+        val containerId: String,
+        val authoredId: String?,
+        val content: JsonObject,
+    )
+    val exact = HashMap<ExactKey, MutableList<Int>>()
+    for (entry in entries) {
+        val container = entry.stringOrNull("container")
+            ?.takeIf { it.isNotBlank() }
+        val containerId = entry.stringOrNull("containerId")
+            ?.takeIf { it.isNotBlank() }
+        val question = entry["question"] as? JsonObject
+        if (container == null || containerId == null || question == null) {
+            out += entry
+            continue
+        }
+        val key = container to containerId
+        val slot = occurrence.getOrDefault(key, 0)
+        occurrence[key] = slot + 1
+        val position = preservedEntryPosition(entry)
+        val authoredId = question.stringOrNull("id")
+            ?.takeIf { it.isNotBlank() }
+        val content = stripPreservedPositionMirror(question)
+            .withoutKeys(setOf("id"))
+        val exactKey = ExactKey(container, containerId, authoredId, content)
+        val priorIndex = exact[exactKey]?.firstOrNull { index ->
+            val priorPosition = preservedEntryPosition(out[index])
+            priorPosition == null || position == null ||
+                priorPosition == position
+        }
+        if (priorIndex != null) {
+            // Exact duplicate: drop it, but do not lose a position
+            // only the duplicate carried.
+            if (preservedEntryPosition(out[priorIndex]) == null &&
+                position != null
+            ) {
+                out[priorIndex] = withPosition(out[priorIndex], position)
+            }
+            continue
+        }
+        val containerUsed = used.getOrPut(key) { mutableSetOf() }
+        val containerReserved = reserved[key].orEmpty()
+        val resolvedId = when {
+            authoredId != null && containerUsed.add(authoredId) ->
+                authoredId
+            else -> {
+                val base = authoredId
+                    ?: "$containerId-exam-${(position ?: slot) + 1}"
+                var candidate = base
+                var suffix = 2
+                while (candidate in containerUsed ||
+                    (candidate != base && candidate in containerReserved) ||
+                    (authoredId == null && candidate in containerReserved)
+                ) {
+                    candidate = "$base-$suffix"
+                    suffix++
+                }
+                containerUsed += candidate
+                candidate
+            }
+        }
+        var normalizedQuestion = stripPreservedPositionMirror(question)
+            .overlay(mapOf("id" to JsonPrimitive(resolvedId)))
+        if (position != null) {
+            normalizedQuestion = normalizedQuestion.overlay(
+                mapOf(
+                    PRESERVED_POSITION_QUESTION_KEY to
+                        JsonPrimitive(position),
+                ),
+            )
+        }
+        var normalized = entry.overlay(
+            mapOf("question" to normalizedQuestion),
+        )
+        normalized = if (position != null) {
+            normalized.overlay(
+                mapOf(PRESERVED_POSITION_KEY to JsonPrimitive(position)),
+            )
+        } else {
+            normalized.withoutKeys(setOf(PRESERVED_POSITION_KEY))
+        }
+        exact.getOrPut(exactKey) { mutableListOf() } += out.size
+        out += normalized
+    }
+    return out
+}
+
+private fun withPosition(entry: JsonObject, position: Int): JsonObject {
+    val question = entry["question"] as? JsonObject ?: return entry
+    return entry.overlay(
+        mapOf(
+            PRESERVED_POSITION_KEY to JsonPrimitive(position),
+            "question" to question.overlay(
+                mapOf(
+                    PRESERVED_POSITION_QUESTION_KEY to
+                        JsonPrimitive(position),
+                ),
+            ),
+        ),
+    )
+}
+
+/**
+ * Interleave preserved exam-grade questions into a native pool at
+ * their authored positions. [native] is the native pool in
+ * authored order (null placeholders for questions an export
+ * filter will drop, so positions still count them); each
+ * preserved pair is (authored position or null, question).
+ * Positioned questions land at their authored index; unpositioned
+ * (legacy) questions append in order, matching the historical
+ * export shape. Positions are clamped, never thrown on.
+ */
+fun interleaveByAuthoredPosition(
+    native: List<JsonObject?>,
+    preserved: List<Pair<Int?, JsonObject>>,
+): List<JsonObject> {
+    val merged = native.toMutableList()
+    val positioned = preserved.filter { it.first != null }
+        .sortedBy { it.first }
+    for ((position, question) in positioned) {
+        merged.add(position!!.coerceIn(0, merged.size), question)
+    }
+    for ((position, question) in preserved) {
+        if (position == null) merged += question
+    }
+    return merged.filterNotNull()
+}
 
 /**
  * Parse the preserved-questions blob (a JSON array of
  * `{container, containerId, question}` entries) into sit-able
  * questions. Tolerant and total: malformed entries, non-exam-grade
  * types, and questions that no longer validate are dropped, never
- * thrown; duplicates (same container kind + container id +
- * question id) keep the first.
+ * thrown. Entries are normalized first (see
+ * [normalizePreservedEntries]): blank-id questions are minted a
+ * stable id instead of dropped, distinct duplicates are suffixed
+ * instead of collapsed, exact duplicates keep the first.
  * Each question is validated by wrapping it in a one-question exam
  * paper through the strict exam parser, so sitting/grading see
  * exactly the shape a Proper Exam paper would carry.
@@ -49,26 +268,25 @@ fun parsePreservedExamQuestions(
     val entries = runCatching {
         Json.parseToJsonElement(blobJson) as? JsonArray
     }.getOrNull() ?: return emptyList()
-    // Identity is container kind + container id + question id:
-    // a deck and a lesson may share an id string, and keying on
-    // containerId alone dropped the second pool's question.
-    val seen = mutableSetOf<Triple<String, String, String>>()
+    val normalized = normalizePreservedEntries(
+        entries.mapNotNull { it as? JsonObject },
+    )
     val out = mutableListOf<PreservedExamQuestion>()
-    for (entry in entries) {
-        val obj = entry as? JsonObject ?: continue
-        val entryContainer = obj.stringOrNull("container")
+    for (entry in normalized) {
+        val entryContainer = entry.stringOrNull("container")
             ?.takeIf { it.isNotBlank() } ?: continue
-        val entryContainerId = obj.stringOrNull("containerId")
+        val entryContainerId = entry.stringOrNull("containerId")
             ?.takeIf { it.isNotBlank() } ?: continue
         if (container != null && entryContainer != container) continue
         if (containerId != null && entryContainerId != containerId) {
             continue
         }
-        val raw = obj["question"] as? JsonObject ?: continue
-        val questionId = raw.stringOrNull("id")
+        val stored = entry["question"] as? JsonObject ?: continue
+        val questionId = stored.stringOrNull("id")
             ?.takeIf { it.isNotBlank() } ?: continue
-        val identity = Triple(entryContainer, entryContainerId, questionId)
-        if (!seen.add(identity)) continue
+        // The position mirror is internal carriage; the strict
+        // exam parser rejects unknown question fields.
+        val raw = stripPreservedPositionMirror(stored)
         val wrapped = buildJsonObject {
             put("title", "Preserved exam-grade question")
             putJsonArray("sections") {
@@ -91,6 +309,7 @@ fun parsePreservedExamQuestions(
             containerId = entryContainerId,
             question = question.copy(id = questionId),
             rawJson = raw.toString(),
+            position = preservedEntryPosition(entry),
         )
     }
     return out
@@ -101,10 +320,16 @@ fun parsePreservedExamQuestions(
  * Editor save for one container's preserved exam-grade questions:
  * replace that container's entries with [rawQuestions] (verbatim
  * question JSON objects, common fields already overlaid by the
- * editor), keeping every other container's entries byte-for-byte.
- * Returns the new blob, or null when any candidate fails the same
- * strict validation sitting uses, ids duplicate, or the container
- * is unknown — nothing is written on null.
+ * editor), keeping every other container's entries. Returns the
+ * new blob, or null when any candidate fails the same strict
+ * validation sitting uses, authored ids duplicate, or the
+ * container is unknown — nothing is written on null. Blank
+ * candidate ids are minted deterministically instead of refusing
+ * the save. Authored positions survive the edit: a kept question
+ * keeps its slot, a pure reorder permutes the old slots, and new
+ * questions append after the last known slot (or stay
+ * unpositioned for legacy pools, exporting after the native pool
+ * as before).
  */
 fun replacePreservedEntries(
     blobJson: String?,
@@ -120,55 +345,105 @@ fun replacePreservedEntries(
     val raws = rawQuestions.map { raw ->
         runCatching { Json.parseToJsonElement(raw) as? JsonObject }
             .getOrNull() ?: return null
+            .let { stripPreservedPositionMirror(it) }
     }
-    val ids = raws.map {
+    val authoredIds = raws.map {
         it.stringOrNull("id")?.takeIf { id -> id.isNotBlank() }
-            ?: return null
     }
-    if (ids.distinct().size != ids.size) return null
-    val candidate = JsonArray(
-        raws.map { raw ->
-            buildJsonObject {
-                put("container", container)
-                put("containerId", containerId)
-                put("question", raw)
+    val presentIds = authoredIds.filterNotNull()
+    if (presentIds.distinct().size != presentIds.size) return null
+    // Mint blank ids up front (distinct even for identical
+    // candidates) so normalization cannot collapse them.
+    val reserved = presentIds.toMutableSet()
+    val identified = raws.mapIndexed { index, raw ->
+        val authored = authoredIds[index]
+        if (authored != null) {
+            raw
+        } else {
+            var candidate = "$containerId-exam-${index + 1}"
+            var suffix = 2
+            while (candidate in reserved) {
+                candidate = "$containerId-exam-${index + 1}-$suffix"
+                suffix++
             }
-        },
-    ).toString()
-    // Every candidate must survive strict exam validation; a
-    // dropped entry means the edit broke the question shape.
-    if (parsePreservedExamQuestions(candidate, container, containerId)
-            .size != raws.size
-    ) {
-        return null
+            reserved += candidate
+            raw.overlay(mapOf("id" to JsonPrimitive(candidate)))
+        }
     }
     val existing = blobJson?.takeIf { it.isNotBlank() }?.let {
         runCatching { Json.parseToJsonElement(it) as? JsonArray }
             .getOrNull()
     } ?: JsonArray(emptyList())
-    val kept = existing.filter { entry ->
-        val obj = entry as? JsonObject ?: return@filter true
-        !(obj.stringOrNull("container") == container &&
-            obj.stringOrNull("containerId") == containerId)
+    val existingEntries = existing.mapNotNull { it as? JsonObject }
+    val oldForContainer = existingEntries.filter { entry ->
+        entry.stringOrNull("container") == container &&
+            entry.stringOrNull("containerId") == containerId
     }
-    val merged = kept + raws.map { raw ->
-        buildJsonObject {
-            put("container", container)
-            put("containerId", containerId)
-            put("question", raw)
+    val oldPositionById = oldForContainer.mapNotNull { entry ->
+        val id = (entry["question"] as? JsonObject)
+            ?.stringOrNull("id")?.takeIf { it.isNotBlank() }
+        val position = preservedEntryPosition(entry)
+        if (id != null && position != null) id to position else null
+    }.toMap()
+    val oldSlots = oldPositionById.values.sorted()
+    val candidateIds = identified.map {
+        it.stringOrNull("id")!!.takeIf { id -> id.isNotBlank() }!!
+    }
+    val pureReorder = oldSlots.isNotEmpty() &&
+        candidateIds.size == oldPositionById.size &&
+        candidateIds.toSet() == oldPositionById.keys
+    var nextSlot = (oldSlots.maxOrNull() ?: -1) + 1
+    val entries = identified.mapIndexed { index, raw ->
+        val position = when {
+            pureReorder -> oldSlots[index]
+            oldPositionById[candidateIds[index]] != null ->
+                oldPositionById[candidateIds[index]]
+            oldSlots.isNotEmpty() -> nextSlot++
+            else -> null
         }
+        val fields = LinkedHashMap<String, kotlinx.serialization.json.JsonElement>()
+        fields["container"] = JsonPrimitive(container)
+        fields["containerId"] = JsonPrimitive(containerId)
+        if (position != null) {
+            fields[PRESERVED_POSITION_KEY] = JsonPrimitive(position)
+        }
+        fields["question"] = raw
+        JsonObject(fields)
     }
-    return JsonArray(merged).toString()
+    val normalizedEntries = normalizePreservedEntries(entries)
+    // Every candidate must survive strict exam validation; a
+    // dropped entry means the edit broke the question shape.
+    if (parsePreservedExamQuestions(
+            JsonArray(normalizedEntries).toString(),
+            container,
+            containerId,
+        ).size != raws.size
+    ) {
+        return null
+    }
+    val kept = existingEntries.filter { entry ->
+        !(entry.stringOrNull("container") == container &&
+            entry.stringOrNull("containerId") == containerId)
+    }
+    // Malformed existing entries (non-objects) are kept verbatim.
+    val malformed = existing.filter { it !is JsonObject }
+    return JsonArray(
+        normalizePreservedEntries(kept) + malformed + normalizedEntries,
+    ).toString()
 }
 
 /**
  * Merge staged preserved entries into an existing blob: containers
  * present in [stagedEntriesJson] replace their stored pool whole;
- * every other container is kept byte-for-byte. Used by import
- * apply so a single deck/module/course import can never clobber
- * other containers' exam-grade questions. Malformed staged input
- * keeps the existing blob; malformed existing entries are kept
- * verbatim (never silently dropped).
+ * every other container is kept. Used by import apply so a single
+ * deck/module/course import can never clobber other containers'
+ * exam-grade questions. Malformed staged input keeps the existing
+ * blob; malformed existing entries are kept verbatim (never
+ * silently dropped). The merged blob is normalized (blank ids
+ * minted, exact duplicates dropped), and a staged entry without
+ * a position inherits the stored slot of the same question id, so
+ * re-importing a pool whose interleaving the import path could
+ * not see does not demote its questions to the end of the pool.
  */
 fun mergePreservedEntries(
     existingBlobJson: String?,
@@ -178,22 +453,56 @@ fun mergePreservedEntries(
         Json.parseToJsonElement(stagedEntriesJson) as? JsonArray
     }.getOrNull() ?: return existingBlobJson ?: "[]"
     if (staged.isEmpty()) return existingBlobJson ?: "[]"
-    val stagedContainers = staged.mapNotNull { entry ->
-        val obj = entry as? JsonObject ?: return@mapNotNull null
-        val container = obj.stringOrNull("container") ?: return@mapNotNull null
-        val containerId = obj.stringOrNull("containerId")
-            ?: return@mapNotNull null
+    val stagedEntries = staged.mapNotNull { it as? JsonObject }
+    val stagedContainers = stagedEntries.mapNotNull { entry ->
+        val container = entry.stringOrNull("container")
+            ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val containerId = entry.stringOrNull("containerId")
+            ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
         container to containerId
     }.toSet()
     val existing = existingBlobJson?.takeIf { it.isNotBlank() }?.let {
         runCatching { Json.parseToJsonElement(it) as? JsonArray }
             .getOrNull()
     } ?: JsonArray(emptyList())
-    val kept = existing.filter { entry ->
-        val obj = entry as? JsonObject ?: return@filter true
-        val key = obj.stringOrNull("container") to
-            obj.stringOrNull("containerId")
+    val existingEntries = existing.mapNotNull { it as? JsonObject }
+    val storedPositionByIdentity = existingEntries.mapNotNull { entry ->
+        val container = entry.stringOrNull("container")
+            ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val containerId = entry.stringOrNull("containerId")
+            ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val id = (entry["question"] as? JsonObject)
+            ?.stringOrNull("id")?.takeIf { it.isNotBlank() }
+            ?: return@mapNotNull null
+        val position = preservedEntryPosition(entry)
+            ?: return@mapNotNull null
+        Triple(container, containerId, id) to position
+    }.toMap()
+    val stagedWithSlots = stagedEntries.map { entry ->
+        if (preservedEntryPosition(entry) != null) {
+            entry
+        } else {
+            val container = entry.stringOrNull("container")
+            val containerId = entry.stringOrNull("containerId")
+            val id = (entry["question"] as? JsonObject)
+                ?.stringOrNull("id")?.takeIf { it.isNotBlank() }
+            val slot = if (container != null && containerId != null &&
+                id != null
+            ) {
+                storedPositionByIdentity[Triple(container, containerId, id)]
+            } else {
+                null
+            }
+            if (slot != null) withPosition(entry, slot) else entry
+        }
+    }
+    val kept = existingEntries.filter { entry ->
+        val key = entry.stringOrNull("container") to
+            entry.stringOrNull("containerId")
         key !in stagedContainers
     }
-    return JsonArray(kept + staged).toString()
+    val malformed = (existing + staged).filter { it !is JsonObject }
+    return JsonArray(
+        normalizePreservedEntries(kept + stagedWithSlots) + malformed,
+    ).toString()
 }

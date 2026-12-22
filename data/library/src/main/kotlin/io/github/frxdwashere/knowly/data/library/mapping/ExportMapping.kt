@@ -7,6 +7,11 @@ import io.github.frxdwashere.knowly.core.model.ExamAttempt
 import io.github.frxdwashere.knowly.core.model.Progress
 import io.github.frxdwashere.knowly.core.model.isExamPaperFingerprint
 import io.github.frxdwashere.knowly.data.library.backup.PRESERVED_ATTEMPT_FINGERPRINTS_KEY
+import io.github.frxdwashere.knowly.data.library.backup.PRESERVED_QUESTIONS_KEY
+import io.github.frxdwashere.knowly.data.library.backup.interleaveByAuthoredPosition
+import io.github.frxdwashere.knowly.data.library.backup.normalizePreservedEntries
+import io.github.frxdwashere.knowly.data.library.backup.preservedEntryPosition
+import io.github.frxdwashere.knowly.data.library.backup.stripPreservedPositionMirror
 import io.github.frxdwashere.knowly.data.library.backup.BackupSectionMarkers
 import io.github.frxdwashere.knowly.data.library.backup.ProductivityBackup
 import io.github.frxdwashere.knowly.data.library.backup.StudySystemsBackup
@@ -227,10 +232,50 @@ fun deckToStrictJson(
     deck: ExportDeckInput,
     preservedExamQuestions: List<JsonObject> = emptyList(),
 ): JsonObject? {
-    val questions = deck.questions.mapNotNull { question ->
-        parseJsonObjectOrNull(question.payloadJson)
-            ?.let { strictQuestionJson(it, question.questionId) }
-    } + preservedExamQuestions
+    // Preserved items may be bare question objects (position
+    // mirrored inside) or full side-channel entries; normalize
+    // either shape so blank-id questions are minted stable ids
+    // and exact duplicates cannot resurrect, then interleave at
+    // authored positions instead of appending the whole pool.
+    val preservedEntries = normalizePreservedEntries(
+        preservedExamQuestions.map { item ->
+            if (item["question"] is JsonObject &&
+                item.stringOrNull("container") != null
+            ) {
+                item
+            } else {
+                preservedEntry("deck", deck.deckId, item)
+            }
+        },
+    )
+    val nativeIds = deck.questions.map { it.questionId }.toSet()
+    val preserved = preservedEntries.mapNotNull { entry ->
+        val question = entry["question"] as? JsonObject
+            ?: return@mapNotNull null
+        val clean = stripPotatoModeFromObject(
+            stripPreservedPositionMirror(question),
+        )
+        val id = clean.stringOrNull("id")
+        val resolved = if (id != null && id in nativeIds) {
+            var candidate = "$id-2"
+            var suffix = 3
+            while (candidate in nativeIds) {
+                candidate = "$id-$suffix"
+                suffix++
+            }
+            clean.overlay(mapOf("id" to JsonPrimitive(candidate)))
+        } else {
+            clean
+        }
+        preservedEntryPosition(entry) to resolved
+    }
+    val questions = interleaveByAuthoredPosition(
+        deck.questions.map { question ->
+            parseJsonObjectOrNull(question.payloadJson)
+                ?.let { strictQuestionJson(it, question.questionId) }
+        },
+        preserved,
+    )
     if (questions.isEmpty()) return null
     val payload = parseJsonObjectOrNull(deck.payloadJson)
     val fields = LinkedHashMap<String, JsonElement>()
@@ -362,7 +407,34 @@ fun buildBackupExportText(input: BackupExportInput): String {
             continue
         }
         val value = parseJsonOrNull(blobJson) ?: continue
-        stateFields[field] = stripPotatoMode(value)
+        stateFields[field] = if (field == PRESERVED_QUESTIONS_KEY &&
+            value is JsonArray
+        ) {
+            // Stored blob -> web shape: identity normalized (blank
+            // ids minted, exact duplicates dropped), authored
+            // position kept on the envelope, internal mirror
+            // stripped from the question object.
+            JsonArray(
+                normalizePreservedEntries(
+                    value.mapNotNull { it as? JsonObject },
+                ).map { entry ->
+                    val question = entry["question"] as? JsonObject
+                    if (question == null) {
+                        entry
+                    } else {
+                        entry.overlay(
+                            mapOf(
+                                "question" to stripPotatoModeFromObject(
+                                    stripPreservedPositionMirror(question),
+                                ),
+                            ),
+                        )
+                    }
+                } + value.filter { it !is JsonObject },
+            )
+        } else {
+            stripPotatoMode(value)
+        }
     }
     if (structured != null) {
         stateFields["courses"] = JsonArray(

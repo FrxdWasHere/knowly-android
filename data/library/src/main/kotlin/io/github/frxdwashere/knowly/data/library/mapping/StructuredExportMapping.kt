@@ -32,6 +32,10 @@ import io.github.frxdwashere.knowly.core.model.QuestionStat
 import io.github.frxdwashere.knowly.core.model.ReadingStatus
 import io.github.frxdwashere.knowly.core.model.SrsCard
 import io.github.frxdwashere.knowly.core.model.StudyModule
+import io.github.frxdwashere.knowly.data.library.backup.interleaveByAuthoredPosition
+import io.github.frxdwashere.knowly.data.library.backup.normalizePreservedEntries
+import io.github.frxdwashere.knowly.data.library.backup.preservedEntryPosition
+import io.github.frxdwashere.knowly.data.library.backup.stripPreservedPositionMirror
 import io.github.frxdwashere.knowly.data.library.importing.StagedAssessment
 import io.github.frxdwashere.knowly.data.library.importing.StagedAssessmentResult
 import io.github.frxdwashere.knowly.data.library.importing.StagedQuestionStat
@@ -139,10 +143,12 @@ private fun questionsJson(
 
 /**
  * Single-file export pool: nine-type questions plus preserved
- * exam-grade raw questions for this container, so checkpoint
- * blocks resolve and the file re-imports whole. Backup export
- * (includePayload) keeps exam-grade only in the side-channel
- * blob, matching web stored shape.
+ * exam-grade raw questions for this container, interleaved at
+ * their authored positions (unpositioned legacy entries append),
+ * so checkpoint blocks resolve and the file re-imports whole in
+ * authored order. Backup export (includePayload) keeps
+ * exam-grade only in the side-channel blob, matching web stored
+ * shape.
  */
 private fun questionsJson(
     questions: List<StagedQuestion>,
@@ -151,22 +157,40 @@ private fun questionsJson(
     container: String,
     containerId: String,
 ): JsonArray {
-    val base = questionsJson(questions, includePayload)
-    if (includePayload) return base
-    val exam = preserved.mapNotNull { entry ->
-        val entryContainer = (entry["container"] as? JsonPrimitive)
-            ?.takeIf { it.isString }?.content
-        val entryContainerId = (entry["containerId"] as? JsonPrimitive)
-            ?.takeIf { it.isString }?.content
-        if (entryContainer == container &&
-            entryContainerId == containerId
-        ) {
-            entry["question"] as? JsonObject
+    if (includePayload) return questionsJson(questions, includePayload)
+    val native = questions.sortedBy { it.sortIndex }
+    val nativeIds = native.map { it.questionId }.toSet()
+    val exam = normalizePreservedEntries(
+        preserved.filter { entry ->
+            entry.stringOrNull("container") == container &&
+                entry.stringOrNull("containerId") == containerId
+        },
+    ).mapNotNull { entry ->
+        val question = entry["question"] as? JsonObject
+            ?: return@mapNotNull null
+        val clean = stripPotatoModeFromObject(
+            stripPreservedPositionMirror(question),
+        )
+        val id = clean.stringOrNull("id")
+        val resolved = if (id != null && id in nativeIds) {
+            var candidate = "$id-2"
+            var suffix = 3
+            while (candidate in nativeIds) {
+                candidate = "$id-$suffix"
+                suffix++
+            }
+            clean.overlay(mapOf("id" to JsonPrimitive(candidate)))
         } else {
-            null
+            clean
         }
+        preservedEntryPosition(entry) to resolved
     }
-    return JsonArray(base + exam)
+    return JsonArray(
+        interleaveByAuthoredPosition(
+            native.map { questionJson(it, includePayload) },
+            exam,
+        ),
+    )
 }
 
 private fun blockJson(block: StagedBlock, includePayload: Boolean): JsonObject {

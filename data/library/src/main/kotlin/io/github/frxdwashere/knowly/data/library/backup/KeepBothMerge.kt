@@ -79,7 +79,8 @@ fun mergeKeepBothSnapshots(
     val myDeckQuestionIds = myDecks.associate { deck ->
         (deck.stringOrNull("id") ?: "") to questionIds(deck)
     }
-    val restoredByDeckId = HashMap<String, MutableList<JsonObject>>()
+    val restoredByDeckId =
+        HashMap<String, MutableList<Pair<Int?, JsonObject>>>()
     val remappedEntries = mutableListOf<JsonObject>()
     for (entry in preservedEntries(theirs)) {
         if (entry.stringOrNull("container") != "deck") continue
@@ -91,7 +92,8 @@ fun mergeKeepBothSnapshots(
             copiedId != null -> {
                 if (questionId !in theirDeckQuestionIds[containerId].orEmpty()) {
                     restoredByDeckId.getOrPut(copiedId) { mutableListOf() } +=
-                        question
+                        preservedEntryPosition(entry) to
+                        stripPreservedPositionMirror(question)
                 }
                 remappedEntries += entry.overlay(
                     mapOf("containerId" to JsonPrimitive(copiedId)),
@@ -102,7 +104,8 @@ fun mergeKeepBothSnapshots(
                 questionId !in myDeckQuestionIds[containerId].orEmpty() &&
                 questionId !in theirDeckQuestionIds[containerId].orEmpty() -> {
                 restoredByDeckId.getOrPut(containerId) { mutableListOf() } +=
-                    question
+                    preservedEntryPosition(entry) to
+                    stripPreservedPositionMirror(question)
                 remappedEntries += entry
             }
             // Otherwise: routine v10 copy or a container that does
@@ -112,24 +115,26 @@ fun mergeKeepBothSnapshots(
     fun withRestored(deck: JsonObject): JsonObject {
         val id = deck.stringOrNull("id") ?: return deck
         val restored = restoredByDeckId[id].orEmpty()
-            .filter { it.stringOrNull("id") !in questionIds(deck) }
+            .filter { it.second.stringOrNull("id") !in questionIds(deck) }
         if (restored.isEmpty()) return deck
-        val existing = (deck["questions"] as? JsonArray).orEmpty()
+        val existing = (deck["questions"] as? JsonArray)
+            .orEmpty()
+            .map { it as? JsonObject }
         return deck.overlay(
-            mapOf("questions" to JsonArray(existing + restored)),
+            mapOf(
+                "questions" to JsonArray(
+                    interleaveByAuthoredPosition(existing, restored),
+                ),
+            ),
         )
     }
     val mergedDecks = myDecks.map(::withRestored) +
         copiedDecks.map(::withRestored)
-    val mergedPreserved = (
-        preservedEntries(mine) + remappedEntries
-        ).distinctBy { entry ->
-        listOf(
-            entry.stringOrNull("container"),
-            entry.stringOrNull("containerId"),
-            (entry["question"] as? JsonObject)?.stringOrNull("id"),
-        )
-    }
+    // Normalize instead of distinctBy(container, containerId, id):
+    // that key collapsed distinct blank-id questions into one.
+    val mergedPreserved = normalizePreservedEntries(
+        preservedEntries(mine) + remappedEntries,
+    )
 
     val repairs = SectionRepairs()
     val mergedExams = mergeKeepBothExams(
@@ -316,14 +321,15 @@ private fun questionIds(deck: JsonObject): Set<String> =
         ?: emptySet()
 
 private fun preservedEntries(state: JsonObject): List<JsonObject> =
-    (state[PRESERVED_QUESTIONS_KEY] as? JsonArray)
-        ?.mapNotNull { it as? JsonObject }
-        ?.filter { entry ->
-            entry.stringOrNull("container") != null &&
-                entry.stringOrNull("containerId") != null &&
-                (entry["question"] as? JsonObject)
-                    ?.stringOrNull("id") != null
-        }
-        ?: emptyList()
+    normalizePreservedEntries(
+        (state[PRESERVED_QUESTIONS_KEY] as? JsonArray)
+            ?.mapNotNull { it as? JsonObject }
+            ?.filter { entry ->
+                !entry.stringOrNull("container").isNullOrBlank() &&
+                    !entry.stringOrNull("containerId").isNullOrBlank() &&
+                    entry["question"] is JsonObject
+            }
+            ?: emptyList(),
+    )
 
 private fun JsonArray?.orEmpty(): List<JsonElement> = this ?: emptyList()

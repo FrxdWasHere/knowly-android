@@ -115,6 +115,12 @@ data class MatchPairDto(val left: String, val right: String)
  * (multiple-select = JSON array string, ordering/word-bank = "a | b",
  * matching = "L => R | …", true-false = "true"/"false"); structured
  * fields are authoritative and [answer] is derived from them.
+ * [authoredPosition] is the question's index in its full authored
+ * pool (native + exam-grade interleaved) when the import path saw
+ * the interleaving; null when the pool arrived already split.
+ * Together with the position mirror on each preserved exam-grade
+ * raw object (see [BackupParser.PRESERVED_POSITION_QUESTION_KEY])
+ * it reconstructs the authored pool order exactly.
  */
 data class QuestionDto(
     val id: String? = null,
@@ -134,7 +140,26 @@ data class QuestionDto(
     val blanks: List<String> = emptyList(),
     val wordBank: List<String> = emptyList(),
     val tutor: TutorDto? = null,
-)
+    /** Authored index in the full pool, when known. */
+    val authoredPosition: Int? = null,
+) {
+    /**
+     * Generated shape minus [authoredPosition]: module/course
+     * content ids hash `dto.toString()`, and a native-only pool's
+     * identity must not change just because positions are now
+     * carried. (A mixed pool's identity does change — the
+     * preserved raw objects carry their positions, and
+     * interleaving is authored content.) Update when fields change.
+     */
+    override fun toString(): String =
+        "QuestionDto(id=$id, type=$type, question=$question, " +
+            "answer=$answer, difficulty=$difficulty, options=$options, " +
+            "correctOptions=$correctOptions, explanation=$explanation, " +
+            "incorrectExplanation=$incorrectExplanation, " +
+            "concept=$concept, hint=$hint, tags=$tags, items=$items, " +
+            "pairs=$pairs, blanks=$blanks, wordBank=$wordBank, " +
+            "tutor=$tutor)"
+}
 
 data class DeckDto(
     val title: String,
@@ -145,7 +170,12 @@ data class DeckDto(
     val needsEquations: Boolean? = null,
     val needsGraphs: Boolean? = null,
     val questions: List<QuestionDto> = emptyList(),
-    /** Exam-grade questions from the same pool, verbatim (side channel). */
+    /**
+     * Exam-grade questions from the same pool, verbatim (side
+     * channel), each carrying its authored pool index under
+     * [BackupParser.PRESERVED_POSITION_QUESTION_KEY] so the
+     * mapping layer can interleave the pool back on export.
+     */
     val preservedExamQuestions: List<JsonObject> = emptyList(),
     /**
      * Learning path, validated strictly (shape, enums, ranges and question
@@ -189,7 +219,11 @@ data class ModuleDto(
     val estimatedMinutes: Double? = null,
     val blocks: List<BlockDto> = emptyList(),
     val questions: List<QuestionDto> = emptyList(),
-    /** Exam-grade checkpoint questions, verbatim (side channel). */
+    /**
+     * Exam-grade checkpoint questions, verbatim (side channel),
+     * each carrying its authored pool index under
+     * [BackupParser.PRESERVED_POSITION_QUESTION_KEY].
+     */
     val preservedExamQuestions: List<JsonObject> = emptyList(),
     val linkedDeckIds: List<String> = emptyList(),
     // Stored-shape fields (web Module); absent in authored files.
@@ -208,7 +242,11 @@ data class AssessmentDto(
     val passingScore: Double = 80.0,
     val timeLimitMinutes: Double? = null,
     val questions: List<QuestionDto> = emptyList(),
-    /** Exam-grade assessment questions, verbatim (side channel). */
+    /**
+     * Exam-grade assessment questions, verbatim (side channel),
+     * each carrying its authored pool index under
+     * [BackupParser.PRESERVED_POSITION_QUESTION_KEY].
+     */
     val preservedExamQuestions: List<JsonObject> = emptyList(),
 )
 
@@ -220,7 +258,11 @@ data class LessonDto(
     val estimatedMinutes: Double? = null,
     val blocks: List<BlockDto> = emptyList(),
     val questions: List<QuestionDto> = emptyList(),
-    /** Exam-grade checkpoint questions, verbatim (side channel). */
+    /**
+     * Exam-grade checkpoint questions, verbatim (side channel),
+     * each carrying its authored pool index under
+     * [BackupParser.PRESERVED_POSITION_QUESTION_KEY].
+     */
     val preservedExamQuestions: List<JsonObject> = emptyList(),
     val linkedDeckIds: List<String> = emptyList(),
 )

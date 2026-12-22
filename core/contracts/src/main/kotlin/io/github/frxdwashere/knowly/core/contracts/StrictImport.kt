@@ -590,14 +590,28 @@ object StrictImportParser {
                 // Exam-grade types live in the preserved side
                 // channel; they validate to the Proper Exam bar
                 // and keep their authored id (checkpoint blocks
-                // reference it), never a nine-type DTO.
+                // reference it), never a nine-type DTO. The raw
+                // object carries its authored pool index under the
+                // position-mirror key: the mapping layer's
+                // normalizePreservedEntries already promotes that
+                // mirror to the side-channel envelope `position`,
+                // so first-import interleaving survives the split
+                // with no consumer change. Added only after strict
+                // validation — an authored file carrying the key
+                // itself fails as an unknown exam-question field,
+                // so the position cannot be spoofed.
                 if (validatePreservedExamQuestion(obj, qPath, bag)) {
-                    preserved += obj
+                    preserved += JsonObject(
+                        obj + (
+                            BackupParser.PRESERVED_POSITION_QUESTION_KEY to
+                                JsonPrimitive(i)
+                        ),
+                    )
                     preservedIndices += i
                 }
             } else {
                 validateQuestion(obj, qPath, bag, budget.lenientTutor)?.let {
-                    questions += it
+                    questions += it.copy(authoredPosition = i)
                     indices += i
                 }
             }

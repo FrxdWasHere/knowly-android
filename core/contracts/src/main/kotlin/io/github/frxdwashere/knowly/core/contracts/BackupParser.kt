@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.longOrNull
 
 /**
  * Tolerant backup-v2 restore (plus legacy v1 raw-state routing).
@@ -37,6 +38,25 @@ object BackupParser {
     /** Web side channel for exam-grade questions (PRESERVED_QUESTIONS_KEY). */
     const val PRESERVED_QUESTIONS_KEY: String =
         "__knowlyPreservedExamQuestions"
+
+    /**
+     * Envelope key carrying a preserved entry's authored index in
+     * its full pool (native + exam-grade interleaved). Must stay
+     * in sync with the data layer's PRESERVED_POSITION_KEY.
+     */
+    const val PRESERVED_POSITION_KEY: String = "position"
+
+    /**
+     * Mirror of [PRESERVED_POSITION_KEY] inside a bare preserved
+     * question object, for pools that arrive split by regime with
+     * no envelope (strict deck/module/course DTOs). The mapping
+     * layer promotes it to the envelope key and strips it before
+     * any authored export; a backup's question objects never carry
+     * it (envelope only). Must stay in sync with the data layer's
+     * PRESERVED_POSITION_QUESTION_KEY.
+     */
+    const val PRESERVED_POSITION_QUESTION_KEY: String =
+        "__knowlyAuthoredPosition"
 
     private val envelopeFields = setOf(
         "kind", "version", "manifest", "state", "notes", "localContent",
@@ -223,6 +243,7 @@ object BackupParser {
         // the web side channel instead of being dropped, so a
         // web -> Android -> web round-trip loses nothing.
         val preservedExamQuestions = mutableListOf<JsonObject>()
+        val usedDeckIds = HashSet<String>()
         for (i in rawDecks.indices) {
             val el = rawDecks[i]
             val deck = el as? JsonObject
@@ -243,8 +264,38 @@ object BackupParser {
                 return BackupParseResult(null, bag.report())
             }
             totalQuestions += deckQuestionCount
+            // Resolve deck identity here, with the exact scheme the
+            // mapping layer applies to BackupDeckDto.id (blank ->
+            // `deck-restored-<kept index+1>`, duplicates suffixed),
+            // so preserved exam-grade entries can name their
+            // container even when the authored deck id is blank or
+            // duplicated — otherwise they would be dropped or
+            // attach to the wrong deck. The resolved id is written
+            // into the repaired deck, so mapping sees it verbatim
+            // and resolves to the same id.
+            val authoredDeckId = deck.stringOrNull("id")
+                ?.takeIf { it.isNotBlank() }
+            var deckId = authoredDeckId
+                ?: "deck-restored-${deckDtos.size + 1}"
+            if (!usedDeckIds.add(deckId)) {
+                var suffix = 2
+                while (!usedDeckIds.add("$deckId-$suffix")) suffix++
+                deckId = "$deckId-$suffix"
+            }
+            if (deckId != authoredDeckId) {
+                repairs.repairedEntries++
+                bag.warn(
+                    ContractCodes.ENTRY_REPAIRED, "$.state.decks[$i].id",
+                    if (authoredDeckId == null) {
+                        "Deck had no usable id; assigned '$deckId'."
+                    } else {
+                        "Deck id '$authoredDeckId' was already used; " +
+                            "this copy is '$deckId'."
+                    },
+                )
+            }
             val (repairedDeck, questions) = repairDeck(
-                deck, "$.state.decks[$i]", bag, repairs,
+                deck, deckId, "$.state.decks[$i]", bag, repairs,
                 preservedExamQuestions,
             )
             repairedDecks += repairedDeck
@@ -279,6 +330,8 @@ object BackupParser {
                         collectionCounts[key] = kept.size
                         put(key, JsonArray(kept))
                     }
+                    // Merged with extracted deck questions below.
+                    PRESERVED_QUESTIONS_KEY -> Unit
                     // Unknown / record fields preserved opaquely.
                     else -> put(key, value)
                 }
@@ -292,22 +345,57 @@ object BackupParser {
             }
             if ("settings" !in stateRaw) put("settings", JsonObject(emptyMap()))
             if ("decks" !in stateRaw) put("decks", JsonArray(repairedDecks))
-            if (preservedExamQuestions.isNotEmpty()) {
-                val existing = (stateRaw[PRESERVED_QUESTIONS_KEY] as? JsonArray)
-                    ?.mapNotNull { it as? JsonObject }.orEmpty()
-                val seen = HashSet<List<String?>>()
-                val merged = (existing + preservedExamQuestions)
-                    .filter { entry ->
-                        seen.add(
-                            listOf(
-                                entry.stringOrNull("container"),
-                                entry.stringOrNull("containerId"),
-                                (entry["question"] as? JsonObject)
-                                    ?.stringOrNull("id"),
-                            ),
+            // Preserved side channel: stored blob entries plus the
+            // exam-grade deck questions extracted above, normalized
+            // with the mapping layer's identity semantics (blank ids
+            // minted deterministically, distinct duplicates suffixed,
+            // exact duplicates dropped keeping any authored
+            // position) instead of deduping on a nullable id, which
+            // collapsed every distinct blank-id question into one.
+            // Runs even when nothing was extracted, so a blob-only
+            // backup is canonical and re-parsing the repaired state
+            // is a no-op. A non-array blob with nothing extracted is
+            // preserved opaquely, exactly as before.
+            val rawBlob = stateRaw[PRESERVED_QUESTIONS_KEY]
+            if (rawBlob != null || preservedExamQuestions.isNotEmpty()) {
+                val existingArray = rawBlob as? JsonArray
+                if (rawBlob != null && existingArray == null &&
+                    preservedExamQuestions.isEmpty()
+                ) {
+                    put(PRESERVED_QUESTIONS_KEY, rawBlob)
+                } else {
+                    if (rawBlob != null && existingArray == null) {
+                        repairs.repairedEntries++
+                        bag.warn(
+                            ContractCodes.ENTRY_REPAIRED,
+                            "$.state.$PRESERVED_QUESTIONS_KEY",
+                            "Preserved exam-grade entries were not an " +
+                                "array; only extracted deck questions " +
+                                "were kept.",
                         )
                     }
-                put(PRESERVED_QUESTIONS_KEY, JsonArray(merged))
+                    val existingObjects = existingArray
+                        ?.mapNotNull { it as? JsonObject }.orEmpty()
+                    val malformed = existingArray
+                        ?.filter { it !is JsonObject }.orEmpty()
+                    val merged = normalizePreservedEntries(
+                        existingObjects + preservedExamQuestions,
+                    )
+                    if (merged != existingObjects + preservedExamQuestions) {
+                        repairs.repairedEntries++
+                        bag.warn(
+                            ContractCodes.ENTRY_REPAIRED,
+                            "$.state.$PRESERVED_QUESTIONS_KEY",
+                            "Normalized preserved exam-grade entries: " +
+                                "blank ids minted, exact duplicates " +
+                                "dropped, authored positions kept.",
+                        )
+                    }
+                    put(
+                        PRESERVED_QUESTIONS_KEY,
+                        JsonArray(merged + malformed),
+                    )
+                }
             }
         }
 
@@ -602,8 +690,24 @@ object BackupParser {
 
     // -------------------------------------------------------- deck repair
 
+    /**
+     * Repair one deck: native nine-type questions keep the tolerant
+     * read (duplicate native ids dropped, first copy kept);
+     * exam-grade questions move to the preserved side channel with
+     * their authored pool index as the envelope position. Identity
+     * mirrors the mapping layer's preserved-entry semantics: a
+     * blank exam-grade id is minted `<deckId>-exam-<position+1>`
+     * instead of dropping the question, a duplicate authored id
+     * with distinct content is suffixed `-2`, `-3`, … (first copy
+     * keeps the id, and a native question always wins its authored
+     * id over an exam-grade copy), and minted/suffixed ids never
+     * steal an id some question in the pool authored. [deckId] is
+     * the resolved deck identity (see buildBackup), so the
+     * container reference is always usable.
+     */
     private fun repairDeck(
         deck: JsonObject,
+        deckId: String,
         path: String,
         bag: ErrorBag,
         repairs: Repairs,
@@ -611,52 +715,92 @@ object BackupParser {
     ): Pair<JsonObject, List<QuestionDto>> {
         val questions = mutableListOf<QuestionDto>()
         val keptRaw = mutableListOf<JsonElement>()
-        val seenIds = mutableSetOf<String>()
+        val seenNativeIds = mutableSetOf<String>()
         val rawQuestions = deck["questions"] as? JsonArray
         if (deck["questions"] != null && rawQuestions == null) {
             bag.warn(ContractCodes.ENTRY_REPAIRED, "$path.questions", "Deck questions were not an array; treated as empty.")
             repairs.repairedEntries++
         }
-        rawQuestions?.forEachIndexed { i, el ->
-            val qPath = "$path.questions[$i]"
+        // Classify once: exam-grade entries never reach the
+        // nine-type tolerant read (which would warn them as an
+        // unknown type before they are preserved).
+        val classified = rawQuestions?.mapIndexed { i, el ->
             val q = el as? JsonObject
-            val dto = q?.let { tolerantQuestion(it, qPath, bag, repairs) }
-            if (q == null || dto == null) {
-                // Exam-grade type with a usable id: preserve verbatim
-                // (web side channel), do not count as dropped.
-                val deckId = deck.stringOrNull("id")
+            val examType = q?.stringOrNull("type")
+                ?.let { ExamQuestionType.fromWireName(it) }
+                ?.takeIf { it.examGrade }
+            val dto = if (q != null && examType == null) {
+                tolerantQuestion(q, "$path.questions[$i]", bag, repairs)
+            } else {
+                null
+            }
+            Triple(q, examType, dto)
+        }.orEmpty()
+        // Authored ids are reserved up front so a minted or
+        // suffixed exam-grade id never steals one.
+        val reserved = classified.mapNotNull { (q, _, _) ->
+            q?.stringOrNull("id")?.takeIf { it.isNotBlank() }
+        }.toMutableSet()
+        val nativeIds = classified.mapNotNull { (q, _, dto) ->
+            if (dto == null) {
+                null
+            } else {
+                q?.stringOrNull("id")?.takeIf { it.isNotBlank() }
+            }
+        }.toSet()
+        val usedExamIds = mutableSetOf<String>()
+        classified.forEachIndexed { i, (q, examType, dto) ->
+            val qPath = "$path.questions[$i]"
+            if (q != null && examType != null) {
+                val authoredId = q.stringOrNull("id")
                     ?.takeIf { it.isNotBlank() }
-                val examType = q?.stringOrNull("type")
-                    ?.let { ExamQuestionType.fromWireName(it) }
-                val questionId = q?.stringOrNull("id")
-                    ?.takeIf { it.isNotBlank() }
-                if (q != null && deckId != null && questionId != null &&
-                    examType != null && examType.examGrade &&
-                    seenIds.add(questionId)
-                ) {
-                    preservedExamQuestions += buildJsonObject {
-                        put("container", JsonPrimitive("deck"))
-                        put("containerId", JsonPrimitive(deckId))
-                        put(
-                            "question",
-                            stripNullOptionals(q, qPath, bag, repairs),
-                        )
+                val resolvedId = when {
+                    authoredId != null && authoredId !in nativeIds &&
+                        usedExamIds.add(authoredId) -> authoredId
+                    else -> {
+                        val base = authoredId ?: "$deckId-exam-${i + 1}"
+                        var candidate = base
+                        var suffix = 2
+                        while (candidate in usedExamIds ||
+                            candidate in reserved
+                        ) {
+                            candidate = "$base-$suffix"
+                            suffix++
+                        }
+                        usedExamIds += candidate
+                        candidate
                     }
-                    repairs.repairedEntries++
-                    bag.warn(
-                        ContractCodes.ENTRY_REPAIRED, qPath,
-                        "Preserved exam-grade question '$questionId' " +
-                            "(${examType.wireName}) for round-trip; it " +
-                            "sits in Proper Exams, not deck study yet.",
-                    )
-                    return@forEachIndexed
                 }
+                // Backup shape: position on the envelope only; the
+                // question object carries no position mirror.
+                val stored = JsonObject(
+                    stripNullOptionals(q, qPath, bag, repairs) +
+                        ("id" to JsonPrimitive(resolvedId)) -
+                        PRESERVED_POSITION_QUESTION_KEY,
+                )
+                preservedExamQuestions += buildJsonObject {
+                    put("container", JsonPrimitive("deck"))
+                    put("containerId", JsonPrimitive(deckId))
+                    put(PRESERVED_POSITION_KEY, JsonPrimitive(i))
+                    put("question", stored)
+                }
+                repairs.repairedEntries++
+                bag.warn(
+                    ContractCodes.ENTRY_REPAIRED, qPath,
+                    "Preserved exam-grade question '$resolvedId' " +
+                        "(${examType.wireName}) at authored position " +
+                        "$i for round-trip; it sits in Proper Exams, " +
+                        "not deck study yet.",
+                )
+                return@forEachIndexed
+            }
+            if (q == null || dto == null) {
                 repairs.droppedQuestions++
                 bag.warn(ContractCodes.ENTRY_DROPPED, qPath, "Dropped a malformed question entry.")
                 return@forEachIndexed
             }
             val id = dto.id
-            if (id != null && !seenIds.add(id)) {
+            if (id != null && !seenNativeIds.add(id)) {
                 repairs.droppedQuestions++
                 bag.warn(
                     ContractCodes.DUPLICATE_ID, "$qPath.id",
@@ -664,13 +808,18 @@ object BackupParser {
                 )
                 return@forEachIndexed
             }
-            questions += dto
+            questions += dto.copy(authoredPosition = i)
             keptRaw += stripNullOptionals(q, qPath, bag, repairs)
         }
         val repaired = buildJsonObject {
             for ((key, value) in deck) {
-                if (key == "questions") put(key, JsonArray(keptRaw)) else put(key, value)
+                when (key) {
+                    "questions" -> put(key, JsonArray(keptRaw))
+                    "id" -> put(key, JsonPrimitive(deckId))
+                    else -> put(key, value)
+                }
             }
+            if ("id" !in deck) put("id", JsonPrimitive(deckId))
             if ("questions" !in deck) put("questions", JsonArray(keptRaw))
             if (deck.stringOrNull("title") == null) {
                 put("title", JsonPrimitive("Untitled deck"))
@@ -678,6 +827,136 @@ object BackupParser {
             }
         }
         return repaired to questions
+    }
+
+    /** Valid authored pool index from an envelope/mirror value. */
+    private fun preservedPositionValue(element: JsonElement?): Int? {
+        val primitive = element as? JsonPrimitive ?: return null
+        if (primitive.isString) return null
+        val value = primitive.longOrNull ?: return null
+        return value.takeIf { it in 0..Int.MAX_VALUE.toLong() }?.toInt()
+    }
+
+    /** Authored pool index of a preserved entry, envelope or mirror. */
+    private fun preservedEntryPosition(entry: JsonObject): Int? =
+        preservedPositionValue(entry[PRESERVED_POSITION_KEY])
+            ?: (entry["question"] as? JsonObject)
+                ?.let { preservedPositionValue(it[PRESERVED_POSITION_QUESTION_KEY]) }
+
+    /**
+     * Normalize preserved side-channel entries with the mapping
+     * layer's identity semantics (normalizePreservedEntries),
+     * in backup shape (envelope position only, mirror stripped):
+     * blank ids minted `<containerId>-exam-<position+1>` (or the
+     * entry's occurrence within its container when unpositioned),
+     * suffixed until unique and never stealing an authored id;
+     * duplicate authored ids with distinct content suffixed;
+     * exact duplicates (same container, authored id, content and
+     * compatible positions) dropped, upgrading the kept copy's
+     * position when only the duplicate carried one; invalid
+     * positions removed. Malformed entries (no usable
+     * container/containerId/question object) are kept verbatim.
+     * Input order is preserved and normalizing the output is a
+     * no-op.
+     */
+    private fun normalizePreservedEntries(
+        entries: List<JsonObject>,
+    ): List<JsonObject> {
+        val reserved = HashMap<Pair<String, String>, MutableSet<String>>()
+        for (entry in entries) {
+            val container = entry.stringOrNull("container")
+                ?.takeIf { it.isNotBlank() } ?: continue
+            val containerId = entry.stringOrNull("containerId")
+                ?.takeIf { it.isNotBlank() } ?: continue
+            val question = entry["question"] as? JsonObject ?: continue
+            val id = question.stringOrNull("id")
+                ?.takeIf { it.isNotBlank() } ?: continue
+            reserved.getOrPut(container to containerId) { mutableSetOf() } += id
+        }
+        val used = HashMap<Pair<String, String>, MutableSet<String>>()
+        val occurrence = HashMap<Pair<String, String>, Int>()
+        val out = mutableListOf<JsonObject>()
+        data class ExactKey(
+            val container: String,
+            val containerId: String,
+            val authoredId: String?,
+            val content: JsonObject,
+        )
+        val exact = HashMap<ExactKey, MutableList<Int>>()
+        for (entry in entries) {
+            val container = entry.stringOrNull("container")
+                ?.takeIf { it.isNotBlank() }
+            val containerId = entry.stringOrNull("containerId")
+                ?.takeIf { it.isNotBlank() }
+            val question = entry["question"] as? JsonObject
+            if (container == null || containerId == null || question == null) {
+                out += entry
+                continue
+            }
+            val key = container to containerId
+            val slot = occurrence.getOrDefault(key, 0)
+            occurrence[key] = slot + 1
+            val position = preservedEntryPosition(entry)
+            val authoredId = question.stringOrNull("id")
+                ?.takeIf { it.isNotBlank() }
+            val content = JsonObject(
+                question - PRESERVED_POSITION_QUESTION_KEY - "id",
+            )
+            val exactKey = ExactKey(container, containerId, authoredId, content)
+            val priorIndex = exact[exactKey]?.firstOrNull { index ->
+                val priorPosition = preservedEntryPosition(out[index])
+                priorPosition == null || position == null ||
+                    priorPosition == position
+            }
+            if (priorIndex != null) {
+                if (preservedEntryPosition(out[priorIndex]) == null &&
+                    position != null
+                ) {
+                    out[priorIndex] = JsonObject(
+                        out[priorIndex] +
+                            (PRESERVED_POSITION_KEY to JsonPrimitive(position)),
+                    )
+                }
+                continue
+            }
+            val containerUsed = used.getOrPut(key) { mutableSetOf() }
+            val containerReserved = reserved[key].orEmpty()
+            val resolvedId = when {
+                authoredId != null && containerUsed.add(authoredId) ->
+                    authoredId
+                else -> {
+                    val base = authoredId
+                        ?: "$containerId-exam-${(position ?: slot) + 1}"
+                    var candidate = base
+                    var suffix = 2
+                    while (candidate in containerUsed ||
+                        (candidate != base && candidate in containerReserved) ||
+                        (authoredId == null && candidate in containerReserved)
+                    ) {
+                        candidate = "$base-$suffix"
+                        suffix++
+                    }
+                    containerUsed += candidate
+                    candidate
+                }
+            }
+            val stored = JsonObject(
+                question - PRESERVED_POSITION_QUESTION_KEY +
+                    ("id" to JsonPrimitive(resolvedId)),
+            )
+            var normalized = JsonObject(entry + ("question" to stored))
+            normalized = if (position != null) {
+                JsonObject(
+                    normalized +
+                        (PRESERVED_POSITION_KEY to JsonPrimitive(position)),
+                )
+            } else {
+                JsonObject(normalized - PRESERVED_POSITION_KEY)
+            }
+            exact.getOrPut(exactKey) { mutableListOf() } += out.size
+            out += normalized
+        }
+        return out
     }
 
     /** Null-valued optional keys are deleted, never carried forward. */

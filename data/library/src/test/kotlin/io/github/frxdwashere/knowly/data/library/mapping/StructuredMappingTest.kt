@@ -413,4 +413,74 @@ class StructuredMappingTest {
         val course = stagedToCourseProgress("mod-1", staged)
         assertTrue(course == null || course.lessons.isEmpty())
     }
+
+    @Test fun backupPoolAuthoredOrderAndBlankExamIdsRoundTrip() {
+        // Interleaved native + exam-grade pool in a backup module,
+        // one exam-grade question with no id at all.
+        val state = Json.parseToJsonElement(
+            """
+            {"modules":[{"id":"mod-1","title":"M","difficulty":2,
+              "blocks":[],
+              "questions":[
+                {"id":"n0","type":"flashcard","question":"Q0?","answer":"A0"},
+                {"id":"e1","type":"computation","question":"6*7?",
+                 "answer":"42","numeric":{"value":42}},
+                {"id":"n2","type":"flashcard","question":"Q2?","answer":"A2"},
+                {"type":"computation","question":"6*8?",
+                 "answer":"48","numeric":{"value":48}},
+                {"id":"n4","type":"flashcard","question":"Q4?","answer":"A4"}
+              ]}],
+             "moduleProgress":{},"courses":[],"cheatSheets":[]}
+            """.trimIndent(),
+        ).jsonObject
+        val imported = structuredFromBackupState(state)
+        // Native sort indices share the authored axis (gaps where
+        // the exam-grade questions sit).
+        assertEquals(
+            listOf("n0" to 0, "n2" to 2, "n4" to 4),
+            imported.questions.map { it.questionId to it.sortIndex },
+        )
+        assertEquals(2, imported.preservedExamQuestions.size)
+        // Single-file export reproduces the authored interleaving;
+        // the blank-id question exports with its minted stable id
+        // and no internal position mirror.
+        val module = imported.structured.modules.single()
+        val exported = moduleToJson(
+            module,
+            imported.structured,
+            imported.questions,
+            includePayload = false,
+            preserved = imported.preservedExamQuestions,
+        )
+        val exportedQuestions = exported.getValue("questions").jsonArray
+            .map { it.jsonObject }
+        assertEquals(
+            listOf("n0", "e1", "n2", "mod-1-exam-4", "n4"),
+            exportedQuestions.map {
+                it.getValue("id").jsonPrimitive.content
+            },
+        )
+        assertTrue(
+            exportedQuestions.none {
+                "__knowlyAuthoredPosition" in it
+            },
+        )
+        // Re-importing the exported pool is idempotent: same ids,
+        // same positions, no duplicates resurrect.
+        val reimported = structuredFromBackupState(
+            JsonObject(
+                mapOf(
+                    "modules" to JsonArray(listOf(exported)),
+                ),
+            ),
+        )
+        assertEquals(
+            imported.preservedExamQuestions.toString(),
+            reimported.preservedExamQuestions.toString(),
+        )
+        assertEquals(
+            imported.questions.map { it.questionId to it.sortIndex },
+            reimported.questions.map { it.questionId to it.sortIndex },
+        )
+    }
 }

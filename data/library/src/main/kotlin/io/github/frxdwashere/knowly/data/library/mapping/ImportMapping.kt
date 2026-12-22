@@ -8,6 +8,7 @@ import io.github.frxdwashere.knowly.core.model.Progress
 import io.github.frxdwashere.knowly.data.library.backup.BackupSectionMarkers
 import io.github.frxdwashere.knowly.data.library.backup.PRESERVED_QUESTIONS_KEY
 import io.github.frxdwashere.knowly.data.library.backup.AchievementUnlockBackup
+import io.github.frxdwashere.knowly.data.library.backup.normalizePreservedEntries
 import io.github.frxdwashere.knowly.data.library.backup.parseBackupSections
 import io.github.frxdwashere.knowly.data.library.backup.progressPayloadWithAchievements
 import io.github.frxdwashere.knowly.data.library.generation.GenerationSource
@@ -295,9 +296,9 @@ fun deckDtoToStagedImport(
                 StagedOpaqueBlob(
                     "state:$PRESERVED_QUESTIONS_KEY",
                     JsonArray(
-                        dto.preservedExamQuestions.map { raw ->
-                            preservedEntry("deck", deckId, raw)
-                        },
+                        preservedEntriesFor(
+                            "deck", deckId, dto.preservedExamQuestions,
+                        ),
                     ).toJsonText(),
                 ),
             )
@@ -601,25 +602,24 @@ fun parsedBackupToStagedImport(
     val opaque = mutableListOf<StagedOpaqueBlob>()
     // Exam-grade questions preserved from decks (BackupParser) and
     // checkpoints (structured import) share one side-channel blob;
-    // export emits it verbatim so web can restore them.
-    if (structuredImport.preservedExamQuestions.isNotEmpty()) {
-        val existing = (state["__knowlyPreservedExamQuestions"] as? JsonArray)
-            ?.mapNotNull { it as? JsonObject }.orEmpty()
-        val seen = HashSet<List<String?>>()
-        val merged = (existing + structuredImport.preservedExamQuestions)
-            .filter { entry ->
-                seen.add(
-                    listOf(
-                        entry.stringOrNull("container"),
-                        entry.stringOrNull("containerId"),
-                        (entry["question"] as? JsonObject)
-                            ?.stringOrNull("id"),
-                    ),
-                )
-            }
+    // export emits it so web can restore them. Normalization is
+    // the identity rule: exact duplicates arriving via both the
+    // stored blob and the extracted pool collapse to one (keeping
+    // any authored position), while distinct blank-id questions
+    // are minted stable ids instead of collapsing on a null key.
+    val existingPreserved = (state[PRESERVED_QUESTIONS_KEY] as? JsonArray)
+        ?.mapNotNull { it as? JsonObject }.orEmpty()
+    if (existingPreserved.isNotEmpty() ||
+        structuredImport.preservedExamQuestions.isNotEmpty()
+    ) {
         opaque += StagedOpaqueBlob(
-            "state:__knowlyPreservedExamQuestions",
-            JsonArray(merged).toJsonText(),
+            "state:$PRESERVED_QUESTIONS_KEY",
+            JsonArray(
+                normalizePreservedEntries(
+                    existingPreserved +
+                        structuredImport.preservedExamQuestions,
+                ),
+            ).toJsonText(),
         )
     }
     for ((key, value) in state) {
@@ -628,8 +628,9 @@ fun parsedBackupToStagedImport(
                 "answerHistory", "journal",
             ) || key in BlobPromotionRegistry.structuredFields ||
             key in BlobPromotionRegistry.examFields ||
-            (key == "__knowlyPreservedExamQuestions" &&
-                structuredImport.preservedExamQuestions.isNotEmpty())
+            (key == PRESERVED_QUESTIONS_KEY &&
+                (existingPreserved.isNotEmpty() ||
+                    structuredImport.preservedExamQuestions.isNotEmpty()))
         ) {
             continue
         }

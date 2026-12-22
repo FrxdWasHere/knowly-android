@@ -407,6 +407,109 @@ class ImportExportMappingTest {
         assertEquals("Science 10 Essentials", reparsed.deck!!.title)
     }
 
+    @Test fun strictDeckExportInterleavesPreservedAtAuthoredPositions() {
+        fun native(id: String) = ExportQuestionInput(
+            id,
+            """{"id":"$id","type":"flashcard","question":"Q $id?",
+                "answer":"A"}""",
+        )
+        fun exam(id: String?, position: Int, text: String) =
+            parseJsonObjectOrNull(
+                """{"container":"deck","containerId":"d1",
+                    "position":$position,
+                    "question":{${if (id == null) "" else "\"id\":\"$id\","}
+                      "type":"computation","question":"$text",
+                      "answer":"42","numeric":{"value":42}}}""",
+            )!!
+        val json = deckToStrictJson(
+            ExportDeckInput(
+                deckId = "d1", title = "Mixed", subject = "Math",
+                description = null, colorToken = null, tags = emptyList(),
+                favorite = false, isStem = null, needsEquations = null,
+                needsGraphs = null, createdAtMs = 0L,
+                lastStudiedAtMs = null, payloadJson = null,
+                questions = listOf(native("n0"), native("n2"), native("n4")),
+                srs = emptyList(),
+            ),
+            preservedExamQuestions = listOf(
+                exam("e1", 1, "6*7?"),
+                // Blank-id exam-grade question: minted, not dropped
+                // or collapsed.
+                exam(null, 3, "6*8?"),
+                // Exact duplicate of e1 must not resurrect.
+                exam("e1", 1, "6*7?"),
+            ),
+        )
+        assertNotNull(json)
+        val questions = (json!!["questions"]
+            as kotlinx.serialization.json.JsonArray)
+            .map { it as kotlinx.serialization.json.JsonObject }
+        assertEquals(
+            listOf("n0", "e1", "n2", "d1-exam-4", "n4"),
+            questions.map { it.stringOrNull("id") },
+        )
+        assertTrue(
+            questions.none { "__knowlyAuthoredPosition" in it },
+        )
+        // The exported file re-imports whole through strict import.
+        val reparsed = StrictImportParser.parse(json.toPrettyJsonText())
+        assertTrue(reparsed.report.errors.toString(), reparsed.isValid)
+        assertEquals(3, reparsed.deck!!.questions.size)
+        assertEquals(2, reparsed.deck!!.preservedExamQuestions.size)
+    }
+
+    @Test fun backupPreservedBlobBlankIdsDoNotCollapse() {
+        // Two distinct blank-id exam-grade questions in the stored
+        // side channel, plus an exact duplicate of the first.
+        val withPreserved = backupJson.replace(
+            "\"futureStateField\": {\"nested\": [1, 2, 3]}",
+            """
+            "futureStateField": {"nested": [1, 2, 3]},
+            "__knowlyPreservedExamQuestions": [
+              {"container":"deck","containerId":"deck-1","position":1,
+               "question":{"type":"computation","question":"6*7?",
+                 "answer":"42","numeric":{"value":42}}},
+              {"container":"deck","containerId":"deck-1","position":2,
+               "question":{"id":"","type":"computation",
+                 "question":"6*8?","answer":"48",
+                 "numeric":{"value":48}}},
+              {"container":"deck","containerId":"deck-1","position":1,
+               "question":{"type":"computation","question":"6*7?",
+                 "answer":"42","numeric":{"value":42}}}
+            ]
+            """.trimIndent(),
+        )
+        val parsed = BackupParser.parse(withPreserved)
+        assertTrue(parsed.report.errors.toString(), parsed.isValid)
+        val staged = parsedBackupToStagedImport(parsed.backup!!)
+        val blob = staged.opaqueBlobs
+            .first { it.blobKey == "state:__knowlyPreservedExamQuestions" }
+        val entries = (parseJsonOrNull(blob.blobJson)
+            as kotlinx.serialization.json.JsonArray)
+            .map { it as kotlinx.serialization.json.JsonObject }
+        assertEquals(2, entries.size)
+        assertEquals(
+            listOf("deck-1-exam-2", "deck-1-exam-3"),
+            entries.map {
+                (it["question"]
+                    as kotlinx.serialization.json.JsonObject)
+                    .stringOrNull("id")
+            },
+        )
+        // Re-staging the same backup mints the same ids (no drift,
+        // no duplicates on re-import).
+        val again = parsedBackupToStagedImport(
+            BackupParser.parse(withPreserved).backup!!,
+        )
+        assertEquals(
+            blob.blobJson,
+            again.opaqueBlobs
+                .first {
+                    it.blobKey == "state:__knowlyPreservedExamQuestions"
+                }.blobJson,
+        )
+    }
+
     @Test fun strictDeckExportNullWhenNoQuestions() {
         val json = deckToStrictJson(
             ExportDeckInput(
