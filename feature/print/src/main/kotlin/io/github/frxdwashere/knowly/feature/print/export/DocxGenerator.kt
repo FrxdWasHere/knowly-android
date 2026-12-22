@@ -6,7 +6,8 @@ import io.github.frxdwashere.knowly.feature.print.model.PaperTypeface
 import io.github.frxdwashere.knowly.feature.print.model.PrintBlock
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
-import io.github.frxdwashere.knowly.feature.print.model.PrintPalette
+import io.github.frxdwashere.knowly.feature.print.model.PrintDocTheme
+import io.github.frxdwashere.knowly.feature.print.model.PrintDocThemes
 import io.github.frxdwashere.knowly.feature.print.model.optionLetter
 import io.github.frxdwashere.knowly.feature.print.model.questionNumberLabel
 import java.io.ByteArrayOutputStream
@@ -32,7 +33,7 @@ object DocxGenerator {
             "[Content_Types].xml" to contentTypes(),
             "_rels/.rels" to packageRels(),
             "word/document.xml" to documentXml(document, options, geometry),
-            "word/styles.xml" to stylesXml(options),
+            "word/styles.xml" to stylesXml(document, options),
             "word/numbering.xml" to numberingXml(),
             "word/footer1.xml" to footerXml(document, options),
             "word/_rels/document.xml.rels" to documentRels(),
@@ -56,36 +57,37 @@ object DocxGenerator {
         options: PrintOptions,
         geometry: PaperGeometry,
     ): String {
+        val theme = options.resolvedDocTheme(document.themeId)
         val body = StringBuilder()
         if (options.includeCover) {
             document.subject?.takeIf { it.isNotBlank() }?.let {
-                body.append(paragraph(it.uppercase(), style = "Eyebrow", options = options))
+                body.append(paragraph(it.uppercase(), style = "Eyebrow", options = options, theme = theme, theme = theme))
             }
-            body.append(paragraph(document.title, style = "Title", options = options))
+            body.append(paragraph(document.title, style = "Title", options = options, theme = theme, theme = theme))
             document.subtitle?.takeIf { it.isNotBlank() }?.let {
-                body.append(paragraph(it, style = "Subtitle", options = options))
+                body.append(paragraph(it, style = "Subtitle", options = options, theme = theme, theme = theme))
             }
             if (options.coverAsPage) body.append(pageBreakParagraph())
         }
         document.examHeader?.let { header ->
             if (header.showNameLines) {
-                body.append(paragraph("Name: ${header.studentName.ifBlank { "________________________" }}", options = options))
-                body.append(paragraph("Class / Section: ${header.studentClass.ifBlank { "________________________" }}", options = options))
-                body.append(paragraph("Date: ${header.date.ifBlank { "________________________" }}", options = options))
+                body.append(paragraph("Name: ${header.studentName.ifBlank { "________________________" }}", options = options, theme = theme, theme = theme))
+                body.append(paragraph("Class / Section: ${header.studentClass.ifBlank { "________________________" }}", options = options, theme = theme, theme = theme))
+                body.append(paragraph("Date: ${header.date.ifBlank { "________________________" }}", options = options, theme = theme, theme = theme))
             }
             val meta = listOfNotNull(
                 header.totalPoints?.let { "Total: ${formatPoints(it)} points" },
                 header.timeLimitMinutes?.let { "Time: ${formatPoints(it)} minutes" },
             )
             if (meta.isNotEmpty()) {
-                body.append(paragraph(meta.joinToString(" · "), bold = true, options = options))
+                body.append(paragraph(meta.joinToString(" · "), bold = true, options = options, theme = theme, theme = theme))
             }
             header.instructions?.takeIf { it.isNotBlank() }?.let {
-                body.append(paragraph(it, italic = true, options = options))
+                body.append(paragraph(it, italic = true, options = options, theme = theme, theme = theme))
             }
         }
         for (block in document.blocks) {
-            body.append(blockXml(block, options))
+            body.append(blockXml(block, options, theme))
         }
         // Section properties: paper size + margins in twips (1/1440in).
         val widthTwips = (geometry.widthPt * 20).roundToInt()
@@ -113,54 +115,54 @@ object DocxGenerator {
         """.trimIndent()
     }
 
-    private fun blockXml(block: PrintBlock, options: PrintOptions): String = when (block) {
+    private fun blockXml(block: PrintBlock, options: PrintOptions, theme: PrintDocTheme): String = when (block) {
         is PrintBlock.Heading -> paragraph(
             block.text,
             style = "Heading${block.level.coerceIn(1, 3)}",
-            options = options,
+            options = options, theme = theme,
         )
-        is PrintBlock.Paragraph -> paragraph(block.text, italic = block.italic, options = options)
+        is PrintBlock.Paragraph -> paragraph(block.text, italic = block.italic, options = options, theme = theme, theme = theme)
         is PrintBlock.Bullet -> paragraph(
             block.text,
             style = if (block.level > 0) "ListBullet2" else "ListBullet",
-            options = options,
+            options = options, theme = theme,
         )
         is PrintBlock.Callout -> {
             val sb = StringBuilder()
-            block.title?.let { sb.append(paragraph(it, bold = true, style = "Callout", options = options)) }
-            sb.append(paragraph(block.text, style = "Callout", options = options))
+            block.title?.let { sb.append(paragraph(it, bold = true, style = "Callout", options = options, theme = theme, theme = theme)) }
+            sb.append(paragraph(block.text, style = "Callout", options = options, theme = theme, theme = theme))
             sb.toString()
         }
-        is PrintBlock.Table -> tableXml(block, options)
-        is PrintBlock.QuestionBlock -> questionXml(block, options)
+        is PrintBlock.Table -> tableXml(block, options, theme)
+        is PrintBlock.QuestionBlock -> questionXml(block, options, theme)
         is PrintBlock.AnswerKeyEntry -> paragraph(
             "${questionNumberLabel(block.number, options.numberStyle)} ${block.answer}" +
                 (block.explanation?.let { " — $it" } ?: ""),
-            options = options,
+            options = options, theme = theme,
         )
         is PrintBlock.Flashcard ->
-            paragraph(block.front, bold = true, style = "Callout", options = options) +
-                paragraph(block.back, style = "Callout", options = options)
+            paragraph(block.front, bold = true, style = "Callout", options = options, theme = theme, theme = theme) +
+                paragraph(block.back, style = "Callout", options = options, theme = theme, theme = theme)
         is PrintBlock.RuledLines -> buildString {
             repeat(block.count.coerceIn(0, 60)) {
-                append(paragraph("________________________________________________________________", options = options))
+                append(paragraph("________________________________________________________________", options = options, theme = theme, theme = theme))
             }
         }
         PrintBlock.Divider -> paragraph(
             "",
             bottomBorder = true,
-            options = options,
+            options = options, theme = theme,
         )
         PrintBlock.PageBreak -> pageBreakParagraph()
     }
 
-    private fun questionXml(block: PrintBlock.QuestionBlock, options: PrintOptions): String {
+    private fun questionXml(block: PrintBlock.QuestionBlock, options: PrintOptions, theme: PrintDocTheme): String {
         val sb = StringBuilder()
         val points = block.points?.let { " (${formatPoints(it)} pt)" } ?: ""
         sb.append(
             paragraph(
                 "${questionNumberLabel(block.number, options.numberStyle)} ${block.prompt}$points",
-                options = options,
+                options = options, theme = theme,
                 keepNext = true,
             ),
         )
@@ -169,7 +171,7 @@ object DocxGenerator {
                 paragraph(
                     block.wordBank.joinToString("   ·   "),
                     style = "Callout",
-                    options = options,
+                    options = options, theme = theme,
                 ),
             )
         }
@@ -178,7 +180,7 @@ object DocxGenerator {
                 paragraph(
                     "${optionLetter(index, options.optionCase)} $option",
                     indentTwips = 720,
-                    options = options,
+                    options = options, theme = theme,
                 ),
             )
         }
@@ -194,15 +196,15 @@ object DocxGenerator {
                     },
                 )
             }
-            sb.append(tableXml(PrintBlock.Table(emptyList(), tableRows), options))
+            sb.append(tableXml(PrintBlock.Table(emptyList(), tableRows), options, theme))
         }
         repeat(block.answerLines.coerceIn(0, 8)) {
-            sb.append(paragraph("________________________________________________________________", options = options))
+            sb.append(paragraph("________________________________________________________________", options = options, theme = theme, theme = theme))
         }
         return sb.toString()
     }
 
-    private fun tableXml(block: PrintBlock.Table, options: PrintOptions): String {
+    private fun tableXml(block: PrintBlock.Table, options: PrintOptions, theme: PrintDocTheme): String {
         val sb = StringBuilder()
         sb.append("<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/>")
         sb.append(
@@ -210,7 +212,7 @@ object DocxGenerator {
                 listOf("top", "left", "bottom", "right", "insideH", "insideV")
                     .joinToString("") {
                         "<w:$it w:val=\"single\" w:sz=\"4\" w:space=\"0\" " +
-                            "w:color=\"${PrintPalette.BORDER.removePrefix("#")}\"/>"
+                            "w:color=\"${theme.borderHex.removePrefix("#")}\"/>"
                     } +
                 "</w:tblBorders></w:tblPr>",
         )
@@ -221,11 +223,11 @@ object DocxGenerator {
                 if (shade) {
                     sb.append(
                         "<w:shd w:val=\"clear\" w:color=\"auto\" " +
-                            "w:fill=\"${PrintPalette.WASH.removePrefix("#")}\"/>",
+                            "w:fill=\"${theme.washHex.removePrefix("#")}\"/>",
                     )
                 }
                 sb.append("</w:tcPr>")
-                sb.append(paragraph(cell, bold = bold, options = options))
+                sb.append(paragraph(cell, bold = bold, options = options, theme = theme, theme = theme))
                 sb.append("</w:tc>")
             }
             sb.append("</w:tr>")
@@ -247,7 +249,7 @@ object DocxGenerator {
             )
         }
         sb.append("</w:tbl>")
-        sb.append(paragraph("", options = options))
+        sb.append(paragraph("", options = options, theme = theme, theme = theme))
         return sb.toString()
     }
 
@@ -260,6 +262,7 @@ object DocxGenerator {
         bottomBorder: Boolean = false,
         keepNext: Boolean = false,
         options: PrintOptions,
+        theme: PrintDocTheme = PrintDocThemes.byId(null),
     ): String {
         val align = if (style == "Title" || style == "Subtitle" || style == "Eyebrow") {
             if (options.headerAlign == HeaderAlign.CENTER) "center" else "left"
@@ -274,7 +277,7 @@ object DocxGenerator {
         if (bottomBorder) {
             pPr.append(
                 "<w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"4\" " +
-                    "w:color=\"${PrintPalette.BORDER.removePrefix("#")}\"/></w:pBdr>",
+                    "w:color=\"${theme.borderHex.removePrefix("#")}\"/></w:pBdr>",
             )
         }
         pPr.append("</w:pPr>")
@@ -326,16 +329,21 @@ object DocxGenerator {
         </Relationships>
     """.trimIndent()
 
-    private fun stylesXml(options: PrintOptions): String {
-        val font = when (options.typeface) {
-            PaperTypeface.SERIF -> "Georgia"
-            PaperTypeface.MONO -> "Consolas"
+    private fun stylesXml(document: PrintDocument, options: PrintOptions): String {
+        val theme = options.resolvedDocTheme(document.themeId)
+        val font = when {
+            options.typeface == PaperTypeface.SERIF ||
+                (options.typeface == PaperTypeface.THEME &&
+                    theme.typeface == PaperTypeface.SERIF) -> "Georgia"
+            options.typeface == PaperTypeface.MONO ||
+                (options.typeface == PaperTypeface.THEME &&
+                    theme.typeface == PaperTypeface.MONO) -> "Consolas"
             else -> "Calibri"
         }
         val bodyHalfPoints = (options.bodyPt * 2).roundToInt()
-        val accent = options.accentHex.removePrefix("#").uppercase()
-        val ink = PrintPalette.INK.removePrefix("#").uppercase()
-        val muted = PrintPalette.MUTED.removePrefix("#").uppercase()
+        val accent = options.effectiveAccentHex(document.themeId).removePrefix("#").uppercase()
+        val ink = theme.inkHex.removePrefix("#").uppercase()
+        val muted = theme.mutedHex.removePrefix("#").uppercase()
         fun style(
             id: String,
             name: String,
@@ -403,7 +411,7 @@ object DocxGenerator {
     """.trimIndent()
 
     private fun footerXml(document: PrintDocument, options: PrintOptions): String {
-        val muted = PrintPalette.MUTED.removePrefix("#").uppercase()
+        val muted = options.resolvedDocTheme(document.themeId).mutedHex.removePrefix("#").uppercase()
         val text = when (options.footerStyle.name) {
             "PLAIN" -> escapeXml(document.footerText ?: document.title)
             "NONE" -> ""

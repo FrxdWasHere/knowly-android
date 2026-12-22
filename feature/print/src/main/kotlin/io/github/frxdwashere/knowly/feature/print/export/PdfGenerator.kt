@@ -7,7 +7,6 @@ import io.github.frxdwashere.knowly.feature.print.layout.PrintPaginator
 import io.github.frxdwashere.knowly.feature.print.model.PaperTypeface
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
-import io.github.frxdwashere.knowly.feature.print.model.PrintPalette
 import java.io.ByteArrayOutputStream
 import java.util.Locale
 
@@ -18,20 +17,30 @@ import java.util.Locale
  * WinAnsi are transliterated where a close equivalent exists and replaced
  * otherwise — text is never silently dropped without a placeholder.
  *
- * Every page paints the light paper background first: printed output is
- * always a light sheet, whatever the app theme.
+ * Every page paints its doc theme's light paper background first:
+ * printed output is always a light sheet, whatever the app theme.
  */
 object PdfGenerator {
 
     fun generate(document: PrintDocument, options: PrintOptions): ByteArray {
         val pages = PrintPaginator.paginate(document, options)
-        return render(pages, document.title, options)
+        return render(pages, document.title, options, document.themeId)
     }
 
-    fun render(pages: List<PrintPage>, title: String, options: PrintOptions): ByteArray {
+    fun render(
+        pages: List<PrintPage>,
+        title: String,
+        options: PrintOptions,
+        documentThemeId: String? = null,
+    ): ByteArray {
         require(pages.isNotEmpty()) { "Nothing to print" }
-        val serif = options.typeface == PaperTypeface.SERIF
-        val mono = options.typeface == PaperTypeface.MONO
+        val theme = options.resolvedDocTheme(documentThemeId)
+        val serif = options.typeface == PaperTypeface.SERIF ||
+            (options.typeface == PaperTypeface.THEME &&
+                theme.typeface == PaperTypeface.SERIF)
+        val mono = options.typeface == PaperTypeface.MONO ||
+            (options.typeface == PaperTypeface.THEME &&
+                theme.typeface == PaperTypeface.MONO)
 
         // Object layout: 1 catalog, 2 pages, 3-6 fonts, then per page:
         // page object + content stream. Info object last.
@@ -118,7 +127,7 @@ object PdfGenerator {
         val height = page.geometry.heightPt
         val sb = StringBuilder()
         // Always-light paper.
-        val (pr, pg, pb) = rgb(PrintPalette.PAPER)
+        val (pr, pg, pb) = rgb(page.paperHex)
         sb.append("${fmt(pr)} ${fmt(pg)} ${fmt(pb)} rg\n")
         sb.append(
             "0 0 ${fmt(page.geometry.widthPt)} ${fmt(height)} re f\n",

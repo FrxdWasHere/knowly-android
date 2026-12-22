@@ -78,6 +78,7 @@ import io.github.frxdwashere.knowly.feature.print.model.PaperFontScale
 import io.github.frxdwashere.knowly.feature.print.model.PaperOrientation
 import io.github.frxdwashere.knowly.feature.print.model.PaperSizeId
 import io.github.frxdwashere.knowly.feature.print.model.PaperTypeface
+import io.github.frxdwashere.knowly.feature.print.model.PrintDocThemes
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
 import io.github.frxdwashere.knowly.feature.print.model.PrintMarginsMm
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
@@ -534,6 +535,20 @@ fun PrintStudioScreen(
                 },
             )
         }
+        OptionLabel(stringResource(R.string.pr_doc_theme))
+        ChipRow {
+            PrintDocThemes.all.forEach { theme ->
+                KnowlyChip(
+                    text = theme.label,
+                    selected = options.resolvedDocTheme(
+                        currentDocument.themeId,
+                    ).id == theme.id,
+                    onClick = {
+                        options = options.copy(docThemeId = theme.id)
+                    },
+                )
+            }
+        }
         OptionLabel(stringResource(R.string.pr_accent))
         ChipRow {
             listOf(
@@ -730,14 +745,14 @@ fun PrintPagePreview(
         modifier = modifier
             .aspectRatio(aspect)
             .clip(RoundedCornerShape(4.dp))
-            .background(Color.White)
+            .background(parsePrintColor(page.paperHex))
             .border(1.dp, palette.border, RoundedCornerShape(4.dp))
             .semantics { this.contentDescription = contentDescription },
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val scale = size.width / page.geometry.widthPt.toFloat()
-            // Light paper, always.
-            drawRect(Color.White, size = size)
+            // Themed light paper, always.
+            drawRect(parsePrintColor(page.paperHex), size = size)
             for (rect in page.rects) {
                 val topLeft = Offset(rect.xPt.toFloat() * scale, rect.yPt.toFloat() * scale)
                 val rectSize = Size(
@@ -769,9 +784,15 @@ fun PrintPagePreview(
                     fontSize = (text.fontSizePt * scale).toFloat().sp,
                     fontWeight = if (text.bold) FontWeight.Bold else FontWeight.Normal,
                     fontStyle = if (text.italic) FontStyle.Italic else FontStyle.Normal,
-                    fontFamily = when (options.typeface) {
-                        PaperTypeface.SERIF -> FontFamily.Serif
-                        PaperTypeface.MONO -> FontFamily.Monospace
+                    fontFamily = when {
+                        options.typeface == PaperTypeface.SERIF ||
+                            (options.typeface == PaperTypeface.THEME &&
+                                options.resolvedDocTheme(null).typeface ==
+                                PaperTypeface.SERIF) -> FontFamily.Serif
+                        options.typeface == PaperTypeface.MONO ||
+                            (options.typeface == PaperTypeface.THEME &&
+                                options.resolvedDocTheme(null).typeface ==
+                                PaperTypeface.MONO) -> FontFamily.Monospace
                         else -> FontFamily.SansSerif
                     },
                     textAlign = when (text.align) {

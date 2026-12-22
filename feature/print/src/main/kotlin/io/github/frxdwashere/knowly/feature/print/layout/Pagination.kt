@@ -5,6 +5,7 @@ import io.github.frxdwashere.knowly.feature.print.model.PaperGeometry
 import io.github.frxdwashere.knowly.feature.print.model.PrintBlock
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
+import io.github.frxdwashere.knowly.feature.print.model.PrintDocTheme
 import io.github.frxdwashere.knowly.feature.print.model.PrintPalette
 import io.github.frxdwashere.knowly.feature.print.model.optionLetter
 import io.github.frxdwashere.knowly.feature.print.model.questionNumberLabel
@@ -85,6 +86,8 @@ data class PrintPage(
     val rects: List<PlacedRect>,
     val rules: List<PlacedRule>,
     val isCover: Boolean = false,
+    /** Themed light-paper colour for this sheet. */
+    val paperHex: String = PrintPalette.PAPER,
 )
 
 /** Word-wrap [text] to [maxWidthPt]; long words are hard-split. */
@@ -170,11 +173,15 @@ object PrintPaginator {
         measurer: PrintTextMeasurer = ApproxTextMeasurer,
     ): List<PrintPage> {
         val geometry = options.geometry()
-        val serif = options.typeface.name == "SERIF"
+        val theme = options.resolvedDocTheme(document.themeId)
+        val accent = options.effectiveAccentHex(document.themeId)
+        val serif = options.typeface.name == "SERIF" ||
+            (options.typeface.name == "THEME" &&
+                theme.typeface.name == "SERIF")
         val pages = mutableListOf<PageBuilder>()
 
         if (options.includeCover && options.coverAsPage) {
-            pages += coverPage(document, options, geometry, measurer)
+            pages += coverPage(document, options, geometry, measurer, theme, accent)
         }
 
         val headerReserve = if (options.runningHeader) 26.0 else 0.0
@@ -203,7 +210,7 @@ object PrintPaginator {
             cursorY = contentTop
         }
 
-        val items = flowItems(document, options, columnWidth, measurer, serif)
+        val items = flowItems(document, options, columnWidth, measurer, serif, theme, accent)
         var index = 0
         while (index < items.size) {
             val item = items[index]
@@ -251,7 +258,7 @@ object PrintPaginator {
                         yPt = geometry.marginTopPt,
                         widthPt = geometry.contentWidthPt,
                         fontSizePt = 8.5,
-                        colorHex = PrintPalette.MUTED,
+                        colorHex = theme.mutedHex,
                         align = if (options.headerAlign == HeaderAlign.CENTER) {
                             PlacedAlign.CENTER
                         } else {
@@ -263,7 +270,7 @@ object PrintPaginator {
                         geometry.marginTopPt + 16.0,
                         geometry.widthPt - geometry.marginRightPt,
                         geometry.marginTopPt + 16.0,
-                        colorHex = options.accentHex,
+                        colorHex = accent,
                         widthPt = 1.25,
                     )
                 }
@@ -274,7 +281,7 @@ object PrintPaginator {
                         yPt = geometry.heightPt - geometry.marginBottomPt - 12.0,
                         widthPt = geometry.contentWidthPt,
                         fontSizePt = 8.5,
-                        colorHex = PrintPalette.MUTED,
+                        colorHex = theme.mutedHex,
                         align = PlacedAlign.CENTER,
                     )
                 }
@@ -287,6 +294,7 @@ object PrintPaginator {
                 rects = builder.rects,
                 rules = rules,
                 isCover = builder.isCover,
+                paperHex = theme.paperHex,
             )
         }
     }
@@ -308,6 +316,8 @@ object PrintPaginator {
         options: PrintOptions,
         geometry: PaperGeometry,
         measurer: PrintTextMeasurer,
+        theme: PrintDocTheme,
+        accent: String,
     ): PageBuilder {
         val builder = PageBuilder(geometry, isCover = true)
         val serif = options.typeface.name == "SERIF"
@@ -322,7 +332,7 @@ object PrintPaginator {
         document.subject?.takeIf { it.isNotBlank() }?.let { subject ->
             builder.texts += PlacedText(
                 subject.uppercase(), x, y, width, 11.0,
-                bold = true, align = align, colorHex = options.accentHex,
+                bold = true, align = align, colorHex = accent,
             )
             y += 30.0
         }
@@ -330,20 +340,21 @@ object PrintPaginator {
         for (line in wrapText(document.title, width, titleSize, true, serif, measurer)) {
             builder.texts += PlacedText(
                 line, x, y, width, titleSize, bold = true, align = align,
+                colorHex = theme.inkHex,
             )
             y += titleSize * 1.18
         }
         y += 10.0
         builder.rules += PlacedRule(
             x, y, x + minOf(width, 120.0), y,
-            colorHex = options.accentHex, widthPt = 3.0,
+            colorHex = accent, widthPt = 3.0,
         )
         y += 22.0
         document.subtitle?.takeIf { it.isNotBlank() }?.let { subtitle ->
             for (line in wrapText(subtitle, width, 13.0, false, serif, measurer)) {
                 builder.texts += PlacedText(
                     line, x, y, width, 13.0, align = align,
-                    colorHex = PrintPalette.MUTED,
+                    colorHex = theme.mutedHex,
                 )
                 y += 19.0
             }
@@ -356,7 +367,7 @@ object PrintPaginator {
             fontSizePt = 10.0,
             bold = true,
             align = align,
-            colorHex = PrintPalette.MUTED,
+            colorHex = theme.mutedHex,
         )
         return builder
     }
@@ -369,6 +380,8 @@ object PrintPaginator {
         columnWidth: Double,
         measurer: PrintTextMeasurer,
         serif: Boolean,
+        theme: PrintDocTheme,
+        accent: String,
     ): List<FlowItem> {
         val items = mutableListOf<FlowItem>()
         val body = options.bodyPt
@@ -382,7 +395,7 @@ object PrintPaginator {
             bold: Boolean = false,
             italic: Boolean = false,
             indent: Double = 0.0,
-            colorHex: String = PrintPalette.INK,
+            colorHex: String = theme.inkHex,
             spaceAfter: Double = gap,
             keepWithNext: Boolean = false,
             align: PlacedAlign = PlacedAlign.LEFT,
@@ -415,16 +428,16 @@ object PrintPaginator {
         // Compact cover (not a page) + exam header come first.
         if (options.includeCover && !options.coverAsPage) {
             document.subject?.let {
-                textLines(it.uppercase(), 9.5, bold = true, colorHex = options.accentHex, spaceAfter = 2.0)
+                textLines(it.uppercase(), 9.5, bold = true, colorHex = accent, spaceAfter = 2.0)
             }
             textLines(document.title, body * 2.0, bold = true, spaceAfter = 4.0)
             document.subtitle?.let {
-                textLines(it, body * 1.05, colorHex = PrintPalette.MUTED)
+                textLines(it, body * 1.05, colorHex = theme.mutedHex)
             }
             items += FlowItem(heightPt = gap + 6.0) { x, y, width, page ->
                 page.rules += PlacedRule(
                     x, y + 2.0, x + minOf(width, 120.0), y + 2.0,
-                    colorHex = options.accentHex, widthPt = 2.5,
+                    colorHex = accent, widthPt = 2.5,
                 )
             }
         }
@@ -471,7 +484,7 @@ object PrintPaginator {
                     }
                     textLines(
                         block.text, size, bold = true,
-                        colorHex = if (friendly) PrintPalette.INK else options.accentHex,
+                        colorHex = if (friendly) theme.inkHex else accent,
                         spaceAfter = gap * 0.8,
                         keepWithNext = true,
                     )
@@ -490,7 +503,7 @@ object PrintPaginator {
                             if (i == 0) {
                                 page.texts += PlacedText(
                                     "•", x + indent - 12.0, y, 12.0, body,
-                                    colorHex = options.accentHex,
+                                    colorHex = accent,
                                 )
                             }
                             page.texts += PlacedText(
@@ -511,13 +524,13 @@ object PrintPaginator {
                         if (!friendly) {
                             page.rects += PlacedRect(
                                 x, y, width, height - gap,
-                                fillHex = PrintPalette.WASH,
-                                strokeHex = options.accentHex,
+                                fillHex = theme.washHex,
+                                strokeHex = accent,
                             )
                         } else {
                             page.rules += PlacedRule(
                                 x, y, x, y + height - gap,
-                                colorHex = options.accentHex, widthPt = 2.5,
+                                colorHex = accent, widthPt = 2.5,
                             )
                         }
                         var lineY = y + 10.0
@@ -533,9 +546,9 @@ object PrintPaginator {
                         }
                     }
                 }
-                is PrintBlock.Table -> appendTable(items, block, options, columnWidth, measurer, serif, friendly)
+                is PrintBlock.Table -> appendTable(items, block, options, columnWidth, measurer, serif, friendly, theme)
                 is PrintBlock.QuestionBlock ->
-                    appendQuestion(items, block, options, columnWidth, measurer, serif, friendly)
+                    appendQuestion(items, block, options, columnWidth, measurer, serif, friendly, theme, accent)
                 is PrintBlock.AnswerKeyEntry -> {
                     val text = "${questionNumberLabel(block.number, options.numberStyle)} ${block.answer}" +
                         (block.explanation?.let { " — $it" } ?: "")
@@ -548,8 +561,8 @@ object PrintPaginator {
                     items += FlowItem(heightPt = height, keepTogether = true) { x, y, width, page ->
                         page.rects += PlacedRect(
                             x, y, width, height - gap,
-                            fillHex = if (friendly) null else PrintPalette.WASH,
-                            strokeHex = PrintPalette.BORDER,
+                            fillHex = if (friendly) null else theme.washHex,
+                            strokeHex = theme.borderHex,
                         )
                         var lineY = y + 10.0
                         for (line in front) {
@@ -593,6 +606,7 @@ object PrintPaginator {
         measurer: PrintTextMeasurer,
         serif: Boolean,
         friendly: Boolean,
+        theme: PrintDocTheme,
     ) {
         val body = options.bodyPt
         val lineHeight = body * 1.35 * options.spacingFactor
@@ -607,7 +621,7 @@ object PrintPaginator {
             val height = lines * lineHeight + 8.0
             items += FlowItem(heightPt = height, keepWithNext = header) { x, y, width, page ->
                 if (header && !friendly) {
-                    page.rects += PlacedRect(x, y, width, height, fillHex = PrintPalette.WASH)
+                    page.rects += PlacedRect(x, y, width, height, fillHex = theme.washHex)
                 }
                 page.rules += PlacedRule(x, y + height, x + width, y + height)
                 wrapped.forEachIndexed { column, cellLines ->
@@ -649,6 +663,8 @@ object PrintPaginator {
         measurer: PrintTextMeasurer,
         serif: Boolean,
         friendly: Boolean,
+        theme: PrintDocTheme,
+        accent: String,
     ) {
         val body = options.bodyPt
         val lineHeight = body * 1.42 * options.spacingFactor
@@ -671,7 +687,7 @@ object PrintPaginator {
                             "(${formatPoints(points)} pt)",
                             x + width - pointsWidth, y, pointsWidth, body,
                             align = PlacedAlign.RIGHT,
-                            colorHex = PrintPalette.MUTED,
+                            colorHex = theme.mutedHex,
                         )
                     }
                 }
@@ -690,8 +706,8 @@ object PrintPaginator {
             items += FlowItem(heightPt = height, keepWithNext = true) { x, y, width, page ->
                 page.rects += PlacedRect(
                     x + numberWidth, y + 2.0, width - numberWidth, height - 6.0,
-                    fillHex = if (friendly) null else PrintPalette.WASH,
-                    strokeHex = PrintPalette.BORDER,
+                    fillHex = if (friendly) null else theme.washHex,
+                    strokeHex = theme.borderHex,
                 )
                 bankLines.forEachIndexed { i, line ->
                     page.texts += PlacedText(

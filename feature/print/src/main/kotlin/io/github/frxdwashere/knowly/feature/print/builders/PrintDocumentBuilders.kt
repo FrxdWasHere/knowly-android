@@ -77,6 +77,7 @@ object PrintDocumentBuilders {
             subject = deck.subject,
             kind = PrintDocumentKind.DECK,
             blocks = blocks,
+            themeId = options.docThemeId,
         )
     }
 
@@ -102,6 +103,7 @@ object PrintDocumentBuilders {
             subject = module.subject,
             kind = PrintDocumentKind.MODULE,
             blocks = blocks,
+            themeId = options.docThemeId,
         )
     }
 
@@ -161,6 +163,7 @@ object PrintDocumentBuilders {
             subject = course.subject,
             kind = PrintDocumentKind.COURSE,
             blocks = blocks,
+            themeId = options.docThemeId,
         )
     }
 
@@ -327,6 +330,7 @@ object PrintDocumentBuilders {
             subject = sheet.subject.ifBlank { null },
             kind = PrintDocumentKind.CHEAT_SHEET,
             blocks = blocks,
+            themeId = options.docThemeId,
         )
     }
 
@@ -366,6 +370,7 @@ object PrintDocumentBuilders {
             examHeader = header.copy(
                 totalPoints = header.totalPoints ?: (ordered.size * pointsPerQuestion),
             ),
+            themeId = options.docThemeId,
         )
     }
 
@@ -375,7 +380,8 @@ object PrintDocumentBuilders {
      * seed (error-spotting/assertion order fixed, matching/diagram
      * lists shuffled), answer lines scaled by type, and a separate
      * answer key page when [PrintOptions.includeAnswerKey] is on.
-     * Papers always render light (PrintPalette).
+     * Papers always render light, in the paper's doc theme
+     * (35 web themes; unknown ids fall back to classic).
      */
     fun properExam(
         exam: Exam,
@@ -443,6 +449,9 @@ object PrintDocumentBuilders {
                 timeLimitMinutes = header.timeLimitMinutes
                     ?: exam.timeLimitMinutes,
             ),
+            // The paper's own doc theme (web EXAM_THEMES); an
+            // explicit studio choice in options wins at render.
+            themeId = exam.theme,
         )
     }
 

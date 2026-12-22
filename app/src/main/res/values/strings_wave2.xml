@@ -6,8 +6,9 @@
     <string name="w2_resume_sitting">Resume interrupted sitting</string>
     <string name="w2_start">Start</string>
     <string name="w2_print_title">Print studio</string>
-    <string name="w2_print_body">Choose a deck, course, module, or cheat sheet to preview, print, save as PDF or DOCX, or share.</string>
+    <string name="w2_print_body">Choose a deck, exam, course, module, or cheat sheet to preview, print, save as PDF or DOCX, or share.</string>
     <string name="w2_print_empty">Nothing to print yet. Import or create a deck, course, module, or cheat sheet first.</string>
+    <string name="w2_print_exams">Exams</string>
     <string name="w2_print_decks">Decks</string>
     <string name="w2_print_courses">Courses</string>
     <string name="w2_print_modules">Modules</string>

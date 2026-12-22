@@ -933,6 +933,7 @@ internal fun PrintRoute(
                                             "course" -> R.string.w2_print_courses
                                             "module" -> R.string.w2_print_modules
                                             "cheat-sheet" -> R.string.w2_print_cheat
+                                            "proper-exam" -> R.string.w2_print_exams
                                             else -> R.string.w2_print_decks
                                         },
                                     ),

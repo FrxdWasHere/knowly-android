@@ -11,6 +11,7 @@ import io.github.frxdwashere.knowly.feature.print.model.PaperOrientation
 import io.github.frxdwashere.knowly.feature.print.model.PaperSizeId
 import io.github.frxdwashere.knowly.feature.print.model.PaperTypeface
 import io.github.frxdwashere.knowly.feature.print.model.PrintMarginsMm
+import io.github.frxdwashere.knowly.feature.print.model.PrintDocThemes
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
 import io.github.frxdwashere.knowly.feature.print.model.PrintStyle
 import java.io.File
@@ -144,6 +145,7 @@ object PrintOptionsCodec {
         "answerLines" to options.answerLines.toString(),
         "headerAlign" to options.headerAlign.name,
         "accentHex" to options.accentHex,
+        "docThemeId" to (options.docThemeId ?: ""),
     )
 
     fun decode(values: Map<String, String>): PrintOptions {
@@ -209,6 +211,8 @@ object PrintOptionsCodec {
                 ?.takeIf { ACCENT_HEX.matches(it.trim()) }
                 ?.trim()?.lowercase()
                 ?: defaults.accentHex,
+            docThemeId = values["docThemeId"]?.trim()
+                ?.takeIf { PrintDocThemes.isKnown(it) },
         )
     }
 

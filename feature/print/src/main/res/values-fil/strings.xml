@@ -58,6 +58,7 @@
     <string name="pr_paper_custom">Pasadya</string>
     <string name="pr_paper_letter">Letter</string>
     <string name="pr_paper_legal">Legal</string>
+    <string name="pr_doc_theme">Tema ng dokumento</string>
     <string name="pr_accent">Kulay ng accent</string>
     <string name="pr_breaks">Mga page break</string>
     <string name="pr_breaks_flow">Tuloy-tuloy</string>

@@ -58,6 +58,7 @@
     <string name="pr_paper_custom">Custom</string>
     <string name="pr_paper_letter">Letter</string>
     <string name="pr_paper_legal">Legal</string>
+    <string name="pr_doc_theme">Document theme</string>
     <string name="pr_accent">Accent colour</string>
     <string name="pr_breaks">Page breaks</string>
     <string name="pr_breaks_flow">Continuous</string>

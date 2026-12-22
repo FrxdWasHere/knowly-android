@@ -6,8 +6,9 @@
     <string name="w2_resume_sitting">Ipagpatuloy ang naantalang sitting</string>
     <string name="w2_start">Simulan</string>
     <string name="w2_print_title">Print studio</string>
-    <string name="w2_print_body">Pumili ng deck, course, module, o cheat sheet para i-preview, i-print, i-save bilang PDF o DOCX, o i-share.</string>
+    <string name="w2_print_body">Pumili ng deck, exam, course, module, o cheat sheet para i-preview, i-print, i-save bilang PDF o DOCX, o i-share.</string>
     <string name="w2_print_empty">Wala pang mai-print. Mag-import o gumawa muna ng deck, course, module, o cheat sheet.</string>
+    <string name="w2_print_exams">Mga exam</string>
     <string name="w2_print_decks">Mga deck</string>
     <string name="w2_print_courses">Mga course</string>
     <string name="w2_print_modules">Mga module</string>
