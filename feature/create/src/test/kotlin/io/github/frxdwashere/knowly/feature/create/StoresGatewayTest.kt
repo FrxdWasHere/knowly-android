@@ -521,7 +521,18 @@ class GatewayTest {
         val edited = draft.copy(
             modules = draft.modules.map { module ->
                 module.copy(
-                    lessons = module.lessons.filter { it.id == "lesson-1" },
+                    lessons = module.lessons
+                        .filter { it.id == "lesson-1" }
+                        .map { lesson ->
+                            lesson.copy(
+                                blocks = listOf(
+                                    BlockDraft(
+                                        type = "markdown",
+                                        markdown = "Cells.",
+                                    ),
+                                ),
+                            )
+                        },
                 )
             },
             finalExam = null,
