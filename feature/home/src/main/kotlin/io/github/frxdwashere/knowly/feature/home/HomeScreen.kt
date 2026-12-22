@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -50,7 +51,6 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcon
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyKpi
-import io.github.frxdwashere.knowly.core.designsystem.KnowlyLogo
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyRadius
@@ -210,15 +210,9 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    KnowlyLogo(contentDescription = stringResource(R.string.home_title))
-                    Spacer(Modifier.width(KnowlySpacing.Sm))
-                    Text(
-                        text = stringResource(R.string.home_title),
-                        style = KnowlyTextStyles.CardTitle,
-                        color = palette.foreground,
-                    )
-                }
+                // No logo/wordmark here: the sidebar rail already
+                // carries it a thumb-width away, and repeating it
+                // pushed the greeting + primary action down-screen.
                 if (displayStreak > 0) {
                     KnowlyChip(
                         text = stringResource(
@@ -341,6 +335,21 @@ fun HomeScreen(
                                 state.decks.count { it.dueCount + it.newCount > 0 },
                             ),
                         )
+                        // KPI "New" is today's capped queue while the
+                        // plan line counts every new card; say so
+                        // (same copy as Review) instead of showing
+                        // two different "new" numbers unexplained.
+                        if (summary.newCapped) {
+                            Spacer(Modifier.height(KnowlySpacing.Xxs))
+                            BodyText(
+                                stringResource(
+                                    R.string.w3l_review_new_capped,
+                                    summary.newIncluded,
+                                    summary.newAvailable,
+                                    summary.newCap,
+                                ),
+                            )
+                        }
                         if (summary.hasWork) {
                             Spacer(Modifier.height(KnowlySpacing.Sm))
                             KnowlyPrimaryButton(
@@ -572,7 +581,10 @@ private fun ProgressRing(
                 size.height - stroke,
             )
             drawArc(
-                color = palette.surface2,
+                // Dark surface2 ~= background: the track vanished
+                // and 0% read as bare text. Border is the dark
+                // track token (same choice as KnowlyProgressIndicator).
+                color = if (palette.isDark) palette.border else palette.surface2,
                 startAngle = -90f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -617,6 +629,7 @@ private fun DeckRailCard(
     Column(
         modifier = Modifier
             .width(220.dp)
+            .clip(RoundedCornerShape(KnowlyRadius.Card))
             .background(palette.surface, RoundedCornerShape(KnowlyRadius.Card))
             .border(
                 KnowlyBorder.Hairline,
@@ -729,7 +742,10 @@ private fun ActivityChart(studyDays: Map<String, Int>) {
                 )
                 Spacer(Modifier.height(KnowlySpacing.Xxs))
                 Text(
-                    text = date.dayOfWeek.name.take(1),
+                    text = date.dayOfWeek.getDisplayName(
+                        java.time.format.TextStyle.SHORT,
+                        java.util.Locale.getDefault(),
+                    ),
                     style = KnowlyTextStyles.Description,
                     color = palette.mutedForeground,
                 )
@@ -750,6 +766,7 @@ private fun QuickAction(
     val palette = LocalKnowlyPalette.current
     Column(
         modifier = modifier
+            .clip(RoundedCornerShape(KnowlyRadius.Card))
             .background(palette.surface, RoundedCornerShape(KnowlyRadius.Card))
             .border(
                 KnowlyBorder.Hairline,

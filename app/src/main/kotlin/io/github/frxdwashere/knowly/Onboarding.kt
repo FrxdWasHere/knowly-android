@@ -252,6 +252,7 @@ fun OnboardingScreen(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     repeat(3) { index ->
                         Box(
@@ -282,13 +283,16 @@ fun OnboardingScreen(
                         fillWidth = false,
                         modifier = Modifier.testTag("ob_secondary"),
                     )
+                    // fillWidth inside a fixed width: widthIn(min=)
+                    // alone sized only the offset-shadow box, leaving
+                    // a content-width button on a full-width ink pill.
                     KnowlyPrimaryButton(
                         text = stringResource(R.string.ob_next),
                         onClick = { step += 1 },
-                        fillWidth = false,
+                        fillWidth = true,
                         size = KnowlyControlSize.Large,
                         modifier = Modifier
-                            .widthIn(min = 168.dp)
+                            .width(168.dp)
                             .testTag("ob_primary"),
                     )
                 }
@@ -428,6 +432,9 @@ fun OnboardingScreen(
                             examDate = examDate.trim(),
                         )
                     }
+                    // Last option/row scrolls clear of the pinned
+                    // footer instead of resting flush against it.
+                    Spacer(Modifier.height(KnowlySpacing.Md))
                 }
                 Spacer(Modifier.height(KnowlySpacing.Md))
                 Column(
@@ -551,7 +558,7 @@ private fun Question(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(152.dp)
+            .height(124.dp)
             .clip(
                 RoundedCornerShape(
                     topStart = KnowlyRadius.Card,
@@ -576,7 +583,7 @@ private fun Question(
                 )
             }
         }
-        KnowlyIcon(icon = KnowlyIcons.Flame, size = 64.dp, tint = palette.ink)
+        KnowlyIcon(icon = KnowlyIcons.Flame, size = 52.dp, tint = palette.ink)
     }
     Spacer(Modifier.height(KnowlySpacing.Lg))
     Text(
@@ -643,12 +650,16 @@ private fun OptionRows(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f),
                 )
-                if (isSelected) {
-                    KnowlyIcon(
-                        icon = KnowlyIcons.Check,
-                        size = 20.dp,
-                        tint = palette.background,
-                    )
+                // Slot always reserved: the centred label must not
+                // jump sideways when the check appears.
+                Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                    if (isSelected) {
+                        KnowlyIcon(
+                            icon = KnowlyIcons.Check,
+                            size = 20.dp,
+                            tint = palette.background,
+                        )
+                    }
                 }
             }
         }
@@ -667,7 +678,7 @@ private fun Summary(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(152.dp)
+            .height(124.dp)
             .clip(
                 RoundedCornerShape(
                     topStart = KnowlyRadius.Card,
@@ -680,7 +691,7 @@ private fun Summary(
             .testTag("ob_hero"),
         contentAlignment = Alignment.Center,
     ) {
-        KnowlyIcon(icon = KnowlyIcons.Flame, size = 64.dp, tint = palette.ink)
+        KnowlyIcon(icon = KnowlyIcons.Flame, size = 52.dp, tint = palette.ink)
     }
     Spacer(Modifier.height(KnowlySpacing.Lg))
     Text(
