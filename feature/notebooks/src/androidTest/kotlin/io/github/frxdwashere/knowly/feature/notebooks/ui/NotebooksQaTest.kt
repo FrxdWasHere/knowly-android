@@ -7,7 +7,6 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.hasSetProgressAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
@@ -566,7 +565,13 @@ class NotebooksQaTest {
         }
         assertShown("Biology notes")
         rule.onNodeWithContentDescription("Stroke width").assertExists()
-        val slider = rule.onNode(hasSetProgressAction())
+        // No hasSetProgressAction matcher in ui-test; match the
+        // semantics property key directly.
+        val slider = rule.onNode(
+            androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(
+                androidx.compose.ui.semantics.SemanticsActions.SetProgress,
+            ),
+        )
         val setViaSemantics = runCatching {
             slider.performSemanticsAction(
                 androidx.compose.ui.semantics.SemanticsActions.SetProgress,
