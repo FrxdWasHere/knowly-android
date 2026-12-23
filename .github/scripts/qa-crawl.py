@@ -273,7 +273,7 @@ def swipe_down(height):
     time.sleep(1)
 
 
-def scroll_to_top_until(needles, attempts=12):
+def scroll_to_top_until(needles, attempts=24):
     """Swipe toward the list top until one of `needles` composes.
 
     Fixed swipe counts break when the layout grows: 4 swipes from
@@ -281,6 +281,10 @@ def scroll_to_top_until(needles, attempts=12):
     after the spacious redesign, so 136-more-filipino-top was
     captured mid-tile-grid and failed verification (CI
     51277438066). Needle-driven, like go_more's search-field loop.
+    12 attempts still fell one swipe short of the More top in the
+    Filipino variant (CI 51456908821, 138-more-filipino-top
+    captured with the search field clipped at the viewport edge);
+    the budget is 24, matching tap_label's scroll attempts.
     """
     for _ in range(attempts):
         nodes = dump_nodes()
