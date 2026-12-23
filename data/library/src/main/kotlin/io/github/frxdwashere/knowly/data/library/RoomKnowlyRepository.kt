@@ -38,6 +38,7 @@ import io.github.frxdwashere.knowly.core.model.DeckId
 import io.github.frxdwashere.knowly.core.model.Progress
 import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.SrsCard
+import io.github.frxdwashere.knowly.core.model.TimetableSlot
 import io.github.frxdwashere.knowly.data.library.backup.BackupParticipant
 import io.github.frxdwashere.knowly.data.library.backup.BackupSection
 import io.github.frxdwashere.knowly.data.library.backup.BackupSectionMarkers
@@ -77,6 +78,7 @@ import io.github.frxdwashere.knowly.data.library.importing.StagedSrsCard
 import io.github.frxdwashere.knowly.data.library.importing.computeImportImpact
 import io.github.frxdwashere.knowly.data.library.mapping.BackupExportInput
 import io.github.frxdwashere.knowly.data.library.mapping.BlobPromotionRegistry
+import io.github.frxdwashere.knowly.data.library.mapping.TimetableCodec
 import io.github.frxdwashere.knowly.data.library.mapping.cheatSheetDtoToStructuredImport
 import io.github.frxdwashere.knowly.data.library.mapping.cheatSheetToJson
 import io.github.frxdwashere.knowly.data.library.mapping.courseDtoToStructuredImport
@@ -3621,6 +3623,43 @@ questionCount = countExportedQuestions(json),
         return updateCardFlags(profile, deckId, questionId) {
             it.copy(note = cleaned)
         }
+    }
+
+    override suspend fun timetableSlots(
+        profile: AppProfile,
+    ): List<TimetableSlot> {
+        ensureProfileLocked(profile)
+        val generationId = activeGenerationId(profile) ?: return emptyList()
+        val blob = database.settingsDao()
+            .opaqueBlob(generationId, TimetableCodec.BLOB_KEY)
+        return TimetableCodec.decode(blob?.blobJson)
+    }
+
+    override suspend fun saveTimetableSlots(
+        profile: AppProfile,
+        slots: List<TimetableSlot>,
+    ): Boolean = writeMutex.withLock {
+        if (profile == AppProfile.DEMO) return@withLock false
+        ensureProfileLocked(profile)
+        val generationId = activeGenerationId(profile)
+            ?: return@withLock false
+        val json = TimetableCodec.encode(slots)
+        database.withTransaction {
+            database.settingsDao().upsertOpaqueBlobs(
+                listOf(
+                    OpaqueBlobEntity(
+                        generationId = generationId,
+                        blobKey = TimetableCodec.BLOB_KEY,
+                        blobJson = json,
+                        byteSize = json.toByteArray(Charsets.UTF_8)
+                            .size.toLong(),
+                        updatedAtMs = clock(),
+                    ),
+                ),
+            )
+            database.profileDao().bumpLibraryVersion(profile.profileId, clock())
+        }
+        true
     }
 
     /**

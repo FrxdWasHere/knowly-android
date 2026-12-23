@@ -92,6 +92,8 @@ import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.SrsCard
 import io.github.frxdwashere.knowly.core.navigation.AccountKey
+import io.github.frxdwashere.knowly.core.navigation.BookmarksKey
+import io.github.frxdwashere.knowly.core.navigation.TimetableKey
 import io.github.frxdwashere.knowly.core.navigation.CreateKey
 import io.github.frxdwashere.knowly.core.navigation.DeckDetailKey
 import io.github.frxdwashere.knowly.core.navigation.ExamPaperKey
@@ -658,6 +660,8 @@ private fun KnowlyShellContent(
                 FeatureRoute.EXAMS -> ExamsKey
                 FeatureRoute.ACCOUNT -> AccountKey
                 FeatureRoute.SOCIAL -> SocialKey
+                FeatureRoute.BOOKMARKS -> BookmarksKey
+                FeatureRoute.TIMETABLE -> TimetableKey
                 else -> ReaderLibraryKey
             },
         )
@@ -2110,6 +2114,31 @@ private fun KnowlyShellContent(
                             }
                             entry<SocialKey> {
                                 SocialRoute(profile = profile, onBack = { goBack() })
+                            }
+                            entry<BookmarksKey> {
+                                BookmarksRoute(
+                                    repository = repository,
+                                    profile = profile,
+                                    deckIds = loadedLibrary.decks.map {
+                                        it.id.value
+                                    },
+                                    isDemo = isDemo,
+                                    onBack = { goBack() },
+                                    onOpenDeck = { push(DeckDetailKey(it)) },
+                                    onStudyDeck = { push(StudyKey(it)) },
+                                )
+                            }
+                            entry<TimetableKey> {
+                                TimetableRoute(
+                                    repository = repository,
+                                    profile = profile,
+                                    deckOptions = loadedLibrary.decks.map {
+                                        it.id.value to it.title
+                                    },
+                                    isDemo = isDemo,
+                                    onBack = { goBack() },
+                                    onOpenDeck = { push(DeckDetailKey(it)) },
+                                )
                             }
                             entry<ExamsKey> {
                                 ExamsListScreen(

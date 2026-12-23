@@ -77,6 +77,14 @@ data object AccountKey : NavKey
 @Serializable
 data object SocialKey : NavKey
 
+/** Bookmarks & Notes hub (web `/bookmarks`). */
+@Serializable
+data object BookmarksKey : NavKey
+
+/** Weekly class timetable (web `/timetable`). */
+@Serializable
+data object TimetableKey : NavKey
+
 /** Proper Exams list (web `/exams`). */
 @Serializable
 data object ExamsKey : NavKey

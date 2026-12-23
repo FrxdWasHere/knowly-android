@@ -25,6 +25,7 @@ import io.github.frxdwashere.knowly.core.model.Progress
 import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.SrsCard
+import io.github.frxdwashere.knowly.core.model.TimetableSlot
 import io.github.frxdwashere.knowly.data.library.backup.PreservedExamQuestion
 import io.github.frxdwashere.knowly.data.library.generation.GenerationInfo
 import io.github.frxdwashere.knowly.data.library.importing.ImportImpact
@@ -787,6 +788,25 @@ interface KnowlyRepository {
         deckId: String,
         questionId: QuestionId,
         note: String?,
+    ): Boolean = false
+
+    /**
+     * Weekly timetable slots (web `/timetable`). Stored in the same
+     * `state:timetable` opaque blob backup import/export already
+     * round-trips, so a web backup's timetable shows up here and
+     * Android edits export back in web shape. Corrupt entries are
+     * dropped on read, never crash the surface.
+     */
+    suspend fun timetableSlots(profile: AppProfile): List<TimetableSlot> =
+        emptyList()
+
+    /**
+     * Replace the whole timetable (web upsert/delete semantics are
+     * applied by the caller on the loaded list). False for demo.
+     */
+    suspend fun saveTimetableSlots(
+        profile: AppProfile,
+        slots: List<TimetableSlot>,
     ): Boolean = false
 }
 

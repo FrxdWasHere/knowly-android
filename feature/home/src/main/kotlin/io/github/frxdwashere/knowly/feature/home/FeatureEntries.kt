@@ -52,7 +52,12 @@ object FeatureRoute {
     const val EXAMS = "exams"
     const val ACCOUNT = "account"
     const val SOCIAL = "social"
-    val ALL = listOf(READER, CREATE, STUDY, NOTEBOOKS, PRINT, EXAMS, ACCOUNT, SOCIAL)
+    const val BOOKMARKS = "bookmarks"
+    const val TIMETABLE = "timetable"
+    val ALL = listOf(
+        READER, CREATE, STUDY, NOTEBOOKS, PRINT, EXAMS, ACCOUNT, SOCIAL,
+        BOOKMARKS, TIMETABLE,
+    )
 
     // Stable instances for FeatureEntriesCard: a fresh listOf at the
     // call site is an unstable parameter, so the card (and its rows)

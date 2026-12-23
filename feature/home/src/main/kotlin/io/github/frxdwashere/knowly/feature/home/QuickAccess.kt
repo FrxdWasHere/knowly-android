@@ -59,7 +59,7 @@ data class QuickGroup(val titleRes: Int, val tiles: List<QuickTile>)
 
 /**
  * Pure tile catalogue: badges arrive pre-resolved so the caller can
- * remember the whole list instead of rebuilding 24 tiles (and
+ * remember the whole list instead of rebuilding 26 tiles (and
  * re-resolving their search text) on every search keystroke.
  */
 fun quickAccessGroups(
@@ -98,6 +98,8 @@ fun quickAccessGroups(
                 QuickTile(R.string.qa_card_browser, R.string.qa_card_browser_sub, KnowlyIcons.Layers, "study:CARD_BROWSER"),
                 QuickTile(R.string.qa_weak_spots, R.string.qa_weak_spots_sub, KnowlyIcons.Brain, "study:WEAK_SPOTS"),
                 QuickTile(R.string.qa_leeches, R.string.qa_leeches_sub, KnowlyIcons.RotateCcw, "study:LEECHES"),
+                QuickTile(R.string.hub_bookmarks_title, R.string.hub_bookmarks_sub, KnowlyIcons.Star, FeatureRoute.BOOKMARKS),
+                QuickTile(R.string.hub_timetable_title, R.string.hub_timetable_sub, KnowlyIcons.Calendar, FeatureRoute.TIMETABLE),
                 QuickTile(R.string.w2_print, R.string.qa_print_sub, KnowlyIcons.FileUp, FeatureRoute.PRINT),
             ),
         ),
