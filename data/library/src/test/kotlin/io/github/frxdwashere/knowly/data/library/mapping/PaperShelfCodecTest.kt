@@ -210,6 +210,8 @@ class PaperShelfCodecTest {
         assertEquals(0, PaperShelfCodec.questionCount(blob, "p2"))
         assertNull(PaperShelfCodec.questionCount(blob, "nope"))
         assertNull(PaperShelfCodec.questionCount("{nope", "p1"))
+    }
+
     private val snapshotBlob = """
         [
           {"id":"p1","title":"Bio Mock","createdAt":1000,
