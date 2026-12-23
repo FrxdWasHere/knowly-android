@@ -1,17 +1,21 @@
 package io.github.frxdwashere.knowly.feature.studysystems
 
+import io.github.frxdwashere.knowly.core.domain.Mulberry32
+import io.github.frxdwashere.knowly.core.domain.seededShuffled
 import io.github.frxdwashere.knowly.core.model.Progress
 
 /**
- * Whole-pool analytics: the Leeches / Weak Spots / Repair
- * surfaces over [QuestionBankEntry] rows (native nine-type
- * plus preserved exam-grade deck questions), mirroring the native
- * engines in `Engines.kt` semantics exactly — same suspended
- * handling, same ordering, same tie-breaks — so a deck's exam-grade
- * cards stop being invisible on the fix-your-weakness surfaces while
- * hub counts, stats, Question Bank and Card Browser already include
- * them. SRS/flags join by question id for both pools, so weak /
- * leech / due mean the same thing on either side.
+ * Whole-pool analytics and queue selection: the Leeches / Weak
+ * Spots / Repair surfaces and the Cram / Arena / Focus queues over
+ * [QuestionBankEntry] rows (native nine-type plus preserved
+ * exam-grade deck questions), mirroring the native engines in
+ * `Engines.kt` semantics exactly — same suspended handling, same
+ * ordering, same tie-breaks, same seeded shuffles — so a deck's
+ * exam-grade cards stop being invisible on the fix-your-weakness
+ * and practice surfaces while hub counts, stats, Question Bank and
+ * Card Browser already include them. SRS/flags join by question id
+ * for both pools, so weak / leech / due mean the same thing on
+ * either side.
  *
  * The drill sitting itself still grades native questions only
  * (exam-grade questions sit through deck practice / Daily Review
@@ -154,4 +158,93 @@ fun poolRepairQueue(
         compareByDescending<PoolRepairItem> { it.priority }
             .thenBy { it.entry.key },
     ).take(limit.coerceAtLeast(0))
+}
+
+// ---------------------------------------------------------- Queue builders
+
+/**
+ * [cramQueue] over the whole pool: schedule-free blitz selection,
+ * suspended excluded, seeded shuffle. Selection spans native +
+ * exam-grade; the sitting still grades the native subset (see the
+ * file header), so an exam-grade card in the selected queue is
+ * visible in the preview and displaces a lower-ranked native card
+ * exactly as it does in the Repair queue — it is never silently
+ * backfilled past.
+ */
+fun poolCramQueue(
+    entries: List<QuestionBankEntry>,
+    order: CramOrder = CramOrder.RANDOM,
+    count: Int = 20,
+    seed: Int = 0,
+): List<QuestionBankEntry> {
+    val active = entries.filter { !it.suspended }
+    val ordered = when (order) {
+        CramOrder.RANDOM -> active.seededShuffled(Mulberry32(seed))
+        CramOrder.WEAKEST -> active.sortedWith(
+            compareByDescending<QuestionBankEntry> {
+                weakness(it.srs) + if (it.isNew) 0.5 else 0.0
+            }.thenBy { it.key },
+        )
+        CramOrder.UNSEEN -> {
+            val unseen = active.filter { it.isNew }
+                .seededShuffled(Mulberry32(seed))
+            val seen = active.filter { !it.isNew }
+                .seededShuffled(Mulberry32(seed xor 0x5f3759df))
+            unseen + seen
+        }
+    }
+    return if (count <= 0) ordered else ordered.take(count)
+}
+
+/**
+ * [arenaQueue] over the whole pool: seen-and-due or weak entries
+ * first (shuffled within tier, one RNG stream across both tiers as
+ * in the native engine), then the rest shuffled. Suspended
+ * excluded; brand-new entries never crowd out the shaky ones.
+ */
+fun poolArenaQueue(
+    entries: List<QuestionBankEntry>,
+    nowMs: Long,
+    count: Int = 20,
+    seed: Int = 0,
+): List<QuestionBankEntry> {
+    val active = entries.filter { !it.suspended }
+    val rng = Mulberry32(seed)
+    val hot = active.filter {
+        (!it.isNew && it.isDueAt(nowMs)) || isWeak(it.srs)
+    }.seededShuffled(rng)
+    val hotKeys = hot.mapTo(HashSet()) { it.key }
+    val rest = active.filter { it.key !in hotKeys }.seededShuffled(rng)
+    val all = hot + rest
+    return if (count <= 0) all else all.take(count)
+}
+
+/**
+ * [focusQueue] over the whole pool: due first (oldest due), then
+ * weak (weakest first, same 200 cap as the native engine's
+ * `collectWeak`), then new. Suspended excluded, de-duplicated by
+ * cross-deck key.
+ */
+fun poolFocusQueue(
+    entries: List<QuestionBankEntry>,
+    nowMs: Long,
+    count: Int = 50,
+): List<QuestionBankEntry> {
+    val active = entries.filter { !it.suspended }
+    val due = active.filter { !it.isNew && it.isDueAt(nowMs) }
+        .sortedBy { it.srs?.dueMs ?: Long.MAX_VALUE }
+    val dueKeys = due.mapTo(HashSet()) { it.key }
+    // Cap before excluding the due tier, exactly as the native
+    // engine's collectWeak(active).filter { it !in dueSet } does.
+    val weak = active.filter { isWeak(it.srs) }
+        .sortedWith(
+            compareByDescending<QuestionBankEntry> { weakness(it.srs) }
+                .thenBy { it.key },
+        )
+        .take(200)
+        .filter { it.key !in dueKeys }
+    val weakKeys = weak.mapTo(HashSet()) { it.key }
+    val fresh = active.filter { it.isNew && it.key !in weakKeys }
+    val all = (due + weak + fresh).distinctBy { it.key }
+    return if (count <= 0) all else all.take(count)
 }

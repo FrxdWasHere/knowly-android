@@ -1,21 +1,21 @@
 package io.github.frxdwashere.knowly.feature.studysystems.ui
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
@@ -28,12 +28,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
@@ -43,25 +43,27 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyEmptyState
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEyebrow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcon
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
-import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
-import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
-import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
-import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyKpi
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyProgressIndicator
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySearchField
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
+import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.domain.AnswerSubmission
 import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.feature.studysystems.AchievementFilter
 import io.github.frxdwashere.knowly.feature.studysystems.AchievementState
 import io.github.frxdwashere.knowly.feature.studysystems.CardFlag
 import io.github.frxdwashere.knowly.feature.studysystems.CardSort
+import io.github.frxdwashere.knowly.feature.studysystems.CramOrder
 import io.github.frxdwashere.knowly.feature.studysystems.LearningPath
 import io.github.frxdwashere.knowly.feature.studysystems.LibraryStats
-import io.github.frxdwashere.knowly.feature.studysystems.QuestionBankEntry
+import io.github.frxdwashere.knowly.feature.studysystems.PathNode
 import io.github.frxdwashere.knowly.feature.studysystems.PathNodeState
+import io.github.frxdwashere.knowly.feature.studysystems.QuestionBankEntry
 import io.github.frxdwashere.knowly.feature.studysystems.SittingMode
 import io.github.frxdwashere.knowly.feature.studysystems.SittingPhase
 import io.github.frxdwashere.knowly.feature.studysystems.SittingState
@@ -72,12 +74,15 @@ import io.github.frxdwashere.knowly.feature.studysystems.collectPoolLeeches
 import io.github.frxdwashere.knowly.feature.studysystems.filterAchievements
 import io.github.frxdwashere.knowly.feature.studysystems.isWeak
 import io.github.frxdwashere.knowly.feature.studysystems.libraryStats
+import io.github.frxdwashere.knowly.feature.studysystems.poolArenaQueue
+import io.github.frxdwashere.knowly.feature.studysystems.poolCramQueue
+import io.github.frxdwashere.knowly.feature.studysystems.poolFocusQueue
+import io.github.frxdwashere.knowly.feature.studysystems.poolRepairQueue
+import io.github.frxdwashere.knowly.feature.studysystems.poolWeakSpots
 import io.github.frxdwashere.knowly.feature.studysystems.queryCardBrowser
 import io.github.frxdwashere.knowly.feature.studysystems.queryQuestionBank
 import io.github.frxdwashere.knowly.feature.studysystems.questionBankEntries
 import io.github.frxdwashere.knowly.feature.studysystems.questionBankTypeFilters
-import io.github.frxdwashere.knowly.feature.studysystems.poolRepairQueue
-import io.github.frxdwashere.knowly.feature.studysystems.poolWeakSpots
 import io.github.frxdwashere.knowly.feature.studysystems.result
 import io.github.frxdwashere.knowly.feature.studysystems.tagStats
 
@@ -205,7 +210,7 @@ fun StudySystemsHub(
             item(key = "surface-REPAIR", contentType = "surface-card") { SurfaceCard(strings.repairQueue, strings.repairQueueBody, stats.weakCount, strings) { onOpen(StudySurface.REPAIR) } }
             item(key = "surface-LEECHES", contentType = "surface-card") { SurfaceCard(strings.leeches, strings.leechesBody, stats.leechCount, strings) { onOpen(StudySurface.LEECHES) } }
             item(key = "surface-WEAK_SPOTS", contentType = "surface-card") { SurfaceCard(strings.weakSpots, strings.weakSpotsBody, null, strings) { onOpen(StudySurface.WEAK_SPOTS) } }
-            item(key = "surface-LEARNING_PATH", contentType = "surface-card") { SurfaceCard(strings.learningPath, strings.learningPathBody, null, strings) { onOpen(StudySurface.LEARNING_PATH) } }
+            item(key = "surface-LEARNING_PATH", contentType = "surface-card") { SurfaceCard(strings.learningPath, strings.learningPathBody, stats.cardCount, strings) { onOpen(StudySurface.LEARNING_PATH) } }
             item(key = "hub-browse", contentType = "hub-section") { HubSectionHeader(strings.hubBrowse) }
             item(key = "surface-TAGS", contentType = "surface-card") { SurfaceCard(strings.tagExplorer, strings.tagExplorerBody, null, strings) { onOpen(StudySurface.TAGS) } }
             item(key = "surface-QUESTION_BANK", contentType = "surface-card") { SurfaceCard(strings.questionBank, strings.questionBankBody, stats.cardCount, strings) { onOpen(StudySurface.QUESTION_BANK) } }
@@ -633,6 +638,88 @@ fun CardBrowserScreen(
     }
 }
 
+/**
+ * Cram / Arena / Focus queue preview over the whole deck pool:
+ * the selected queue (native + preserved exam-grade) is listed
+ * before the sitting, and Start carries its native subset into
+ * the sitting exactly as shown — exam-grade items sit through
+ * deck practice / Daily Review papers, so Start hides rather than
+ * starting an empty sitting when the queue is exam-grade-only.
+ */
+@Composable
+private fun ModeQueueScreen(
+    title: String, body: String, queue: List<QuestionBankEntry>,
+    strings: StudyStrings, nowMs: Long,
+    onStart: (List<StudyCard>) -> Unit, modifier: Modifier = Modifier,
+) {
+    val startCards = remember(queue) {
+        queue.mapNotNull { it.nativeCard }
+    }
+    EntryList(
+        title, body, queue, strings, nowMs, modifier,
+        header = {
+            if (startCards.isNotEmpty()) KnowlyButton(
+                text = strings.start,
+                onClick = { onStart(startCards) },
+            )
+        },
+    )
+}
+
+@Composable
+fun CramQueueScreen(
+    library: StudyLibrary, strings: StudyStrings, nowMs: Long,
+    seed: Int, onStart: (List<StudyCard>) -> Unit, modifier: Modifier = Modifier,
+    order: CramOrder = CramOrder.RANDOM, count: Int = 20,
+) {
+    val queue = remember(library, seed, order, count) {
+        poolCramQueue(
+            library.questionBankEntries(includeSearchHaystack = false),
+            order, count, seed,
+        )
+    }
+    ModeQueueScreen(
+        strings.cram, strings.cramBody, queue, strings, nowMs,
+        onStart = onStart, modifier = modifier,
+    )
+}
+
+@Composable
+fun ArenaQueueScreen(
+    library: StudyLibrary, strings: StudyStrings, nowMs: Long,
+    seed: Int, onStart: (List<StudyCard>) -> Unit, modifier: Modifier = Modifier,
+    count: Int = 20,
+) {
+    val queue = remember(library, nowMs, seed, count) {
+        poolArenaQueue(
+            library.questionBankEntries(includeSearchHaystack = false),
+            nowMs, count, seed,
+        )
+    }
+    ModeQueueScreen(
+        strings.arena, strings.arenaBody, queue, strings, nowMs,
+        onStart = onStart, modifier = modifier,
+    )
+}
+
+@Composable
+fun FocusQueueScreen(
+    library: StudyLibrary, strings: StudyStrings, nowMs: Long,
+    onStart: (List<StudyCard>) -> Unit, modifier: Modifier = Modifier,
+    count: Int = 50,
+) {
+    val queue = remember(library, nowMs, count) {
+        poolFocusQueue(
+            library.questionBankEntries(includeSearchHaystack = false),
+            nowMs, count,
+        )
+    }
+    ModeQueueScreen(
+        strings.focus, strings.focusBody, queue, strings, nowMs,
+        onStart = onStart, modifier = modifier,
+    )
+}
+
 @Composable
 fun RepairQueueScreen(
     library: StudyLibrary, strings: StudyStrings, nowMs: Long,
@@ -667,6 +754,14 @@ fun RepairQueueScreen(
 fun LearningPathScreen(
     path: LearningPath, strings: StudyStrings,
     onStartNode: (List<String>) -> Unit, modifier: Modifier = Modifier,
+    /**
+     * Whether an AVAILABLE node can actually start a drill. Path
+     * derivation spans the whole pool, but the drill sitting grades
+     * native cards only, so the shell passes false for an
+     * exam-grade-only node: it stays listed with its real counts,
+     * inert instead of starting an empty sitting.
+     */
+    canStartNode: (PathNode) -> Boolean = { true },
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -691,8 +786,9 @@ fun LearningPathScreen(
         }
         items(path.nodes, key = { it.id }, contentType = { "path-node-row" }) { node ->
             KnowlyCard(
-                onClick = if (node.state == PathNodeState.AVAILABLE)
-                    ({ onStartNode(node.cardKeys) }) else null,
+                onClick = if (node.state == PathNodeState.AVAILABLE &&
+                    canStartNode(node)
+                ) ({ onStartNode(node.cardKeys) }) else null,
                 variant = KnowlyCardVariant.Flat,
                 contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
             ) {

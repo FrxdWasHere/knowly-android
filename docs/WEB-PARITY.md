@@ -368,10 +368,17 @@ Not implemented / not proven — never faked:
   (`PoolEngines.kt`, native-engine semantics: suspended leeches
   listed/pausable, suspended excluded from weak/repair), and the
   Bookmarks & Notes hub lists bookmarked/noted exam-grade deck
-  questions beside native ones. Remaining native-only study
-  surfaces: Cram/Arena/Focus/Exam assembly, Learning Paths and
-  the drill sitting itself grade native cards; exam-grade
-  questions sit through deck practice / Daily Review papers.
+  questions beside native ones. Cram/Arena/Focus queue selection
+  and Learning Path derivation now span the same pool
+  (`poolCramQueue`/`poolArenaQueue`/`poolFocusQueue` in
+  `PoolEngines.kt`, `derivePoolLearningPath`): the modes preview
+  their selected native + exam-grade queue before starting, path
+  stages/counts include exam-grade concepts, and Start/a node
+  drill carries the native subset exactly as shown (hidden/inert
+  when exam-grade-only, no backfill past the selected queue).
+  Remaining native-only study surfaces: Exam assembly and the
+  drill sitting itself grade native cards; exam-grade questions
+  sit through deck practice / Daily Review papers.
 - Signed release keystore, Infinix physical-device verdict
   (lag/punch-hole), TalkBack/200%-text/printer/stylus proof,
   Filipino native-speaker review.

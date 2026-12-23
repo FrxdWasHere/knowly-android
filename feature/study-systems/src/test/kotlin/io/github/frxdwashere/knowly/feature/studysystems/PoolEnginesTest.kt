@@ -167,5 +167,185 @@ class PoolEnginesTest {
             poolRepairQueue(pool, lib.progress, now)
                 .map { it.entry.questionId.value to it.reasons },
         )
+        // Queue selection and path derivation agree card-for-card
+        // with the native engines when the pool is native-only,
+        // seeded shuffles included.
+        for (order in CramOrder.entries) {
+            assertEquals(
+                cramQueue(lib.cards, order, count = 0, seed = 42)
+                    .map { it.key },
+                poolCramQueue(pool, order, count = 0, seed = 42)
+                    .map { it.key },
+            )
+        }
+        assertEquals(
+            arenaQueue(lib.cards, now, count = 0, seed = 7).map { it.key },
+            poolArenaQueue(pool, now, count = 0, seed = 7).map { it.key },
+        )
+        assertEquals(
+            focusQueue(lib.cards, now, count = 0).map { it.key },
+            poolFocusQueue(pool, now, count = 0).map { it.key },
+        )
+        assertEquals(
+            deriveLearningPath("library", "Path", lib.cards, lib.progress),
+            derivePoolLearningPath("library", "Path", pool, lib.progress),
+        )
+    }
+
+    @Test
+    fun cramQueue_spansPoolWeakestFirstSuspendedExcluded() {
+        val weakest = poolCramQueue(
+            entries(), CramOrder.WEAKEST, count = 0, seed = 1,
+        )
+        assertEquals(
+            listOf("eq-leech", "native-leech", "eq-weak"),
+            weakest.map { it.questionId.value },
+        )
+        // Random/unseen are seeded-deterministic, capped, and never
+        // queue the suspended exam-grade card.
+        val a = poolCramQueue(entries(), CramOrder.RANDOM, count = 2, seed = 42)
+        val b = poolCramQueue(entries(), CramOrder.RANDOM, count = 2, seed = 42)
+        assertEquals(a.map { it.key }, b.map { it.key })
+        assertEquals(2, a.size)
+        assertTrue(
+            poolCramQueue(entries(), CramOrder.UNSEEN, count = 0, seed = 1)
+                .none { it.suspended },
+        )
+    }
+
+    @Test
+    fun arenaAndFocusQueues_spanPoolDueWeakFirst() {
+        val arena = poolArenaQueue(entries(), now, count = 0, seed = 7)
+        assertEquals(
+            setOf("eq-leech", "native-leech", "eq-weak"),
+            arena.map { it.questionId.value }.toSet(),
+        )
+        assertEquals(
+            arena.map { it.key },
+            poolArenaQueue(entries(), now, count = 0, seed = 7)
+                .map { it.key },
+        )
+        // Focus: oldest due first (eq-leech, 2 days overdue), then
+        // the 1-day-overdue pair in pool order.
+        val focus = poolFocusQueue(entries(), now, count = 0)
+        assertEquals(
+            listOf("eq-leech", "native-leech", "eq-weak"),
+            focus.map { it.questionId.value },
+        )
+        assertTrue(focus.none { it.suspended })
+    }
+
+    @Test
+    fun examGradeOnlyQueue_hasNoNativeSubsetToSit() {
+        val lib = StudyLibrary(
+            decks = listOf(deck(questions = emptyList())),
+            progress = Progress(),
+            examGrade = listOf(
+                ExamGradeCardRef(
+                    DeckId("deck-1"), QuestionId("eq-only"),
+                    question = ExamQuestion(
+                        id = "eq-only",
+                        type = ExamQuestionType.COMPUTATION,
+                        question = "2 + 2?", answer = "4",
+                    ),
+                    position = 0,
+                ),
+            ),
+        )
+        val pool = lib.questionBankEntries(includeSearchHaystack = false)
+        val queue = poolCramQueue(pool, CramOrder.RANDOM, count = 20, seed = 1)
+        assertEquals(listOf("eq-only"), queue.map { it.questionId.value })
+        assertTrue(queue.mapNotNull { it.nativeCard }.isEmpty())
+        assertTrue(
+            poolFocusQueue(pool, now, count = 50)
+                .mapNotNull { it.nativeCard }.isEmpty(),
+        )
+    }
+
+    @Test
+    fun learningPath_spansPoolExamOnlyConceptGetsStage() {
+        val lib = StudyLibrary(
+            decks = listOf(
+                deck(
+                    questions = listOf(mc("c1", concept = "Cells")),
+                    srs = mapOf(
+                        "c1" to srs(lapses = 2, ease = 2.0, streak = 0),
+                        "eq-done" to srs(
+                            intervalDays = 40.0, streak = 8,
+                        ),
+                        "eq-weak" to srs(lapses = 1, ease = 2.1, streak = 0),
+                        "eq-paused" to srs(lapses = 5, ease = 1.6, streak = 0),
+                    ),
+                    suspended = setOf("eq-paused"),
+                    mastered = setOf("eq-done"),
+                ),
+            ),
+            progress = progressWithConcepts(),
+            examGrade = listOf(
+                ExamGradeCardRef(
+                    DeckId("deck-1"), QuestionId("eq-done"),
+                    question = ExamQuestion(
+                        id = "eq-done", type = ExamQuestionType.ESSAY,
+                        question = "Discuss atoms.", concept = "Atoms",
+                    ),
+                    position = 1,
+                ),
+                ExamGradeCardRef(
+                    DeckId("deck-1"), QuestionId("eq-weak"),
+                    question = ExamQuestion(
+                        id = "eq-weak",
+                        type = ExamQuestionType.COMPUTATION,
+                        question = "Cell count?", answer = "4",
+                        concept = "Cells",
+                    ),
+                    position = 2,
+                ),
+                ExamGradeCardRef(
+                    DeckId("deck-1"), QuestionId("eq-paused"),
+                    question = ExamQuestion(
+                        id = "eq-paused", type = ExamQuestionType.ESSAY,
+                        question = "Paused.", concept = "Cells",
+                    ),
+                    position = 3,
+                ),
+            ),
+        )
+        val pool = lib.questionBankEntries(includeSearchHaystack = false)
+        val path = derivePoolLearningPath(
+            "library", "Learning path", pool, lib.progress,
+        )
+        // Cells (20% measured) first: native c1 + exam eq-weak,
+        // suspended eq-paused excluded. Atoms is exam-grade-only
+        // and mastered, so its stage exists and is DONE.
+        assertEquals(listOf("Cells", "Atoms"), path.nodes.map { it.title })
+        val cells = path.nodes.first()
+        assertEquals(2, cells.totalCards)
+        assertEquals(2, cells.weakCards)
+        assertEquals(0, cells.doneCards)
+        assertEquals(PathNodeState.AVAILABLE, cells.state)
+        val atoms = path.nodes.last()
+        assertEquals(1, atoms.totalCards)
+        assertEquals(1, atoms.doneCards)
+        assertEquals(PathNodeState.DONE, atoms.state)
+        // Next-node queue ranks the pool weakest first; the drill
+        // subset is the native card only.
+        val queue = path.nextPoolQueue(pool)
+        assertEquals(
+            listOf("c1", "eq-weak"),
+            queue.map { it.questionId.value },
+        )
+        assertEquals(
+            listOf("c1"),
+            queue.mapNotNull { it.nativeCard }
+                .map { it.question.id.value },
+        )
+        // Repair against the pool drops dangling exam-grade refs
+        // and recomputes counts.
+        val repaired = repairPoolLearningPath(
+            path,
+            pool.filter { it.questionId.value != "eq-weak" },
+        )
+        assertEquals(1, repaired.nodes.first().totalCards)
+        assertEquals(1, repaired.nodes.first().weakCards)
     }
 }

@@ -88,8 +88,10 @@ exists, and what still needs the physical device.
   `observeLibrary` projection (no payload loads for counts),
   marker checks use EXISTS, and library flows run
   `distinctUntilChanged` + `flowOn(Default)`.
-- **Pool analytics skip search haystacks; library cards derived
-  once**: Leeches/Weak Spots/Repair derive whole-pool entries with
+- **Pool analytics/queues skip search haystacks; library cards
+  derived once**: Leeches/Weak Spots/Repair, the Cram/Arena/Focus
+  queue previews and Learning Path derivation derive whole-pool
+  entries with
   `includeSearchHaystack = false` (no per-card join + lowercase +
   regex normalisation for surfaces that never search), weak-spot
   counting is a single counter pass instead of group-by lists, and

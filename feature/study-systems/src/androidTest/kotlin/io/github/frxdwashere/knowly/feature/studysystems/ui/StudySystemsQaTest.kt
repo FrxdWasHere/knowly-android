@@ -642,6 +642,125 @@ class StudySystemsQaTest {
     }
 
     @Test
+    fun cramArenaFocusQueues_listPoolAndStartNativeSubset() {
+        // Whole-pool queue preview: the exam-grade question is
+        // listed beside native cards, Start fires with the native
+        // subset only.
+        val withExam = library().copy(
+            examGrade = listOf(
+                ExamGradeCardRef(
+                    DeckId("bio"), QuestionId("eq1"),
+                    question = ExamQuestion(
+                        id = "eq1", type = ExamQuestionType.COMPUTATION,
+                        question = "Speed over 180 km in 2.5 h?",
+                        answer = "72 km/h",
+                    ),
+                    position = 9,
+                ),
+            ),
+        )
+        var started = -1
+        rule.setContent {
+            KnowlyTheme {
+                CramQueueScreen(
+                    withExam, en, now, seed = 42,
+                    onStart = { started = it.size },
+                )
+            }
+        }
+        assertShown("Speed over 180 km in 2.5 h?")
+        click("Start")
+        // 9 native questions, one suspended (tf): 8 sit.
+        assertEquals(8, started)
+
+        started = -1
+        rule.setContent {
+            KnowlyTheme {
+                ArenaQueueScreen(
+                    withExam, en, now, seed = 42,
+                    onStart = { started = it.size },
+                )
+            }
+        }
+        assertShown("Speed over 180 km in 2.5 h?")
+        click("Start")
+        assertEquals(8, started)
+
+        started = -1
+        rule.setContent {
+            KnowlyTheme {
+                FocusQueueScreen(
+                    withExam, en, now,
+                    onStart = { started = it.size },
+                )
+            }
+        }
+        assertShown("Speed over 180 km in 2.5 h?")
+        click("Start")
+        assertEquals(8, started)
+    }
+
+    @Test
+    fun cramQueue_examGradeOnly_listedWithoutStart() {
+        val examOnly = StudyLibrary(
+            decks = listOf(
+                Deck(
+                    id = DeckId("bio"), title = "Cell Biology",
+                    subject = "Science", questions = emptyList(),
+                ),
+            ),
+            progress = Progress(),
+            examGrade = listOf(
+                ExamGradeCardRef(
+                    DeckId("bio"), QuestionId("eq1"),
+                    question = ExamQuestion(
+                        id = "eq1", type = ExamQuestionType.COMPUTATION,
+                        question = "Speed over 180 km in 2.5 h?",
+                        answer = "72 km/h",
+                    ),
+                    position = 0,
+                ),
+            ),
+        )
+        rule.setContent {
+            KnowlyTheme {
+                CramQueueScreen(
+                    examOnly, en, now, seed = 42, onStart = {},
+                )
+            }
+        }
+        assertShown("Speed over 180 km in 2.5 h?")
+        assertAbsent("Start")
+    }
+
+    @Test
+    fun learningPath_examGradeOnlyNode_inert() {
+        var started: List<String>? = null
+        val path = LearningPath(
+            id = "p1", deckId = "library", title = "Learning path",
+            nodes = listOf(
+                PathNode(
+                    "n1", "Exam stage", listOf("bio\u0001eq1"),
+                    PathNodeState.AVAILABLE,
+                    doneCards = 0, weakCards = 1, estimatedMinutes = 1,
+                ),
+            ),
+        )
+        rule.setContent {
+            KnowlyTheme {
+                LearningPathScreen(
+                    path, en,
+                    onStartNode = { started = it },
+                    canStartNode = { false },
+                )
+            }
+        }
+        assertShown("Exam stage")
+        click("Exam stage")
+        assertEquals(null, started)
+    }
+
+    @Test
     fun learningPath_availableNode_starts_lockedNodeInert() {
         var started: List<String>? = null
         val path = LearningPath(

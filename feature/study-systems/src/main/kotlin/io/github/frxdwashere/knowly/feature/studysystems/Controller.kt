@@ -70,15 +70,32 @@ class StudySystemsController(
         )
     }
 
+    /**
+     * Whole-pool entries for queue selection (haystack-free: queues
+     * never search), optionally scoped to [deckIds]. Cram / Arena /
+     * Focus / Repair select over native + preserved exam-grade
+     * questions, matching hub counts and their preview screens; the
+     * sitting itself grades the native subset of the selected queue
+     * (exam-grade questions sit through deck practice / Daily Review
+     * papers), with no backfill past the selected queue — the same
+     * rule the Repair screen's Start already followed.
+     */
+    private fun StudyLibrary.poolEntries(
+        deckIds: Set<String> = emptySet(),
+    ): List<QuestionBankEntry> =
+        questionBankEntries(includeSearchHaystack = false)
+            .filter { deckIds.isEmpty() || it.deckId.value in deckIds }
+
     suspend fun startCram(
         order: CramOrder = CramOrder.RANDOM, count: Int = 20,
         deckIds: Set<String> = emptySet(), seed: Int, nowMs: Long,
         sessionId: String = newSessionId(),
     ): SittingState {
         val library = _library.value ?: load()
-        val pool = library.cards.filter { deckIds.isEmpty() || it.deckId.value in deckIds }
+        val queue = poolCramQueue(library.poolEntries(deckIds), order, count, seed)
+            .mapNotNull { it.nativeCard }
         return begin(sessionId, SittingConfig(SittingMode.CRAM, seed = seed),
-            cramQueue(pool, order, count, seed), nowMs)
+            queue, nowMs)
     }
 
     suspend fun startArena(
@@ -86,9 +103,10 @@ class StudySystemsController(
         seed: Int, nowMs: Long, sessionId: String = newSessionId(),
     ): SittingState {
         val library = _library.value ?: load()
-        val pool = library.cards.filter { deckIds.isEmpty() || it.deckId.value in deckIds }
+        val queue = poolArenaQueue(library.poolEntries(deckIds), nowMs, count, seed)
+            .mapNotNull { it.nativeCard }
         return begin(sessionId, SittingConfig(SittingMode.ARENA, seed = seed),
-            arenaQueue(pool, nowMs, count, seed), nowMs)
+            queue, nowMs)
     }
 
     suspend fun startFocus(
@@ -97,7 +115,9 @@ class StudySystemsController(
         sessionId: String = newSessionId(),
     ): SittingState {
         val library = _library.value ?: load()
-        return begin(sessionId, config, focusQueue(library.cards, nowMs, count), nowMs)
+        val queue = poolFocusQueue(library.poolEntries(), nowMs, count)
+            .mapNotNull { it.nativeCard }
+        return begin(sessionId, config, queue, nowMs)
     }
 
     suspend fun startRepair(
@@ -105,9 +125,30 @@ class StudySystemsController(
         sessionId: String = newSessionId(),
     ): SittingState {
         val library = _library.value ?: load()
-        val queue = repairQueue(library.cards, library.progress, nowMs, limit)
-            .map { it.card }
+        val queue = poolRepairQueue(
+            library.poolEntries(), library.progress, nowMs, limit,
+        ).mapNotNull { it.entry.nativeCard }
         return begin(sessionId, SittingConfig(SittingMode.REPAIR, seed = seed), queue, nowMs)
+    }
+
+    /**
+     * Start Cram / Arena / Focus from an explicit native queue —
+     * the native subset of the whole-pool queue its preview screen
+     * selected and showed, so the sitting is exactly the queue the
+     * learner saw (no recompute against a moved clock or seed).
+     */
+    suspend fun startModeQueue(
+        mode: SittingMode, cards: List<StudyCard>, seed: Int, nowMs: Long,
+        sessionId: String = newSessionId(),
+    ): SittingState {
+        require(
+            mode == SittingMode.CRAM || mode == SittingMode.ARENA ||
+                mode == SittingMode.FOCUS,
+        ) { "startModeQueue is for Cram / Arena / Focus, not $mode" }
+        return begin(
+            sessionId, SittingConfig(mode, seed = seed),
+            cards.filter { !it.suspended }, nowMs,
+        )
     }
 
     /** Drill an explicit card set (leeches, a concept, a tag, a path node). */

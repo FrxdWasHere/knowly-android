@@ -15,7 +15,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -23,10 +22,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyBanner
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
@@ -71,16 +71,16 @@ import io.github.frxdwashere.knowly.feature.print.model.HeaderAlign
 import io.github.frxdwashere.knowly.feature.print.model.NumberStyle
 import io.github.frxdwashere.knowly.feature.print.model.OptionCase
 import io.github.frxdwashere.knowly.feature.print.model.PaperFontScale
-import io.github.frxdwashere.knowly.feature.print.model.PrintMarginsMm
 import io.github.frxdwashere.knowly.feature.print.model.PaperOrientation
 import io.github.frxdwashere.knowly.feature.print.model.PaperSizeId
 import io.github.frxdwashere.knowly.feature.print.model.PaperTypeface
-import io.github.frxdwashere.knowly.feature.print.model.PrintStyle
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
+import io.github.frxdwashere.knowly.feature.print.model.PrintMarginsMm
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
+import io.github.frxdwashere.knowly.feature.print.model.PrintStyle
 import io.github.frxdwashere.knowly.feature.print.ui.PrintStudioScreen
-import io.github.frxdwashere.knowly.feature.social.AccountScreen
 import io.github.frxdwashere.knowly.feature.social.AccountCallbacks
+import io.github.frxdwashere.knowly.feature.social.AccountScreen
 import io.github.frxdwashere.knowly.feature.social.AccountUiState
 import io.github.frxdwashere.knowly.feature.social.LoginScreen
 import io.github.frxdwashere.knowly.feature.social.PasswordResetScreen
@@ -92,15 +92,20 @@ import io.github.frxdwashere.knowly.feature.studysystems.KnowlyStudySystemsRepos
 import io.github.frxdwashere.knowly.feature.studysystems.LearningPath
 import io.github.frxdwashere.knowly.feature.studysystems.PathNode
 import io.github.frxdwashere.knowly.feature.studysystems.PathNodeState
+import io.github.frxdwashere.knowly.feature.studysystems.SittingMode
 import io.github.frxdwashere.knowly.feature.studysystems.StudyStrings
 import io.github.frxdwashere.knowly.feature.studysystems.StudySystemsController
 import io.github.frxdwashere.knowly.feature.studysystems.StudySystemsStore
-import io.github.frxdwashere.knowly.feature.studysystems.deriveLearningPath
+import io.github.frxdwashere.knowly.feature.studysystems.derivePoolLearningPath
 import io.github.frxdwashere.knowly.feature.studysystems.evaluateAchievements
 import io.github.frxdwashere.knowly.feature.studysystems.libraryStats
-import io.github.frxdwashere.knowly.feature.studysystems.repairLearningPath
+import io.github.frxdwashere.knowly.feature.studysystems.questionBankEntries
+import io.github.frxdwashere.knowly.feature.studysystems.repairPoolLearningPath
 import io.github.frxdwashere.knowly.feature.studysystems.ui.AchievementsScreen
+import io.github.frxdwashere.knowly.feature.studysystems.ui.ArenaQueueScreen
 import io.github.frxdwashere.knowly.feature.studysystems.ui.CardBrowserScreen
+import io.github.frxdwashere.knowly.feature.studysystems.ui.CramQueueScreen
+import io.github.frxdwashere.knowly.feature.studysystems.ui.FocusQueueScreen
 import io.github.frxdwashere.knowly.feature.studysystems.ui.LearningPathScreen
 import io.github.frxdwashere.knowly.feature.studysystems.ui.LeechesScreen
 import io.github.frxdwashere.knowly.feature.studysystems.ui.QuestionBankScreen
@@ -481,29 +486,62 @@ internal fun StudySystemsRoute(
                         )
                     }
                 }
-                StudySurface.CRAM -> StartSittingCard(strings.cram, strings.cramBody) {
-                    startSitting {
-                        controller.startCram(
-                            seed = System.currentTimeMillis().toInt(),
-                            nowMs = System.currentTimeMillis(),
-                        )
+                // Cram / Arena / Focus preview their whole-pool
+                // queue (native + exam-grade) before starting; the
+                // seed is minted once per surface visit so the
+                // previewed selection is the sitting's queue, and
+                // Start carries its native subset (exam-grade items
+                // sit through deck practice / Daily Review papers).
+                StudySurface.CRAM -> {
+                    val seed = remember(surface) {
+                        System.currentTimeMillis().toInt()
                     }
+                    CramQueueScreen(
+                        library = lib, strings = strings,
+                        nowMs = nowMsState.longValue, seed = seed,
+                        onStart = { cards ->
+                            startSitting {
+                                controller.startModeQueue(
+                                    SittingMode.CRAM, cards, seed,
+                                    nowMs = System.currentTimeMillis(),
+                                )
+                            }
+                        },
+                    )
                 }
-                StudySurface.ARENA -> StartSittingCard(strings.arena, strings.arenaBody) {
-                    startSitting {
-                        controller.startArena(
-                            seed = System.currentTimeMillis().toInt(),
-                            nowMs = System.currentTimeMillis(),
-                        )
+                StudySurface.ARENA -> {
+                    val seed = remember(surface) {
+                        System.currentTimeMillis().toInt()
                     }
+                    ArenaQueueScreen(
+                        library = lib, strings = strings,
+                        nowMs = nowMsState.longValue, seed = seed,
+                        onStart = { cards ->
+                            startSitting {
+                                controller.startModeQueue(
+                                    SittingMode.ARENA, cards, seed,
+                                    nowMs = System.currentTimeMillis(),
+                                )
+                            }
+                        },
+                    )
                 }
-                StudySurface.FOCUS -> StartSittingCard(strings.focus, strings.focusBody) {
-                    startSitting {
-                        controller.startFocus(
-                            seed = System.currentTimeMillis().toInt(),
-                            nowMs = System.currentTimeMillis(),
-                        )
+                StudySurface.FOCUS -> {
+                    val seed = remember(surface) {
+                        System.currentTimeMillis().toInt()
                     }
+                    FocusQueueScreen(
+                        library = lib, strings = strings,
+                        nowMs = nowMsState.longValue,
+                        onStart = { cards ->
+                            startSitting {
+                                controller.startModeQueue(
+                                    SittingMode.FOCUS, cards, seed,
+                                    nowMs = System.currentTimeMillis(),
+                                )
+                            }
+                        },
+                    )
                 }
                 StudySurface.REPAIR -> RepairQueueScreen(
                     library = lib, strings = strings, nowMs = nowMsState.longValue,
@@ -585,24 +623,41 @@ internal fun StudySystemsRoute(
                     },
                 )
                 StudySurface.LEARNING_PATH -> {
-                    val path = remember(lib) {
-                        deriveLearningPath(
+                    // Whole-pool derivation: exam-grade concepts get
+                    // stages and node totals match hub/stats counts.
+                    // The node drill grades native cards only, so an
+                    // exam-grade-only node is listed but inert.
+                    val entries = remember(lib) {
+                        lib.questionBankEntries(
+                            includeSearchHaystack = false,
+                        )
+                    }
+                    val path = remember(lib, entries) {
+                        derivePoolLearningPath(
                             id = "library",
                             title = strings.learningPath,
-                            cards = lib.cards,
+                            entries = entries,
                             progress = lib.progress,
                         )
                     }
                     LaunchedEffect(path) {
                         runCatching { store.savePath(profile, path) }
                     }
+                    val nativeKeys = remember(lib) {
+                        lib.cards.filter { !it.suspended }
+                            .mapTo(HashSet()) { it.key }
+                    }
                     LearningPathScreen(
-                        path = repairLearningPath(path, lib.cards),
+                        path = repairPoolLearningPath(path, entries),
                         strings = strings,
+                        canStartNode = { node ->
+                            node.cardKeys.any { it in nativeKeys }
+                        },
                         onStartNode = { keys ->
                             val byKey = lib.cards.associateBy { it.key }
                             val cards = keys.mapNotNull { byKey[it] }
-                            startSitting {
+                                .filter { !it.suspended }
+                            if (cards.isNotEmpty()) startSitting {
                                 controller.startDrill(
                                     cards,
                                     seed = System.currentTimeMillis().toInt(),

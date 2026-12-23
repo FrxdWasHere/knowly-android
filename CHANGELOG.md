@@ -6,6 +6,24 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 
 ## [Unreleased]
 
+### Added
+- Cram, Arena, Focus and Learning Path cover the exam-grade pool,
+  matching hub/stats counts and the other study surfaces: Cram /
+  Arena / Focus now preview their selected queue (native +
+  preserved twenty-type deck questions, same ordering, seeded
+  shuffles and suspended handling as the native engines) before
+  starting, and Learning Path stages derive from the whole pool —
+  an exam-grade-only concept gets its stage, node totals/done/weak
+  counts span both pools, and the hub card carries the pool count.
+  The sitting/drill still grades native cards only — exam-grade
+  items sit through deck practice / Daily Review papers — so Start
+  carries the previewed queue's native subset exactly as shown and
+  hides (path nodes stay listed but inert) when a queue/node is
+  exam-grade-only, never starting an empty sitting and never
+  backfilling past the selected queue. Perf: queue/path derivation
+  uses haystack-free pool entries. Unit + instrumentation tests.
+  Web re-check 2026-12-24: main still `654b6e9`, no open PRs.
+
 ### Fixed
 - Leeches, Weak Spots, Repair queue and the Bookmarks & Notes hub
   cover the exam-grade pool, matching hub/stats counts and

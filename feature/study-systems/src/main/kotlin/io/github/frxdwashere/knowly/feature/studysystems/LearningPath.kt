@@ -2,6 +2,7 @@ package io.github.frxdwashere.knowly.feature.studysystems
 
 import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.Progress
+import io.github.frxdwashere.knowly.core.model.SrsCard
 
 /**
  * Active learning paths. The core model deliberately does not carry
@@ -13,6 +14,15 @@ import io.github.frxdwashere.knowly.core.model.Progress
  * (see INTEGRATION.md). Nothing is invented: a node is DONE only
  * when its cards are mastered or mature-and-not-weak, AVAILABLE
  * when every earlier stage is done, otherwise LOCKED.
+ *
+ * Derivation spans the whole deck pool: [derivePoolLearningPath]
+ * groups native nine-type and preserved exam-grade deck questions
+ * together (concept / tags / difficulty / SRS / mastered all join
+ * by question id for either pool), so an exam-grade-only concept
+ * gets its stage and node totals agree with hub/stats counts. The
+ * node drill sitting still grades native cards only (exam-grade
+ * questions sit through deck practice / Daily Review papers); a
+ * node with no native cards is shown but not startable.
  */
 enum class PathNodeState { DONE, AVAILABLE, LOCKED }
 
@@ -43,34 +53,77 @@ data class LearningPath(
     val isComplete: Boolean get() = nodes.isNotEmpty() && nodes.all { it.state == PathNodeState.DONE }
 }
 
-private fun StudyCard.pathDone(): Boolean =
-    mastered || (srs != null && srs.reps > 0 && !isWeak(srs) &&
-        srs.intervalDays.isFinite() && srs.intervalDays >= 21.0)
-
-/** Derive the active path for one deck from its live cards. */
-fun deriveLearningPath(deck: Deck, progress: Progress = Progress()): LearningPath {
-    val cards = deck.toStudyCards().filter { !it.suspended }
-    return buildPath(deck.id.value, deck.title, cards, progress)
+/** One card as path derivation sees it, native or exam-grade. */
+private data class PathItem(
+    val key: String,
+    val group: String,
+    val srs: SrsCard?,
+    val mastered: Boolean,
+) {
+    val done: Boolean get() =
+        mastered || (srs != null && srs.reps > 0 && !isWeak(srs) &&
+            srs.intervalDays.isFinite() && srs.intervalDays >= 21.0)
 }
 
-/** Derive a cross-deck path (e.g. one subject) from live cards. */
+private fun StudyCard.toPathItem(): PathItem = PathItem(
+    key = key,
+    group = question.concept?.trim()?.takeIf { it.isNotEmpty() }
+        ?: allTags.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        ?: question.difficulty.wireName,
+    srs = srs,
+    mastered = mastered,
+)
+
+private fun QuestionBankEntry.toPathItem(): PathItem = PathItem(
+    key = key,
+    group = concept?.trim()?.takeIf { it.isNotEmpty() }
+        ?: tags.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        ?: difficulty.wireName,
+    srs = srs,
+    mastered = mastered,
+)
+
+/** Derive the active path for one deck from its live native cards. */
+fun deriveLearningPath(deck: Deck, progress: Progress = Progress()): LearningPath {
+    val items = deck.toStudyCards().filter { !it.suspended }
+        .map { it.toPathItem() }
+    return buildPath(deck.id.value, deck.title, items, progress)
+}
+
+/** Derive a cross-deck path (e.g. one subject) from live native cards. */
 fun deriveLearningPath(
     id: String, title: String, cards: List<StudyCard>, progress: Progress = Progress(),
-): LearningPath = buildPath(id, title, cards.filter { !it.suspended }, progress)
+): LearningPath = buildPath(
+    id, title,
+    cards.filter { !it.suspended }.map { it.toPathItem() },
+    progress,
+)
+
+/**
+ * Derive a cross-deck path over the whole pool (native + preserved
+ * exam-grade entries, haystack-free). Suspended entries are
+ * excluded, as suspended native cards are.
+ */
+fun derivePoolLearningPath(
+    id: String,
+    title: String,
+    entries: List<QuestionBankEntry>,
+    progress: Progress = Progress(),
+): LearningPath = buildPath(
+    id, title,
+    entries.filter { !it.suspended }.map { it.toPathItem() },
+    progress,
+)
 
 private fun buildPath(
-    id: String, title: String, cards: List<StudyCard>, progress: Progress,
+    id: String, title: String, items: List<PathItem>, progress: Progress,
 ): LearningPath {
-    if (cards.isEmpty()) return LearningPath(id, id, title, emptyList())
-    val grouped = cards.groupBy { card ->
-        card.question.concept?.trim()?.takeIf { it.isNotEmpty() }
-            ?: card.allTags.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
-            ?: card.question.difficulty.wireName
-    }
+    if (items.isEmpty()) return LearningPath(id, id, title, emptyList())
+    val grouped = items.groupBy { it.group }
     // Weakest measured concept first, then most weak cards, then name:
     // the path attacks what is actually dragging the learner.
     val ordered = grouped.entries.sortedWith(
-        compareBy<Map.Entry<String, List<StudyCard>>> { entry ->
+        compareBy<Map.Entry<String, List<PathItem>>> { entry ->
             val stat = progress.conceptStats[entry.key]
             if (stat != null && stat.total >= 3)
                 stat.correct.coerceIn(0, stat.total).toDouble() / stat.total else 1.0
@@ -79,7 +132,7 @@ private fun buildPath(
     )
     var earlierDone = true
     val nodes = ordered.map { (name, group) ->
-        val done = group.count { it.pathDone() }
+        val done = group.count { it.done }
         val nodeDone = done == group.size
         val state = when {
             nodeDone -> PathNodeState.DONE
@@ -104,15 +157,24 @@ private fun buildPath(
  * card to its first node, recompute states. Progress is derived, so
  * repair can never resurrect mastery a later miss cleared.
  */
-fun repairLearningPath(path: LearningPath, library: List<StudyCard>): LearningPath {
-    val byKey = library.associateBy { it.key }
+fun repairLearningPath(path: LearningPath, library: List<StudyCard>): LearningPath =
+    repairPath(path, library.map { it.toPathItem() })
+
+/** [repairLearningPath] against the whole pool, exam-grade included. */
+fun repairPoolLearningPath(
+    path: LearningPath,
+    entries: List<QuestionBankEntry>,
+): LearningPath = repairPath(path, entries.map { it.toPathItem() })
+
+private fun repairPath(path: LearningPath, items: List<PathItem>): LearningPath {
+    val byKey = items.associateBy { it.key }
     val seen = mutableSetOf<String>()
     var earlierDone = true
     val nodes = path.nodes.mapNotNull { node ->
         val keys = node.cardKeys.filter { it in byKey && seen.add(it) }
         if (keys.isEmpty()) return@mapNotNull null
         val group = keys.map { byKey.getValue(it) }
-        val done = group.count { it.pathDone() }
+        val done = group.count { it.done }
         val nodeDone = done == group.size
         val state = when {
             nodeDone -> PathNodeState.DONE
@@ -136,4 +198,23 @@ fun LearningPath.nextQueue(library: List<StudyCard>): List<StudyCard> {
     return node.cardKeys.mapNotNull { byKey[it] }
         .filter { !it.suspended }
         .sortedWith(compareByDescending<StudyCard> { weakness(it.srs) }.thenBy { it.key })
+}
+
+/**
+ * Whole-pool entries for the next available node, weakest first.
+ * The drill sitting takes the native subset
+ * (`mapNotNull { it.nativeCard }`); exam-grade entries rank here so
+ * the node's queue order is the pool's, not the native subset's.
+ */
+fun LearningPath.nextPoolQueue(
+    entries: List<QuestionBankEntry>,
+): List<QuestionBankEntry> {
+    val node = nextNode ?: return emptyList()
+    val byKey = entries.associateBy { it.key }
+    return node.cardKeys.mapNotNull { byKey[it] }
+        .filter { !it.suspended }
+        .sortedWith(
+            compareByDescending<QuestionBankEntry> { weakness(it.srs) }
+                .thenBy { it.key },
+        )
 }
