@@ -271,6 +271,8 @@ object PaperShelfCodec {
             }
         }
         return if (done) JsonArray(next).toJsonText() else null
+    }
+
     /**
      * One paper decoded for reprinting (web `/print?paper=<id>`):
      * the snapshotted questions in saved order, native nine-type
