@@ -502,8 +502,7 @@ class StudySystemsQaTest {
         // The drill grades native cards only, so the exam-only row
         // is inert: tapping it opens nothing, never an empty
         // sitting. The native tag beside it still opens.
-        rule.onNodeWithText("motion").performClick()
-        rule.waitForIdle()
+        click("motion")
         assertEquals("", tag)
         click("bio")
         assertEquals("bio", tag)
@@ -527,8 +526,7 @@ class StudySystemsQaTest {
         // Measured concept with no native card (exam-grade-only in
         // the pool counts): listed, inert. Native concept drills.
         assertShown("Motion")
-        rule.onNodeWithText("Motion").performClick()
-        rule.waitForIdle()
+        click("Motion")
         assertEquals("", concept)
         click("Cells")
         assertEquals("Cells", concept)
