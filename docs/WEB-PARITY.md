@@ -61,10 +61,12 @@
     empty-state Show-all recovery; its progressbar already
     existed. Focus is sitting-integrated on Android (no
     skip-block/block-length/chime/reset controls to fix; work
-    credit lands only on natural phase end). **Known gaps, not
-    faked:** web Bookmarks & Notes and Timetable pages have no
-    Android surface yet (bookmarks/notes live in deck detail
-    and card rows; there is no timetable).
+    credit lands only on natural phase end). Bookmarks & Notes
+    and Timetable, then known gaps, have since been **built**
+    (web `/bookmarks`, `/timetable`): starred/notes hub with
+    undo, and a week timetable with add/edit/delete, overlap
+    guard, happening-now/next-up (minute-boundary clock tick,
+    memoised day grouping) and deck links.
   - #119/#120 Index Edition look — **backported in Android
     terms, inside Fred's spacious redesign + bottom bar:**
     graph-paper ruling in the cached paper background (Potato

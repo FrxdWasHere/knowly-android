@@ -19,7 +19,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,6 +51,7 @@ import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.TimetableSlot
 import java.util.Calendar
 import java.util.UUID
+import kotlinx.coroutines.delay
 
 /**
  * Bookmarks & Notes hub (web `/bookmarks`) and Timetable (web
@@ -369,11 +372,27 @@ fun TimetableScreen(
 ) {
     val palette = LocalKnowlyPalette.current
     val sorted = remember(slots) { TimetableLogic.sortSlots(slots) }
-    val now = remember { Calendar.getInstance() }
+    // Clock state advances only on minute boundaries: "happening
+    // now / next up" stays true while the screen sits open, without
+    // a per-second recomposition tick.
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L - (System.currentTimeMillis() % 60_000L))
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    val now = remember(nowMs) {
+        Calendar.getInstance().apply { timeInMillis = nowMs }
+    }
     val todayIndex = TimetableLogic.mondayIndex(now.get(Calendar.DAY_OF_WEEK))
     val nowMinutes = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
-    val comingUp = remember(sorted) {
+    val comingUp = remember(sorted, todayIndex, nowMinutes) {
         TimetableLogic.currentSlot(sorted, todayIndex, nowMinutes)
+    }
+    val totalHours = remember(sorted) { TimetableLogic.totalHours(sorted) }
+    val slotsByDay = remember(sorted) {
+        (0..6).map { day -> TimetableLogic.slotsForDay(sorted, day) }
     }
     var draft by remember { mutableStateOf<TimetableSlot?>(null) }
     var confirmDelete by remember { mutableStateOf<TimetableSlot?>(null) }
@@ -407,7 +426,7 @@ fun TimetableScreen(
             Text(
                 text = stringResource(
                     R.string.hub_hours_week,
-                    TimetableLogic.totalHours(sorted).toString()
+                    totalHours.toString()
                         .removeSuffix(".0"),
                 ),
                 style = MaterialTheme.typography.labelLarge,
@@ -459,7 +478,7 @@ fun TimetableScreen(
                     modifier = Modifier.fillMaxSize().testTag("hub-timetable-list"),
                 ) {
                     items((0..6).toList(), key = { it }) { day ->
-                        val daySlots = TimetableLogic.slotsForDay(sorted, day)
+                        val daySlots = slotsByDay[day]
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(

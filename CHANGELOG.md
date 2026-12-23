@@ -7,12 +7,20 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Bookmarks & Notes hub and Timetable surfaces (web
+  `/bookmarks`, `/timetable`), closing the last named web-page
+  gaps: starred/notes tabs with undo, week timetable with
+  add/edit/delete, overlap guard and happening-now/next-up.
+  Perf/correctness: the timetable clock advances on minute
+  boundaries instead of freezing at first composition, and
+  day grouping / weekly hours are memoised per slot list.
+  Web re-check 2026-12-23: main still `654b6e9` merged
+  through #124, no open PRs — nothing new to backport.
 - Web #121 polish audit fixes: achievements All/Unlocked/Locked
   filter with Locked chip and empty-state recovery; dead
   clear-search X fixed in Question Bank and Notebooks; filtered Card Browser / Question
   Bank empty states offer Clear filters. Perf: Card Browser
-  caches its derived card list per library. Bookmarks & Notes
-  and Timetable pages remain known gaps (no Android surface).
+  caches its derived card list per library.
 - Deck merge/split (web deck-tools parity, closing the recorded
   gap): merge two or more decks from Library multi-select, split
   a deck by tag or size from deck detail. Questions dedupe
