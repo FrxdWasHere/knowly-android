@@ -4024,6 +4024,25 @@ questionCount = countExportedQuestions(json),
             ?: return@withLock false
         val next = transform(blob.blobJson)
             ?: return@withLock false
+        database.withTransaction {
+            database.settingsDao().upsertOpaqueBlobs(
+                listOf(
+                    OpaqueBlobEntity(
+                        generationId = generationId,
+                        blobKey = PaperShelfCodec.BLOB_KEY,
+                        blobJson = next,
+                        byteSize = next.toByteArray(Charsets.UTF_8)
+                            .size.toLong(),
+                        updatedAtMs = clock(),
+                    ),
+                ),
+            )
+            database.profileDao()
+                .bumpLibraryVersion(profile.profileId, clock())
+        }
+        true
+    }
+
     override suspend fun paperReprint(
         profile: AppProfile,
         paperId: String,
@@ -4078,7 +4097,6 @@ questionCount = countExportedQuestions(json),
             database.profileDao()
                 .bumpLibraryVersion(profile.profileId, clock())
         }
-        true
         paperId
     }
 
