@@ -530,10 +530,20 @@ def hide_keyboard():
             ensure_app_foreground("hide keyboard")
             return
         out = adb("shell", "dumpsys", "input_method").stdout
-        if "mInputShown=true" not in out \
-                and "mShowRequested=true" not in out:
+        if "mInputShown=true" in out:
+            # Keyboard is definitely up, but its keys never enter
+            # the uiautomator dump on API 26 (app window only), so
+            # waiting for q/p gives up with the keyboard covering
+            # the tiles (e7559d5: 115-more-light, tile groups and
+            # search visits all unreachable). Back hides a shown
+            # IME; it cannot exit the app.
+            adb("shell", "input", "keyevent", "4")
+            time.sleep(1)
+            ensure_app_foreground("hide keyboard")
             return
-        # IME on its way up: wait for the keys, then hide it.
+        if "mShowRequested=true" not in out:
+            return
+        # IME on its way up: wait for it to show, then hide it.
         time.sleep(1)
 
 
@@ -871,7 +881,9 @@ def main():
                         "Repair queue", "Leeches", "Weak spots",
                         "Learning path", "Tag explorer", "Question bank",
                         "Card browser", "Achievements", "Stats"):
-            if tap_label(surface, attempts=6):
+            # Spacious hub cards: lower surfaces need more
+            # than 6 swipes from the hub top (Achievements).
+            if tap_label(surface, attempts=16):
                 time.sleep(1)
                 record_screen(
                     f"study-{surface.lower().replace(' ', '-')}")

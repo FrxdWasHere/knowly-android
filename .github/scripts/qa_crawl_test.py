@@ -67,6 +67,7 @@ class FakeDevice:
         self.visited = [screen]
         self.commands = []
         self.ime_requested = False
+        self.ime_shown = False
 
     def go(self, screen):
         self.screen = screen
@@ -83,7 +84,9 @@ class FakeDevice:
         elif args[:3] == ("shell", "am", "start"):
             self.go("root")
         elif args[:2] == ("shell", "dumpsys"):
-            out = ("mShowRequested=true" if self.ime_requested
+            out = ("mInputShown=true mShowRequested=true"
+                   if self.ime_shown else
+                   "mShowRequested=true" if self.ime_requested
                    else "mInputShown=false mShowRequested=false")
         elif args[:3] == ("shell", "input", "keyevent"):
             self.go(BACK_TO[self.screen])
@@ -170,6 +173,23 @@ class QaCrawlGuardTest(unittest.TestCase):
         qa.hide_keyboard()
         self.assertEqual(device.screen, "more_root")
         self.assertFalse(any("keyevent" in c for c in device.commands))
+
+    def test_hide_keyboard_presses_when_input_shown_without_keys(self):
+        # API 26: keyboard up (mInputShown) but keys absent from
+        # the app-window dump. Must still press back to hide it,
+        # or it covers the More tiles for the rest of the crawl.
+        device = self.install("keyboard")
+        device.ime_shown = True
+        # Keys not in dump: simulate app-window-only dump.
+        SCREENS["keyboard"] = [node("Search quick access")]
+        try:
+            qa.hide_keyboard()
+        finally:
+            SCREENS["keyboard"] = [
+                node("q", package="com.google.android.inputmethod.latin"),
+                node("p", package="com.google.android.inputmethod.latin")]
+        self.assertEqual(device.screen, "more_root")
+        self.assertTrue(any("keyevent" in c for c in device.commands))
 
     def test_hide_keyboard_presses_when_keys_visible(self):
         device = self.install("keyboard")
