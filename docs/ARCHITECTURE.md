@@ -10,7 +10,7 @@ is off; Paper & Ink Bound Edition tokens own the identity.
 | Module | Kind | Purpose |
 |---|---|---|
 | `:app` | Android app | Composition root: Application, single Activity, sidebar shell + NavDisplay wiring, login-first entry |
-| `:core:model` | Pure Kotlin | Domain types/IDs/enums incl. the 29-type `ExamQuestionType`; stdlib only, zero Android |
+| `:core:model` | Pure Kotlin | Domain types/IDs/enums incl. the 9-type deck `QuestionType`, the 29-type `ExamQuestionType` (9 native + 20 exam-grade), and the 17-type course/module `BlockType` (7 core + 10 structured); stdlib only, zero Android |
 | `:core:contracts` | Pure Kotlin | Wire schemas + validation reports; zero Android |
 | `:core:domain` | Pure Kotlin | Grading/shuffle/SRS/session rules; zero Android |
 | `:core:designsystem` | Android library | Paper & Ink tokens, theme, paper surface, `KnowlySidebar` |

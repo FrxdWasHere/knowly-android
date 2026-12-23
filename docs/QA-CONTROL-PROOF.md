@@ -19,7 +19,7 @@ keep the two in sync when status changes.
   effect: **0** (More → Potato mode feeds KnowlyTheme's
   motion/flattening path, with system reduced-motion).
 - UI-tested (tapped/typed in a Compose or instrumentation test):
-  **182** androidTest `@Test`s across 8 modules (`:app` +
+  **184** androidTest `@Test`s across 8 modules (`:app` +
   home/reader/create/study-systems/notebooks/print/social),
   counted by `scripts/qa/check_instrumentation_coverage.py`,
   which also gates that every androidTest module is compiled
@@ -31,10 +31,27 @@ keep the two in sync when status changes.
   nine-type Check matrix. Plus the CI real-app QA crawl with
   dark/Potato/Filipino/200% screenshots. Live social/sync and
   system surfaces remain gated (see Wave 3 doc).
-- JVM unit tests: 854 `@Test`s across 97 files under `src/test`
-  (recounted 2026-12-23; includes navigation keys, shell
-  decisions, print backport/image/SVG/TIFF/option-answer-image,
-  and exam-editor suites).
+- JVM unit tests: 932 `@Test`s across 105 files under `src/test`,
+  spanning all 16 modules (recounted 2026-12-23; includes
+  navigation keys, shell decisions, print
+  backport/image/SVG/TIFF/option-answer-image, and exam-editor
+  suites). Instrumentation by module: `:app` 14,
+  `:feature:home` 58, `:feature:reader` 21, `:feature:create`
+  13, `:feature:study-systems` 34, `:feature:social` 31,
+  `:feature:notebooks` 8, `:feature:print` 5 (sum 184).
+  These are source counts; a green CI run for the commit in
+  question is the tested proof, and device proof stays
+  separate (see blockers below).
+- testTags: 89 `.testTag(` call sites in 9 main-source files
+  (recounted 2026-12-23) — 82 distinct static tags (69 literal
+  tags at call sites, 6 `fieldTestTag` literals for
+  login/password-reset/Forge fields, 5 `KnowlySidebarTags`
+  constants, and the 2 conditional sync-card tags) plus 9
+  dynamic tag patterns (7 literal templates, sidebar
+  `item(index)` / `group(firstIndex)`). Coverage is
+  concentrated in `:feature:social` account/social/moderation
+  screens, onboarding, and the sidebar; most other suites
+  still select by semantics.
 
 ## What proof exists today
 
@@ -58,8 +75,9 @@ keep the two in sync when status changes.
    coverage comes from `ShellNavigationTest`/`SidebarTest`
    compositions and the real-app crawl, not from composing the
    shell itself.
-3. testTags exist in Social, the sidebar, and login fields; most
-   suites still select by semantics.
+3. testTags exist mainly in Social/account, onboarding, the
+   sidebar, and login/reset/Forge fields (exact count above);
+   most suites still select by semantics.
    Repeated labels (Back, Dismiss, Check, dynamic rows) are handled
    by nth-clickable/scroll helpers. Catalog proposal is ready.
 4. Screenshot capture harness landed (qa-crawl.py, non-blank gate,

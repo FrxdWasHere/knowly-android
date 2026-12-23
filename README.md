@@ -14,9 +14,12 @@ inside the app, no ads, no analytics, no subscriptions.
 > all 29 question types (exam paper editor included), and print
 > (two-column flow, flattened printer-safe PDF, typable
 > cards-per-page N-up flashcards, real image/SVG embedding) are
-> built and covered by unit tests, lint, an R8 release assemble,
-> and 182 instrumentation tests across 8 modules on the API 26
-> emulator in CI. Account login is wired fail-closed behind
+> built, with 932 JVM unit `@Test`s in 105 files across all 16
+> modules and 184 instrumentation `@Test`s in 18 files across
+> 8 modules wired into CI (lint, R8 release assemble, and the
+> API 26 emulator job). Source counts recounted 2026-12-23;
+> per-commit proof is that commit's green CI run, not this
+> line. Account login is wired fail-closed behind
 > build-time Supabase public config (docs/SUPABASE-AUTH.md);
 > sync/social surfaces stay gated until live-backend evidence
 > exists. Nothing here is a signed release yet; see

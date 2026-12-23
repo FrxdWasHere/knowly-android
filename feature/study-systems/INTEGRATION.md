@@ -128,7 +128,9 @@ loses only this history — decks/SRS/progress are unaffected.
 Unit tests (engines, sitting state machine, snapshot codec, path,
 achievements/stats, controller commit/restore against a fake of the
 existing repository contract) live in `src/test` — 26 tests, all
-passing at delivery. The Gradle daemon would not stay up in the
+passing at delivery (dated Wave 2 record; recounted 2026-12-23
+the module has 41 unit `@Test`s — a source count, not a new
+pass claim). The Gradle daemon would not stay up in the
 build cell during this slice ("Could not dispatch a message to the
 daemon" on every invocation, including a scratch copy with the one
 settings line added), so verification was done by compiling with

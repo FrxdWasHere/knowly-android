@@ -60,9 +60,10 @@ semantics state (`selected` / `toggleableState`) all carry it.
 
 ## Localisation (EN / FIL)
 
-- 1,883 strings + 13 plurals per locale at last count
-  (2026-12-23, EN and FIL in exact parity; the systematic audit
-  below was 2026-12-20 at 1,318 strings);
+- 1,884 strings + 13 plurals = 1,897 keys per locale
+  (recounted 2026-12-23 across 19 `strings*.xml` files per
+  locale, EN and FIL in exact parity; the systematic audit
+  below was 2026-12-20 at 1,318 strings, a dated record);
   key parity and format-placeholder parity are exact, and lint
   `MissingTranslation` is a release gate (`lintRelease` in the
   release workflow, `checkReleaseBuilds` in `app/build.gradle.kts`).

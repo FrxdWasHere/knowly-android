@@ -7,8 +7,11 @@ Date: 2026-12-23. Base: `fa8d75d`.
 Two enums, deliberately split (see `Exam.kt` header):
 
 - `QuestionType` (`core/model/.../QuestionType.kt`) — the 9 deck-native
-  types. Referenced in 85 files; 381 `QuestionType.` mentions; dozens of
-  exhaustive `when`s across study, library, reader, print, create.
+  types. Recounted 2026-12-23 at `aedb31b`: standalone
+  `QuestionType` (excluding `ExamQuestionType`) appears in 66
+  Kotlin files (32 main, 27 unit-test, 7 androidTest) with 423
+  `QuestionType.` mentions; dozens of exhaustive `when`s across
+  study, library, reader, print, create.
 - `ExamQuestionType` (`core/model/.../Exam.kt`) — all 29 types (9 native
   + 20 exam-grade), with label, `autoGraded`, `examGrade` metadata.
 - Exam-grade items inside decks/modules/courses travel a preserved

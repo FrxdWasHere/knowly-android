@@ -226,11 +226,10 @@ Not implemented / not proven — never faked:
 
 ## Estimate
 
-The 2026-12-22 estimate table (overall ~79% after the
-#111–#113 wave) is **superseded and removed**: it predates the
-#114–#116 print backport, print image/SVG embedding, the exam
+The 2026-12-22 estimate table is **superseded and removed**:
+it predates the #114–#116 print backport, print image/SVG embedding, the exam
 paper editor, and the shell/sidebar instrumentation wave
-(182 androidTest `@Test`s across 8 modules, verified by
+(184 androidTest `@Test`s across 8 modules, verified by
 `scripts/qa/check_instrumentation_coverage.py`), and its
 remainder list named N-up duplex imposition, which has since
 landed. No replacement percentage is claimed here until the

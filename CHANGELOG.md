@@ -19,7 +19,7 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 - Proper Exam paper editor: create/edit papers end-to-end,
   exam-grade payload editing for all 29 question types, and
   move questions between sections.
-- Shell/sidebar navigation instrumentation; 182 androidTest
+- Shell/sidebar navigation instrumentation; 184 androidTest
   tests across 8 modules (incl. `:app`), wired into CI behind
   the instrumentation-coverage gate.
 - Performance: flat list-row cards (incl. deck rows) with gated

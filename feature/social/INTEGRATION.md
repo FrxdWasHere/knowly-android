@@ -17,7 +17,8 @@ Modules added by this slice (nothing else was edited):
   Supabase REST), `SocialRepository`, Bound Edition UI
   (`SocialScreen`, `AccountScreen`, `AccountDeletionSection`,
   `SyncConflictScreen`, block/report dialogs, privacy section),
-  EN/FIL strings (`strings_social.xml`, 92 keys each).
+  EN/FIL strings (`strings_social.xml`, 133 keys each:
+  132 strings + 1 plurals, recounted 2026-12-23).
 
 ## Gate posture (fail-closed, audit §6)
 

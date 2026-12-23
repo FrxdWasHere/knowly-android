@@ -5,7 +5,7 @@ The suites and crawl below were authored 2026-12-20; since then
 the CI API 26 emulator job runs all eight modules'
 `connectedDebugAndroidTest` tasks (`:app` plus the seven
 features) plus the crawl, behind an instrumentation-coverage
-gate (`scripts/qa/check_instrumentation_coverage.py`: 182
+gate (`scripts/qa/check_instrumentation_coverage.py`: 184
 `@Test`s, every androidTest module compiled and run). The
 matrix below is the Wave 3 record with current per-suite counts;
 newer coverage (shell/sidebar navigation, login-first entry,
@@ -51,11 +51,15 @@ Two layers, kept honest about what each proves:
 
 New tests in Wave 3: **89** (StudySystems 31, Reader 18, Home 13,
 Create 8, Notebooks 8, Social 7, Print 4), for 137 across 7
-feature modules at the time. Current total (2026-12-23):
-**182** `@Test`s across 8 modules including `:app`
-(`ShellNavigationTest` 8, `SidebarTest` 3,
+feature modules at the time. Current total (recounted
+2026-12-23): **184** `@Test`s in 18 files across 8 modules
+including `:app` (`ShellNavigationTest` 8, `SidebarTest` 3,
 `OnboardingScreensTest` 3), with Home/Create/Print/Social
-suites grown as shown above. Notebooks/Print gained test-only
+suites grown as shown above. The matrix rows plus `:app`
+account for 132; the remaining 52 are `StudySessionScreenTest`
+28, `ReskinScreensTest` 14, `CreateRouteTest` 4,
+`BlockRendererTest` 3, `CountdownTickRecompositionTest` 2, and
+`ExamPaperQaTest` 1 (132 + 52 = 184). Notebooks/Print gained test-only
 Compose ui-test dependencies in Wave 3; later waves added
 testTags where semantics were ambiguous (sidebar, login).
 

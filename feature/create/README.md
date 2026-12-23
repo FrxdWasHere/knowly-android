@@ -167,6 +167,13 @@ against local-maven AndroidX artifacts, as before:
 - `aapt2 compile` passes on `res/`; EN/FIL string parity checked
   (492 + 492, format-arg parity exact).
 
+Current source counts (recounted 2026-12-23; counts only, not a
+pass claim — the dated record above stands as written):
+`:feature:create` strings are 600 EN + 600 FIL keys, unit
+`@Test`s are 114 in `:feature:create` and 140 in
+`:data:library`. App-wide totals live in
+`docs/QA-CONTROL-PROOF.md`.
+
 Not verified: Room runtime behaviour of `updateDeck` on device
 (designed over the existing import applier's generation swap +
 SRS/orphan merge; needs instrumentation), TalkBack traversal of
