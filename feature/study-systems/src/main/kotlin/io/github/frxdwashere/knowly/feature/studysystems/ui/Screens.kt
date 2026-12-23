@@ -71,6 +71,8 @@ import io.github.frxdwashere.knowly.feature.studysystems.StudyCard
 import io.github.frxdwashere.knowly.feature.studysystems.StudyLibrary
 import io.github.frxdwashere.knowly.feature.studysystems.StudyStrings
 import io.github.frxdwashere.knowly.feature.studysystems.collectPoolLeeches
+import io.github.frxdwashere.knowly.feature.studysystems.drillableConcepts
+import io.github.frxdwashere.knowly.feature.studysystems.drillableTagKeys
 import io.github.frxdwashere.knowly.feature.studysystems.filterAchievements
 import io.github.frxdwashere.knowly.feature.studysystems.isWeak
 import io.github.frxdwashere.knowly.feature.studysystems.libraryStats
@@ -358,6 +360,12 @@ fun WeakSpotsScreen(
             library.questionBankEntries(includeSearchHaystack = false),
         )
     }
+    // Counts span the whole pool, but the drill grades native
+    // cards only: an exam-grade-only, suspended-only or
+    // measured-only concept row stays listed with its real counts
+    // and inert (no click action), never an empty sitting. One
+    // set per library, not a card scan per row.
+    val drillable = remember(library) { drillableConcepts(library.cards) }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -374,7 +382,11 @@ fun WeakSpotsScreen(
         }
         items(spots, key = { it.concept }, contentType = { "weak-spot-row" }) { spot ->
             KnowlyCard(
-                onClick = { onDrillConcept(spot.concept) },
+                onClick = if (spot.concept in drillable) {
+                    { onDrillConcept(spot.concept) }
+                } else {
+                    null
+                },
                 variant = KnowlyCardVariant.Flat,
                 contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
             ) {
@@ -405,6 +417,11 @@ fun TagExplorerScreen(
     // Whole deck pool, native + preserved exam-grade, matching the
     // hub/stats counts (Question Bank and Card Browser do the same).
     val tags = remember(library, nowMs) { library.tagStats(nowMs) }
+    // The drill grades native cards only: an exam-grade-only or
+    // suspended-only tag row stays listed with its real counts and
+    // inert (no click action), never an empty sitting. Trimmed,
+    // lower-cased keys, matching tagStats' trimmed membership.
+    val drillable = remember(library) { drillableTagKeys(library.cards) }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -421,7 +438,11 @@ fun TagExplorerScreen(
         }
         items(tags, key = { it.tag }, contentType = { "tag-row" }) { tag ->
             KnowlyCard(
-                onClick = { onOpenTag(tag.tag) },
+                onClick = if (tag.tag.trim().lowercase() in drillable) {
+                    { onOpenTag(tag.tag) }
+                } else {
+                    null
+                },
                 variant = KnowlyCardVariant.Flat,
                 contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
             ) {

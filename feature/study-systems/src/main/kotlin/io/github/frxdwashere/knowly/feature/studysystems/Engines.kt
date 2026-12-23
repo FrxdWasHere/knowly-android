@@ -176,8 +176,59 @@ fun StudyLibrary.tagStats(nowMs: Long): List<TagStat> {
     return aggregateTagStats(rows, nowMs)
 }
 
-fun cardsForTag(cards: List<StudyCard>, tag: String): List<StudyCard> =
-    cards.filter { c -> c.allTags.any { it.equals(tag.trim(), ignoreCase = true) } }
+/**
+ * Native cards carrying [tag], trimmed on BOTH sides: [tagStats]
+ * counts " bio " under "bio", so the drill filter must match the
+ * same membership or a counted tag drills nothing. Case-insensitive,
+ * as before.
+ */
+fun cardsForTag(cards: List<StudyCard>, tag: String): List<StudyCard> {
+    val target = tag.trim()
+    if (target.isEmpty()) return emptyList()
+    return cards.filter { c ->
+        c.allTags.any { it.trim().equals(target, ignoreCase = true) }
+    }
+}
+
+/**
+ * Tag drill queue: native, non-suspended matches only. Tag counts
+ * span the exam-grade pool, but the drill sitting grades native
+ * cards (exam-grade sits through deck practice / Daily Review
+ * papers), so an exam-grade-only or suspended-only tag has an
+ * empty queue and its row stays inert instead of starting an
+ * empty sitting.
+ */
+fun tagDrillCards(cards: List<StudyCard>, tag: String): List<StudyCard> =
+    cardsForTag(cards, tag).filter { !it.suspended }
+
+/**
+ * Weak-spot drill queue for [concept]: native, non-suspended,
+ * trimmed match on both sides ([poolWeakSpots] groups by trimmed
+ * concept, so " Cells " is the "Cells" row and must drill).
+ * Case-sensitive, matching the row identity: "Cells" and "cells"
+ * are separate weak-spot rows and drill separately. An
+ * exam-grade-only, suspended-only or measured-only concept has
+ * an empty queue; its row stays inert.
+ */
+fun conceptDrillCards(cards: List<StudyCard>, concept: String): List<StudyCard> {
+    val target = concept.trim()
+    if (target.isEmpty()) return emptyList()
+    return cards.filter { !it.suspended && it.question.concept?.trim() == target }
+}
+
+/** Trimmed, lower-cased tags with at least one drillable native card. */
+fun drillableTagKeys(cards: List<StudyCard>): Set<String> =
+    cards.filter { !it.suspended }
+        .flatMap { it.allTags }
+        .map { it.trim().lowercase() }
+        .filter { it.isNotEmpty() }
+        .toSet()
+
+/** Trimmed concepts with at least one drillable native card. */
+fun drillableConcepts(cards: List<StudyCard>): Set<String> =
+    cards.filter { !it.suspended }
+        .mapNotNull { it.question.concept?.trim()?.takeIf { c -> c.isNotEmpty() } }
+        .toSet()
 
 // ------------------------------------------------- Question bank / browser
 

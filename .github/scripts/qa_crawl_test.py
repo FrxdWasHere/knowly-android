@@ -96,12 +96,28 @@ class FakeDevice:
         # (None = never hides).
         self.ime_hide_after = 1
         self.ime_presses = 0
+        # Deep-list model for scroll_to_top_until (CI 51456908821):
+        # steps remaining above the visible tile group; a centre
+        # drag is eaten by the control under it, off-centre drags
+        # move two steps. None = not in deep-list mode.
+        self.deep_steps = None
 
     def go(self, screen):
         self.screen = screen
         self.visited.append(screen)
 
     def dump_nodes(self):
+        if self.deep_steps is not None:
+            if self.deep_steps == 0:
+                return tab_nodes() + [
+                    node("Hanapin sa mabilisang access",
+                         bounds=(53, 200, 900, 300)),
+                    node("Gumawa at magbasa",
+                         bounds=(53, 500, 900, 600))]
+            # Bounds shift as the list moves, like a real dump.
+            y = 200 + self.deep_steps * 10
+            return tab_nodes() + [
+                node("Gumawa at magbasa", bounds=(53, y, 900, y + 100))]
         return [dict(n) for n in SCREENS[self.screen]]
 
     def adb(self, *args):
@@ -133,8 +149,13 @@ class FakeDevice:
             if int(args[4]) < 150 and self.screen in BACK_TO:
                 self.go(BACK_TO[self.screen])
         elif args[:3] == ("shell", "input", "swipe"):
+            if self.deep_steps is not None:
+                # Finger down toward the top; centre column eaten.
+                if int(args[6]) > int(args[4]) and \
+                        not 400 <= int(args[3]) <= 600:
+                    self.deep_steps = max(0, self.deep_steps - 2)
             # Finger down (end below start) scrolls toward the top.
-            if int(args[6]) > int(args[4]) and \
+            elif int(args[6]) > int(args[4]) and \
                     self.screen == "hub_scrolled":
                 self.go("hub_top")
             elif int(args[6]) > int(args[4]) and \
@@ -149,6 +170,7 @@ class QaCrawlGuardTest(unittest.TestCase):
         qa.inventory["screens"] = []
         qa._away_reported[0] = False
         qa._display_height[0] = None
+        qa._display_width[0] = None
 
     def install(self, screen):
         device = FakeDevice(screen)
@@ -246,6 +268,7 @@ class QaCrawlKeyboardAndOvershootTest(unittest.TestCase):
         qa.inventory["screens"] = []
         qa._away_reported[0] = False
         qa._display_height[0] = None
+        qa._display_width[0] = None
 
     def install(self, screen):
         device = FakeDevice(screen)
@@ -368,6 +391,7 @@ class QaCrawlVerifiedScreenshotTest(unittest.TestCase):
         qa.inventory["failures"] = []
         qa._away_reported[0] = False
         qa._display_height[0] = None
+        qa._display_width[0] = None
         self.shots = []
         self._real_screenshot = qa.screenshot
         qa.screenshot = lambda name, required=True: \
@@ -417,6 +441,40 @@ class QaCrawlVerifiedScreenshotTest(unittest.TestCase):
         self.install("root")
         self.assertFalse(
             qa.scroll_to_top_until(("No such heading",), attempts=3))
+
+    def test_scroll_to_top_until_deep_list_centre_drag_eaten(self):
+        # CI 51456908821: from the Filipino language card the old
+        # 12 short centre swipes stopped at 'Gumawa at magbasa'
+        # with the search label above the fold. A deep list whose
+        # centre drags are eaten must still reach the top needle
+        # on the default budget by varying the drag column.
+        device = self.install("more_root")
+        device.deep_steps = 18
+        self.assertTrue(qa.scroll_to_top_until(
+            ("Hanapin sa mabilisang access",)))
+        self.assertEqual(device.deep_steps, 0)
+        columns = {c[3] for c in device.commands
+                   if c[:3] == ("shell", "input", "swipe")}
+        self.assertGreater(len(columns), 1)
+
+    def test_scroll_to_top_until_stuck_at_top_stops_early(self):
+        # Needle absent and the list cannot move (already at its
+        # top): give up after a few still swipes instead of
+        # burning the full budget, so verification fails fast on
+        # the real visible list.
+        device = self.install("more_root")
+        device.deep_steps = 0
+        self.assertFalse(qa.scroll_to_top_until(("No such heading",)))
+        swipes = [c for c in device.commands
+                  if c[:3] == ("shell", "input", "swipe")]
+        self.assertLessEqual(len(swipes), 4)
+
+    def test_scroll_to_top_until_never_swipes_launcher(self):
+        device = self.install("launcher")
+        self.assertFalse(qa.scroll_to_top_until(("Search quick access",)))
+        self.assertFalse(any(c[:3] == ("shell", "input", "swipe")
+                             for c in device.commands))
+        self.assertTrue(qa.inventory["failures"])
 
     def test_keyboard_open_blocks_variant_frame(self):
         device = self.install("library_root")

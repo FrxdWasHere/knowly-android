@@ -115,6 +115,18 @@ def screen_height(nodes):
     return min(deepest, _display_height[0])
 
 
+_display_width = [None]
+
+
+def screen_width(nodes):
+    # Real display width for drag columns; node bounds can exceed
+    # it (offscreen composed items), so never derive it from them.
+    if _display_width[0] is None:
+        match = re.search(r"(\d+)x(\d+)", adb("shell", "wm", "size").stdout)
+        _display_width[0] = int(match.group(1)) if match else 1080
+    return _display_width[0]
+
+
 def find(nodes, label):
     # Smallest-area match: a full-screen surface can carry the same
     # description as the real control, and zero-area merged
@@ -273,7 +285,13 @@ def swipe_down(height):
     time.sleep(1)
 
 
-def scroll_to_top_until(needles, attempts=24):
+def _visible_signature(nodes):
+    return tuple(
+        (n["text"], n["desc"], n["bounds"]) for n in nodes
+    )
+
+
+def scroll_to_top_until(needles, attempts=32):
     """Swipe toward the list top until one of `needles` composes.
 
     Fixed swipe counts break when the layout grows: 4 swipes from
@@ -281,17 +299,54 @@ def scroll_to_top_until(needles, attempts=24):
     after the spacious redesign, so 136-more-filipino-top was
     captured mid-tile-grid and failed verification (CI
     51277438066). Needle-driven, like go_more's search-field loop.
-    12 attempts still fell one swipe short of the More top in the
-    Filipino variant (CI 51456908821, 138-more-filipino-top
-    captured with the search field clipped at the viewport edge);
-    the budget is 24, matching tap_label's scroll attempts.
+    12 short centre swipes still fell one swipe short in the
+    Filipino variant (CI 51456908821, 138-more-filipino-top:
+    visible list started at 'Gumawa at magbasa', the search field
+    clipped at the viewport edge, its label not composed), so
+    this uses a larger budget AND longer drags than swipe_down
+    (0.30H -> 0.80H, ending above the bottom bar), varying the
+    drag column so a control that eats a centre drag (segmented
+    theme picker, switch, search field) cannot stall every
+    attempt at the same spot. Three consecutive swipes that move
+    nothing mean the list is already at its top (or stuck):
+    stop there instead of burning the whole budget, and let the
+    caller's verification fail on the real visible list. Never
+    swipes foreign UI, and hides a re-shown keyboard first (its
+    keys would eat the drags).
     """
-    for _ in range(attempts):
+    if app_state(dump_nodes()) == "away":
+        # Relaunch guard records the failure; do not then swipe
+        # whatever screen the relaunch lands on hunting a needle
+        # that belongs to the destination we fell out of.
+        ensure_app_foreground("scroll to top")
+        return False
+    hide_keyboard()
+    columns = (0.46, 0.22, 0.78)
+    signature = None
+    still = 0
+    for attempt in range(attempts):
         nodes = dump_nodes()
+        if app_state(nodes) == "away":
+            ensure_app_foreground("scroll to top")
+            return False
         if any(find_containing(nodes, needle) is not None
                for needle in needles):
             return True
-        swipe_down(screen_height(nodes))
+        current = _visible_signature(nodes)
+        if current == signature:
+            still += 1
+            if still >= 3:
+                return False
+        else:
+            signature = current
+            still = 0
+        height = screen_height(nodes)
+        width = screen_width(nodes)
+        x = int(width * columns[attempt % len(columns)])
+        adb("shell", "input", "swipe", str(x),
+            str(int(height * 0.30)), str(x),
+            str(int(height * 0.80)), "500")
+        time.sleep(1)
     nodes = dump_nodes()
     return any(find_containing(nodes, needle) is not None
                for needle in needles)
@@ -710,14 +765,12 @@ def go_library():
 def go_more():
     _go_tab("More")
     hide_keyboard()
-    for _ in range(10):
-        nodes = dump_nodes()
-        if app_state(nodes) == "away":
-            ensure_app_foreground("go_more")
-            break
-        if find_search_field(nodes) is not None:
-            break
-        swipe_down(screen_height(nodes))
+    # Needle-driven scroll to the More top, same robust path as
+    # the Filipino variant: a fixed 10 short swipes is the budget
+    # that fell short of the search label in CI 51456908821.
+    # The placeholder needle covers the label-merged dump shape
+    # find_search_field also accepts.
+    scroll_to_top_until(("Search quick access", "notebooks, tags"))
     hide_keyboard()
     time.sleep(1)
     # Tile/entry steps tap coordinates the keyboard covers when

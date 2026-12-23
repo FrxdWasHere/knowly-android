@@ -474,7 +474,7 @@ class StudySystemsQaTest {
     }
 
     @Test
-    fun tagExplorer_examGradeTag_countedAndOpens() {
+    fun tagExplorer_examGradeTag_countedButInert() {
         var tag = ""
         val withExam = library().copy(
             examGrade = listOf(
@@ -499,8 +499,87 @@ class StudySystemsQaTest {
         // count now spans both pools (9 native + 1 exam-grade).
         assertShown("motion")
         rule.onNodeWithText("10 cards", substring = true).assertExists()
-        click("motion")
-        assertEquals("motion", tag)
+        // The drill grades native cards only, so the exam-only row
+        // is inert: tapping it opens nothing, never an empty
+        // sitting. The native tag beside it still opens.
+        rule.onNodeWithText("motion").performClick()
+        rule.waitForIdle()
+        assertEquals("", tag)
+        click("bio")
+        assertEquals("bio", tag)
+    }
+
+    @Test
+    fun weakSpots_measuredOnlyConcept_inertNativeStillDrills() {
+        var concept = ""
+        val base = library()
+        val withMotion = base.copy(
+            progress = base.progress.copy(
+                conceptStats = base.progress.conceptStats +
+                    ("Motion" to ConceptStat(correct = 1, total = 10)),
+            ),
+        )
+        rule.setContent {
+            KnowlyTheme {
+                WeakSpotsScreen(withMotion, en, now, onDrillConcept = { concept = it })
+            }
+        }
+        // Measured concept with no native card (exam-grade-only in
+        // the pool counts): listed, inert. Native concept drills.
+        assertShown("Motion")
+        rule.onNodeWithText("Motion").performClick()
+        rule.waitForIdle()
+        assertEquals("", concept)
+        click("Cells")
+        assertEquals("Cells", concept)
+    }
+
+    @Test
+    fun tagAndWeak_trimmedNativeRows_stillDrill() {
+        // Counts/grouping trim (" bio " counts as "bio", " Cells "
+        // groups as "Cells"), so the rows must stay drillable and
+        // report the trimmed label.
+        var opened = ""
+        var showTags by mutableStateOf(true)
+        val deck = Deck(
+            id = DeckId("pad"), title = "Padded", subject = "Science",
+            tags = emptyList(),
+            questions = listOf(
+                q(
+                    "pad1", QuestionType.MULTIPLE_CHOICE,
+                    concept = " Cells ", tags = listOf(" bio "),
+                ),
+            ),
+            srs = mapOf(
+                QuestionId("pad1") to SrsCard(
+                    ease = 1.8, reps = 6, lapses = 5, dueMs = 0L, streak = 0,
+                ),
+            ),
+        )
+        val padded = StudyLibrary(
+            decks = listOf(deck),
+            progress = Progress(
+                conceptStats = mapOf(
+                    "Cells" to ConceptStat(correct = 2, total = 10),
+                ),
+            ),
+        )
+        rule.setContent {
+            KnowlyTheme {
+                if (showTags) {
+                    TagExplorerScreen(padded, en, now, onOpenTag = { opened = it })
+                } else {
+                    WeakSpotsScreen(padded, en, now, onDrillConcept = { opened = it })
+                }
+            }
+        }
+        click("bio")
+        assertEquals("bio", opened)
+        opened = ""
+        showTags = false
+        rule.waitForIdle()
+        click("Cells")
+        assertEquals("Cells", opened)
     }
 
     @Test

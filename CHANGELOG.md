@@ -6,6 +6,23 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 
 ## [Unreleased]
 
+### Fixed
+- Tag Explorer and Weak Spots drill routing closes the exam-grade
+  pool gap: counts span native + exam-grade, but the drill grades
+  native cards only, so a row with no native non-suspended match
+  (exam-grade-only, suspended-only, or measured-only concept) is
+  now listed with its real counts and inert instead of tappable
+  into an empty sitting. Drill matching trims both sides like
+  the counts/grouping — a card tagged " bio " drills under "bio"
+  and a " Cells " concept drills under "Cells" (tag match stays
+  case-insensitive; concept match stays case-sensitive, matching
+  weak-spot row identity). Unit + instrumentation tests. QA
+  crawl: scroll-to-top is needle-driven with longer, column-varied
+  drags, a no-progress early exit, and keyboard/launcher guards
+  (CI 51456908821 more-filipino-top stopped one swipe short at
+  "Gumawa at magbasa"); fake-device regression tests. Web
+  re-check 2026-12-24: main still `654b6e9`, no open PRs.
+
 ### Added
 - Cram, Arena, Focus and Learning Path cover the exam-grade pool,
   matching hub/stats counts and the other study surfaces: Cram /

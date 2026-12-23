@@ -363,7 +363,13 @@ Not implemented / not proven — never faked:
   identity-only refs count under deck tags as in stats), so an
   exam-only tag surfaces and deck-tag totals agree with hub/stats.
   Tag drills still queue native cards only — exam-grade questions
-  sit through the paper path, not the repair drill. Leeches, Weak
+  sit through the paper path, not the repair drill — so an
+  exam-grade-only or suspended-only tag row is listed but inert
+  (no click action), and the drill match trims both sides like
+  the counts (" bio " drills as "bio"). Weak Spots rows follow
+  the same rule: exam-grade-only/suspended-only/measured-only
+  concepts are inert, trimmed concepts (" Cells ") drill as
+  their trimmed row. Leeches, Weak
   Spots and the Repair queue now rank the same pool together
   (`PoolEngines.kt`, native-engine semantics: suspended leeches
   listed/pausable, suspended excluded from weak/repair), and the

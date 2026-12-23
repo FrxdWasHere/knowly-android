@@ -96,11 +96,13 @@ import io.github.frxdwashere.knowly.feature.studysystems.SittingMode
 import io.github.frxdwashere.knowly.feature.studysystems.StudyStrings
 import io.github.frxdwashere.knowly.feature.studysystems.StudySystemsController
 import io.github.frxdwashere.knowly.feature.studysystems.StudySystemsStore
+import io.github.frxdwashere.knowly.feature.studysystems.conceptDrillCards
 import io.github.frxdwashere.knowly.feature.studysystems.derivePoolLearningPath
 import io.github.frxdwashere.knowly.feature.studysystems.evaluateAchievements
 import io.github.frxdwashere.knowly.feature.studysystems.libraryStats
 import io.github.frxdwashere.knowly.feature.studysystems.questionBankEntries
 import io.github.frxdwashere.knowly.feature.studysystems.repairPoolLearningPath
+import io.github.frxdwashere.knowly.feature.studysystems.tagDrillCards
 import io.github.frxdwashere.knowly.feature.studysystems.ui.AchievementsScreen
 import io.github.frxdwashere.knowly.feature.studysystems.ui.ArenaQueueScreen
 import io.github.frxdwashere.knowly.feature.studysystems.ui.CardBrowserScreen
@@ -576,10 +578,10 @@ internal fun StudySystemsRoute(
                         // Weak-spot counts span the whole pool; the
                         // drill sitting grades native cards, so an
                         // exam-grade-only concept has nothing to
-                        // drill here (deck practice sits those).
-                        val cards = lib.cards.filter {
-                            it.question.concept == concept && !it.suspended
-                        }
+                        // drill here (deck practice sits those) and
+                        // its row is inert. Trimmed match, like the
+                        // pool grouping: " Cells " drills as "Cells".
+                        val cards = conceptDrillCards(lib.cards, concept)
                         if (cards.isNotEmpty()) startSitting {
                             controller.startDrill(
                                 cards,
@@ -592,9 +594,12 @@ internal fun StudySystemsRoute(
                 StudySurface.TAGS -> TagExplorerScreen(
                     library = lib, strings = strings, nowMs = nowMsState.longValue,
                     onOpenTag = { tag ->
-                        val cards = lib.cards.filter {
-                            tag in it.allTags && !it.suspended
-                        }
+                        // Tag counts span the whole pool; the drill
+                        // grades native cards only, so an
+                        // exam-grade-only tag row is inert. Trimmed
+                        // match, like tagStats: " bio " drills as
+                        // "bio".
+                        val cards = tagDrillCards(lib.cards, tag)
                         if (cards.isNotEmpty()) startSitting {
                             controller.startDrill(
                                 cards,

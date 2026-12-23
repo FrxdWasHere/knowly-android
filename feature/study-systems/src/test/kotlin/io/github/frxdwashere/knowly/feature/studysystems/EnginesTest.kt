@@ -59,6 +59,60 @@ class EnginesTest {
         assertEquals(2, cardsForTag(cards, "BIO").size)
     }
 
+    @Test fun tagDrillTrimmedMatchExcludesSuspended() {
+        // tagStats counts " bio " under "bio"; the drill queue must
+        // match the same trimmed membership (both sides, any case),
+        // and a suspended-only tag drills nothing (row inert).
+        val padded = listOf(
+            deck(
+                questions = listOf(
+                    mc("a", tags = listOf(" bio ")),
+                    mc("b", tags = listOf("bio")),
+                    mc("paused", tags = listOf("essay-only")),
+                ),
+                suspended = setOf("b", "paused"),
+                tags = listOf(" deck-tag "),
+            ),
+        ).toStudyCards()
+        assertEquals(
+            listOf("a"),
+            tagDrillCards(padded, " BIO ").map { it.question.id.value },
+        )
+        assertEquals(2, cardsForTag(padded, "bio").size)
+        assertTrue(tagDrillCards(padded, "essay-only").isEmpty())
+        assertTrue(tagDrillCards(padded, "  ").isEmpty())
+        // Deck tags trim too; suspended-only tags are not drillable.
+        assertEquals(setOf("bio", "deck-tag"), drillableTagKeys(padded))
+    }
+
+    @Test fun conceptDrillTrimmedMatchExcludesSuspended() {
+        // poolWeakSpots groups by trimmed concept: " Cells " is the
+        // "Cells" row and must drill. Case stays distinct, matching
+        // row identity; suspended-only concepts drill nothing.
+        val padded = listOf(
+            deck(
+                questions = listOf(
+                    mc("a", concept = " Cells "),
+                    mc("b", concept = "Cells"),
+                    mc("lower", concept = "cells"),
+                    mc("paused", concept = "Motion"),
+                ),
+                suspended = setOf("b", "paused"),
+            ),
+        ).toStudyCards()
+        assertEquals(
+            listOf("a"),
+            conceptDrillCards(padded, " Cells ").map { it.question.id.value },
+        )
+        assertEquals(
+            listOf("lower"),
+            conceptDrillCards(padded, "cells").map { it.question.id.value },
+        )
+        assertTrue(conceptDrillCards(padded, "Motion").isEmpty())
+        assertTrue(conceptDrillCards(padded, "  ").isEmpty())
+        assertEquals(setOf("Cells", "cells"), drillableConcepts(padded))
+    }
+
     @Test fun questionBankSearchAndFilters() {
         val byText = queryCards(
             cards, CardQuery(text = "question leech", includeSuspended = false), now)
