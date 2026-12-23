@@ -56,4 +56,35 @@
     <string name="papers_filter_empty_title">Binder labels</string>
     <string name="papers_filter_empty">No papers carry this label yet.</string>
     <string name="papers_clear_filter">Show all papers</string>
+    <plurals name="papers_summary">
+        <item quantity="one">%1$d paper</item>
+        <item quantity="other">%1$d papers</item>
+    </plurals>
+    <string name="papers_average">%1$d%% average across every logged sitting</string>
+    <string name="papers_no_sittings">no sittings logged yet</string>
+    <string name="papers_log_sitting">Log a sitting</string>
+    <string name="papers_log_desc">Mark your printed paper against the answer key, then note the score here.</string>
+    <string name="papers_score_label">Correct out of %1$d</string>
+    <string name="papers_score_hint">e.g. 14</string>
+    <string name="papers_minutes_label">Time taken (min, optional)</string>
+    <string name="papers_minutes_hint">45</string>
+    <string name="papers_notes_label">Notes (optional)</string>
+    <string name="papers_notes_hint">What tripped you up? Which topics to revise?</string>
+    <string name="papers_err_score">Enter a whole number of correct answers between 0 and %1$d</string>
+    <string name="papers_err_minutes">Time taken must be a whole number of minutes, 0 or more</string>
+    <string name="papers_verdict_strong">%1$d%% — strong</string>
+    <string name="papers_verdict_getting">%1$d%% — getting there</string>
+    <string name="papers_verdict_work">%1$d%% — needs work</string>
+    <string name="papers_save_sitting">Save sitting</string>
+    <string name="papers_cancel">Cancel</string>
+    <string name="papers_history_show">Show sitting history</string>
+    <string name="papers_history_hide">Hide sitting history</string>
+    <string name="papers_sitting_score">%1$d/%2$d (%3$d%%)</string>
+    <string name="papers_sitting_minutes">%1$d min</string>
+    <string name="papers_remove_sitting">Remove this sitting</string>
+    <string name="papers_remove">Remove paper</string>
+    <string name="papers_remove_title">Take this paper off the shelf?</string>
+    <string name="papers_remove_body">%1$s and its logged sittings will be removed. Your decks are untouched.</string>
+    <string name="papers_keep">Keep it</string>
+    <string name="papers_recent">most recent %1$s</string>
 </resources>

@@ -8,6 +8,7 @@ import io.github.frxdwashere.knowly.core.contracts.LenientImportParser
 import io.github.frxdwashere.knowly.core.contracts.ValidationError
 import io.github.frxdwashere.knowly.core.contracts.ValidationReport
 import io.github.frxdwashere.knowly.core.domain.CommittedAnswer
+import io.github.frxdwashere.knowly.core.domain.PaperSittingLogic
 import io.github.frxdwashere.knowly.core.domain.ReadinessItem
 import io.github.frxdwashere.knowly.core.domain.isWeakCard
 import io.github.frxdwashere.knowly.core.domain.SessionMode
@@ -3933,6 +3934,95 @@ questionCount = countExportedQuestions(json),
         val next = PaperShelfCodec.withLabelIds(
             blob.blobJson, paperId, labelIds,
         ) ?: return@withLock false
+        database.withTransaction {
+            database.settingsDao().upsertOpaqueBlobs(
+                listOf(
+                    OpaqueBlobEntity(
+                        generationId = generationId,
+                        blobKey = PaperShelfCodec.BLOB_KEY,
+                        blobJson = next,
+                        byteSize = next.toByteArray(Charsets.UTF_8)
+                            .size.toLong(),
+                        updatedAtMs = clock(),
+                    ),
+                ),
+            )
+            database.profileDao()
+                .bumpLibraryVersion(profile.profileId, clock())
+        }
+        true
+    }
+
+    override suspend fun addPaperSitting(
+        profile: AppProfile,
+        paperId: String,
+        score: Int,
+        minutes: Int?,
+        notes: String?,
+    ): Boolean = rewritePapersBlob(profile) { blobJson ->
+        // Total comes from the snapshotted questions in the
+        // blob, never the caller, so a stale shelf cannot log
+        // a sitting against the wrong paper size.
+        val total = PaperShelfCodec.questionCount(
+            blobJson, paperId,
+        ) ?: return@rewritePapersBlob null
+        if (score < 0 || score > total ||
+            (minutes != null && minutes < 0)
+        ) {
+            return@rewritePapersBlob null
+        }
+        PaperShelfCodec.withSitting(
+            blobJson,
+            paperId,
+            PaperSittingSummary(
+                id = UUID.randomUUID().toString(),
+                takenAtMs = clock(),
+                score = score,
+                total = total,
+                percentage = PaperSittingLogic
+                    .percentage(score, total).toDouble(),
+                minutes = minutes,
+                notes = notes?.trim()?.takeIf { it.isNotEmpty() },
+            ),
+        )
+    }
+
+    override suspend fun removePaperSitting(
+        profile: AppProfile,
+        paperId: String,
+        sittingId: String,
+    ): Boolean = rewritePapersBlob(profile) { blobJson ->
+        PaperShelfCodec.withoutSitting(
+            blobJson, paperId, sittingId,
+        )
+    }
+
+    override suspend fun deletePaper(
+        profile: AppProfile,
+        paperId: String,
+    ): Boolean = rewritePapersBlob(profile) { blobJson ->
+        PaperShelfCodec.withoutPaper(blobJson, paperId)
+    }
+
+    /**
+     * One guarded `state:papers` rewrite: demo and a missing
+     * blob write nothing; a null transform result (missing
+     * paper/sitting, corrupt blob, invalid sitting) writes
+     * nothing, so a damaged shelf is never destroyed.
+     */
+    private suspend fun rewritePapersBlob(
+        profile: AppProfile,
+        transform: (String) -> String?,
+    ): Boolean = writeMutex.withLock {
+        if (profile == AppProfile.DEMO) return@withLock false
+        ensureProfileLocked(profile)
+        val generationId = activeGenerationId(profile)
+            ?: return@withLock false
+        val blob = database.settingsDao()
+            .opaqueBlob(generationId, PaperShelfCodec.BLOB_KEY)
+            ?: return@withLock false
+        val next = transform(blob.blobJson)
+            ?: return@withLock false
         database.withTransaction {
             database.settingsDao().upsertOpaqueBlobs(
                 listOf(

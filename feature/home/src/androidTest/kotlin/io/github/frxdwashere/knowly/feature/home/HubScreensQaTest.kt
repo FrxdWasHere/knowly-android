@@ -21,6 +21,7 @@ import io.github.frxdwashere.knowly.core.model.TimetableSlot
 import io.github.frxdwashere.knowly.data.library.AppProfile
 import io.github.frxdwashere.knowly.data.library.DeckSummary
 import io.github.frxdwashere.knowly.data.library.LibraryState
+import io.github.frxdwashere.knowly.data.library.PaperSittingSummary
 import io.github.frxdwashere.knowly.data.library.PaperSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -316,5 +317,95 @@ class HubScreensQaTest {
             .performSemanticsAction(SemanticsActions.OnClick)
         rule.waitForIdle()
         assertEquals("p2" to listOf("l2"), picked)
+    }
+
+    @Test fun papersLogSittingHistoryAndDelete() {
+        var logged: List<Any?>? = null
+        var removed: Pair<String, String>? = null
+        var deleted: String? = null
+        rule.setContent {
+            KnowlyTheme {
+                PapersScreen(
+                    papers = listOf(
+                        PaperSummary(
+                            id = "p1", title = "Bio Mock",
+                            createdAtMs = 1_700_000_000_000L,
+                            questionCount = 20, sittingCount = 1,
+                            bestPercentage = 60.0,
+                            sittings = listOf(
+                                PaperSittingSummary(
+                                    id = "s1",
+                                    takenAtMs = 1_700_050_000_000L,
+                                    score = 12, total = 20,
+                                    percentage = 60.0, minutes = 30,
+                                ),
+                            ),
+                        ),
+                    ),
+                    binderLabels = emptyList(),
+                    readOnly = false,
+                    onBack = {},
+                    onSetPaperLabelIds = { _, _ -> },
+                    onManageLabels = {},
+                    onLogSitting = { id, score, minutes, notes ->
+                        logged = listOf(id, score, minutes, notes)
+                    },
+                    onRemoveSitting = { id, sittingId ->
+                        removed = id to sittingId
+                    },
+                    onDeletePaper = { deleted = it },
+                )
+            }
+        }
+        rule.onNodeWithTag("papers-summary").assertIsDisplayed()
+        // Log dialog: an out-of-range score is refused inline.
+        rule.onNodeWithTag("paper-log-sitting-p1")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        rule.onNodeWithTag("paper-sitting-score")
+            .performTextReplacement("21")
+        rule.onNodeWithTag("paper-sitting-save")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        rule.onNodeWithText(
+            "Enter a whole number of correct answers " +
+                "between 0 and 20",
+        ).assertIsDisplayed()
+        assertEquals(null, logged)
+        // A valid sitting saves with minutes and trimmed notes.
+        rule.onNodeWithTag("paper-sitting-score")
+            .performTextReplacement("14")
+        rule.onNodeWithTag("paper-sitting-minutes")
+            .performTextReplacement("45")
+        rule.onNodeWithTag("paper-sitting-notes")
+            .performTextReplacement("graphs")
+        rule.waitForIdle()
+        rule.onNodeWithTag("paper-sitting-verdict")
+            .assertIsDisplayed()
+        rule.onNodeWithTag("paper-sitting-save")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertEquals(
+            listOf("p1", 14, 45, "graphs"), logged,
+        )
+        // History expands; a sitting can be removed.
+        rule.onNodeWithTag("paper-history-p1")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        rule.onNodeWithTag("paper-sitting-s1").assertIsDisplayed()
+        rule.onNodeWithTag("paper-sitting-remove-s1")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertEquals("p1" to "s1", removed)
+        // Delete asks first, then removes the paper.
+        rule.onNodeWithTag("paper-delete-p1")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        rule.onNodeWithText("Take this paper off the shelf?")
+            .assertIsDisplayed()
+        rule.onNodeWithTag("paper-delete-confirm")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertEquals("p1", deleted)
     }
 }

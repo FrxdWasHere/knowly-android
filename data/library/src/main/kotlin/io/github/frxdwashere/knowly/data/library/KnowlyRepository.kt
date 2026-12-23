@@ -897,6 +897,45 @@ interface KnowlyRepository {
         paperId: String,
         labelIds: List<String>,
     ): Boolean = false
+
+    /**
+     * Log one sitting (attempt) on a past paper (web
+     * `addPaperSitting`): appends `{id, takenAt, score, total,
+     * percentage, minutes?, notes?}` to that paper's `sittings`
+     * in the `state:papers` blob, preserving every other field.
+     * [total] is the paper's snapshotted question count, read
+     * from the blob, never caller-supplied. False for demo, a
+     * missing paper, a corrupt blob, or a score outside
+     * `0..total` / negative minutes — nothing is written then.
+     */
+    suspend fun addPaperSitting(
+        profile: AppProfile,
+        paperId: String,
+        score: Int,
+        minutes: Int?,
+        notes: String?,
+    ): Boolean = false
+
+    /**
+     * Remove one logged sitting from a past paper (web sitting
+     * history trash). False for demo, a missing paper/sitting,
+     * or a corrupt blob, which is left untouched.
+     */
+    suspend fun removePaperSitting(
+        profile: AppProfile,
+        paperId: String,
+        sittingId: String,
+    ): Boolean = false
+
+    /**
+     * Take a past paper off the shelf (web `deletePaper`): the
+     * record and its sittings go, decks are untouched. False
+     * for demo, a missing paper, or a corrupt blob.
+     */
+    suspend fun deletePaper(
+        profile: AppProfile,
+        paperId: String,
+    ): Boolean = false
 }
 
 /** Which structured top-level kind an import/export carries. */
@@ -959,6 +998,21 @@ data class PaperSummary(
     /** Best sitting percentage (web bestSitting), null if unsat. */
     val bestPercentage: Double? = null,
     val labelIds: List<String> = emptyList(),
+    /** Print-config subject (web `options.subject`), "" if none. */
+    val subject: String = "",
+    /** Logged sittings, newest first (web sitting history). */
+    val sittings: List<PaperSittingSummary> = emptyList(),
+)
+
+/** One logged attempt at a past paper (web PaperSitting). */
+data class PaperSittingSummary(
+    val id: String,
+    val takenAtMs: Long = 0L,
+    val score: Int = 0,
+    val total: Int = 0,
+    val percentage: Double = 0.0,
+    val minutes: Int? = null,
+    val notes: String? = null,
 )
 
 data class StructuredLibraryState(

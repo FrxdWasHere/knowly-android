@@ -1155,9 +1155,10 @@ def main():
     more_search_visit("Binder Labels", "Binder Labels",
                       "labels-light")
     go_more()
-    # Past-paper shelf (web /papers): demo shelf is empty, so
-    # this proves the surface + empty state; instrumentation
-    # covers the label filter/picker over real paper rows.
+    # Past-paper shelf (web /papers): demo shelf is empty and
+    # read-only, so this proves the surface + empty state;
+    # instrumentation covers filter/picker/log-sitting/
+    # history/delete over real paper rows.
     more_search_visit("Past Papers", "Past Papers",
                       "papers-light")
     go_more()

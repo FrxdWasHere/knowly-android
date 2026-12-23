@@ -7,6 +7,21 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Past Papers sittings (web `/papers`): log a sitting against
+  the answer key (web validation — whole score within the
+  paper's question count, optional whole minutes and notes,
+  half-up percentage with verdict), expandable sitting
+  history with per-sitting removal, paper deletion behind a
+  confirm, and the shelf average across every logged
+  sitting. Writes rewrite only that paper's `sittings` in
+  the opaque `state:papers` blob (total read from the
+  snapshotted questions, never the caller); a corrupt shelf
+  is never clobbered. Reprinting / saving a paper from
+  Print Studio natively is still not built and not faked.
+  EN/FIL, domain + codec unit tests, shelf instrumentation;
+  the QA crawl still visits the (empty, read-only) demo
+  shelf, where log/delete are correctly hidden. Web
+  re-check 2026-12-24: main still `654b6e9`, no open PRs.
 - Course/module/paper binder labels + Past Papers shelf (web
   `/papers`): label filter and chips on the reader library
   (courses + modules), label pickers on course detail and the

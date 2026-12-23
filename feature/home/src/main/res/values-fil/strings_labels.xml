@@ -56,4 +56,35 @@
     <string name="papers_filter_empty_title">Mga binder label</string>
     <string name="papers_filter_empty">Wala pang paper na may label na ito.</string>
     <string name="papers_clear_filter">Ipakita ang lahat ng paper</string>
+    <plurals name="papers_summary">
+        <item quantity="one">%1$d paper</item>
+        <item quantity="other">%1$d paper</item>
+    </plurals>
+    <string name="papers_average">%1$d%% average sa lahat ng na-log na sitting</string>
+    <string name="papers_no_sittings">wala pang na-log na sitting</string>
+    <string name="papers_log_sitting">Mag-log ng sitting</string>
+    <string name="papers_log_desc">I-check ang naka-print mong paper gamit ang answer key, tapos ilagay dito ang score.</string>
+    <string name="papers_score_label">Tama mula sa %1$d</string>
+    <string name="papers_score_hint">hal. 14</string>
+    <string name="papers_minutes_label">Oras na ginugol (min, optional)</string>
+    <string name="papers_minutes_hint">45</string>
+    <string name="papers_notes_label">Notes (optional)</string>
+    <string name="papers_notes_hint">Saan ka nahirapan? Aling topics ang ire-review?</string>
+    <string name="papers_err_score">Maglagay ng buong bilang ng tamang sagot mula 0 hanggang %1$d</string>
+    <string name="papers_err_minutes">Ang oras ay dapat buong bilang ng minuto, 0 o higit pa</string>
+    <string name="papers_verdict_strong">%1$d%% — malakas</string>
+    <string name="papers_verdict_getting">%1$d%% — papalapit na</string>
+    <string name="papers_verdict_work">%1$d%% — kailangan pang pagbutihin</string>
+    <string name="papers_save_sitting">I-save ang sitting</string>
+    <string name="papers_cancel">Kanselahin</string>
+    <string name="papers_history_show">Ipakita ang history ng sitting</string>
+    <string name="papers_history_hide">Itago ang history ng sitting</string>
+    <string name="papers_sitting_score">%1$d/%2$d (%3$d%%)</string>
+    <string name="papers_sitting_minutes">%1$d min</string>
+    <string name="papers_remove_sitting">Alisin ang sitting na ito</string>
+    <string name="papers_remove">Alisin ang paper</string>
+    <string name="papers_remove_title">Alisin ang paper na ito sa shelf?</string>
+    <string name="papers_remove_body">Aalisin ang %1$s at ang mga na-log nitong sitting. Hindi maaapektuhan ang mga deck mo.</string>
+    <string name="papers_keep">Panatilihin</string>
+    <string name="papers_recent">pinakabago %1$s</string>
 </resources>

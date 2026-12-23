@@ -79,10 +79,17 @@
     projected from the opaque `state:papers` blob with label
     filter + per-paper picker; manager counts include papers.
     Shared chips/picker/filter live in core:designsystem.
+    Recording a sitting is now **built** too: log dialog with
+    web `validateSittingInput` semantics (whole score in
+    range, optional whole minutes/notes, half-up percentage,
+    verdict badge), sitting history with per-sitting removal,
+    paper deletion, and the shelf average — all rewriting
+    only that paper's `sittings` (or dropping its record) in
+    the opaque blob, total read from the snapshotted
+    questions, corrupt shelves never clobbered.
     **Known papers gap, not faked:** reprinting a paper and
-    recording a sitting natively (Print Studio does not save
-    papers yet) — shelf papers arrive via web/backup, and a
-    label toggle rewrites only that paper's `labelIds`.
+    saving one from Print Studio natively — shelf papers
+    still arrive via web/backup.
   - #119/#120 Index Edition look — **backported in Android
     terms, inside Fred's spacious redesign + bottom bar:**
     graph-paper ruling in the cached paper background (Potato

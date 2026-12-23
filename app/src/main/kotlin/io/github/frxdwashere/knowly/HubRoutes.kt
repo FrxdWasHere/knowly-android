@@ -196,8 +196,9 @@ internal fun LabelsRoute(
 
 /**
  * Past-paper shelf host (web `/papers`). Papers and labels load
- * fail-soft; a label toggle writes through the repository, then
- * reloads so the shelf always shows persisted state.
+ * fail-soft; label toggles, sitting logs/removals and paper
+ * deletion write through the repository, then reload so the
+ * shelf always shows persisted state.
  */
 @Composable
 internal fun PapersRoute(
@@ -257,5 +258,33 @@ internal fun PapersRoute(
             }
         },
         onManageLabels = onManageLabels,
+        onLogSitting = { paperId, score, minutes, notes ->
+            scope.launch {
+                runCatching {
+                    repository.addPaperSitting(
+                        profile, paperId, score, minutes, notes,
+                    )
+                }
+                reloadTick++
+            }
+        },
+        onRemoveSitting = { paperId, sittingId ->
+            scope.launch {
+                runCatching {
+                    repository.removePaperSitting(
+                        profile, paperId, sittingId,
+                    )
+                }
+                reloadTick++
+            }
+        },
+        onDeletePaper = { paperId ->
+            scope.launch {
+                runCatching {
+                    repository.deletePaper(profile, paperId)
+                }
+                reloadTick++
+            }
+        },
     )
 }
