@@ -1,6 +1,7 @@
 package io.github.frxdwashere.knowly.feature.social
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
@@ -202,12 +203,12 @@ class SocialScreensTest {
         rule.onNodeWithTag("account_deletion_section")
             .performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("deletion_confirm_button").performScrollTo()
-        rule.onAllNodes(
-            androidx.compose.ui.test.hasClickAction() and
-                androidx.compose.ui.test.hasAnyAncestor(
-                    androidx.compose.ui.test.hasTestTag("deletion_confirm_button"),
-                ),
-        ).onFirst().assertIsNotEnabled()
+        // The tag node itself is the button: KnowlyButton's wrapper
+        // carries role + label + OnClick + disabled, and the inner
+        // clickable's semantics are cleared, so there is no
+        // descendant OnClick node to find (CI 51400386350 social).
+        rule.onNodeWithTag("deletion_confirm_button")
+            .assertIsNotEnabled()
         clickNode(rule.onNodeWithTag("deletion_export_switch"))
         rule.onNodeWithTag("deletion_password_field").performScrollTo()
         rule.onAllNodes(
@@ -223,6 +224,8 @@ class SocialScreensTest {
                     androidx.compose.ui.test.hasTestTag("deletion_phrase_field"),
                 ),
         ).onFirst().performTextInput("DELETE")
+        rule.onNodeWithTag("deletion_confirm_button")
+            .performScrollTo().assertIsEnabled()
         clickNode(rule.onNodeWithTag("deletion_confirm_button"))
         assertEquals("password-123" to "DELETE", deletedWith)
     }

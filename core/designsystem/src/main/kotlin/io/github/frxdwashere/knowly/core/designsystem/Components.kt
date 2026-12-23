@@ -478,10 +478,18 @@ fun KnowlyButton(
             // (papers sitting save, CI 51396910056), while
             // TalkBack met an empty merged node above the real
             // button. Touch, ripple, hover and keyboard focus
-            // stay on the inner clickable (exact visual bounds,
-            // even when a caller weight stretches this wrapper
-            // past a content-width button); only its semantics
+            // stay on the inner clickable; only its semantics
             // are cleared, below, so this node is the sole stop.
+            // The body is centred in this wrapper: when a caller
+            // weight/fill stretches the wrapper past a
+            // content-width button (assessment Previous/Next,
+            // fillWidth=false + weight(1f)), start alignment put
+            // the pill at the wrapper's edge and the semantics
+            // node's centre — where performClick/TalkBack aim —
+            // fell on empty space beside it, silently missing
+            // the touch target (CI 51400386350 reader). Centred,
+            // the node centre is the pill centre at any stretch;
+            // wrap-content and fillWidth buttons are unchanged.
             .semantics(mergeDescendants = true) {
                 role = Role.Button
                 this.text = androidx.compose.ui.text
@@ -507,6 +515,7 @@ fun KnowlyButton(
                     Modifier
                 },
             ),
+        contentAlignment = Alignment.Center,
     ) {
         Box(modifier = Modifier.clearAndSetSemantics {}) {
             if (shadow.rest > 0.dp) {

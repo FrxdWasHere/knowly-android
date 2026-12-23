@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
@@ -374,10 +375,18 @@ class HubScreensQaTest {
         rule.onNodeWithTag("paper-sitting-save")
             .performSemanticsAction(SemanticsActions.OnClick)
         rule.waitForIdle()
-        rule.onNodeWithText(
-            "Enter a whole number of correct answers " +
-                "between 0 and 20",
-        ).assertIsDisplayed()
+        // The error renders twice by design (field error + repeat
+        // beside Save so a refused submit never fails silently
+        // below the fold), so assert the tagged repeat, not a
+        // unique text node (CI 51400386350 home: 2 nodes matched).
+        rule.onNodeWithTag("paper-sitting-error")
+            .assertIsDisplayed()
+        rule.onAllNodes(
+            hasText(
+                "Enter a whole number of correct answers " +
+                    "between 0 and 20",
+            ),
+        ).onFirst().assertIsDisplayed()
         assertEquals(null, logged)
         // A valid sitting saves with minutes and trimmed notes.
         rule.onNodeWithTag("paper-sitting-score")
