@@ -305,6 +305,12 @@ def leave_until(needle=None, tab_root=False, attempts=6, exact=False, also=None)
             # second hub-only label before believing we are back.
             if also is None or find(nodes, also) is not None:
                 return True
+        if at_tab_root(nodes):
+            # System back at a root exits the app to the launcher;
+            # every later tap then lands on launcher icons and the
+            # whole crawl cascades (3190f9c: study hub overshoot).
+            # A needle that is not on this root is simply not here.
+            return False
         if find(nodes, "Back") is not None:
             tap_label("Back", attempts=1)
         else:
@@ -537,6 +543,38 @@ def more_search_visit(entry, dest, shot):
     hide_keyboard()
     return True
 
+def leave_to_study_hub():
+    """Return from a study surface to the hub top.
+
+    The spacious hub is taller than one viewport: scrolled to a
+    lower surface card, neither the "Study systems" header nor
+    "Exam sitting" is composed, so a needle-based leave overshoots
+    hub -> Review root -> launcher. Scroll up and re-check for hub
+    markers before each back, and never back past a tab root."""
+    for _ in range(5):
+        nodes = dump_nodes()
+        if find(nodes, "Study systems") is not None or \
+                find_containing(nodes, "Exam sitting") is not None:
+            break
+        if at_tab_root(nodes):
+            break
+        # Maybe already on the hub, just scrolled deep.
+        swipe_down(screen_height(nodes))
+        swipe_down(screen_height(dump_nodes()))
+        nodes = dump_nodes()
+        if find(nodes, "Study systems") is not None or \
+                find_containing(nodes, "Exam sitting") is not None:
+            break
+        if at_tab_root(nodes):
+            break
+        if find(nodes, "Back") is not None:
+            tap_label("Back", attempts=1)
+        else:
+            back(1)
+    for _ in range(4):
+        swipe_down(screen_height(dump_nodes()))
+    time.sleep(1)
+
 def main():
     # --- Light tour: every destination + scripted dialogs/forms ---
     hide_keyboard()
@@ -644,7 +682,7 @@ def main():
                 if surface in ("Stats", "Question bank"):
                     screenshot(
                         f"study-{surface.lower().replace(' ', '-')}-light")
-                leave_until("Exam sitting", exact=True, also="Cram", attempts=8)
+                leave_to_study_hub()
             else:
                 fail(f"study surface '{surface}' not tappable")
         go_home()
