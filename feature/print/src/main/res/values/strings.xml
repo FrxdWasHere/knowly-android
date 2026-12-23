@@ -125,6 +125,6 @@
     <string name="pr_cards_per_page_max">Type any count from 1 to %1$d on this sheet. Fronts and mirrored backs print as sheet pairs for double-sided printing (flip on the long edge).</string>
     <string name="pr_answer_only_backs">At %1$d per page, card backs print the answer only — explanations are omitted so the answer keeps the room.</string>
     <string name="pr_save_shelf">Save to paper shelf</string>
-    <string name="pr_saved_shelf">Added to your paper shelf — reprint it any time or log a sitting's score.</string>
+    <string name="pr_saved_shelf">Added to your paper shelf — reprint it any time or log a sitting\'s score.</string>
     <string name="pr_save_shelf_failed">Could not save to the paper shelf.</string>
 </resources>
