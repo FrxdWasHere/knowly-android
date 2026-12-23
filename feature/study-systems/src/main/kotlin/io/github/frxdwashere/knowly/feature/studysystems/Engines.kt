@@ -1,11 +1,15 @@
 package io.github.frxdwashere.knowly.feature.studysystems
 
 import io.github.frxdwashere.knowly.core.domain.Mulberry32
+import io.github.frxdwashere.knowly.core.domain.isDue
 import io.github.frxdwashere.knowly.core.domain.normalizeAnswerText
 import io.github.frxdwashere.knowly.core.domain.seededShuffled
+import io.github.frxdwashere.knowly.core.model.DeckId
 import io.github.frxdwashere.knowly.core.model.Difficulty
 import io.github.frxdwashere.knowly.core.model.Progress
+import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.QuestionType
+import io.github.frxdwashere.knowly.core.model.SrsCard
 import io.github.frxdwashere.knowly.core.model.SrsStage
 
 /**
@@ -95,17 +99,81 @@ data class TagStat(
     val suspendedCount: Int,
 )
 
-fun tagStats(cards: List<StudyCard>, nowMs: Long): List<TagStat> {
-    val byTag = mutableMapOf<String, MutableList<StudyCard>>()
-    for (card in cards) for (tag in card.allTags) {
-        val clean = tag.trim(); if (clean.isEmpty()) continue
-        byTag.getOrPut(clean) { mutableListOf() }.add(card)
+/** One card as Tag Explorer counts it, native or exam-grade. */
+private data class TagRow(
+    val deckId: DeckId,
+    val tags: List<String>,
+    val srs: SrsCard?,
+    val mastered: Boolean,
+    val suspended: Boolean,
+) {
+    fun isDueAt(nowMs: Long): Boolean = !suspended && isDue(srs, nowMs)
+}
+
+private fun aggregateTagStats(rows: List<TagRow>, nowMs: Long): List<TagStat> {
+    val byTag = mutableMapOf<String, MutableList<TagRow>>()
+    for (row in rows) {
+        // Trim + de-duplicate per card: "bio" and " bio " on one
+        // card are one membership, never two counts.
+        for (tag in row.tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct()) {
+            byTag.getOrPut(tag) { mutableListOf() }.add(row)
+        }
     }
     return byTag.map { (tag, group) ->
         TagStat(tag, group.size, group.map { it.deckId }.toSet().size,
             group.count { it.isDueAt(nowMs) }, group.count { isWeak(it.srs) },
             group.count { it.mastered }, group.count { it.suspended })
     }.sortedWith(compareByDescending<TagStat> { it.cardCount }.thenBy { it.tag.lowercase() })
+}
+
+/** Native-only tag counts over an explicit card list. */
+fun tagStats(cards: List<StudyCard>, nowMs: Long): List<TagStat> =
+    aggregateTagStats(
+        cards.map { TagRow(it.deckId, it.allTags, it.srs, it.mastered, it.suspended) },
+        nowMs,
+    )
+
+/**
+ * Tag Explorer counts over the whole deck pool: native questions
+ * plus preserved exam-grade questions, matching the hub / stats /
+ * Question Bank / Card Browser counts (a native-only list silently
+ * undercounted every tag an exam-grade question carries, and hid
+ * exam-only tags entirely). Exam-grade rows join their deck's
+ * SRS/flag state by question id, exactly as stats count them;
+ * duplicate refs and refs colliding with a native id never
+ * double-count, and refs to a deck outside the library are
+ * excluded. Identity-only refs (no parsed content) still count
+ * under their deck tags, as they count in stats; only their
+ * question tags are unknown. No search haystacks are built — this
+ * is a counting pass, not a browse surface.
+ */
+fun StudyLibrary.tagStats(nowMs: Long): List<TagStat> {
+    val examByDeck = examGrade.groupBy { it.deckId }
+    val rows = decks.flatMap { deck ->
+        val nativeIds = deck.questions.mapTo(HashSet()) { it.id }
+        val native = deck.questions.map { q ->
+            TagRow(
+                deckId = deck.id, tags = q.tags + deck.tags,
+                srs = deck.srs[q.id], mastered = q.id in deck.masteredIds,
+                suspended = q.id in deck.suspended,
+            )
+        }
+        val seen = HashSet<QuestionId>()
+        val exam = examByDeck[deck.id].orEmpty()
+            .filter { it.questionId !in nativeIds }
+            .filter { seen.add(it.questionId) }
+            .map { ref ->
+                TagRow(
+                    deckId = deck.id,
+                    tags = ref.question?.tags.orEmpty() + deck.tags,
+                    srs = deck.srs[ref.questionId],
+                    mastered = ref.questionId in deck.masteredIds,
+                    suspended = ref.questionId in deck.suspended,
+                )
+            }
+        native + exam
+    }
+    return aggregateTagStats(rows, nowMs)
 }
 
 fun cardsForTag(cards: List<StudyCard>, tag: String): List<StudyCard> =

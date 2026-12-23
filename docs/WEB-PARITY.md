@@ -356,6 +356,14 @@ Not implemented / not proven — never faked:
   (authored/weakest/most-lapsed/due-soonest/hardest/recently
   seen) apply to native + exam-grade entries with `queryCards`
   semantics (`queryCardBrowser`), bookmark/pause by question id.
+  Tag Explorer counts now span the same pool
+  (`StudyLibrary.tagStats`): card/due/weak/mastered/paused counts
+  include preserved exam-grade questions (state joined by question
+  id; duplicate/native-collision/orphan refs never double-count;
+  identity-only refs count under deck tags as in stats), so an
+  exam-only tag surfaces and deck-tag totals agree with hub/stats.
+  Tag drills still queue native cards only — exam-grade questions
+  sit through the paper path, not the repair drill.
 - Signed release keystore, Infinix physical-device verdict
   (lag/punch-hole), TalkBack/200%-text/printer/stylus proof,
   Filipino native-speaker review.

@@ -435,6 +435,36 @@ class StudySystemsQaTest {
     }
 
     @Test
+    fun tagExplorer_examGradeTag_countedAndOpens() {
+        var tag = ""
+        val withExam = library().copy(
+            examGrade = listOf(
+                ExamGradeCardRef(
+                    DeckId("bio"), QuestionId("eq1"),
+                    question = ExamQuestion(
+                        id = "eq1", type = ExamQuestionType.COMPUTATION,
+                        question = "Speed over 180 km in 2.5 h?",
+                        answer = "72 km/h",
+                        tags = listOf("motion"),
+                    ),
+                    position = 9,
+                ),
+            ),
+        )
+        rule.setContent {
+            KnowlyTheme {
+                TagExplorerScreen(withExam, en, now, onOpenTag = { tag = it })
+            }
+        }
+        // Exam-only tag surfaces beside the native/deck tag, whose
+        // count now spans both pools (9 native + 1 exam-grade).
+        assertShown("motion")
+        rule.onNodeWithText("10 cards", substring = true).assertExists()
+        click("motion")
+        assertEquals("motion", tag)
+    }
+
+    @Test
     fun questionBank_searchAndEveryTypeChip_filter() {
         var bookmarked = ""
         var suspended = ""

@@ -377,7 +377,9 @@ fun TagExplorerScreen(
     library: StudyLibrary, strings: StudyStrings, nowMs: Long,
     onOpenTag: (String) -> Unit, modifier: Modifier = Modifier,
 ) {
-    val tags = remember(library, nowMs) { tagStats(library.cards, nowMs) }
+    // Whole deck pool, native + preserved exam-grade, matching the
+    // hub/stats counts (Question Bank and Card Browser do the same).
+    val tags = remember(library, nowMs) { library.tagStats(nowMs) }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(

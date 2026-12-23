@@ -6,6 +6,18 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 
 ## [Unreleased]
 
+### Fixed
+- Tag Explorer counts cover the exam-grade pool, matching the
+  hub/stats counts and Question Bank/Card Browser: card, due,
+  weak, mastered and paused counts per tag now include preserved
+  twenty-type deck questions (SRS/flags joined by question id;
+  duplicate, native-collision and orphan refs never double-count;
+  identity-only refs count under their deck tags, as in stats), so
+  exam-only tags surface instead of being hidden and deck-tag
+  totals agree with the hub. Tag drills still queue native cards
+  only. Unit + instrumentation tests. Web re-check 2026-12-24:
+  main still `654b6e9`, no open PRs.
+
 ### Added
 - Card Browser covers the exam-grade pool, matching Question Bank
   and the hub count: preserved twenty-type deck questions are
