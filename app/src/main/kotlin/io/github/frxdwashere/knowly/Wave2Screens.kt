@@ -71,7 +71,7 @@ import io.github.frxdwashere.knowly.feature.print.model.HeaderAlign
 import io.github.frxdwashere.knowly.feature.print.model.NumberStyle
 import io.github.frxdwashere.knowly.feature.print.model.OptionCase
 import io.github.frxdwashere.knowly.feature.print.model.PaperFontScale
-import io.github.frxdwashere.knowly.feature.print.model.PaperMarginsMm
+import io.github.frxdwashere.knowly.feature.print.model.PrintMarginsMm
 import io.github.frxdwashere.knowly.feature.print.model.PaperOrientation
 import io.github.frxdwashere.knowly.feature.print.model.PaperSizeId
 import io.github.frxdwashere.knowly.feature.print.model.PaperTypeface
