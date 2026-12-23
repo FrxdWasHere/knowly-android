@@ -8,6 +8,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -53,12 +57,26 @@ fun KnowlySheet(
     val motion = LocalKnowlyMotion.current
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            // Own the insets below instead of the decor eating them.
+            decorFitsSystemWindows = false,
+        ),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(palette.scrim)
+                // Scrim tap dismisses. Without this the full-size
+                // scrim Box swallowed every outside tap, so the
+                // sheet could only be closed by Back. The sheet
+                // consumes its own taps; no semantics node is added
+                // (Back remains the accessible dismissal).
+                .pointerInput(onDismiss) {
+                    detectTapGestures { onDismiss() }
+                }
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(KnowlySpacing.SheetInset),
             contentAlignment = Alignment.BottomCenter,
         ) {
@@ -66,7 +84,8 @@ fun KnowlySheet(
                 modifier = modifier
                     .fillMaxWidth()
                     .widthIn(max = 640.dp)
-                    .heightIn(max = 720.dp),
+                    .heightIn(max = 720.dp)
+                    .pointerInput(Unit) { detectTapGestures { } },
                 shape = RoundedCornerShape(KnowlyRadius.Sheet),
                 color = palette.surface,
                 contentColor = palette.foreground,
@@ -86,7 +105,7 @@ fun KnowlySheet(
                         modifier = Modifier
                             .size(width = 40.dp, height = 4.dp)
                             .clip(RoundedCornerShape(percent = 50))
-                            .background(palette.border),
+                            .background(palette.mutedForeground.copy(alpha = 0.4f)),
                     )
                     Spacer(Modifier.height(KnowlySpacing.Md))
                     Column(modifier = Modifier.fillMaxWidth()) { content() }
@@ -159,6 +178,7 @@ fun KnowlyToast(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
+                    color = palette.foreground,
                 )
                 if (description != null) {
                     Text(

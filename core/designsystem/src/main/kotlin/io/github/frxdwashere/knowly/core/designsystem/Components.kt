@@ -5,10 +5,13 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,10 +19,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,8 +35,6 @@ import androidx.compose.material3.ripple
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,6 +54,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -260,6 +264,35 @@ internal fun knowlyButtonShadowReserve(variant: KnowlyButtonVariant): Dp =
     }
 
 /**
+ * Press ripple colour: coral on quiet/sheet variants (the same
+ * ripple every other Knowly clickable carries), the on-colour ink
+ * on solid fills where coral would vanish into itself. The stock
+ * M3 Button this replaces rippled in the content colour — ink-grey
+ * on outline/ghost/secondary, the last generic-Material press in
+ * the system. Pure so the pairing is unit-tested.
+ */
+internal fun knowlyButtonRipple(
+    palette: KnowlyPalette,
+    variant: KnowlyButtonVariant,
+): Color = when (variant) {
+    KnowlyButtonVariant.Primary -> palette.onPrimary
+    KnowlyButtonVariant.Destructive -> palette.onDestructive
+    else -> palette.primary
+}
+
+/** Hover fill (web button hover): solid deepens, quiet takes the
+ *  surface-hover state step, Link stays transparent. Pure. */
+internal fun knowlyButtonHoverContainer(
+    palette: KnowlyPalette,
+    variant: KnowlyButtonVariant,
+): Color = when (variant) {
+    KnowlyButtonVariant.Primary -> palette.primaryHover
+    KnowlyButtonVariant.Destructive -> palette.destructiveHover
+    KnowlyButtonVariant.Link -> Color.Transparent
+    else -> palette.surfaceHover
+}
+
+/**
  * Knowly button. Primary/Destructive are pills (ruling 10); Outline
  * is a white sheet with hairline; Secondary is the inset surface-2
  * fill; Ghost/Link are quiet. Solid and sheet buttons carry the
@@ -340,6 +373,10 @@ fun KnowlyButton(
         .onFocusChanged { focus.focused = it.isFocused }
         .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
         .heightIn(min = size.height)
+        // Stock M3 Button silently enforced a 58dp minimum width;
+        // the paper button keeps it so short labels ("OK") never
+        // shrink under the 48dp target floor on either axis.
+        .widthIn(min = 58.dp)
         .knowlyDisabledAlpha(enabled)
         .then(
             if (loading && loadingContentDescription != null) {
@@ -348,31 +385,48 @@ fun KnowlyButton(
                 Modifier
             },
         )
+    val hovered by interaction.collectIsHoveredAsState()
     @Composable
     fun buttonBody() {
-        Button(
-            onClick = onClick,
-            modifier = buttonModifier,
-            enabled = enabled && !loading,
-            shape = shape,
-            interactionSource = interaction,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = container,
-                contentColor = content,
-                disabledContainerColor = container,
-                disabledContentColor = content,
-            ),
-            border = when {
-                focus.focused ->
-                    BorderStroke(KnowlyBorder.Focus, palette.ring)
-                variant == KnowlyButtonVariant.Outline ->
-                    BorderStroke(KnowlyBorder.Hairline, palette.border)
-                else -> null
-            },
-            // No M3 elevation anywhere: the hard ink offset is the
-            // shadow (a soft elevation under it reads as blur/lag).
-            elevation = null,
-            contentPadding = PaddingValues(horizontal = size.horizontalPadding),
+        // Paper button, not stock M3 Button: M3 hard-codes its own
+        // ripple in the content colour (ink-grey on quiet variants)
+        // and a grey hover/focus state layer — generic Material
+        // leakage no colour parameter could theme away. This is the
+        // same anatomy (pill/12dp sheet, ink offset shadow, focus
+        // border) on a plain clickable with the coral ripple every
+        // other Knowly control carries.
+        Row(
+            modifier = buttonModifier
+                .clip(shape)
+                .background(if (hovered && enabled) {
+                    knowlyButtonHoverContainer(palette, variant)
+                } else {
+                    container
+                })
+                .then(
+                    when {
+                        focus.focused -> Modifier.border(
+                            KnowlyBorder.Focus, palette.ring, shape,
+                        )
+                        variant == KnowlyButtonVariant.Outline ->
+                            Modifier.border(
+                                KnowlyBorder.Hairline, palette.border, shape,
+                            )
+                        else -> Modifier
+                    },
+                )
+                .clickable(
+                    interactionSource = interaction,
+                    indication = ripple(
+                        color = knowlyButtonRipple(palette, variant),
+                    ),
+                    enabled = enabled && !loading,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .padding(horizontal = size.horizontalPadding),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             if (loading) {
                 // Paper ring, not stock M3: stills under
@@ -389,6 +443,7 @@ fun KnowlyButton(
             }
             Text(
                 text = text,
+                color = content,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 style = when (size) {
                     KnowlyControlSize.Small -> MaterialTheme.typography.labelMedium
@@ -662,12 +717,31 @@ private fun KnowlyDialogShell(
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth()
+                // Full-size: the scrim must cover the whole window.
+                // At wrap height it painted only a strip around the
+                // sheet and left the rest of the screen undimmed
+                // (Compose Dialog disables the platform dim).
+                .fillMaxSize()
+                .background(palette.scrim)
+                .then(
+                    if (dismissible) {
+                        // Tap on the scrim dismisses; the sheet below
+                        // consumes its own taps. No semantics node:
+                        // dismissal is also Back / the close button.
+                        Modifier.pointerInput(onDismiss) {
+                            detectTapGestures { onDismiss() }
+                        }
+                    } else {
+                        Modifier
+                    },
+                )
                 // Text-field dialogs (library tag, notebook rename,
                 // notebook create, report details) must ride above
-                // the keyboard instead of being occluded by it.
+                // the keyboard instead of being occluded by it, and
+                // a tall dialog stays clear of the system bars
+                // (decorFitsSystemWindows is off above).
+                .systemBarsPadding()
                 .imePadding()
-                .background(palette.scrim)
                 .padding(
                     horizontal = KnowlySpacing.Lg,
                     vertical = KnowlySpacing.Md,
@@ -677,7 +751,8 @@ private fun KnowlyDialogShell(
             KnowlyGatedSurface(
                 modifier = modifier
                     .fillMaxWidth()
-                    .widthIn(max = 480.dp),
+                    .widthIn(max = 480.dp)
+                    .pointerInput(Unit) { detectTapGestures { } },
                 shape = RoundedCornerShape(KnowlyRadius.Dialog),
                 color = palette.surface,
                 contentColor = palette.foreground,
@@ -1148,7 +1223,11 @@ fun KnowlyOptionRow(
 fun KnowlyInfoRow(title: String, body: String, modifier: Modifier = Modifier) {
     val palette = LocalKnowlyPalette.current
     Column(modifier = modifier.fillMaxWidth().padding(vertical = KnowlySpacing.Xs)) {
-        Text(text = title, style = MaterialTheme.typography.titleSmall)
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = palette.foreground,
+        )
         Text(
             text = body,
             style = MaterialTheme.typography.bodyMedium,

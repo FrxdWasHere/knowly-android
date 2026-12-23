@@ -3,6 +3,8 @@ package io.github.frxdwashere.knowly.feature.print.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -17,10 +19,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ripple
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,9 +47,12 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
@@ -67,10 +74,13 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySlider
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyMinTarget
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyRadius
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySwitch
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextField
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
+import io.github.frxdwashere.knowly.core.designsystem.rememberKnowlyFocus
 import io.github.frxdwashere.knowly.core.designsystem.PaperSurface
 import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.feature.print.R
@@ -325,6 +335,7 @@ fun PrintStudioScreen(
                 Text(
                     stringResource(R.string.pr_page_of, page.number, page.totalPages),
                     style = MaterialTheme.typography.bodyMedium,
+                    color = LocalKnowlyPalette.current.foreground,
                 )
                 KnowlyIconButton(
                     icon = KnowlyIcons.ChevronRight,
@@ -396,6 +407,7 @@ fun PrintStudioScreen(
                 Text(
                     stringResource(R.string.pr_preparing),
                     style = MaterialTheme.typography.bodyMedium,
+                    color = LocalKnowlyPalette.current.foreground,
                     modifier = Modifier.weight(1f),
                 )
                 KnowlySecondaryButton(
@@ -409,6 +421,7 @@ fun PrintStudioScreen(
             Text(
                 it,
                 style = MaterialTheme.typography.bodyMedium,
+                color = LocalKnowlyPalette.current.foreground,
                 modifier = Modifier.semantics {
                     liveRegion = LiveRegionMode.Polite
                 },
@@ -774,6 +787,8 @@ fun PrintStudioScreen(
                     text = stringResource(labelRes),
                     selected = options.accentHex.equals(hex, ignoreCase = true),
                     onClick = { options = options.copy(accentHex = hex) },
+                    // The colour choice itself, not just its name.
+                    swatchColor = parsePrintColor(hex),
                 )
             }
         }
@@ -1199,6 +1214,7 @@ private fun OptionLabel(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.titleSmall,
+        color = LocalKnowlyPalette.current.foreground,
         modifier = Modifier.padding(top = KnowlySpacing.Sm, bottom = KnowlySpacing.Xxs),
     )
 }
@@ -1215,13 +1231,47 @@ private fun ChipRow(content: @Composable () -> Unit) {
 
 @Composable
 private fun SwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    val palette = LocalKnowlyPalette.current
+    val focus = rememberKnowlyFocus()
+    // The whole row toggles, not just the 48dp switch at its end:
+    // the label was a dead tap target the full width of the studio.
+    // One semantics node carries label + switch state; the inner
+    // switch paints only (interactive = false), no duplicate node.
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = KnowlySpacing.Xxs),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = KnowlyMinTarget)
+            .clip(RoundedCornerShape(KnowlyRadius.Md))
+            .then(focus.modifier(RoundedCornerShape(KnowlyRadius.Md), palette.ring))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(color = palette.primary),
+                role = Role.Switch,
+                onClick = { onCheckedChange(!checked) },
+            )
+            .semantics {
+                contentDescription = label
+                toggleableState = if (checked) {
+                    ToggleableState.On
+                } else {
+                    ToggleableState.Off
+                }
+            }
+            .padding(vertical = KnowlySpacing.Xxs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge)
-        KnowlySwitch(checked = checked, onCheckedChange = onCheckedChange, contentDescription = label)
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = palette.foreground,
+        )
+        KnowlySwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            contentDescription = label,
+            interactive = false,
+        )
     }
 }
 

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ripple
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -104,9 +105,50 @@ fun KnowlyKpi(
 }
 
 /**
+ * Selected-chip fill: the web primary/10 wash in both modes. The
+ * precomputed dark primaryContainer is the surface-hover state
+ * colour, so a selected chip resting in a row read as a static grey
+ * box in dark; the wash keeps the coral identity instead. In light
+ * the wash is exactly primaryContainer. Pure so it is unit-tested.
+ */
+internal fun knowlyChipSelectedFill(palette: KnowlyPalette): Color =
+    palette.primary.wash(
+        if (palette.isDark) palette.background else palette.surface,
+        0.10f,
+    )
+
+/**
+ * Icon-tile container: a 10% wash of the tint (web `bg-primary/10`),
+ * never the dark primaryContainer surface-hover grey box a resting
+ * tile used to paint. Pure so it is unit-tested.
+ */
+internal fun knowlyIconTileContainer(palette: KnowlyPalette, tint: Color): Color =
+    tint.wash(
+        if (palette.isDark) palette.background else palette.surface,
+        0.10f,
+    )
+
+/**
+ * Banner fill: the status container in light; in dark a 10% wash of
+ * the status accent over the background. Dark status containers are
+ * the surface-hover state colour, so a resting full-width banner
+ * was the largest static grey box in the app. Neutral stays the
+ * background (surface-2 in dark) — a foreground wash would be grey.
+ * Pure so it is unit-tested.
+ */
+internal fun knowlyBannerFill(palette: KnowlyPalette, status: KnowlyStatus): Color {
+    val (container, _) = palette.statusContainer(status)
+    if (!palette.isDark || status == KnowlyStatus.Neutral) return container
+    val (accent, _) = palette.statusColors(status)
+    return accent.wash(palette.background, 0.10f)
+}
+
+/**
  * Quiet meta pill (web `chip`): surface-2 fill, hairline, 12 semibold
  * muted. [selected] switches to the primary wash; [onClick] makes it a
  * 48dp-target toggle chip. Solid accent fills belong to [KnowlyBadge].
+ * [swatchColor] paints a colour dot before the label (print accent
+ * picker: the choice itself must be visible, not just named).
  */
 @Composable
 fun KnowlyChip(
@@ -116,10 +158,11 @@ fun KnowlyChip(
     selected: Boolean = false,
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
+    swatchColor: Color? = null,
 ) {
     val palette = LocalKnowlyPalette.current
     val focus = rememberKnowlyFocus()
-    val fill = if (selected) palette.primaryContainer else palette.surface2
+    val fill = if (selected) knowlyChipSelectedFill(palette) else palette.surface2
     val content = if (selected) palette.onPrimaryContainer else palette.mutedForeground
     var chipModifier = modifier
         .clip(RoundedCornerShape(percent = 50))
@@ -136,7 +179,10 @@ fun KnowlyChip(
         .then(if (onClick != null) focus.tracking() else Modifier)
     if (onClick != null) {
         chipModifier = chipModifier
+            // Both axes: short labels ("1.", "A.", "mm") were ~30dp
+            // wide targets despite the 48dp height.
             .heightIn(min = KnowlyMinTarget)
+            .widthIn(min = KnowlyMinTarget)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = ripple(color = palette.primary),
@@ -155,6 +201,17 @@ fun KnowlyChip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
+        if (swatchColor != null) {
+            Box(
+                modifier = Modifier
+                    .size(14.dp)
+                    .clip(CircleShape)
+                    .background(swatchColor)
+                    .border(KnowlyBorder.Hairline, palette.border, CircleShape)
+                    .clearAndSetSemantics { },
+            )
+            Spacer(Modifier.width(6.dp))
+        }
         if (icon != null) {
             KnowlyIcon(icon = icon, size = KnowlyIconSize.Inline, tint = content)
             Spacer(Modifier.width(6.dp))
@@ -207,7 +264,7 @@ fun KnowlyIconTile(
     icon: ImageVector,
     modifier: Modifier = Modifier,
     tint: Color = LocalKnowlyPalette.current.primary,
-    containerColor: Color = LocalKnowlyPalette.current.primaryContainer,
+    containerColor: Color = knowlyIconTileContainer(LocalKnowlyPalette.current, tint),
     size: Dp = 32.dp,
     iconSize: Dp = KnowlyIconSize.Default,
 ) {
@@ -476,6 +533,13 @@ fun KnowlySwitch(
     contentDescription: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    /**
+     * False when a surrounding row already owns the toggle target
+     * and semantics (print studio switch rows): the switch then
+     * paints only, with no second focusable/clickable node hiding
+     * inside the row's.
+     */
+    interactive: Boolean = true,
 ) {
     val palette = LocalKnowlyPalette.current
     val motion = LocalKnowlyMotion.current
@@ -492,18 +556,39 @@ fun KnowlySwitch(
         modifier = modifier
             .size(width = KnowlyMinTarget, height = KnowlyMinTarget)
             .knowlyDisabledAlpha(enabled)
-            .then(focus.modifier(RoundedCornerShape(percent = 50), palette.ring))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = ripple(color = palette.primary, bounded = false),
-                enabled = enabled,
-                role = Role.Switch,
-                onClick = { onCheckedChange(!checked) },
-            )
-            .semantics {
-                this.contentDescription = contentDescription
-                toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
-            },
+            .then(
+                if (interactive) {
+                    Modifier
+                        .then(
+                            focus.modifier(
+                                RoundedCornerShape(percent = 50),
+                                palette.ring,
+                            ),
+                        )
+                        .clickable(
+                            interactionSource = remember {
+                                MutableInteractionSource()
+                            },
+                            indication = ripple(
+                                color = palette.primary,
+                                bounded = false,
+                            ),
+                            enabled = enabled,
+                            role = Role.Switch,
+                            onClick = { onCheckedChange(!checked) },
+                        )
+                        .semantics {
+                            this.contentDescription = contentDescription
+                            toggleableState = if (checked) {
+                                ToggleableState.On
+                            } else {
+                                ToggleableState.Off
+                            }
+                        }
+                } else {
+                    Modifier.clearAndSetSemantics { }
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -697,7 +782,8 @@ fun KnowlyBanner(
     compact: Boolean = false,
 ) {
     val palette = LocalKnowlyPalette.current
-    val (container, onContainer) = palette.statusContainer(status)
+    val (_, onContainer) = palette.statusContainer(status)
+    val container = knowlyBannerFill(palette, status)
     val (accent, _) = palette.statusColors(status)
     val resolvedIcon = icon ?: when (status) {
         KnowlyStatus.Success -> KnowlyIcons.CircleCheck

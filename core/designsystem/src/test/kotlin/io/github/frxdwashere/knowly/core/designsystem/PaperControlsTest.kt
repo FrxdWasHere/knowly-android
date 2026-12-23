@@ -52,6 +52,45 @@ class PaperControlsTest {
         assertEquals(KnowlyPalettes.Light.primary, arc)
     }
 
+    @Test fun chipSelectedFillIsCoralWashNotDarkGreyBox() {
+        val dark = KnowlyPalettes.Dark
+        assertEquals(dark.primary.wash(dark.background, 0.10f), knowlyChipSelectedFill(dark))
+        assertNotEquals(dark.surfaceHover, knowlyChipSelectedFill(dark))
+        // Light wash is exactly the precomputed container.
+        val light = KnowlyPalettes.Light
+        assertEquals(light.primaryContainer, knowlyChipSelectedFill(light))
+    }
+
+    @Test fun iconTileContainerIsTintWashNotDarkGreyBox() {
+        val dark = KnowlyPalettes.Dark
+        assertEquals(
+            dark.primary.wash(dark.background, 0.10f),
+            knowlyIconTileContainer(dark, dark.primary),
+        )
+        assertNotEquals(dark.surfaceHover, knowlyIconTileContainer(dark, dark.primary))
+        val light = KnowlyPalettes.Light
+        assertEquals(light.primaryContainer, knowlyIconTileContainer(light, light.primary))
+    }
+
+    @Test fun bannerFillIsStatusWashNotDarkGreyBox() {
+        val dark = KnowlyPalettes.Dark
+        for (status in KnowlyStatus.entries) {
+            val fill = knowlyBannerFill(dark, status)
+            assertNotEquals("$status banner is a grey box", dark.surfaceHover, fill)
+            if (status == KnowlyStatus.Neutral) {
+                assertEquals(dark.background, fill)
+            } else {
+                val (accent, _) = dark.statusColors(status)
+                assertEquals(accent.wash(dark.background, 0.10f), fill)
+            }
+        }
+        // Light keeps the AA-tuned status containers.
+        val light = KnowlyPalettes.Light
+        for (status in KnowlyStatus.entries) {
+            assertEquals(light.statusContainer(status).first, knowlyBannerFill(light, status))
+        }
+    }
+
     @Test fun spinnerTintedFromButtonInk() {
         val ink = Color.White
         val (ring, arc) = knowlySpinnerColors(KnowlyPalettes.Light, ink)

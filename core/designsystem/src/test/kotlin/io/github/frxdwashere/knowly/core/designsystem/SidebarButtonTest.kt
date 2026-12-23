@@ -2,6 +2,7 @@ package io.github.frxdwashere.knowly.core.designsystem
 
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -169,5 +170,49 @@ class SidebarButtonTest {
                 knowlyButtonShadowReserve(variant),
             )
         }
+    }
+
+    @Test fun buttonRippleIsCoralOnQuietVariantsInkOnSolid() {
+        for (palette in listOf(KnowlyPalettes.Light, KnowlyPalettes.Dark)) {
+            // Quiet/sheet variants ripple coral, never the stock M3
+            // content-colour ink-grey.
+            for (variant in listOf(
+                KnowlyButtonVariant.Outline,
+                KnowlyButtonVariant.Secondary,
+                KnowlyButtonVariant.Ghost,
+                KnowlyButtonVariant.Link,
+            )) {
+                assertEquals(palette.primary, knowlyButtonRipple(palette, variant))
+                assertNotEquals(palette.foreground, knowlyButtonRipple(palette, variant))
+            }
+            assertEquals(
+                palette.onPrimary,
+                knowlyButtonRipple(palette, KnowlyButtonVariant.Primary),
+            )
+            assertEquals(
+                palette.onDestructive,
+                knowlyButtonRipple(palette, KnowlyButtonVariant.Destructive),
+            )
+        }
+    }
+
+    @Test fun buttonHoverDeepensSolidAndStepsQuiet() {
+        val light = KnowlyPalettes.Light
+        assertEquals(
+            light.primaryHover,
+            knowlyButtonHoverContainer(light, KnowlyButtonVariant.Primary),
+        )
+        assertEquals(
+            light.destructiveHover,
+            knowlyButtonHoverContainer(light, KnowlyButtonVariant.Destructive),
+        )
+        assertEquals(
+            light.surfaceHover,
+            knowlyButtonHoverContainer(light, KnowlyButtonVariant.Outline),
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color.Transparent,
+            knowlyButtonHoverContainer(light, KnowlyButtonVariant.Link),
+        )
     }
 }
