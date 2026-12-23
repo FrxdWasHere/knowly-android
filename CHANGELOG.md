@@ -6,6 +6,19 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 
 ## [Unreleased]
 
+### Added
+- Question Bank covers the exam-grade pool: preserved twenty-type
+  deck questions are listed beside native cards (grouped by deck,
+  authored-position order), searchable by prompt, answer,
+  explanation, concept, tags, note and structured payload
+  (stimulus/options/parts/rubric/grid/tier-2), filterable by each
+  exam-grade type present in the library (native nine chips
+  unchanged), with bookmark/pause joining by question id like
+  native cards. Hub/stats counts already included the pool; the
+  bank now matches them. Card Browser remains native-only.
+  Unit + instrumentation tests. Web re-check 2026-12-24: main
+  still `654b6e9`, no open PRs.
+
 ### Fixed
 - Create/Forge count strings are real `<plurals>` now (the
   editor-owned follow-up recorded in `docs/ACCESSIBILITY.md`):

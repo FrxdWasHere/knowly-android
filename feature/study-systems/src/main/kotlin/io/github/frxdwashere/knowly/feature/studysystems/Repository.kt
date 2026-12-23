@@ -28,10 +28,12 @@ data class StudyLibrary(
     val decks: List<Deck>,
     val progress: Progress,
     /**
-     * Preserved exam-grade deck questions (identity only; state
-     * joins by question id — see [ExamGradeCardRef]). Stats and
-     * achievements must receive these or their counts are
-     * native-only while the library summaries include the pool.
+     * Preserved exam-grade deck questions (identity plus parsed
+     * content when loaded; state joins by question id — see
+     * [ExamGradeCardRef]). Stats and achievements must receive
+     * these or their counts are native-only while the library
+     * summaries include the pool; the Question Bank browses and
+     * searches the parsed content.
      */
     val examGrade: List<ExamGradeCardRef> = emptyList(),
 ) {
@@ -124,6 +126,19 @@ interface StudySystemsRepository {
     ): Progress
     suspend fun setBookmarked(profile: AppProfile, card: StudyCard, bookmarked: Boolean)
     suspend fun setSuspended(profile: AppProfile, card: StudyCard, suspended: Boolean)
+    /**
+     * Id-keyed toggles for Question Bank rows: an exam-grade row has
+     * no native [StudyCard], but its flags live in the same deck
+     * sets keyed by question id.
+     */
+    suspend fun setBookmarked(
+        profile: AppProfile, deckId: DeckId, questionId: QuestionId,
+        bookmarked: Boolean,
+    )
+    suspend fun setSuspended(
+        profile: AppProfile, deckId: DeckId, questionId: QuestionId,
+        suspended: Boolean,
+    )
     val store: StudySystemsStore
 }
 
@@ -141,7 +156,10 @@ class KnowlyStudySystemsRepository(
         val examGrade = repository.preservedExamQuestions(
             profile, container = "deck",
         ).map {
-            ExamGradeCardRef(DeckId(it.containerId), QuestionId(it.question.id))
+            ExamGradeCardRef(
+                DeckId(it.containerId), QuestionId(it.question.id),
+                question = it.question, position = it.position,
+            )
         }.filter { it.deckId in deckIds }
         return StudyLibrary(decks, library.progress, examGrade)
     }
@@ -216,4 +234,14 @@ class KnowlyStudySystemsRepository(
     override suspend fun setSuspended(
         profile: AppProfile, card: StudyCard, suspended: Boolean,
     ) = repository.setSuspended(profile, card.deckId.value, card.question.id, suspended)
+
+    override suspend fun setBookmarked(
+        profile: AppProfile, deckId: DeckId, questionId: QuestionId,
+        bookmarked: Boolean,
+    ) = repository.setBookmarked(profile, deckId.value, questionId, bookmarked)
+
+    override suspend fun setSuspended(
+        profile: AppProfile, deckId: DeckId, questionId: QuestionId,
+        suspended: Boolean,
+    ) = repository.setSuspended(profile, deckId.value, questionId, suspended)
 }

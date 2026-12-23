@@ -6,6 +6,7 @@ import io.github.frxdwashere.knowly.core.domain.isDue
 import io.github.frxdwashere.knowly.core.domain.levelFromXp
 import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.DeckId
+import io.github.frxdwashere.knowly.core.model.ExamQuestion
 import io.github.frxdwashere.knowly.core.model.Progress
 import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.SrsCard
@@ -53,9 +54,18 @@ data class AchievementState(
  * its study state rides in the owning deck's SRS map and flag sets
  * keyed by [questionId] — the same join deck detail uses — so stats
  * and the deck-master gate only need the identity, never a second
- * copy of the state that could drift from the deck's.
+ * copy of the state that could drift from the deck's. [question]
+ * carries the parsed content when the composition root loaded it
+ * (Question Bank browsing/search); identity-only refs still count
+ * everywhere counts are taken. [position] is the authored full-pool
+ * index when known.
  */
-data class ExamGradeCardRef(val deckId: DeckId, val questionId: QuestionId)
+data class ExamGradeCardRef(
+    val deckId: DeckId,
+    val questionId: QuestionId,
+    val question: ExamQuestion? = null,
+    val position: Int? = null,
+)
 
 /**
  * Exam-grade refs that actually add cards to [deck]: de-duplicated,

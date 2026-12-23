@@ -34,6 +34,8 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
 import io.github.frxdwashere.knowly.core.model.ConceptStat
 import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.DeckId
+import io.github.frxdwashere.knowly.core.model.ExamQuestion
+import io.github.frxdwashere.knowly.core.model.ExamQuestionType
 import io.github.frxdwashere.knowly.core.model.MatchPair
 import io.github.frxdwashere.knowly.core.model.Progress
 import io.github.frxdwashere.knowly.core.model.Question
@@ -41,6 +43,7 @@ import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.core.model.SrsCard
 import io.github.frxdwashere.knowly.feature.studysystems.AchievementState
+import io.github.frxdwashere.knowly.feature.studysystems.ExamGradeCardRef
 import io.github.frxdwashere.knowly.feature.studysystems.LearningPath
 import io.github.frxdwashere.knowly.feature.studysystems.PathNode
 import io.github.frxdwashere.knowly.feature.studysystems.PathNodeState
@@ -439,8 +442,8 @@ class StudySystemsQaTest {
             KnowlyTheme {
                 QuestionBankScreen(
                     library(), en, now,
-                    onToggleBookmark = { bookmarked = it.question.id.value },
-                    onToggleSuspended = { suspended = it.question.id.value },
+                    onToggleBookmark = { bookmarked = it.questionId.value },
+                    onToggleSuspended = { suspended = it.questionId.value },
                 )
             }
         }
@@ -458,6 +461,45 @@ class StudySystemsQaTest {
         // Back to "all" via the count chip (0 survive the Beta search
         // under the last type filter).
         click("0 cards")
+    }
+
+    @Test
+    fun questionBank_examGrade_listedSearchableFilterable() {
+        var bookmarked = ""
+        val base = library()
+        val withExam = base.copy(
+            examGrade = listOf(
+                ExamGradeCardRef(
+                    DeckId("bio"), QuestionId("eq1"),
+                    question = ExamQuestion(
+                        id = "eq1", type = ExamQuestionType.COMPUTATION,
+                        question = "Speed over 180 km in 2.5 h?",
+                        answer = "72 km/h",
+                        stimulus = "A jeepney travels the expressway.",
+                    ),
+                    position = 9,
+                ),
+            ),
+        )
+        rule.setContent {
+            KnowlyTheme {
+                QuestionBankScreen(
+                    withExam, en, now,
+                    onToggleBookmark = { bookmarked = it.questionId.value },
+                    onToggleSuspended = {},
+                )
+            }
+        }
+        // Exam-grade row is listed beside the native pool and its
+        // type chip filters to it.
+        click(en.typeLabel("computation"))
+        assertShown("Speed over 180 km in 2.5 h?")
+        click("Bookmark")
+        assertEquals("eq1", bookmarked)
+        // Stimulus text is searchable, not just the prompt.
+        rule.onNode(hasSetTextAction()).performTextInput("jeepney")
+        rule.waitForIdle()
+        assertShown("Speed over 180 km in 2.5 h?")
     }
 
     @Test

@@ -231,6 +231,21 @@ class StudySystemsController(
         load()
     }
 
+    /** Question Bank rows, native or exam-grade (id-keyed flags). */
+    suspend fun toggleBookmarked(entry: QuestionBankEntry) {
+        repository.setBookmarked(
+            profile, entry.deckId, entry.questionId, !entry.bookmarked,
+        )
+        load()
+    }
+
+    suspend fun toggleSuspended(entry: QuestionBankEntry) {
+        repository.setSuspended(
+            profile, entry.deckId, entry.questionId, !entry.suspended,
+        )
+        load()
+    }
+
     companion object {
         fun newSessionId(): String = "ss-" + UUID.randomUUID().toString()
     }

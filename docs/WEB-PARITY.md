@@ -349,6 +349,9 @@ Not implemented / not proven — never faked:
   and checkpoint exam-grade answers commit SRS in both courses
   and modules (module SRS round-trips as the additive
   `moduleProgress.srs` backup field; web has no such field yet).
+  The Question Bank now browses/searches/filters the preserved
+  deck pool beside native cards (bookmark/pause by question id);
+  Card Browser remains native-only.
 - Signed release keystore, Infinix physical-device verdict
   (lag/punch-hole), TalkBack/200%-text/printer/stylus proof,
   Filipino native-speaker review.

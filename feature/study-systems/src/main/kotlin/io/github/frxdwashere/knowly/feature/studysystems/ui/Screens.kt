@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,10 +58,10 @@ import io.github.frxdwashere.knowly.feature.studysystems.AchievementFilter
 import io.github.frxdwashere.knowly.feature.studysystems.AchievementState
 import io.github.frxdwashere.knowly.feature.studysystems.CardFlag
 import io.github.frxdwashere.knowly.feature.studysystems.CardQuery
-import io.github.frxdwashere.knowly.feature.studysystems.CardSearchIndex
 import io.github.frxdwashere.knowly.feature.studysystems.CardSort
 import io.github.frxdwashere.knowly.feature.studysystems.LearningPath
 import io.github.frxdwashere.knowly.feature.studysystems.LibraryStats
+import io.github.frxdwashere.knowly.feature.studysystems.QuestionBankEntry
 import io.github.frxdwashere.knowly.feature.studysystems.PathNodeState
 import io.github.frxdwashere.knowly.feature.studysystems.SittingMode
 import io.github.frxdwashere.knowly.feature.studysystems.SittingPhase
@@ -70,18 +69,18 @@ import io.github.frxdwashere.knowly.feature.studysystems.SittingState
 import io.github.frxdwashere.knowly.feature.studysystems.StudyCard
 import io.github.frxdwashere.knowly.feature.studysystems.StudyLibrary
 import io.github.frxdwashere.knowly.feature.studysystems.StudyStrings
-import io.github.frxdwashere.knowly.feature.studysystems.buildCardSearchIndex
 import io.github.frxdwashere.knowly.feature.studysystems.collectLeeches
 import io.github.frxdwashere.knowly.feature.studysystems.filterAchievements
 import io.github.frxdwashere.knowly.feature.studysystems.isWeak
 import io.github.frxdwashere.knowly.feature.studysystems.libraryStats
 import io.github.frxdwashere.knowly.feature.studysystems.queryCards
+import io.github.frxdwashere.knowly.feature.studysystems.queryQuestionBank
+import io.github.frxdwashere.knowly.feature.studysystems.questionBankEntries
+import io.github.frxdwashere.knowly.feature.studysystems.questionBankTypeFilters
 import io.github.frxdwashere.knowly.feature.studysystems.repairQueue
 import io.github.frxdwashere.knowly.feature.studysystems.result
 import io.github.frxdwashere.knowly.feature.studysystems.tagStats
 import io.github.frxdwashere.knowly.feature.studysystems.weakSpots
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /** Every study-systems surface the shell can route to. */
 enum class StudySurface {
@@ -417,33 +416,38 @@ fun TagExplorerScreen(
 fun QuestionBankScreen(
     library: StudyLibrary, strings: StudyStrings, nowMs: Long,
     modifier: Modifier = Modifier,
-    onToggleBookmark: ((StudyCard) -> Unit)? = null,
-    onToggleSuspended: ((StudyCard) -> Unit)? = null,
+    onToggleBookmark: ((QuestionBankEntry) -> Unit)? = null,
+    onToggleSuspended: ((QuestionBankEntry) -> Unit)? = null,
 ) {
     var text by remember { mutableStateOf("") }
-    var type by remember { mutableStateOf<QuestionType?>(null) }
-    // `library.cards` re-derives every StudyCard on each access, and
-    // a text query used to join + normalise seven fields per card —
-    // both on the main thread, on every keystroke. Derive the list
-    // once per library and precompute the search haystacks off the
-    // main thread; until the index lands (or if the library is past
-    // the index budget) queryCards computes haystacks inline, so
-    // results are never stale or empty while it builds.
-    val cards = remember(library) { library.cards }
-    var searchIndex by remember { mutableStateOf<CardSearchIndex?>(null) }
-    LaunchedEffect(cards) {
-        searchIndex = withContext(Dispatchers.Default) {
-            buildCardSearchIndex(cards)
+    var wireType by remember { mutableStateOf<String?>(null) }
+    // The bank covers the whole deck pool: native nine-type cards
+    // plus preserved exam-grade questions (hub/stats counts already
+    // include both). Entries carry precomputed search haystacks, so
+    // each keystroke is a substring scan with no per-card joining;
+    // derivation happens once per library, not per keystroke.
+    val entries = remember(library) { library.questionBankEntries() }
+    val typeFilters = remember(entries) { questionBankTypeFilters(entries) }
+    val results = remember(entries, text, wireType) {
+        queryQuestionBank(entries, text = text, wireType = wireType)
+    }
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = KnowlySpacing.GutterCompact,
+            end = KnowlySpacing.GutterCompact,
+            top = KnowlySpacing.Lg,
+            bottom = KnowlySpacing.Xxxl,
+        ),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+    ) {
+        item(key = "list-header", contentType = "header") {
+            KnowlyPageHeader(
+                title = strings.questionBank,
+                description = strings.questionBankBody,
+            )
         }
-    }
-    val results = remember(cards, text, type, nowMs, searchIndex) {
-        queryCards(cards, CardQuery(
-            text = text, types = type?.let { setOf(it) } ?: emptySet(),
-        ), nowMs, searchIndex)
-    }
-    CardList(
-        strings.questionBank, strings.questionBankBody, results, strings, nowMs, modifier,
-        header = {
+        item(key = "list-controls", contentType = "header") {
             Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
                 KnowlySearchField(
                     value = text, onValueChange = { text = it },
@@ -453,22 +457,85 @@ fun QuestionBankScreen(
                     clearContentDescription = strings.clearSearch,
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
-                    KnowlyChip(strings.cards.format(results.size), selected = type == null,
-                        onClick = { type = null })
-                    QuestionType.entries.forEach { candidate ->
-                        KnowlyChip(strings.typeLabel(candidate.wireName), selected = type == candidate,
-                            onClick = { type = candidate })
+                    KnowlyChip(strings.cards.format(results.size), selected = wireType == null,
+                        onClick = { wireType = null })
+                    typeFilters.forEach { candidate ->
+                        KnowlyChip(strings.typeLabel(candidate), selected = wireType == candidate,
+                            onClick = { wireType = candidate })
                     }
                 }
             }
-        },
-        onToggleBookmark = onToggleBookmark, onToggleSuspended = onToggleSuspended,
-        onClearFilters = if (text.isNotEmpty() || type != null) {
-            { text = ""; type = null }
-        } else {
-            null
-        },
-    )
+        }
+        if (results.isEmpty()) {
+            item(contentType = "empty") {
+                val clearable = text.isNotEmpty() || wireType != null
+                KnowlyEmptyState(
+                    title = strings.noCards, body = strings.noCardsBody,
+                    actionText = if (clearable) strings.clearFilters else null,
+                    onAction = if (clearable) {
+                        { text = ""; wireType = null }
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+        items(results, key = { it.key }, contentType = { "question-bank-row" }) { entry ->
+            QuestionBankEntryRow(
+                entry, strings, nowMs,
+                onToggleBookmark = onToggleBookmark,
+                onToggleSuspended = onToggleSuspended,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun QuestionBankEntryRow(
+    entry: QuestionBankEntry,
+    strings: StudyStrings,
+    nowMs: Long,
+    modifier: Modifier = Modifier,
+    onToggleBookmark: ((QuestionBankEntry) -> Unit)? = null,
+    onToggleSuspended: ((QuestionBankEntry) -> Unit)? = null,
+) {
+    KnowlyCard(
+        modifier = modifier, variant = KnowlyCardVariant.Flat,
+        contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
+    ) {
+        KnowlyEyebrow(
+            "${entry.deckTitle} \u00b7 ${strings.typeLabel(entry.wireType)}" +
+                " \u00b7 ${strings.difficultyLabel(entry.difficulty.wireName)}",
+        )
+        Spacer(Modifier.height(KnowlySpacing.Xs))
+        Text(entry.prompt, style = MaterialTheme.typography.bodyLarge)
+        Spacer(Modifier.height(KnowlySpacing.Md))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+            if (entry.isDueAt(nowMs)) KnowlyChip(strings.due)
+            if (isWeak(entry.srs)) KnowlyChip(strings.weak)
+            if ((entry.srs?.lapses ?: 0) > 0) {
+                KnowlyChip(strings.lapses.format(entry.srs?.lapses ?: 0))
+            }
+            if (entry.mastered) KnowlyChip(strings.mastered)
+            if (entry.suspended) KnowlyChip(strings.suspendedLabel)
+            entry.tags.take(3).forEach { KnowlyChip(it) }
+        }
+        if (onToggleBookmark != null || onToggleSuspended != null) {
+            Spacer(Modifier.height(KnowlySpacing.Xs))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                if (onToggleBookmark != null) KnowlyChip(
+                    text = strings.bookmark, selected = entry.bookmarked,
+                    onClick = { onToggleBookmark(entry) },
+                )
+                if (onToggleSuspended != null) KnowlyChip(
+                    text = if (entry.suspended) strings.unsuspend else strings.suspend,
+                    selected = entry.suspended,
+                    onClick = { onToggleSuspended(entry) },
+                )
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
