@@ -11,11 +11,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -155,7 +157,7 @@ private fun BlockBody(block: ContentBlock, context: BlockRenderContext) {
     when (block.type) {
         null -> UnknownBlockView(block)
         BlockType.MARKDOWN -> Column(
-            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
         ) {
             block.title?.takeIf { it.isNotBlank() }?.let { BlockTitle(it) }
             MarkdownText(
@@ -164,12 +166,15 @@ private fun BlockBody(block: ContentBlock, context: BlockRenderContext) {
             )
         }
         BlockType.CALLOUT -> CalloutBlock(block)
-        BlockType.EXAMPLE -> KnowlyCard(variant = KnowlyCardVariant.Quiet) {
+        BlockType.EXAMPLE -> KnowlyCard(
+            variant = KnowlyCardVariant.Quiet,
+            contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
+        ) {
             KnowlyEyebrow(
                 text = block.title?.takeIf { it.isNotBlank() }
                     ?: stringResource(R.string.reader_example_heading),
             )
-            Spacer(Modifier.height(KnowlySpacing.Xs))
+            Spacer(Modifier.height(KnowlySpacing.Sm))
             MarkdownText(
                 markdown = block.markdown.orEmpty(),
                 highlights = block.highlightedText,
@@ -333,14 +338,14 @@ fun UnknownBlockView(block: ContentBlock, modifier: Modifier = Modifier) {
                 modifier = Modifier.semantics { heading() },
             )
         }
-        Spacer(Modifier.height(KnowlySpacing.Xs))
+        Spacer(Modifier.height(KnowlySpacing.Sm))
         Text(
             text = stringResource(R.string.reader_unknown_block_body),
             style = MaterialTheme.typography.bodyMedium,
             color = LocalKnowlyPalette.current.mutedForeground,
         )
         if (raw.isNotBlank()) {
-            Spacer(Modifier.height(KnowlySpacing.Xs))
+            Spacer(Modifier.height(KnowlySpacing.Sm))
             KnowlyButton(
                 text = stringResource(
                     if (showRaw) {
@@ -406,8 +411,8 @@ private fun CalloutBlock(block: ContentBlock) {
                 KnowlyBorder.Hairline, palette.border,
                 RoundedCornerShape(KnowlyRadius.Card),
             )
-            .padding(KnowlySpacing.CardPadding),
-        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+            .padding(KnowlySpacing.CardPaddingRoomy),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             KnowlyIcon(icon = icon, tint = onContainer)
@@ -438,12 +443,35 @@ private data class CalloutStyle(
 
 @Composable
 private fun CheckpointBlock(block: ContentBlock, context: BlockRenderContext) {
-    KnowlyCard(variant = KnowlyCardVariant.Flat) {
+    // Distinct but uncrowded: a coral rule down the side and roomy
+    // padding mark "pause and answer" without another competing
+    // coloured box in the reading column.
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+    ) {
+        Box(
+            modifier = Modifier
+                .width(4.dp)
+                .fillMaxHeight()
+                .background(
+                    LocalKnowlyPalette.current.primary,
+                    RoundedCornerShape(percent = 50),
+                )
+                .clearAndSetSemantics { },
+        )
+        Spacer(Modifier.width(KnowlySpacing.Sm))
+        Box(modifier = Modifier.weight(1f)) {
+    KnowlyCard(
+            variant = KnowlyCardVariant.Flat,
+            contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
+        ) {
         KnowlyEyebrow(
             text = block.title?.takeIf { it.isNotBlank() }
                 ?: stringResource(R.string.reader_checkpoint_heading),
         )
-        Spacer(Modifier.height(KnowlySpacing.Sm))
+        Spacer(Modifier.height(KnowlySpacing.Md))
         val question = block.questionId?.let(context.questionFor)
         val examQuestion = block.questionId?.value
             ?.let(context.examQuestionFor)
@@ -496,28 +524,33 @@ private fun CheckpointBlock(block: ContentBlock, context: BlockRenderContext) {
             )
         }
     }
+        }
+    }
 }
 
 @Composable
 private fun ActivityBlock(block: ContentBlock, context: BlockRenderContext) {
-    KnowlyCard(variant = KnowlyCardVariant.Quiet) {
+    KnowlyCard(
+            variant = KnowlyCardVariant.Quiet,
+            contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
+        ) {
         KnowlyEyebrow(
             text = block.title?.takeIf { it.isNotBlank() }
                 ?: stringResource(R.string.reader_activity_heading),
         )
-        Spacer(Modifier.height(KnowlySpacing.Xs))
+        Spacer(Modifier.height(KnowlySpacing.Sm))
         if (!block.markdown.isNullOrBlank()) {
             MarkdownText(
                 markdown = block.markdown.orEmpty(),
                 highlights = block.highlightedText,
             )
-            Spacer(Modifier.height(KnowlySpacing.Xs))
+            Spacer(Modifier.height(KnowlySpacing.Sm))
         } else {
             Text(
                 text = stringResource(R.string.reader_activity_body),
                 style = MaterialTheme.typography.bodyLarge,
             )
-            Spacer(Modifier.height(KnowlySpacing.Xs))
+            Spacer(Modifier.height(KnowlySpacing.Sm))
         }
         val deckId = block.deckId?.value
         if (deckId.isNullOrBlank()) {
@@ -603,7 +636,7 @@ private fun ImageBlock(block: ContentBlock) {
         }
         state = bitmap?.let { ImageState.Loaded(it) } ?: ImageState.Failed
     }
-    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
         block.title?.takeIf { it.isNotBlank() }?.let { BlockTitle(it) }
         when (val current = state) {
             ImageState.Loading -> KnowlySkeleton(
@@ -637,7 +670,7 @@ private fun ImageBlock(block: ContentBlock) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = LocalKnowlyPalette.current.mutedForeground,
                 )
-                Spacer(Modifier.height(KnowlySpacing.Xs))
+                Spacer(Modifier.height(KnowlySpacing.Sm))
                 Text(text = url, style = KnowlyMonoTextStyle)
                 Spacer(Modifier.height(KnowlySpacing.Sm))
                 KnowlySecondaryButton(
@@ -771,12 +804,15 @@ private fun WorkedProblemBlock(
 ) {
     var hintShown by remember(block.id) { mutableStateOf(false) }
     var answerShown by remember(block.id) { mutableStateOf(false) }
-    KnowlyCard(variant = KnowlyCardVariant.Flat) {
+    KnowlyCard(
+            variant = KnowlyCardVariant.Flat,
+            contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
+        ) {
         BlockHeading(block, R.string.reader_worked_problem_heading)
-        Spacer(Modifier.height(KnowlySpacing.Xs))
+        Spacer(Modifier.height(KnowlySpacing.Sm))
         MarkdownText(markdown = data.problem)
         data.hint?.takeIf { it.isNotBlank() }?.let { hint ->
-            Spacer(Modifier.height(KnowlySpacing.Xs))
+            Spacer(Modifier.height(KnowlySpacing.Sm))
             if (hintShown) {
                 Text(
                     text = stringResource(R.string.reader_hint_label) +
@@ -795,8 +831,8 @@ private fun WorkedProblemBlock(
         if (data.steps.isNotEmpty()) {
             Spacer(Modifier.height(KnowlySpacing.Sm))
             KnowlyEyebrow(text = stringResource(R.string.reader_steps_heading))
-            Spacer(Modifier.height(KnowlySpacing.Xs))
-            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+            Spacer(Modifier.height(KnowlySpacing.Sm))
+            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
                 data.steps.forEachIndexed { index, step ->
                     Row(modifier = Modifier.fillMaxWidth()) {
                         Text(
@@ -841,7 +877,7 @@ private fun ComparisonTableBlock(
     block: ContentBlock,
     data: ContentBlockData.ComparisonTable,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
         BlockHeading(block, R.string.reader_comparison_table_heading)
         // Inline parsing is per-cell work; do it once per table, not
         // on every recomposition of the surrounding lesson.
@@ -867,7 +903,7 @@ private fun FlowchartBlock(
     data: ContentBlockData.Flowchart,
 ) {
     val palette = LocalKnowlyPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
         BlockHeading(block, R.string.reader_flowchart_heading)
         data.steps.forEachIndexed { index, step ->
             if (index > 0) {
@@ -934,9 +970,12 @@ private fun ChartBlock(block: ContentBlock, data: ContentBlockData.Chart) {
             else -> R.string.reader_chart_bar
         },
     )
-    KnowlyCard(variant = KnowlyCardVariant.Flat) {
+    KnowlyCard(
+            variant = KnowlyCardVariant.Flat,
+            contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
+        ) {
         BlockHeading(block, R.string.reader_chart_heading)
-        Spacer(Modifier.height(KnowlySpacing.Xs))
+        Spacer(Modifier.height(KnowlySpacing.Sm))
         if (chart.isEmpty()) {
             Text(
                 text = stringResource(R.string.reader_empty_block),
@@ -958,7 +997,7 @@ private fun ChartBlock(block: ContentBlock, data: ContentBlockData.Chart) {
             Spacer(Modifier.height(KnowlySpacing.Sm))
             KnowlyEyebrow(text = stringResource(R.string.reader_chart_data_heading))
             Spacer(Modifier.height(KnowlySpacing.Xxs))
-            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs)) {
+            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
                 chart.forEachIndexed { index, datum ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -1085,12 +1124,15 @@ private fun ReadingPassageBlock(
     data: ContentBlockData.ReadingPassage,
 ) {
     val palette = LocalKnowlyPalette.current
-    KnowlyCard(variant = KnowlyCardVariant.Quiet) {
+    KnowlyCard(
+            variant = KnowlyCardVariant.Quiet,
+            contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
+        ) {
         BlockHeading(block, R.string.reader_reading_passage_heading)
-        Spacer(Modifier.height(KnowlySpacing.Xs))
+        Spacer(Modifier.height(KnowlySpacing.Sm))
         val lines = data.passage.lines()
         val offset = data.lineOffset ?: 0
-        Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs)) {
+        Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
             lines.forEachIndexed { index, line ->
                 Row(modifier = Modifier.fillMaxWidth()) {
                     Text(
@@ -1174,7 +1216,10 @@ private fun VocabularyBlock(
 @Composable
 private fun FormulaBlock(block: ContentBlock, data: ContentBlockData.Formula) {
     val palette = LocalKnowlyPalette.current
-    KnowlyCard(variant = KnowlyCardVariant.Flat) {
+    KnowlyCard(
+            variant = KnowlyCardVariant.Flat,
+            contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
+        ) {
         BlockHeading(block, R.string.reader_formula_heading)
         Spacer(Modifier.height(KnowlySpacing.Sm))
         Box(
@@ -1197,7 +1242,7 @@ private fun FormulaBlock(block: ContentBlock, data: ContentBlockData.Formula) {
             Spacer(Modifier.height(KnowlySpacing.Sm))
             KnowlyEyebrow(text = stringResource(R.string.reader_variables_heading))
             Spacer(Modifier.height(KnowlySpacing.Xxs))
-            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs)) {
+            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
                 data.variables.forEach { variable ->
                     Row(modifier = Modifier.fillMaxWidth()) {
                         LatexText(
@@ -1253,7 +1298,7 @@ private fun MindMapBlock(block: ContentBlock, data: ContentBlockData.MindMap) {
                     KnowlyBorder.Hairline, palette.border,
                     RoundedCornerShape(KnowlyRadius.Card),
                 )
-                .padding(KnowlySpacing.CardPadding),
+                .padding(KnowlySpacing.CardPaddingRoomy),
             contentAlignment = Alignment.Center,
         ) {
             MarkdownText(
@@ -1285,12 +1330,12 @@ private fun MindMapBlock(block: ContentBlock, data: ContentBlockData.MindMap) {
                     )
                 }
                 if (branch.children.isNotEmpty()) {
-                    Spacer(Modifier.height(KnowlySpacing.Xs))
+                    Spacer(Modifier.height(KnowlySpacing.Sm))
                     FlowRow(
                         horizontalArrangement =
-                            Arrangement.spacedBy(KnowlySpacing.Xs),
+                            Arrangement.spacedBy(KnowlySpacing.Sm),
                         verticalArrangement =
-                            Arrangement.spacedBy(KnowlySpacing.Xs),
+                            Arrangement.spacedBy(KnowlySpacing.Sm),
                     ) {
                         branch.children.forEach { child ->
                             KnowlyChip(text = child, selected = false)
@@ -1306,9 +1351,12 @@ private fun MindMapBlock(block: ContentBlock, data: ContentBlockData.MindMap) {
 private fun ScenarioBlock(block: ContentBlock, data: ContentBlockData.Scenario) {
     var chosenIndex by remember(block.id) { mutableStateOf<Int?>(null) }
     val palette = LocalKnowlyPalette.current
-    KnowlyCard(variant = KnowlyCardVariant.Flat) {
+    KnowlyCard(
+            variant = KnowlyCardVariant.Flat,
+            contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
+        ) {
         BlockHeading(block, R.string.reader_scenario_heading)
-        Spacer(Modifier.height(KnowlySpacing.Xs))
+        Spacer(Modifier.height(KnowlySpacing.Sm))
         MarkdownText(markdown = data.situation)
         Spacer(Modifier.height(KnowlySpacing.Sm))
         Text(
@@ -1316,8 +1364,8 @@ private fun ScenarioBlock(block: ContentBlock, data: ContentBlockData.Scenario) 
             style = MaterialTheme.typography.bodyMedium,
             color = palette.mutedForeground,
         )
-        Spacer(Modifier.height(KnowlySpacing.Xs))
-        Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+        Spacer(Modifier.height(KnowlySpacing.Sm))
+        Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
             data.choices.forEachIndexed { index, choice ->
                 io.github.frxdwashere.knowly.core.designsystem.KnowlyOptionRow(
                     text = choice.label,
@@ -1340,7 +1388,7 @@ private fun ScenarioBlock(block: ContentBlock, data: ContentBlockData.Scenario) 
                 else -> choice.verdict to palette.mutedForeground
             }
             Column(
-                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
+                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
             ) {
                 if (verdictLabel != null) {
                     Text(

@@ -1,24 +1,27 @@
 package io.github.frxdwashere.knowly.feature.reader
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -34,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -44,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyBorder
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
@@ -54,12 +59,11 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcon
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyMinTarget
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyRadius
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySearchField
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySegmented
-import io.github.frxdwashere.knowly.core.designsystem.KnowlyBorder
-import io.github.frxdwashere.knowly.core.designsystem.KnowlyRadius
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
@@ -142,9 +146,22 @@ fun ReaderLibraryScreen(
             LoadPhase.LOADING -> ReaderLoading()
             LoadPhase.FAILED -> ReaderLoadFailed(onRetry = viewModel::retryLoad)
             LoadPhase.NOT_FOUND -> ReaderNotFound()
-            LoadPhase.READY -> LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+            LoadPhase.READY -> BoxWithConstraints(
+                modifier = Modifier.fillMaxSize(),
             ) {
+                // Adaptive course grid: one calm column at large
+                // font / narrow width (titles never clip), two on
+                // phones, three once the reading column is wide.
+                val fontScale = LocalDensity.current.fontScale
+                val courseColumns = when {
+                    maxWidth < 340.dp || fontScale >= 1.4f -> 1
+                    maxWidth >= 620.dp && fontScale <= 1.15f -> 3
+                    else -> 2
+                }
+                LazyColumn(
+                    verticalArrangement =
+                        Arrangement.spacedBy(KnowlySpacing.Md),
+                ) {
                 if (profile == AppProfile.DEMO) {
                     item(contentType = "banner") { ReaderDemoBanner() }
                 }
@@ -292,12 +309,13 @@ fun ReaderLibraryScreen(
                         item(key = "continue-header", contentType = "header") {
                             KnowlySectionHeader(
                                 stringResource(R.string.reader_continue_heading),
+                                modifier = Modifier.padding(top = KnowlySpacing.Sm),
                             )
                         }
                         item(key = "continue-rail", contentType = "rail") {
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(
-                                    KnowlySpacing.Sm,
+                                    KnowlySpacing.Md,
                                 ),
                             ) {
                                 items(
@@ -307,7 +325,7 @@ fun ReaderLibraryScreen(
                                 ) { course ->
                                     CourseGridCard(
                                         course = course,
-                                        modifier = Modifier.width(220.dp),
+                                        modifier = Modifier.width(248.dp),
                                         onClick = {
                                             callbacks.onNavigate(
                                                 ReaderDestination.CourseDetail(
@@ -358,13 +376,13 @@ fun ReaderLibraryScreen(
                             courses.take(4)
                         }
                         items(
-                            visibleCourses.chunked(2),
+                            visibleCourses.chunked(courseColumns),
                             key = { row -> row.joinToString(":") { it.id.value } },
                             contentType = { "course-row" },
                         ) { row ->
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(
-                                    KnowlySpacing.Sm,
+                                    KnowlySpacing.Md,
                                 ),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
@@ -381,7 +399,7 @@ fun ReaderLibraryScreen(
                                         },
                                     )
                                 }
-                                if (row.size == 1) {
+                                repeat(courseColumns - row.size) {
                                     Spacer(Modifier.weight(1f))
                                 }
                             }
@@ -391,6 +409,7 @@ fun ReaderLibraryScreen(
                         item(key = "modules-header", contentType = "header") {
                             KnowlySectionHeader(
                                 stringResource(R.string.reader_tab_modules),
+                                modifier = Modifier.padding(top = KnowlySpacing.Sm),
                             )
                         }
                         items(modules, key = { it.id.value }, contentType = { "reader-row" }) { module ->
@@ -421,6 +440,7 @@ fun ReaderLibraryScreen(
                         item(key = "sheets-header", contentType = "header") {
                             KnowlySectionHeader(
                                 stringResource(R.string.reader_tab_cheat_sheets),
+                                modifier = Modifier.padding(top = KnowlySpacing.Sm),
                             )
                         }
                         items(sheets, key = { it.id.value }, contentType = { "reader-row" }) { sheet ->
@@ -445,7 +465,8 @@ fun ReaderLibraryScreen(
                         }
                     }
                 }
-                item(contentType = "spacer") { Spacer(Modifier.height(KnowlySpacing.Xl)) }
+                item(contentType = "spacer") { Spacer(Modifier.height(KnowlySpacing.Xxl)) }
+                }
             }
         }
     }
@@ -489,7 +510,7 @@ private fun CourseGridCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(72.dp)
+                .height(88.dp)
                 .background(
                     cover,
                     RoundedCornerShape(
@@ -497,7 +518,7 @@ private fun CourseGridCard(
                         topEnd = KnowlyRadius.Card,
                     ),
                 )
-                .padding(KnowlySpacing.Sm),
+                .padding(KnowlySpacing.Md),
             contentAlignment = Alignment.BottomStart,
         ) {
             val emoji = course.emoji
@@ -520,14 +541,13 @@ private fun CourseGridCard(
                 )
             }
         }
-        Column(modifier = Modifier.padding(KnowlySpacing.Sm)) {
+        Column(modifier = Modifier.padding(KnowlySpacing.Md)) {
             Text(
                 text = course.title,
                 style = KnowlyTextStyles.CardTitle,
                 color = palette.foreground,
-                maxLines = 2,
             )
-            Spacer(Modifier.height(KnowlySpacing.Xxs))
+            Spacer(Modifier.height(KnowlySpacing.Xs))
             Text(
                 text = listOf(
                     course.subject,
@@ -544,10 +564,9 @@ private fun CourseGridCard(
                 ).filter { it.isNotBlank() }.joinToString(" · "),
                 style = KnowlyTextStyles.Description,
                 color = palette.mutedForeground,
-                maxLines = 2,
             )
             if (course.completionFraction > 0.0) {
-                Spacer(Modifier.height(KnowlySpacing.Xs))
+                Spacer(Modifier.height(KnowlySpacing.Sm))
                 ReaderProgressRow(course.completionFraction)
             }
         }
@@ -593,7 +612,7 @@ fun CourseDetailScreen(
             viewModel.phase == LoadPhase.NOT_FOUND || course == null ->
                 ReaderNotFound()
             else -> LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
             ) {
                 if (viewModel.isDemo) {
                     item(contentType = "banner") { ReaderDemoBanner() }
@@ -601,16 +620,16 @@ fun CourseDetailScreen(
                 item(contentType = "header") {
                     Column(
                         verticalArrangement =
-                            Arrangement.spacedBy(KnowlySpacing.Sm),
+                            Arrangement.spacedBy(KnowlySpacing.Md),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             ReaderIdentityTile(
                                 emoji = course.emoji,
                                 colorToken = course.color,
                                 fallbackIcon = KnowlyIcons.GraduationCap,
-                                size = 56.dp,
+                                size = 64.dp,
                             )
-                            Spacer(Modifier.width(KnowlySpacing.Sm))
+                            Spacer(Modifier.width(KnowlySpacing.Md))
                             ReaderMetaChips(
                                 chips = listOfNotNull(
                                     course.level?.takeIf { it.isNotBlank() },
@@ -675,7 +694,7 @@ fun CourseDetailScreen(
                     item(contentType = "section") {
                         Column(
                             verticalArrangement =
-                                Arrangement.spacedBy(KnowlySpacing.Xs),
+                                Arrangement.spacedBy(KnowlySpacing.Sm),
                         ) {
                             KnowlySectionHeader(
                                 text = stringResource(R.string.reader_objectives),
@@ -708,7 +727,7 @@ fun CourseDetailScreen(
                     item(key = "module:${module.id.value}", contentType = "module") {
                         Column(
                             verticalArrangement =
-                                Arrangement.spacedBy(KnowlySpacing.Xs),
+                                Arrangement.spacedBy(KnowlySpacing.Sm),
                         ) {
                             Text(
                                 text = module.title,
@@ -827,7 +846,7 @@ fun CourseDetailScreen(
                     item(contentType = "section") {
                         Column(
                             verticalArrangement =
-                                Arrangement.spacedBy(KnowlySpacing.Xs),
+                                Arrangement.spacedBy(KnowlySpacing.Sm),
                         ) {
                             KnowlySectionHeader(
                                 text = stringResource(
@@ -890,7 +909,7 @@ fun CourseDetailScreen(
                         }
                     }
                 }
-                item(contentType = "spacer") { Spacer(Modifier.height(KnowlySpacing.Xl)) }
+                item(contentType = "spacer") { Spacer(Modifier.height(KnowlySpacing.Xxl)) }
             }
         }
     }
@@ -998,7 +1017,7 @@ fun CheatSheetScreen(
                     parseHexColor(sheet.color)
                 } ?: LocalKnowlyPalette.current.primary
                 LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
                 ) {
                     if (viewModel.isDemo) {
                         item(contentType = "banner") { ReaderDemoBanner() }
@@ -1006,7 +1025,7 @@ fun CheatSheetScreen(
                     item(contentType = "header") {
                         Column(
                             verticalArrangement =
-                                Arrangement.spacedBy(KnowlySpacing.Sm),
+                                Arrangement.spacedBy(KnowlySpacing.Md),
                         ) {
                             ReaderMetaChips(
                                 chips = listOf(
@@ -1075,10 +1094,15 @@ fun CheatSheetScreen(
                         }
                     } else {
                         items(sections, key = { it.id.value }, contentType = { "cheat-section" }) { section ->
-                            KnowlyCard(variant = KnowlyCardVariant.Flat) {
+                            KnowlyCard(
+                                variant = KnowlyCardVariant.Flat,
+                                contentPadding = PaddingValues(
+                                        KnowlySpacing.CardPaddingRoomy,
+                                    ),
+                            ) {
                                 Text(
                                     text = section.title,
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.semantics { heading() },
                                 )
@@ -1108,7 +1132,7 @@ fun CheatSheetScreen(
                             }
                         }
                     }
-                    item(contentType = "spacer") { Spacer(Modifier.height(KnowlySpacing.Xl)) }
+                    item(contentType = "spacer") { Spacer(Modifier.height(KnowlySpacing.Xxl)) }
                 }
             }
         }

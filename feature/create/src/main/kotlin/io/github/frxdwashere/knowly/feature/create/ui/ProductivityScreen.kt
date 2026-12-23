@@ -16,7 +16,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +28,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
@@ -70,6 +70,7 @@ import kotlinx.coroutines.launch
  * yet, which the module README flags for integration (backup should
  * carry both, as web AppState does).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ProductivityScreen(
     gateway: CreateGateway,
@@ -192,7 +193,10 @@ internal fun ProductivityScreen(
         }
         item(key = "stats") {
             SectionCard(title = stringResource(R.string.cr_stats)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Lg)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xl),
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+                ) {
                     KnowlyKpi(
                         value = stats.level.level.toString(),
                         label = stringResource(R.string.cr_stat_level),
@@ -226,7 +230,10 @@ internal fun ProductivityScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = LocalKnowlyPalette.current.mutedForeground,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Lg)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xl),
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+                ) {
                     KnowlyKpi(
                         value = stats.totalAnswered.toString(),
                         label = stringResource(R.string.cr_stat_answered),
@@ -243,7 +250,10 @@ internal fun ProductivityScreen(
                         icon = KnowlyIcons.Clock,
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Lg)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xl),
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+                ) {
                     KnowlyKpi(
                         value = stats.bestCombo.toString(),
                         label = stringResource(R.string.cr_stat_best_combo),
@@ -309,7 +319,7 @@ internal fun ProductivityScreen(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement
-                            .spacedBy(KnowlySpacing.Sm),
+                            .spacedBy(KnowlySpacing.Md),
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -477,11 +487,11 @@ private fun JournalSection(
         }
         entries.forEach { entry ->
             KnowlyCard(variant = KnowlyCardVariant.Flat) {
-                Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement
-                            .spacedBy(KnowlySpacing.Sm),
+                            .spacedBy(KnowlySpacing.Md),
                     ) {
                         Text(
                             text = entry.title.ifBlank {

@@ -1,39 +1,60 @@
 package io.github.frxdwashere.knowly.feature.create.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyBanner
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyBorder
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyControlSize
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcon
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIconButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyIconTile
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyMinTarget
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyRadius
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyStatus
@@ -45,7 +66,15 @@ import io.github.frxdwashere.knowly.feature.create.DraftIssueCode
 import io.github.frxdwashere.knowly.feature.create.IssueSeverity
 import io.github.frxdwashere.knowly.feature.create.R
 
-/** Bound Edition page scaffold shared by every Create surface. */
+/**
+ * Bound Edition page scaffold shared by every Create surface
+ * (spacious redesign, Fred 2026-12-23): an adaptive gutter and a
+ * centred form column capped at [CREATE_COLUMN_MAX], so editors
+ * stay one calm measure on tablets/foldables instead of stretching
+ * fields edge to edge. Sections breathe at [KnowlySpacing.Xl].
+ */
+internal val CREATE_COLUMN_MAX = 720.dp
+
 @Composable
 internal fun CreatePage(
     title: String,
@@ -54,48 +83,211 @@ internal fun CreatePage(
     onBack: (() -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = KnowlySpacing.GutterCompact),
-        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
-    ) {
-        item(key = "header", contentType = "header") {
-            Spacer(Modifier.height(KnowlySpacing.Lg))
-            if (onBack != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    KnowlyIconButton(
-                        icon = KnowlyIcons.ChevronLeft,
-                        contentDescription = stringResource(R.string.cr_back),
-                        onClick = onBack,
-                    )
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val gutter = KnowlySpacing.gutterForWidth(maxWidth)
+        val columnWidth = minOf(maxWidth, CREATE_COLUMN_MAX + gutter * 2)
+        val sidePadding = (maxWidth - columnWidth) / 2 + gutter
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = sidePadding),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xl),
+        ) {
+            item(key = "header", contentType = "header") {
+                Spacer(Modifier.height(KnowlySpacing.Xl))
+                if (onBack != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        KnowlyIconButton(
+                            icon = KnowlyIcons.ChevronLeft,
+                            contentDescription = stringResource(R.string.cr_back),
+                            onClick = onBack,
+                        )
+                    }
+                    Spacer(Modifier.height(KnowlySpacing.Md))
                 }
-                Spacer(Modifier.height(KnowlySpacing.Sm))
+                KnowlyPageHeader(
+                    title = title,
+                    eyebrow = eyebrow,
+                    description = description,
+                )
             }
-            KnowlyPageHeader(
-                title = title,
-                eyebrow = eyebrow,
-                description = description,
-            )
+            content()
+            item(key = "footer", contentType = "footer") {
+                Spacer(Modifier.height(KnowlySpacing.Xxxl))
+            }
         }
-        content()
-        item(key = "footer", contentType = "footer") { Spacer(Modifier.height(KnowlySpacing.Xxl)) }
     }
 }
 
+/**
+ * One form section. Standalone sections are de-carded — a section
+ * header and fields directly on the paper, fields already carry
+ * their own borders — so the only cards left are the repeated
+ * units (questions, blocks, modules) that need delineating.
+ * [KnowlyCardVariant.Flat] keeps the card for a repeated list row
+ * (course-module editor).
+ */
 @Composable
 internal fun SectionCard(
     title: String,
-    // Sheet for standalone editor sections; Flat when the section
-    // itself is a repeated list row (course-module editor).
     variant: KnowlyCardVariant = KnowlyCardVariant.Sheet,
     content: @Composable () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
         KnowlySectionHeader(text = title)
-        KnowlyCard(variant = variant) {
-            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
+        if (variant == KnowlyCardVariant.Flat) {
+            KnowlyCard(
+                variant = variant,
+                contentPadding = PaddingValues(
+                    KnowlySpacing.CardPaddingRoomy,
+                ),
+            ) {
+                Column(
+                    verticalArrangement =
+                        Arrangement.spacedBy(KnowlySpacing.Lg),
+                ) {
+                    content()
+                }
+            }
+        } else {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Lg),
+            ) {
                 content()
+            }
+        }
+    }
+}
+
+/**
+ * Two fields side by side when there is room, stacked full width on
+ * narrow columns / large font — half-width fields at 200% text
+ * crushed labels and values (Subject + Grade, Emoji + Minutes…).
+ */
+@Composable
+internal fun AdaptiveFieldRow(
+    first: @Composable () -> Unit,
+    second: @Composable () -> Unit,
+) {
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        if (maxWidth < 440.dp || fontScale >= 1.3f) {
+            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Lg)) {
+                first()
+                second()
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
+                Box(modifier = Modifier.weight(1f)) { first() }
+                Box(modifier = Modifier.weight(1f)) { second() }
+            }
+        }
+    }
+}
+
+/**
+ * Airy single-choice type grid (Forge artifact kind): large
+ * selectable tiles with icon + label, two across on phones, one
+ * across at large font / narrow width. Radio semantics, selected
+ * state is border + wash + check, never colour alone.
+ */
+@Composable
+internal fun TypeChoiceGrid(
+    options: List<Triple<String, String, ImageVector>>,
+    selected: String,
+    onSelect: (String) -> Unit,
+    label: String? = null,
+) {
+    val palette = LocalKnowlyPalette.current
+    val fontScale = LocalDensity.current.fontScale
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+        if (label != null) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                color = palette.foreground,
+                modifier = Modifier.semantics { heading() },
+            )
+        }
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val columns = if (maxWidth < 340.dp || fontScale >= 1.4f) 1 else 2
+            Column(
+                modifier = Modifier.selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+            ) {
+                options.chunked(columns).forEach { rowOptions ->
+                    Row(
+                        horizontalArrangement =
+                            Arrangement.spacedBy(KnowlySpacing.Sm),
+                    ) {
+                        rowOptions.forEach { (value, text, icon) ->
+                            val isSelected = value == selected
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(KnowlySpacing.Sm),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 64.dp)
+                                    .clip(
+                                        RoundedCornerShape(KnowlyRadius.Card),
+                                    )
+                                    .background(
+                                        if (isSelected) {
+                                            palette.containerFill(
+                                                palette.primary,
+                                                palette.primaryContainer,
+                                            )
+                                        } else {
+                                            palette.surface
+                                        },
+                                    )
+                                    .border(
+                                        if (isSelected) {
+                                            KnowlyBorder.Focus
+                                        } else {
+                                            KnowlyBorder.Hairline
+                                        },
+                                        if (isSelected) {
+                                            palette.primary
+                                        } else {
+                                            palette.border
+                                        },
+                                        RoundedCornerShape(KnowlyRadius.Card),
+                                    )
+                                    .selectable(
+                                        selected = isSelected,
+                                        interactionSource = remember {
+                                            MutableInteractionSource()
+                                        },
+                                        indication = ripple(
+                                            color = palette.primary,
+                                        ),
+                                        role = Role.RadioButton,
+                                        onClick = { onSelect(value) },
+                                    )
+                                    .semantics { this.selected = isSelected }
+                                    .padding(KnowlySpacing.Md),
+                            ) {
+                                KnowlyIconTile(icon = icon, size = 40.dp)
+                                Text(
+                                    text = text,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = palette.foreground,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (isSelected) {
+                                    KnowlyIcon(
+                                        icon = KnowlyIcons.Check,
+                                        tint = palette.primary,
+                                    )
+                                }
+                            }
+                        }
+                        repeat(columns - rowOptions.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
             }
         }
     }
@@ -185,8 +377,12 @@ internal fun SwitchRow(
     supportingText: String? = null,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = KnowlyMinTarget)
+            .padding(vertical = KnowlySpacing.Xs),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -218,7 +414,7 @@ internal fun ChipRow(
     onSelect: (String) -> Unit,
     label: String? = null,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
         if (label != null) {
             Text(
                 text = label,
@@ -228,8 +424,8 @@ internal fun ChipRow(
             )
         }
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
         ) {
             options.forEach { (value, text) ->
                 KnowlyChip(
@@ -250,7 +446,7 @@ internal fun MultiChipRow(
     onToggle: (String) -> Unit,
     label: String? = null,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
         if (label != null) {
             Text(
                 text = label,
@@ -260,8 +456,8 @@ internal fun MultiChipRow(
             )
         }
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
         ) {
             options.forEach { (value, text) ->
                 KnowlyChip(
@@ -287,8 +483,8 @@ internal fun MultiChipRow(
 @Composable
 internal fun ButtonRow(content: @Composable () -> Unit) {
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
     ) {
         content()
     }
@@ -373,7 +569,7 @@ internal fun IssueList(issues: List<DraftIssue>) {
     // stringResource is @Composable; resolve lines before joinToString.
     val errorLines = errors.map { issueLine(it) }
     val warningLines = warnings.map { issueLine(it) }
-    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
         if (errors.isNotEmpty()) {
             KnowlyBanner(
                 title = stringResource(R.string.cr_issues_errors, errors.size),

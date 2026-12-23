@@ -42,7 +42,6 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyOptionRow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
-import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySearchField
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySegmented
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySheet
@@ -69,10 +68,11 @@ internal fun themeChoiceForWire(value: String): ThemeChoice = when (value) {
 }
 
 /**
- * More: theme (segmented, web anatomy) / language / Potato (real
- * switch; device-local and never exported) settings saved on this
- * device through the callbacks, profile demo exit/re-enter, the
- * import/export entry, and about/version in a floating sheet.
+ * More, spacious redesign: calm compact header, airy two-column
+ * Quick Access grid (search first), then settings cards a full
+ * section gap below — theme / language / Potato (real switch;
+ * device-local, never exported), profile demo exit/re-enter,
+ * import/export, erase, and about/version in a floating sheet.
  * Every control here does something real; facts are info rows.
  */
 @Composable
@@ -143,7 +143,7 @@ fun MoreScreen(
     // edge under the description (dab15c9 04-more.png). One scroll
     // surface, content padding at both ends, no sliced row at rest.
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val gutter = KnowlySpacing.gutterForWidth(maxWidth)
+        val gutter = maxOf(20.dp, KnowlySpacing.gutterForWidth(maxWidth))
         val columns = quickAccessColumns(
             widthDp = maxWidth.value.toInt(),
             fontScale = fontScale,
@@ -157,14 +157,16 @@ fun MoreScreen(
             (if (visibleGroups.isEmpty()) 1 else 0) + 1
         LazyColumn(
             state = listState,
-            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+            // 16dp between rows/cards; section headers add 16dp
+            // top padding, making true 32dp section gaps.
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
             contentPadding = PaddingValues(
-                top = KnowlySpacing.Md,
+                top = KnowlySpacing.Lg,
                 bottom = KnowlySpacing.Xl,
             ),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .widthIn(max = 840.dp)
+                .widthIn(max = ContentMaxWidth)
                 .fillMaxSize()
                 .padding(horizontal = gutter),
         ) {
@@ -175,15 +177,16 @@ fun MoreScreen(
                     description = stringResource(
                         R.string.w5_more_description,
                     ),
+                    compactTitle = true,
                 )
             }
             if (isDemo) {
                 item(contentType = "banner") { DemoBanner() }
             }
             item(key = "quick-search", contentType = "search") {
-                Column {
-                    KnowlySectionHeader(stringResource(R.string.qa_title))
-                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                Column(modifier = Modifier.padding(top = KnowlySpacing.Md)) {
+                    CalmSectionHeader(stringResource(R.string.qa_title))
+                    Spacer(Modifier.height(KnowlySpacing.Md))
                     KnowlySearchField(
                         value = query,
                         onValueChange = { query = it },
@@ -203,7 +206,10 @@ fun MoreScreen(
             }
             visibleGroups.forEach { group ->
                 item(key = "group:" + group.titleRes, contentType = "header") {
-                    KnowlySectionHeader(stringResource(group.titleRes))
+                    CalmSectionHeader(
+                        stringResource(group.titleRes),
+                        modifier = Modifier.padding(top = KnowlySpacing.Md),
+                    )
                 }
                 items(
                     group.tiles.chunked(columns),
@@ -211,7 +217,7 @@ fun MoreScreen(
                     contentType = { "quick-row" },
                 ) { row ->
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
                         // Equal-height tiles per row: a tile whose
                         // text wraps taller stretches its row-mates
                         // instead of leaving ragged bottoms.
@@ -245,11 +251,14 @@ fun MoreScreen(
                 }
             }
             item(key = "study-plan", contentType = "settings") {
-                KnowlyCard {
-                    KnowlySectionHeader(stringResource(R.string.qa_plan_title))
-                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                KnowlyCard(
+                    contentPadding = PaddingValues(CardPaddingCalm),
+                    modifier = Modifier.padding(top = KnowlySpacing.Md),
+                ) {
+                    CalmSectionHeader(stringResource(R.string.qa_plan_title))
+                    Spacer(Modifier.height(KnowlySpacing.Md))
                     NoteText(stringResource(R.string.qa_plan_body))
-                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                    Spacer(Modifier.height(KnowlySpacing.Md))
                     KnowlySecondaryButton(
                         text = stringResource(R.string.qa_plan_edit),
                         onClick = onEditPlan,
@@ -257,12 +266,12 @@ fun MoreScreen(
                 }
             }
             item(contentType = "section") {
-                KnowlyCard {
-                    KnowlySectionHeader(
+                KnowlyCard(contentPadding = PaddingValues(CardPaddingCalm)) {
+                    CalmSectionHeader(
                         stringResource(R.string.more_theme),
                         eyebrow = stringResource(R.string.w5_more_eyebrow),
                     )
-                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                    Spacer(Modifier.height(KnowlySpacing.Md))
                     // Segmented at normal text sizes; at large text
                     // (200% gate) the same choices become full-width
                     // option rows so labels never squeeze or clip.
@@ -305,14 +314,14 @@ fun MoreScreen(
                             ),
                         )
                     }
-                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                    Spacer(Modifier.height(KnowlySpacing.Md))
                     NoteText(stringResource(R.string.more_theme_note))
                 }
             }
             item(contentType = "section") {
-                KnowlyCard {
-                    KnowlySectionHeader(stringResource(R.string.more_language))
-                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                KnowlyCard(contentPadding = PaddingValues(CardPaddingCalm)) {
+                    CalmSectionHeader(stringResource(R.string.more_language))
+                    Spacer(Modifier.height(KnowlySpacing.Md))
                     Column(
                         modifier = Modifier.selectableGroup(),
                         verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
@@ -333,18 +342,18 @@ fun MoreScreen(
                             onClick = { onLanguageChange(LANGUAGE_FILIPINO) },
                         )
                     }
-                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                    Spacer(Modifier.height(KnowlySpacing.Md))
                     NoteText(stringResource(R.string.more_language_note))
                 }
             }
             item(contentType = "section") {
-                KnowlyCard {
+                KnowlyCard(contentPadding = PaddingValues(CardPaddingCalm)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            KnowlySectionHeader(
+                            CalmSectionHeader(
                                 stringResource(R.string.w3l_potato_title),
                             )
                             Spacer(Modifier.height(KnowlySpacing.Xxs))
@@ -371,13 +380,13 @@ fun MoreScreen(
                     }
                     Spacer(Modifier.height(KnowlySpacing.Xs))
                     BodyText(stringResource(R.string.w3l_potato_body))
-                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                    Spacer(Modifier.height(KnowlySpacing.Md))
                     NoteText(stringResource(R.string.w3l_settings_saved_note))
                 }
             }
             item(contentType = "section") {
-                KnowlyCard {
-                    KnowlySectionHeader(stringResource(R.string.w3l_more_profile_title))
+                KnowlyCard(contentPadding = PaddingValues(CardPaddingCalm)) {
+                    CalmSectionHeader(stringResource(R.string.w3l_more_profile_title))
                     Spacer(Modifier.height(KnowlySpacing.Xs))
                     BodyText(
                         stringResource(
@@ -406,8 +415,8 @@ fun MoreScreen(
                 }
             }
             item(contentType = "section") {
-                KnowlyCard {
-                    KnowlySectionHeader(
+                KnowlyCard(contentPadding = PaddingValues(CardPaddingCalm)) {
+                    CalmSectionHeader(
                         stringResource(R.string.w3l_more_import_export_title),
                     )
                     Spacer(Modifier.height(KnowlySpacing.Xs))
@@ -433,8 +442,8 @@ fun MoreScreen(
             }
             if (!isDemo) {
                 item(key = "erase-device", contentType = "settings") {
-                    KnowlyCard {
-                        KnowlySectionHeader(stringResource(R.string.erase_title))
+                    KnowlyCard(contentPadding = PaddingValues(CardPaddingCalm)) {
+                        CalmSectionHeader(stringResource(R.string.erase_title))
                         Spacer(Modifier.height(KnowlySpacing.Xs))
                         BodyText(stringResource(R.string.erase_body))
                         Spacer(Modifier.height(KnowlySpacing.Md))
@@ -447,11 +456,11 @@ fun MoreScreen(
                 }
             }
             item(contentType = "section") {
-                KnowlyCard {
+                KnowlyCard(contentPadding = PaddingValues(CardPaddingCalm)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         KnowlyLogo()
                         Spacer(Modifier.width(KnowlySpacing.Sm))
-                        KnowlySectionHeader(
+                        CalmSectionHeader(
                             stringResource(R.string.more_about_title),
                         )
                     }
@@ -506,7 +515,7 @@ fun MoreScreen(
                     color = palette.foreground,
                 )
             }
-            Spacer(Modifier.height(KnowlySpacing.Sm))
+            Spacer(Modifier.height(KnowlySpacing.Md))
             KnowlyInfoRow(
                 title = stringResource(R.string.w3l_about_version_title),
                 body = stringResource(R.string.w3l_about_version_body),

@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -23,9 +24,7 @@ import androidx.compose.ui.semantics.semantics
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
-import io.github.frxdwashere.knowly.core.designsystem.KnowlyKpi
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
-import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.domain.ReadinessItem
@@ -40,11 +39,11 @@ import io.github.frxdwashere.knowly.feature.home.library.decksWithWork
 import io.github.frxdwashere.knowly.feature.home.library.reviewSummary
 
 /**
- * Review: due/new/total KPI figures and the mixed-review start first
- * (never below the demo strip or Explore), the plain-words cap
- * explanation under the button, then a per-deck review list for decks
- * that actually have work waiting, Explore last. Caught-up is a
- * dashed empty state, not a content card.
+ * Review, spacious redesign: one hero card whose only loud element
+ * is Start Daily Review (due/new/total as a calm strip, plain-words
+ * cap explanation under the button), then a light per-deck list for
+ * decks with work waiting, the exam planner, and Explore last.
+ * Caught-up is a dashed empty state, not a content card.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -68,9 +67,12 @@ fun ReviewScreen(
         title = stringResource(R.string.review_title),
         eyebrow = stringResource(R.string.w5_review_eyebrow),
         description = stringResource(R.string.review_body),
+        compactTitle = true,
     ) {
+        // Rows carry their own padding/divider; sections add their
+        // own SectionGap top padding, so the list itself adds none.
         LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
             contentPadding = PaddingValues(bottom = KnowlySpacing.Xl),
         ) {
             if (state.isDemo) {
@@ -78,6 +80,7 @@ fun ReviewScreen(
             }
             if (!summary.hasWork) {
                 item(contentType = "empty") {
+                    Spacer(Modifier.height(KnowlySpacing.Md))
                     EmptyStateCard(
                         title = stringResource(R.string.w3l_review_empty_title),
                         body = stringResource(
@@ -92,41 +95,44 @@ fun ReviewScreen(
                 }
             } else {
                 item(contentType = "summary") {
-                    KnowlyCard(contentPadding = PaddingValues(KnowlySpacing.Md)) {
-                        KnowlySectionHeader(
+                    Spacer(Modifier.height(KnowlySpacing.Md))
+                    KnowlyCard(contentPadding = PaddingValues(CardPaddingRoomy)) {
+                        CalmSectionHeader(
                             stringResource(R.string.w3l_review_summary_title),
                             eyebrow = stringResource(R.string.w5_review_eyebrow),
                         )
-                        Spacer(Modifier.height(KnowlySpacing.Xs))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Lg),
-                            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            KnowlyKpi(
-                                value = summary.due.toString(),
-                                label = stringResource(R.string.w5_due_label),
-                                valueColor = palette.primary,
-                                icon = KnowlyIcons.RotateCcw,
-                            )
-                            KnowlyKpi(
-                                value = summary.newIncluded.toString(),
-                                label = stringResource(R.string.w5_new_label),
-                                icon = KnowlyIcons.Sparkles,
-                            )
-                            KnowlyKpi(
-                                value = summary.total.toString(),
-                                label = stringResource(R.string.w5_total_label),
-                                icon = KnowlyIcons.ListChecks,
-                            )
-                        }
-                        Spacer(Modifier.height(KnowlySpacing.Sm))
+                        Spacer(Modifier.height(KnowlySpacing.Lg))
+                        SummaryStrip(
+                            bordered = false,
+                            items = listOf(
+                                SummaryItem(
+                                    value = summary.due.toString(),
+                                    label = stringResource(R.string.w5_due_label),
+                                    icon = KnowlyIcons.RotateCcw,
+                                    accent = palette.primary,
+                                    valueColor = palette.primary,
+                                ),
+                                SummaryItem(
+                                    value = summary.newIncluded.toString(),
+                                    label = stringResource(R.string.w5_new_label),
+                                    icon = KnowlyIcons.Sparkles,
+                                    accent = palette.accent,
+                                ),
+                                SummaryItem(
+                                    value = summary.total.toString(),
+                                    label = stringResource(R.string.w5_total_label),
+                                    icon = KnowlyIcons.ListChecks,
+                                    accent = palette.accent,
+                                ),
+                            ),
+                        )
+                        Spacer(Modifier.height(KnowlySpacing.Lg))
                         KnowlyPrimaryButton(
                             text = stringResource(R.string.home_start_review),
                             onClick = onStartReview,
                             leadingIcon = KnowlyIcons.Play,
                         )
-                        Spacer(Modifier.height(KnowlySpacing.Sm))
+                        Spacer(Modifier.height(KnowlySpacing.Md))
                         BodyText(
                             stringResource(
                                 R.string.w3l_review_due_uncapped,
@@ -158,9 +164,12 @@ fun ReviewScreen(
                 }
                 if (workDecks.isNotEmpty()) {
                     item(contentType = "header") {
-                        KnowlySectionHeader(
+                        CalmSectionHeader(
                             stringResource(R.string.review_by_deck),
-                            modifier = Modifier.padding(top = KnowlySpacing.Xs),
+                            modifier = Modifier.padding(
+                                top = SectionGap,
+                                bottom = KnowlySpacing.Xs,
+                            ),
                         )
                     }
                     items(workDecks, key = { it.id.value }, contentType = { "deck-row" }) { deck ->
@@ -173,6 +182,7 @@ fun ReviewScreen(
                 }
             }
             item(contentType = "planner") {
+                Spacer(Modifier.height(SectionGap))
                 ExamReadinessPlanner(
                     items = readinessItems,
                     examPlanDate = examPlanDate,
@@ -181,6 +191,7 @@ fun ReviewScreen(
                 )
             }
             item(contentType = "feature-entries") {
+                Spacer(Modifier.height(SectionGap))
                 FeatureEntriesCard(
                     routes = FeatureRoute.REVIEW_ENTRIES,
                     onOpenFeature = onOpenFeature,
@@ -234,19 +245,19 @@ internal fun ExamReadinessPlanner(
     val capacityLessLabel = stringResource(R.string.w6_readiness_capacity_less)
     val capacityMoreLabel = stringResource(R.string.w6_readiness_capacity_more)
     KnowlyCard(
-        contentPadding = PaddingValues(KnowlySpacing.Md),
+        contentPadding = PaddingValues(CardPaddingCalm),
         modifier = Modifier.testTag("exam-readiness-planner"),
     ) {
-        KnowlySectionHeader(
+        CalmSectionHeader(
             stringResource(R.string.w6_readiness_title),
             eyebrow = stringResource(R.string.w5_review_eyebrow),
         )
-        Spacer(Modifier.height(KnowlySpacing.Xs))
-        BodyText(stringResource(R.string.w6_readiness_body))
         Spacer(Modifier.height(KnowlySpacing.Sm))
+        BodyText(stringResource(R.string.w6_readiness_body))
+        Spacer(Modifier.height(KnowlySpacing.Md))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
             modifier = Modifier.fillMaxWidth(),
         ) {
             for (offset in listOf(0, 3, 7, 14, 30)) {
@@ -266,7 +277,7 @@ internal fun ExamReadinessPlanner(
             Spacer(Modifier.height(KnowlySpacing.Sm))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 KnowlyChip(
@@ -301,10 +312,10 @@ internal fun ExamReadinessPlanner(
                 )
             }
         }
-        Spacer(Modifier.height(KnowlySpacing.Sm))
+        Spacer(Modifier.height(KnowlySpacing.Md))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
             modifier = Modifier.fillMaxWidth(),
         ) {
             KnowlyChip(
@@ -338,7 +349,7 @@ internal fun ExamReadinessPlanner(
                 },
             )
         }
-        Spacer(Modifier.height(KnowlySpacing.Sm))
+        Spacer(Modifier.height(KnowlySpacing.Md))
         when {
             plan == null -> BodyText(stringResource(R.string.w6_readiness_choose))
             plan.workload == 0 -> BodyText(
@@ -374,7 +385,7 @@ internal fun ExamReadinessPlanner(
                     selected = plan.onTrack,
                 )
                 for (deck in plan.perDeck.filter { it.workload > 0 }) {
-                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                    Spacer(Modifier.height(KnowlySpacing.Md))
                     BodyText(
                         stringResource(
                             R.string.w6_readiness_deck,

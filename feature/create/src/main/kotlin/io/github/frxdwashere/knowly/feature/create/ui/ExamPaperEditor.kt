@@ -2,6 +2,7 @@ package io.github.frxdwashere.knowly.feature.create.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -204,7 +205,10 @@ internal fun ExamPaperEditor(
         }
         draft.sections.forEachIndexed { sectionIndex, section ->
             item(key = "exam-section-${section.id}", contentType = "exam-section") {
-                KnowlyCard(variant = KnowlyCardVariant.Flat) {
+                KnowlyCard(
+        variant = KnowlyCardVariant.Flat,
+        contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
+    ) {
                     Column(
                         verticalArrangement = Arrangement
                             .spacedBy(KnowlySpacing.Md),

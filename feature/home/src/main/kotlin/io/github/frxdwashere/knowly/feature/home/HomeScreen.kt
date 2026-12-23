@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,14 +17,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -41,6 +40,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -51,17 +53,15 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyBorder
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
-import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcon
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
-import io.github.frxdwashere.knowly.core.designsystem.KnowlyKpi
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyEyebrow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyMinTarget
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyRadius
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyProgressIndicator
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
-import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
@@ -73,11 +73,11 @@ import io.github.frxdwashere.knowly.feature.home.library.continueDecks
 import io.github.frxdwashere.knowly.feature.home.library.reviewSummary
 
 /**
- * Bound Edition page scaffold: paper background (dot-grid only on
- * threshold surfaces such as Home, off in Potato via the design
- * system), window-class gutter, a centred reading column on wide
- * windows, and the web PageHeader anatomy — coral rule, mono eyebrow,
- * display title, calm description.
+ * Spacious redesign scaffold (Fred 2026-12-23, cramped layout):
+ * 20dp phone gutter floor, a centred 720dp reading column on wide
+ * windows, generous air under the header, and the PageHeader anatomy
+ * at compact (calmer) title size on the main destinations. Paper
+ * background shows through from the shell (Potato-flat there).
  *
  * The header takes focus on entry so TalkBack/keyboard users start at
  * the top of the new screen instead of wherever focus was (H12). At
@@ -107,17 +107,21 @@ internal fun ScreenScaffold(
         // destination; dotGrid param kept for call-site compatibility.
         modifier = Modifier.fillMaxSize(),
     ) {
-        val gutter = KnowlySpacing.gutterForWidth(maxWidth)
+        val gutter = maxOf(20.dp, KnowlySpacing.gutterForWidth(maxWidth))
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .widthIn(max = 840.dp)
+                .widthIn(max = ContentMaxWidth)
                 .fillMaxSize()
-                .padding(horizontal = gutter, vertical = KnowlySpacing.Sm),
+                .padding(
+                    start = gutter,
+                    end = gutter,
+                    top = KnowlySpacing.Lg,
+                ),
         ) {
             if (topContent != null) {
                 topContent()
-                Spacer(Modifier.height(KnowlySpacing.Sm))
+                Spacer(Modifier.height(KnowlySpacing.Md))
             }
             if (backLabel != null && onBack != null) {
                 KnowlyButton(
@@ -149,7 +153,7 @@ internal fun ScreenScaffold(
                     actions = headerActions,
                 )
             }
-            Spacer(Modifier.height(KnowlySpacing.Sm))
+            Spacer(Modifier.height(KnowlySpacing.Xl))
             // Bound the content height: a LazyColumn inside a
             // wrap-height Column never scrolls (found by the API 26
             // smoke: Start Daily Review below the fold, unreachable).
@@ -160,16 +164,211 @@ internal fun ScreenScaffold(
     }
 }
 
+
+/** Spacious-redesign geometry shared by Home/Review/Library/More. */
+internal val ContentMaxWidth = 720.dp
+internal val SectionGap = 32.dp
+internal val CardPaddingRoomy = 24.dp
+internal val CardPaddingCalm = 20.dp
+
+/**
+ * Calm section header: mono eyebrow over a 20sp semibold title.
+ * Replaces the 22sp section header on the main destinations so
+ * sections stop competing with the page title and the one primary
+ * action; hierarchy comes from spacing, not size.
+ */
+@Composable
+internal fun CalmSectionHeader(
+    text: String,
+    modifier: Modifier = Modifier,
+    eyebrow: String? = null,
+) {
+    Column(modifier = modifier) {
+        if (eyebrow != null) {
+            KnowlyEyebrow(text = eyebrow)
+            Spacer(Modifier.height(KnowlySpacing.Xxs))
+        }
+        Text(
+            text = text,
+            modifier = Modifier.semantics { heading() },
+            style = MaterialTheme.typography.headlineSmall,
+            color = LocalKnowlyPalette.current.foreground,
+        )
+    }
+}
+
+/** One figure in a [SummaryStrip]; [detail] is the quiet second line. */
+internal data class SummaryItem(
+    val value: String,
+    val label: String,
+    val icon: ImageVector? = null,
+    val accent: Color? = null,
+    val valueColor: Color? = null,
+    val detail: String? = null,
+)
+
+/**
+ * One calm summary strip instead of competing stat tiles/KPIs:
+ * figures share a single hairline surface (or sit unboxed inside a
+ * hero card), separated by hairline dividers, values at card-title
+ * size rather than 28sp KPI size. Spoken form stays "Label: value"
+ * (plus detail), exactly as the old KPI semantics. At 200% text the
+ * strip stacks into full-width rows so nothing squeezes or clips.
+ */
+@Composable
+internal fun SummaryStrip(
+    items: List<SummaryItem>,
+    modifier: Modifier = Modifier,
+    bordered: Boolean = true,
+) {
+    val palette = LocalKnowlyPalette.current
+    val largeText = LocalDensity.current.fontScale >= 1.6f
+    val boxModifier = if (bordered) {
+        modifier
+            .fillMaxWidth()
+            .background(palette.surface, RoundedCornerShape(KnowlyRadius.Card))
+            .border(
+                KnowlyBorder.Hairline,
+                palette.border,
+                RoundedCornerShape(KnowlyRadius.Card),
+            )
+            .padding(horizontal = CardPaddingCalm, vertical = KnowlySpacing.Md)
+    } else {
+        modifier.fillMaxWidth()
+    }
+    if (largeText) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+            modifier = boxModifier,
+        ) {
+            items.forEach { item -> SummaryStripRow(item) }
+        }
+    } else {
+        Row(
+            modifier = boxModifier.height(IntrinsicSize.Max),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEachIndexed { index, item ->
+                if (index > 0) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .width(KnowlyBorder.Hairline)
+                            .background(palette.border),
+                    )
+                }
+                SummaryStripCell(
+                    item = item,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(
+                            start = if (index == 0) 0.dp else KnowlySpacing.Md,
+                            end = if (index == items.lastIndex) {
+                                0.dp
+                            } else {
+                                KnowlySpacing.Md
+                            },
+                        ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryStripCell(item: SummaryItem, modifier: Modifier = Modifier) {
+    val palette = LocalKnowlyPalette.current
+    Column(
+        modifier = modifier.semantics(mergeDescendants = true) {
+            contentDescription = summarySpoken(item)
+        },
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (item.icon != null) {
+                KnowlyIcon(
+                    icon = item.icon,
+                    tint = item.accent ?: item.valueColor ?: palette.foreground,
+                )
+                Spacer(Modifier.width(KnowlySpacing.Xs))
+            }
+            Text(
+                text = item.value,
+                style = KnowlyTextStyles.CardTitle,
+                color = item.valueColor ?: palette.foreground,
+            )
+        }
+        Spacer(Modifier.height(KnowlySpacing.Xxs))
+        Text(
+            text = item.label,
+            style = KnowlyTextStyles.Meta,
+            color = palette.mutedForeground,
+        )
+        if (item.detail != null) {
+            Text(
+                text = item.detail,
+                style = KnowlyTextStyles.Meta,
+                color = palette.mutedForeground,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SummaryStripRow(item: SummaryItem) {
+    val palette = LocalKnowlyPalette.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = KnowlyMinTarget)
+            .semantics(mergeDescendants = true) {
+                contentDescription = summarySpoken(item)
+            },
+    ) {
+        if (item.icon != null) {
+            KnowlyIcon(
+                icon = item.icon,
+                tint = item.accent ?: item.valueColor ?: palette.foreground,
+            )
+            Spacer(Modifier.width(KnowlySpacing.Sm))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = item.label,
+                style = KnowlyTextStyles.Meta,
+                color = palette.mutedForeground,
+            )
+            if (item.detail != null) {
+                Text(
+                    text = item.detail,
+                    style = KnowlyTextStyles.Meta,
+                    color = palette.mutedForeground,
+                )
+            }
+        }
+        Spacer(Modifier.width(KnowlySpacing.Md))
+        Text(
+            text = item.value,
+            style = KnowlyTextStyles.CardTitle,
+            color = item.valueColor ?: palette.foreground,
+        )
+    }
+}
+
+private fun summarySpoken(item: SummaryItem): String =
+    "${item.label}: ${item.value}" +
+        (item.detail?.let { ". $it" } ?: "")
+
 /**
  * Home dashboard, fed only by repository [LibraryState] (real data —
- * no invented stats): Daily Review with today's plan first (the
- * primary action is never below stats or chrome), then quiet paper
- * stat tiles (streak/accuracy/level), a continue-studying rail, a
- * 7-day activity chart from `progress.studyDays`, quick actions, and
- * library counts. Bound Edition Paper & Ink: paper surfaces, ink
- * text, coral/grape accents only, no copied inspo assets.
+ * no invented stats), spacious redesign: one hero card whose only
+ * loud element is Start Daily Review (due/new/total as a calm strip
+ * inside it, explanation under the button), then a continue-studying
+ * grid, ONE summary strip (streak/accuracy/level — no competing stat
+ * tiles, no XP/streak chips duplicating it above the greeting), a
+ * 7-day activity card, quick actions, and the profile strip. Sections
+ * breathe at [SectionGap]; Paper & Ink only, no copied inspo assets.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     state: LibraryState,
@@ -209,32 +408,9 @@ fun HomeScreen(
         eyebrow = stringResource(R.string.w5_home_eyebrow),
         compactTitle = true,
         dotGrid = true,
-        topContent = {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                // No logo/wordmark here: repeating it pushed the
-                // greeting + primary action down-screen.
-                if (displayStreak > 0) {
-                    KnowlyChip(
-                        text = stringResource(
-                            R.string.w3l_streak_days,
-                            displayStreak,
-                        ),
-                        icon = KnowlyIcons.Flame,
-                    )
-                }
-                KnowlyChip(
-                    text = stringResource(R.string.w3s_xp, progress.xp.toInt()),
-                    icon = KnowlyIcons.Zap,
-                )
-            }
-        },
     ) {
         LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+            verticalArrangement = Arrangement.spacedBy(SectionGap),
             // Last card always scrolls clear of the shell's floating
             // nav (and the demo strip above it) instead of resting
             // clipped against them.
@@ -261,12 +437,12 @@ fun HomeScreen(
             } else {
                 // Progress today + Daily Review + today's plan.
                 item(key = "today", contentType = "today") {
-                    KnowlyCard(contentPadding = PaddingValues(KnowlySpacing.Md)) {
-                        KnowlySectionHeader(
+                    KnowlyCard(contentPadding = PaddingValues(CardPaddingRoomy)) {
+                        CalmSectionHeader(
                             stringResource(R.string.w6_progress_today),
                             eyebrow = stringResource(R.string.w5_review_eyebrow),
                         )
-                        Spacer(Modifier.height(KnowlySpacing.Xs))
+                        Spacer(Modifier.height(KnowlySpacing.Md))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             ProgressRing(
                                 fraction = (level.pct / 100.0).toFloat()
@@ -278,7 +454,7 @@ fun HomeScreen(
                                     level.needed,
                                 ),
                             )
-                            Spacer(Modifier.width(KnowlySpacing.Sm))
+                            Spacer(Modifier.width(KnowlySpacing.Md))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = stringResource(
@@ -296,41 +472,42 @@ fun HomeScreen(
                                         level.needed,
                                     ),
                                 )
-                                if (accuracyPct != null) {
-                                    BodyText(
-                                        stringResource(
-                                            R.string.w6_accuracy_of,
-                                            progress.totalCorrect,
-                                            progress.totalAnswered,
-                                        ),
-                                    )
-                                }
                             }
                         }
-                        Spacer(Modifier.height(KnowlySpacing.Xs))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Lg),
-                            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            KnowlyKpi(
-                                value = summary.due.toString(),
-                                label = stringResource(R.string.w5_due_label),
-                                valueColor = palette.primary,
-                                icon = KnowlyIcons.RotateCcw,
-                            )
-                            KnowlyKpi(
-                                value = summary.newIncluded.toString(),
-                                label = stringResource(R.string.w5_new_label),
-                                icon = KnowlyIcons.Sparkles,
-                            )
-                            KnowlyKpi(
-                                value = summary.total.toString(),
-                                label = stringResource(R.string.w5_total_label),
-                                icon = KnowlyIcons.ListChecks,
+                        Spacer(Modifier.height(KnowlySpacing.Lg))
+                        SummaryStrip(
+                            bordered = false,
+                            items = listOf(
+                                SummaryItem(
+                                    value = summary.due.toString(),
+                                    label = stringResource(R.string.w5_due_label),
+                                    icon = KnowlyIcons.RotateCcw,
+                                    accent = palette.primary,
+                                    valueColor = palette.primary,
+                                ),
+                                SummaryItem(
+                                    value = summary.newIncluded.toString(),
+                                    label = stringResource(R.string.w5_new_label),
+                                    icon = KnowlyIcons.Sparkles,
+                                    accent = palette.accent,
+                                ),
+                                SummaryItem(
+                                    value = summary.total.toString(),
+                                    label = stringResource(R.string.w5_total_label),
+                                    icon = KnowlyIcons.ListChecks,
+                                    accent = palette.accent,
+                                ),
+                            ),
+                        )
+                        if (summary.hasWork) {
+                            Spacer(Modifier.height(KnowlySpacing.Lg))
+                            KnowlyPrimaryButton(
+                                text = stringResource(R.string.home_start_review),
+                                onClick = onStartReview,
+                                leadingIcon = KnowlyIcons.Play,
                             )
                         }
-                        Spacer(Modifier.height(KnowlySpacing.Xs))
+                        Spacer(Modifier.height(KnowlySpacing.Md))
                         BodyText(
                             stringResource(
                                 R.string.w6_plan_body,
@@ -339,12 +516,12 @@ fun HomeScreen(
                                 state.decks.count { it.dueCount + it.newCount > 0 },
                             ),
                         )
-                        // KPI "New" is today's capped queue while the
+                        // Strip "New" is today's capped queue while the
                         // plan line counts every new card; say so
                         // (same copy as Review) instead of showing
                         // two different "new" numbers unexplained.
                         if (summary.newCapped) {
-                            Spacer(Modifier.height(KnowlySpacing.Xxs))
+                            Spacer(Modifier.height(KnowlySpacing.Xs))
                             BodyText(
                                 stringResource(
                                     R.string.w3l_review_new_capped,
@@ -354,77 +531,100 @@ fun HomeScreen(
                                 ),
                             )
                         }
-                        if (summary.hasWork) {
-                            Spacer(Modifier.height(KnowlySpacing.Sm))
-                            KnowlyPrimaryButton(
-                                text = stringResource(R.string.home_start_review),
-                                onClick = onStartReview,
-                                leadingIcon = KnowlyIcons.Play,
-                            )
-                        }
                     }
                 }
-                // Continue studying: horizontal rail of deck cards.
-                item(key = "continue-header", contentType = "header") {
-                    KnowlySectionHeader(
-                        stringResource(R.string.home_continue),
-                        modifier = Modifier.padding(top = KnowlySpacing.Xs),
-                    )
-                }
-                item(key = "continue-rail", contentType = "rail") {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
-                    ) {
-                        items(
-                            continueOrdered,
-                            key = { it.id.value },
-                            contentType = { "deck-card" },
-                        ) { deck ->
-                            DeckRailCard(
-                                deck = deck,
-                                onClick = { onOpenDeck(deck.id.value) },
-                            )
+                // Continue studying: adaptive deck grid (2 across on
+                // phone, 3 on wide, 1 at 200% text) — every deck
+                // visible, nothing cut off at a rail edge.
+                item(key = "continue", contentType = "continue") {
+                    Column {
+                        CalmSectionHeader(
+                            stringResource(R.string.home_continue),
+                        )
+                        Spacer(Modifier.height(KnowlySpacing.Md))
+                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                            val columns = when {
+                                LocalDensity.current.fontScale >= 1.6f -> 1
+                                maxWidth >= 600.dp -> 3
+                                else -> 2
+                            }
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(
+                                    KnowlySpacing.Md,
+                                ),
+                            ) {
+                                continueOrdered.chunked(columns).forEach { row ->
+                                    Row(
+                                        horizontalArrangement =
+                                            Arrangement.spacedBy(KnowlySpacing.Md),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(IntrinsicSize.Max),
+                                    ) {
+                                        row.forEach { deck ->
+                                            DeckGridCard(
+                                                deck = deck,
+                                                onClick = {
+                                                    onOpenDeck(deck.id.value)
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxHeight(),
+                                            )
+                                        }
+                                        repeat(columns - row.size) {
+                                            Spacer(Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
-            // Quiet paper stat tiles, below the primary review card.
-            item(key = "tiles", contentType = "tiles") {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    StatTile(
-                        value = displayStreak.toString(),
-                        label = stringResource(R.string.w5_streak_label),
-                        icon = KnowlyIcons.Flame,
-                        accent = palette.primary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    StatTile(
-                        value = accuracyPct?.let { "$it%" }
-                            ?: stringResource(R.string.w6_no_answers_yet),
-                        label = stringResource(R.string.w5_accuracy_label),
-                        icon = KnowlyIcons.Target,
-                        accent = palette.accent,
-                        modifier = Modifier.weight(1f),
-                    )
-                    StatTile(
-                        value = level.level.toString(),
-                        label = stringResource(R.string.w5_level_label),
-                        icon = KnowlyIcons.Trophy,
-                        accent = palette.primary,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+            // One calm summary strip (streak/accuracy/level) instead
+            // of three competing stat tiles.
+            item(key = "summary", contentType = "summary") {
+                SummaryStrip(
+                    items = listOf(
+                        SummaryItem(
+                            value = displayStreak.toString(),
+                            label = stringResource(R.string.w5_streak_label),
+                            icon = KnowlyIcons.Flame,
+                            accent = palette.primary,
+                        ),
+                        SummaryItem(
+                            value = accuracyPct?.let { "$it%" }
+                                ?: stringResource(R.string.w6_no_answers_yet),
+                            label = stringResource(R.string.w5_accuracy_label),
+                            icon = KnowlyIcons.Target,
+                            accent = palette.accent,
+                            detail = if (accuracyPct != null) {
+                                stringResource(
+                                    R.string.w6_accuracy_of,
+                                    progress.totalCorrect,
+                                    progress.totalAnswered,
+                                )
+                            } else {
+                                null
+                            },
+                        ),
+                        SummaryItem(
+                            value = level.level.toString(),
+                            label = stringResource(R.string.w5_level_label),
+                            icon = KnowlyIcons.Trophy,
+                            accent = palette.primary,
+                        ),
+                    ),
+                )
             }
             // 7-day activity chart (real studyDays) + library counts.
             item(key = "activity", contentType = "activity") {
-                KnowlyCard {
-                    KnowlySectionHeader(stringResource(R.string.w6_activity_title))
-                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                KnowlyCard(contentPadding = PaddingValues(CardPaddingCalm)) {
+                    CalmSectionHeader(stringResource(R.string.w6_activity_title))
+                    Spacer(Modifier.height(KnowlySpacing.Md))
                     ActivityChart(studyDays = progress.studyDays)
-                    Spacer(Modifier.height(KnowlySpacing.Xs))
+                    Spacer(Modifier.height(KnowlySpacing.Md))
                     BodyText(
                         stringResource(
                             R.string.w6_library_counts,
@@ -439,42 +639,58 @@ fun HomeScreen(
             // Quick actions into the feature surfaces.
             item(key = "quick", contentType = "quick") {
                 Column {
-                    KnowlySectionHeader(stringResource(R.string.w6_quick_actions))
-                    Spacer(Modifier.height(KnowlySpacing.Sm))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        // Onboarding preferred mode puts that action first.
-                        val actions = listOf(
-                            Triple("review", stringResource(R.string.w2_study), FeatureRoute.STUDY),
-                            Triple("courses", stringResource(R.string.w2_reader), FeatureRoute.READER),
-                            Triple("create", stringResource(R.string.w2_create), FeatureRoute.CREATE),
-                        ).sortedByDescending { it.first == preferredMode }
-                        actions.forEach { (modeKey, label, route) ->
-                            QuickAction(
-                                label = label,
-                                icon = when (modeKey) {
-                                    "courses" -> KnowlyIcons.BookOpen
-                                    "create" -> KnowlyIcons.Sparkles
-                                    else -> KnowlyIcons.Brain
-                                },
-                                accent = when (modeKey) {
-                                    "courses" -> palette.accent
-                                    "create" -> palette.primary
-                                    else -> palette.accent
-                                },
-                                onClick = { onOpenFeature(route) },
-                                modifier = Modifier.weight(1f),
-                            )
+                    CalmSectionHeader(stringResource(R.string.w6_quick_actions))
+                    Spacer(Modifier.height(KnowlySpacing.Md))
+                    // Three airy tiles across; at large text they
+                    // stack as full-width rows instead of squeezing.
+                    // Onboarding preferred mode puts that action first.
+                    val actions = listOf(
+                        Triple("review", stringResource(R.string.w2_study), FeatureRoute.STUDY),
+                        Triple("courses", stringResource(R.string.w2_reader), FeatureRoute.READER),
+                        Triple("create", stringResource(R.string.w2_create), FeatureRoute.CREATE),
+                    ).sortedByDescending { it.first == preferredMode }
+                    if (LocalDensity.current.fontScale > 1.3f) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(
+                                KnowlySpacing.Md,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            actions.forEach { (modeKey, label, route) ->
+                                QuickAction(
+                                    label = label,
+                                    icon = quickActionIcon(modeKey),
+                                    accent = quickActionAccent(modeKey, palette),
+                                    onClick = { onOpenFeature(route) },
+                                    wide = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    } else {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(
+                                KnowlySpacing.Md,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            actions.forEach { (modeKey, label, route) ->
+                                QuickAction(
+                                    label = label,
+                                    icon = quickActionIcon(modeKey),
+                                    accent = quickActionAccent(modeKey, palette),
+                                    onClick = { onOpenFeature(route) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                         }
                     }
                 }
             }
             // Profile strip (demo always labelled, exit/re-enter).
             item(key = "profile", contentType = "profile") {
-                KnowlyCard {
-                    KnowlySectionHeader(
+                KnowlyCard(contentPadding = PaddingValues(CardPaddingCalm)) {
+                    CalmSectionHeader(
                         stringResource(
                             if (state.isDemo) {
                                 R.string.demo_banner_title
@@ -490,7 +706,7 @@ fun HomeScreen(
                             },
                         ),
                     )
-                    Spacer(Modifier.height(KnowlySpacing.Xs))
+                    Spacer(Modifier.height(KnowlySpacing.Sm))
                     BodyText(
                         stringResource(
                             if (state.isDemo) {
@@ -500,7 +716,7 @@ fun HomeScreen(
                             },
                         ),
                     )
-                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                    Spacer(Modifier.height(KnowlySpacing.Md))
                     if (state.isDemo) {
                         KnowlySecondaryButton(
                             text = stringResource(R.string.w3l_profile_demo_exit),
@@ -520,46 +736,16 @@ fun HomeScreen(
     }
 }
 
-/** Quiet paper stat tile: surface + hairline, coral/grape icon only. */
-@Composable
-private fun StatTile(
-    value: String,
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    accent: androidx.compose.ui.graphics.Color,
-    modifier: Modifier = Modifier,
-) {
-    val palette = LocalKnowlyPalette.current
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
-            .background(palette.surface, RoundedCornerShape(KnowlyRadius.Card))
-            .border(
-                KnowlyBorder.Hairline,
-                palette.border,
-                RoundedCornerShape(KnowlyRadius.Card),
-            )
-            .padding(horizontal = KnowlySpacing.Sm, vertical = KnowlySpacing.Sm)
-            .semantics(mergeDescendants = true) {},
-    ) {
-        KnowlyIcon(icon = icon, tint = accent)
-        Spacer(Modifier.width(KnowlySpacing.Xs))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = value,
-                style = KnowlyTextStyles.CardTitle,
-                color = palette.foreground,
-                maxLines = 1,
-            )
-            Text(
-                text = label,
-                style = KnowlyTextStyles.Description,
-                color = palette.mutedForeground,
-                maxLines = 2,
-            )
-        }
-    }
+private fun quickActionIcon(modeKey: String): ImageVector = when (modeKey) {
+    "courses" -> KnowlyIcons.BookOpen
+    "create" -> KnowlyIcons.Sparkles
+    else -> KnowlyIcons.Brain
 }
+
+private fun quickActionAccent(
+    modeKey: String,
+    palette: io.github.frxdwashere.knowly.core.designsystem.KnowlyPalette,
+): Color = if (modeKey == "create") palette.primary else palette.accent
 
 /** Level progress ring with a centred percentage. */
 @Composable
@@ -572,7 +758,7 @@ private fun ProgressRing(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(72.dp)
+            .size(64.dp)
             .semantics(mergeDescendants = true) {
                 this.contentDescription = contentDescription
             },
@@ -620,19 +806,19 @@ private fun ProgressRing(
     }
 }
 
-/** Strong deck card for the continue rail: colour cover + real meta. */
+/** Light deck card for the continue grid: slim colour cover + real meta. */
 @Composable
-private fun DeckRailCard(
+private fun DeckGridCard(
     deck: io.github.frxdwashere.knowly.data.library.DeckSummary,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val palette = LocalKnowlyPalette.current
     val cover = palette.blockColors[
         Math.floorMod(deckColorIndexFor(deck.id.value), palette.blockColors.size)
     ]
     Column(
-        modifier = Modifier
-            .width(220.dp)
+        modifier = modifier
             .clip(RoundedCornerShape(KnowlyRadius.Card))
             .background(palette.surface, RoundedCornerShape(KnowlyRadius.Card))
             .border(
@@ -652,7 +838,7 @@ private fun DeckRailCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp)
+                .height(40.dp)
                 .background(
                     cover,
                     RoundedCornerShape(
@@ -672,10 +858,10 @@ private fun DeckRailCard(
                 )
             }
         }
-        Column(modifier = Modifier.padding(KnowlySpacing.Sm)) {
+        Column(modifier = Modifier.padding(KnowlySpacing.Md)) {
             Text(
                 text = deck.title,
-                style = KnowlyTextStyles.CardTitle,
+                style = MaterialTheme.typography.titleMedium,
                 color = palette.foreground,
                 maxLines = 2,
             )
@@ -766,19 +952,20 @@ private fun ActivityChart(studyDays: Map<String, Int>) {
     }
 }
 
-/** Compact quick-action tile: paper surface, coral/grape icon only. */
+/** Airy quick-action tile: paper surface, coral/grape icon only.
+ * [wide] is the large-text full-width row form. */
 @Composable
 private fun QuickAction(
     label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    accent: androidx.compose.ui.graphics.Color,
+    icon: ImageVector,
+    accent: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    wide: Boolean = false,
 ) {
     val palette = LocalKnowlyPalette.current
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(KnowlyRadius.Card))
+    val tileModifier = modifier
+        .clip(RoundedCornerShape(KnowlyRadius.Card))
             .background(palette.surface, RoundedCornerShape(KnowlyRadius.Card))
             .border(
                 KnowlyBorder.Hairline,
@@ -792,16 +979,31 @@ private fun QuickAction(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(KnowlySpacing.Sm)
-            .semantics(mergeDescendants = true) {},
-    ) {
-        KnowlyIcon(icon = icon, tint = accent)
-        Spacer(Modifier.height(KnowlySpacing.Xs))
-        Text(
-            text = label,
-            style = KnowlyTextStyles.Description,
-            color = palette.foreground,
-            maxLines = 2,
-        )
+        .padding(KnowlySpacing.Md)
+        .semantics(mergeDescendants = true) {}
+    if (wide) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = tileModifier,
+        ) {
+            KnowlyIcon(icon = icon, tint = accent)
+            Spacer(Modifier.width(KnowlySpacing.Md))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                color = palette.foreground,
+            )
+        }
+    } else {
+        Column(modifier = tileModifier) {
+            KnowlyIcon(icon = icon, tint = accent)
+            Spacer(Modifier.height(KnowlySpacing.Sm))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                color = palette.foreground,
+                maxLines = 2,
+            )
+        }
     }
 }

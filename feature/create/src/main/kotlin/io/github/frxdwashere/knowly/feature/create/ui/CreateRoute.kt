@@ -1,11 +1,23 @@
 package io.github.frxdwashere.knowly.feature.create.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -16,15 +28,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyBorder
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyControlSize
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEmptyState
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcon
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIconTile
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyMinTarget
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyStatus
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
@@ -51,9 +73,9 @@ import io.github.frxdwashere.knowly.feature.create.decodeCheatSheet
 import io.github.frxdwashere.knowly.feature.create.decodeCourse
 import io.github.frxdwashere.knowly.feature.create.decodeDeck
 import io.github.frxdwashere.knowly.feature.create.decodeExamPaper
-import io.github.frxdwashere.knowly.feature.create.examNumberText
 import io.github.frxdwashere.knowly.feature.create.decodeModule
 import io.github.frxdwashere.knowly.feature.create.draftSlotId
+import io.github.frxdwashere.knowly.feature.create.examNumberText
 import io.github.frxdwashere.knowly.feature.create.newLocalId
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -371,109 +393,212 @@ private fun CreateHub(
             }
         }
         item(key = "new") {
-            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
-                Text(
+            // Clear primary action: what to create, as airy type
+            // tiles (two across, one across at large font / narrow
+            // width) instead of seven equal competing rows.
+            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
+                KnowlySectionHeader(
                     text = stringResource(R.string.cr_create_new),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = LocalKnowlyPalette.current.foreground,
                 )
-                HubCard(
-                    icon = KnowlyIcons.Layers,
-                    title = stringResource(R.string.cr_new_deck),
-                    body = stringResource(R.string.cr_new_deck_body),
-                    onClick = {
-                        val sessionId = newLocalId("new-deck")
-                        onOpen(
-                            Destination.Deck(
-                                draftSlotId(ArtifactKind.DECK, null, sessionId),
-                                DeckDraft(),
+                val choices: List<@Composable (Modifier) -> Unit> = listOf(
+                    { modifier ->
+                        HubCard(
+                            icon = KnowlyIcons.Layers,
+                            title = stringResource(R.string.cr_new_deck),
+                            body = stringResource(R.string.cr_new_deck_body),
+                            modifier = modifier,
+                            onClick = {
+                                val sessionId = newLocalId("new-deck")
+                                onOpen(
+                                    Destination.Deck(
+                                        draftSlotId(
+                                            ArtifactKind.DECK, null, sessionId,
+                                        ),
+                                        DeckDraft(),
+                                    ),
+                                )
+                            },
+                        )
+                    },
+                    { modifier ->
+                        HubCard(
+                            icon = KnowlyIcons.BookOpen,
+                            title = stringResource(R.string.cr_new_module),
+                            body = stringResource(R.string.cr_new_module_body),
+                            modifier = modifier,
+                            onClick = {
+                                val draft = ModuleDraft()
+                                onOpen(
+                                    Destination.Module(
+                                        draftSlotId(
+                                            ArtifactKind.MODULE,
+                                            draft.id, draft.id,
+                                        ),
+                                        draft,
+                                    ),
+                                )
+                            },
+                        )
+                    },
+                    { modifier ->
+                        HubCard(
+                            icon = KnowlyIcons.GraduationCap,
+                            title = stringResource(R.string.cr_new_course),
+                            body = stringResource(R.string.cr_new_course_body),
+                            modifier = modifier,
+                            onClick = {
+                                val draft = CourseDraft()
+                                onOpen(
+                                    Destination.Course(
+                                        draftSlotId(
+                                            ArtifactKind.COURSE,
+                                            draft.id, draft.id,
+                                        ),
+                                        draft,
+                                    ),
+                                )
+                            },
+                        )
+                    },
+                    { modifier ->
+                        HubCard(
+                            icon = KnowlyIcons.ListChecks,
+                            title = stringResource(R.string.cr_new_cheat_sheet),
+                            body = stringResource(
+                                R.string.cr_new_cheat_sheet_body,
                             ),
+                            modifier = modifier,
+                            onClick = {
+                                val draft = CheatSheetDraft()
+                                onOpen(
+                                    Destination.CheatSheet(
+                                        draftSlotId(
+                                            ArtifactKind.CHEAT_SHEET,
+                                            draft.id, draft.id,
+                                        ),
+                                        draft,
+                                    ),
+                                )
+                            },
+                        )
+                    },
+                    { modifier ->
+                        HubCard(
+                            icon = KnowlyIcons.Award,
+                            title = stringResource(R.string.cr_new_exam),
+                            body = stringResource(R.string.cr_new_exam_body),
+                            modifier = modifier,
+                            onClick = {
+                                val draft = ExamPaperDraft()
+                                onOpen(
+                                    Destination.Exam(
+                                        draftSlotId(
+                                            ArtifactKind.EXAM,
+                                            draft.id, draft.id,
+                                        ),
+                                        draft,
+                                    ),
+                                )
+                            },
                         )
                     },
                 )
-                HubCard(
-                    icon = KnowlyIcons.BookOpen,
-                    title = stringResource(R.string.cr_new_module),
-                    body = stringResource(R.string.cr_new_module_body),
-                    onClick = {
-                        val draft = ModuleDraft()
-                        onOpen(
-                            Destination.Module(
-                                draftSlotId(ArtifactKind.MODULE, draft.id, draft.id),
-                                draft,
-                            ),
-                        )
-                    },
-                )
-                HubCard(
-                    icon = KnowlyIcons.GraduationCap,
-                    title = stringResource(R.string.cr_new_course),
-                    body = stringResource(R.string.cr_new_course_body),
-                    onClick = {
-                        val draft = CourseDraft()
-                        onOpen(
-                            Destination.Course(
-                                draftSlotId(ArtifactKind.COURSE, draft.id, draft.id),
-                                draft,
-                            ),
-                        )
-                    },
-                )
-                HubCard(
-                    icon = KnowlyIcons.ListChecks,
-                    title = stringResource(R.string.cr_new_cheat_sheet),
-                    body = stringResource(R.string.cr_new_cheat_sheet_body),
-                    onClick = {
-                        val draft = CheatSheetDraft()
-                        onOpen(
-                            Destination.CheatSheet(
-                                draftSlotId(
-                                    ArtifactKind.CHEAT_SHEET, draft.id, draft.id,
-                                ),
-                                draft,
-                            ),
-                        )
-                    },
-                )
-                HubCard(
-                    icon = KnowlyIcons.Award,
-                    title = stringResource(R.string.cr_new_exam),
-                    body = stringResource(R.string.cr_new_exam_body),
-                    onClick = {
-                        val draft = ExamPaperDraft()
-                        onOpen(
-                            Destination.Exam(
-                                draftSlotId(
-                                    ArtifactKind.EXAM, draft.id, draft.id,
-                                ),
-                                draft,
-                            ),
-                        )
-                    },
-                )
-                HubCard(
-                    icon = KnowlyIcons.Sparkles,
-                    title = stringResource(R.string.cr_forge_title),
-                    body = stringResource(R.string.cr_forge_card_body),
-                    onClick = { onOpen(Destination.Forge) },
-                )
-                HubCard(
-                    icon = KnowlyIcons.Target,
-                    title = stringResource(R.string.cr_productivity_title),
-                    body = stringResource(R.string.cr_productivity_card_body),
-                    onClick = { onOpen(Destination.Productivity) },
-                )
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val columns = if (
+                        maxWidth < 340.dp ||
+                        LocalDensity.current.fontScale >= 1.4f
+                    ) {
+                        1
+                    } else {
+                        2
+                    }
+                    Column(
+                        verticalArrangement =
+                            Arrangement.spacedBy(KnowlySpacing.Md),
+                    ) {
+                        choices.chunked(columns).forEach { rowChoices ->
+                            Row(
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(KnowlySpacing.Md),
+                            ) {
+                                rowChoices.forEach { choice ->
+                                    choice(Modifier.weight(1f))
+                                }
+                                repeat(columns - rowChoices.size) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
             }
+        }
+        item(key = "forge") {
+            // Forge is the one hero: bigger, sheet elevation, clear
+            // call to action — not a sixth equal row.
+            KnowlyCard(
+                onClick = { onOpen(Destination.Forge) },
+                contentDescription = stringResource(R.string.cr_forge_title) +
+                    ". " + stringResource(R.string.cr_forge_card_body),
+                variant = KnowlyCardVariant.Sheet,
+                contentPadding = PaddingValues(
+                    KnowlySpacing.CardPaddingRoomy,
+                ),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement =
+                        Arrangement.spacedBy(KnowlySpacing.Md),
+                ) {
+                    KnowlyIconTile(
+                        icon = KnowlyIcons.Sparkles,
+                        size = 56.dp,
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement =
+                            Arrangement.spacedBy(KnowlySpacing.Xs),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.cr_forge_title),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = LocalKnowlyPalette.current.foreground,
+                        )
+                        Text(
+                            text = stringResource(R.string.cr_forge_card_body),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = LocalKnowlyPalette.current.mutedForeground,
+                        )
+                        KnowlyChip(
+                            text = stringResource(
+                                R.string.cr_forge_build_prompt,
+                            ),
+                            selected = true,
+                        )
+                    }
+                    KnowlyIcon(
+                        icon = KnowlyIcons.ChevronRight,
+                        tint = LocalKnowlyPalette.current.mutedForeground,
+                    )
+                }
+            }
+        }
+        item(key = "productivity") {
+            ExistingRow(
+                title = stringResource(R.string.cr_productivity_title),
+                subtitle = stringResource(R.string.cr_productivity_card_body),
+                enabled = true,
+                actionText = stringResource(R.string.cr_open),
+                onClick = { onOpen(Destination.Productivity) },
+            )
         }
         if (drafts.isNotEmpty()) {
             item(key = "drafts") {
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
                 ) {
-                    Text(
+                    KnowlySectionHeader(
                         text = stringResource(R.string.cr_recovered_drafts),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = LocalKnowlyPalette.current.foreground,
                     )
                     Text(
                         text = stringResource(R.string.cr_recovered_drafts_body),
@@ -484,7 +609,7 @@ private fun CreateHub(
                         KnowlyCard(variant = KnowlyCardVariant.Flat) {
                             Column(
                                 verticalArrangement = Arrangement
-                                    .spacedBy(KnowlySpacing.Xs),
+                                    .spacedBy(KnowlySpacing.Sm),
                             ) {
                                 Text(
                                     text = envelope.title.ifBlank {
@@ -526,11 +651,10 @@ private fun CreateHub(
         }
         item(key = "existing") {
             Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
-                Text(
+                KnowlySectionHeader(
                     text = stringResource(R.string.cr_edit_existing),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = LocalKnowlyPalette.current.foreground,
                 )
+                Spacer(Modifier.height(KnowlySpacing.Xs))
                 val lib = library
                 val struct = structured
                 if (lib == null && struct == null) {
@@ -634,73 +758,99 @@ private fun CreateHub(
     }
 }
 
+/** Airy create-type tile: icon on top, title, one calm line. */
 @Composable
 private fun HubCard(
     icon: ImageVector,
     title: String,
     body: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     KnowlyCard(
+        modifier = modifier,
         onClick = onClick,
         contentDescription = "$title. $body",
         variant = KnowlyCardVariant.Flat,
+        contentPadding = PaddingValues(KnowlySpacing.Lg),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
-        ) {
-            KnowlyIconTile(icon = icon)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = LocalKnowlyPalette.current.foreground,
-                )
-                Text(
-                    text = body,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = LocalKnowlyPalette.current.mutedForeground,
-                )
-            }
+        Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+            KnowlyIconTile(icon = icon, size = 48.dp)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = LocalKnowlyPalette.current.foreground,
+            )
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = LocalKnowlyPalette.current.mutedForeground,
+            )
         }
     }
 }
 
+/**
+ * De-carded list row: title/body and the action label on the paper
+ * with a hairline below — a long edit list reads as one list, not
+ * a stack of competing cards. 48dp floor, merged semantics.
+ */
 @Composable
 private fun ExistingRow(
     title: String,
     subtitle: String,
     enabled: Boolean,
     onClick: () -> Unit,
+    actionText: String? = null,
 ) {
-    KnowlyCard(
-        onClick = if (enabled) onClick else null,
-        contentDescription = "$title. $subtitle",
-        variant = KnowlyCardVariant.Flat,
-    ) {
+    val palette = LocalKnowlyPalette.current
+    val action = actionText ?: stringResource(R.string.cr_edit)
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = KnowlyMinTarget)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = ripple(color = palette.primary),
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .semantics(mergeDescendants = true) {
+                    contentDescription = "$title. $subtitle"
+                }
+                .padding(vertical = KnowlySpacing.Md),
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
+            ) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = LocalKnowlyPalette.current.foreground,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = palette.foreground,
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = LocalKnowlyPalette.current.mutedForeground,
+                    color = palette.mutedForeground,
                 )
             }
             Text(
-                text = stringResource(R.string.cr_edit),
+                text = action,
                 style = MaterialTheme.typography.labelLarge,
-                color = LocalKnowlyPalette.current.primary,
+                color = palette.primary,
             )
         }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(KnowlyBorder.Hairline)
+                .background(palette.border),
+        )
     }
 }
 

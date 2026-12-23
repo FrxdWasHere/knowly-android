@@ -268,8 +268,9 @@ object KnowlyPalettes {
 /** The palette for the surrounding chrome. [PaperSurface] swaps in Paper. */
 val LocalKnowlyPalette = staticCompositionLocalOf { KnowlyPalettes.Light }
 
-/** Spacing scale (dp). Web 6.0 compact density (PR #99): comfortable
- * shell padding p-4/sm:p-5/lg:p-6, card p-4/sm:p-5, tighter sections. */
+/** Spacing scale (dp). Spacious redesign (Fred 2026-12-23: layout
+ * felt cramped): 20dp phone gutter, 20dp card padding, 32dp section
+ * gaps — breathing room over web 6.0 compact density on Android. */
 object KnowlySpacing {
     val Xxs = 4.dp
     val Xs = 8.dp
@@ -282,12 +283,12 @@ object KnowlySpacing {
     val Huge = 56.dp
 
     /** Screen gutter by window class (compact / medium / expanded). */
-    val GutterCompact = 16.dp
-    val GutterMedium = 20.dp
-    val GutterExpanded = 24.dp
-    val SectionGap = 24.dp
-    val CardPadding = 16.dp
-    val CardPaddingRoomy = 20.dp
+    val GutterCompact = 20.dp
+    val GutterMedium = 24.dp
+    val GutterExpanded = 32.dp
+    val SectionGap = 32.dp
+    val CardPadding = 20.dp
+    val CardPaddingRoomy = 24.dp
     val DialogPadding = 20.dp
     val DialogPaddingRoomy = 24.dp
     val SheetInset = 12.dp

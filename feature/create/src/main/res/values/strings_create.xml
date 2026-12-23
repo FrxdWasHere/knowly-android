@@ -150,6 +150,7 @@
     <string name="cr_divider_note">A divider is just a visual break between blocks.</string>
     <string name="cr_duplicate">Duplicate</string>
     <string name="cr_edit">Edit</string>
+    <string name="cr_open">Open</string>
     <string name="cr_edit_cheat_sheet">Edit cheat sheet</string>
     <string name="cr_edit_course">Edit course</string>
     <string name="cr_edit_deck">Edit deck</string>

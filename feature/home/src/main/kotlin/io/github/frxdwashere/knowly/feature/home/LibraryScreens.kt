@@ -1,6 +1,8 @@
 package io.github.frxdwashere.knowly.feature.home
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -9,7 +11,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
@@ -23,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -30,18 +35,15 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
-import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyConfirmDialog
-import io.github.frxdwashere.knowly.core.designsystem.KnowlyDeckRow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyDialog
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEyebrow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
-import io.github.frxdwashere.knowly.core.designsystem.KnowlyKpi
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySearchField
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
-import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyBorder
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextField
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
@@ -59,11 +61,10 @@ import io.github.frxdwashere.knowly.feature.home.library.libraryDecks
 import io.github.frxdwashere.knowly.feature.home.library.normalizeBulkTag
 
 /**
- * Library: search field first (label above, coral halo focus, clear
- * affordance), then FTS results computed by the caller/repository —
- * deck hits and card hits, tapping either opens its deck — or the
- * deck list. Import/export and Explore sit below the decks, never
- * above search.
+ * Library, spacious redesign: search is the one clear primary
+ * surface, then light divider deck rows (no card per deck) for FTS
+ * results or the deck list. Import/export and Explore sit a full
+ * section gap below the decks, never above search.
  *
  * Multi-select (web PR #97 parity): outside demo, the deck list offers
  * a Select mode with select-all/clear and bulk favourite, add-tag,
@@ -117,9 +118,12 @@ fun LibraryScreen(
         title = stringResource(R.string.library_title),
         eyebrow = stringResource(R.string.w5_library_eyebrow),
         description = stringResource(R.string.w5_library_description),
+        compactTitle = true,
     ) {
+        // Light rows carry their own padding/divider; sections add
+        // their own SectionGap top padding.
         LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
             contentPadding = PaddingValues(bottom = KnowlySpacing.Xl),
         ) {
             if (state.isDemo) {
@@ -128,6 +132,9 @@ fun LibraryScreen(
             // Keyed: the conditional banner above shifts this item's
             // position, and the search field carries focus state.
             item(key = "search", contentType = "search") {
+                if (state.isDemo) {
+                    Spacer(Modifier.height(KnowlySpacing.Md))
+                }
                 KnowlySearchField(
                     value = query,
                     onValueChange = onQueryChange,
@@ -137,6 +144,7 @@ fun LibraryScreen(
             }
             when {
                 searchFailed && trimmedQuery.isNotEmpty() -> item(contentType = "error") {
+                    Spacer(Modifier.height(KnowlySpacing.Lg))
                     ErrorCard(
                         title = stringResource(R.string.w4_load_error_title),
                         body = stringResource(R.string.w4_search_error),
@@ -145,9 +153,11 @@ fun LibraryScreen(
                     )
                 }
                 searching -> item(contentType = "loading") {
+                    Spacer(Modifier.height(KnowlySpacing.Lg))
                     LoadingCard(stringResource(R.string.w3l_searching))
                 }
                 trimmedQuery.isNotEmpty() && groups.isEmpty -> item(contentType = "empty") {
+                    Spacer(Modifier.height(KnowlySpacing.Lg))
                     EmptyStateCard(
                         title = stringResource(R.string.library_no_results_title),
                         body = stringResource(R.string.library_no_results_body),
@@ -156,6 +166,7 @@ fun LibraryScreen(
                 }
                 trimmedQuery.isNotEmpty() -> {
                     item(contentType = "note") {
+                        Spacer(Modifier.height(KnowlySpacing.Md))
                         Text(
                             text = pluralStringResource(R.plurals.w3l_search_results_count, groups.total, groups.total),
                             style = KnowlyTextStyles.Meta,
@@ -167,8 +178,12 @@ fun LibraryScreen(
                     }
                     if (groups.deckHits.isNotEmpty()) {
                         item(contentType = "header") {
-                            KnowlySectionHeader(
+                            CalmSectionHeader(
                                 stringResource(R.string.w3l_search_deck_hits),
+                                modifier = Modifier.padding(
+                                    top = SectionGap,
+                                    bottom = KnowlySpacing.Xs,
+                                ),
                             )
                         }
                         items(
@@ -176,7 +191,7 @@ fun LibraryScreen(
                             key = { "deck:${it.deckId}" },
                             contentType = { "deck-row" },
                         ) { result ->
-                            KnowlyDeckRow(
+                            LightDeckRow(
                                 title = result.title,
                                 subtitle = result.subtitle ?: "",
                                 meta = result.deckTitle,
@@ -188,8 +203,12 @@ fun LibraryScreen(
                     }
                     if (groups.questionHits.isNotEmpty()) {
                         item(contentType = "header") {
-                            KnowlySectionHeader(
+                            CalmSectionHeader(
                                 stringResource(R.string.w3l_search_question_hits),
+                                modifier = Modifier.padding(
+                                    top = SectionGap,
+                                    bottom = KnowlySpacing.Xs,
+                                ),
                             )
                         }
                         items(
@@ -197,7 +216,7 @@ fun LibraryScreen(
                             key = { "card:${it.deckId}:${it.questionId}" },
                             contentType = { "deck-row" },
                         ) { result ->
-                            KnowlyDeckRow(
+                            LightDeckRow(
                                 title = result.title,
                                 subtitle = result.subtitle ?: "",
                                 meta = stringResource(
@@ -213,6 +232,7 @@ fun LibraryScreen(
                     }
                 }
                 state.isEmpty -> item(contentType = "empty") {
+                    Spacer(Modifier.height(KnowlySpacing.Lg))
                     EmptyStateCard(
                         title = stringResource(R.string.library_empty_title),
                         body = stringResource(
@@ -233,6 +253,7 @@ fun LibraryScreen(
                 }
                 else -> {
                     item(contentType = "summary") {
+                        Spacer(Modifier.height(KnowlySpacing.Md))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(
@@ -254,6 +275,9 @@ fun LibraryScreen(
                                 )
                             }
                         }
+                    }
+                    item(contentType = "summary-gap") {
+                        Spacer(Modifier.height(KnowlySpacing.Xs))
                     }
                     if (selection.active) {
                         item(contentType = "selection-toolbar") {
@@ -295,6 +319,7 @@ fun LibraryScreen(
             }
             if (!state.isDemo) {
                 item(contentType = "action") {
+                    Spacer(Modifier.height(SectionGap))
                     KnowlySecondaryButton(
                         text = stringResource(R.string.w3l_import_export),
                         onClick = onImportExport,
@@ -304,6 +329,7 @@ fun LibraryScreen(
                 }
             }
             item(contentType = "feature-entries") {
+                Spacer(Modifier.height(SectionGap))
                 FeatureEntriesCard(
                     routes = FeatureRoute.LIBRARY_ENTRIES,
                     onOpenFeature = onOpenFeature,
@@ -405,7 +431,7 @@ private fun LibrarySelectionToolbar(
     onDuplicate: () -> Unit,
     onExport: () -> Unit,
 ) {
-    KnowlyCard(contentPadding = PaddingValues(KnowlySpacing.Md)) {
+    KnowlyCard(contentPadding = PaddingValues(CardPaddingCalm)) {
         Text(
             text = pluralStringResource(
                 R.plurals.w3l_bulk_selected_count,
@@ -419,7 +445,7 @@ private fun LibrarySelectionToolbar(
         Spacer(Modifier.height(KnowlySpacing.Sm))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
             modifier = Modifier.fillMaxWidth(),
         ) {
             KnowlyChip(
@@ -444,7 +470,7 @@ private fun LibrarySelectionToolbar(
         Spacer(Modifier.height(KnowlySpacing.Sm))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
             modifier = Modifier.fillMaxWidth(),
         ) {
             KnowlyChip(
@@ -492,10 +518,7 @@ private fun SelectableDeckRow(
     selected: Boolean,
     onToggle: () -> Unit,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
-    ) {
+    val chip: @Composable () -> Unit = {
         KnowlyChip(
             text = stringResource(
                 if (selected) {
@@ -508,7 +531,9 @@ private fun SelectableDeckRow(
             selected = selected,
             onClick = onToggle,
         )
-        Column(modifier = Modifier.weight(1f)) {
+    }
+    val row: @Composable (Modifier) -> Unit = { modifier ->
+        Column(modifier = modifier) {
             DeckSummaryRow(
                 deck = deck,
                 onClick = onToggle,
@@ -520,14 +545,31 @@ private fun SelectableDeckRow(
             )
         }
     }
+    // Chip beside the row at normal text; stacked above it at large
+    // text so neither squeezes the other.
+    if (LocalDensity.current.fontScale > 1.3f) {
+        Column(modifier = Modifier.padding(top = KnowlySpacing.Sm)) {
+            chip()
+            row(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+        ) {
+            chip()
+            row(Modifier.weight(1f))
+        }
+    }
 }
 
 /**
- * Deck detail: page header from the deck itself, KPI counts, favourite
- * toggle (repository setDeckFavorite), study/export/print actions,
- * and every card with its type, concept, editable learner note
- * (repository setQuestionNote), and bookmark/suspend toggle chips.
- * Suspended cards stay listed so they can return.
+ * Deck detail, spacious redesign: calm page header, one summary
+ * card (counts as a 2x2 calm strip, Study the one primary action,
+ * favourite/exam/export/print quieter), then light divider question
+ * rows with type, concept, editable learner note (repository
+ * setQuestionNote), and bookmark/suspend toggle chips. Suspended
+ * cards stay listed so they can return.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -575,12 +617,12 @@ fun DeckDetailScreen(
         ),
         eyebrow = deck?.subject?.takeIf { it.isNotBlank() },
         description = deck?.description?.takeIf { it.isNotBlank() },
-        compactTitle = (deck?.title?.length ?: 0) > 28,
+        compactTitle = true,
         backLabel = stringResource(R.string.detail_back),
         onBack = onBack,
     ) {
         LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
             contentPadding = PaddingValues(bottom = KnowlySpacing.Xl),
         ) {
             if (isDemo) {
@@ -588,9 +630,11 @@ fun DeckDetailScreen(
             }
             when {
                 loading -> item(contentType = "loading") {
+                    Spacer(Modifier.height(KnowlySpacing.Md))
                     LoadingCard(stringResource(R.string.w3l_detail_loading))
                 }
                 loadFailed && deck == null -> item(contentType = "error") {
+                    Spacer(Modifier.height(KnowlySpacing.Md))
                     ErrorCard(
                         title = stringResource(R.string.w4_detail_error_title),
                         body = stringResource(R.string.w4_detail_error_body),
@@ -599,6 +643,7 @@ fun DeckDetailScreen(
                     )
                 }
                 deck == null -> item(contentType = "empty") {
+                    Spacer(Modifier.height(KnowlySpacing.Md))
                     EmptyStateCard(
                         title = stringResource(R.string.detail_not_found_title),
                         body = stringResource(R.string.detail_not_found_body),
@@ -611,7 +656,10 @@ fun DeckDetailScreen(
                     item(key = "detail-summary", contentType = "detail-summary") {
                         val counts = detailCounts
                             ?: deckDetailCounts(deck, examGradeIds)
-                        KnowlyCard(contentPadding = PaddingValues(KnowlySpacing.Md)) {
+                        if (isDemo) {
+                            Spacer(Modifier.height(KnowlySpacing.Md))
+                        }
+                        KnowlyCard(contentPadding = PaddingValues(CardPaddingRoomy)) {
                             KnowlyChip(
                                 text = stringResource(
                                     if (deck.favorite) {
@@ -627,52 +675,52 @@ fun DeckDetailScreen(
                                     if (!isDemo) onToggleFavorite(!deck.favorite)
                                 },
                             )
-                            Spacer(Modifier.height(KnowlySpacing.Sm))
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(
-                                    KnowlySpacing.Lg,
+                            Spacer(Modifier.height(KnowlySpacing.Lg))
+                            SummaryStrip(
+                                bordered = false,
+                                items = listOf(
+                                    SummaryItem(
+                                        value = counts.total.toString(),
+                                        label = stringResource(R.string.w5_cards_label),
+                                        icon = KnowlyIcons.Layers,
+                                        accent = palette.accent,
+                                    ),
+                                    SummaryItem(
+                                        value = counts.bookmarked.toString(),
+                                        label = stringResource(R.string.w5_bookmarked_label),
+                                        icon = KnowlyIcons.Bookmark,
+                                        accent = palette.accent,
+                                    ),
                                 ),
-                                verticalArrangement = Arrangement.spacedBy(
-                                    KnowlySpacing.Sm,
+                            )
+                            Spacer(Modifier.height(KnowlySpacing.Md))
+                            SummaryStrip(
+                                bordered = false,
+                                items = listOf(
+                                    SummaryItem(
+                                        value = counts.suspended.toString(),
+                                        label = stringResource(R.string.w5_suspended_label),
+                                        icon = KnowlyIcons.EyeOff,
+                                        accent = palette.accent,
+                                    ),
+                                    SummaryItem(
+                                        value = counts.mastered.toString(),
+                                        label = stringResource(R.string.w5_mastered_label),
+                                        icon = KnowlyIcons.Trophy,
+                                        accent = palette.success,
+                                        valueColor = palette.success,
+                                    ),
                                 ),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                KnowlyKpi(
-                                    value = counts.total.toString(),
-                                    label = stringResource(R.string.w5_cards_label),
-                                    icon = KnowlyIcons.Layers,
-                                )
-                                KnowlyKpi(
-                                    value = counts.bookmarked.toString(),
-                                    label = stringResource(
-                                        R.string.w5_bookmarked_label,
-                                    ),
-                                    icon = KnowlyIcons.Bookmark,
-                                )
-                                KnowlyKpi(
-                                    value = counts.suspended.toString(),
-                                    label = stringResource(
-                                        R.string.w5_suspended_label,
-                                    ),
-                                    icon = KnowlyIcons.EyeOff,
-                                )
-                                KnowlyKpi(
-                                    value = counts.mastered.toString(),
-                                    label = stringResource(
-                                        R.string.w5_mastered_label,
-                                    ),
-                                    valueColor = palette.success,
-                                    icon = KnowlyIcons.Trophy,
-                                )
-                            }
-                            Spacer(Modifier.height(KnowlySpacing.Sm))
+                            )
+                            Spacer(Modifier.height(KnowlySpacing.Lg))
+                            Spacer(Modifier.height(KnowlySpacing.Md))
                             if (counts.active > 0) {
                                 KnowlyPrimaryButton(
                                     text = stringResource(R.string.detail_study),
                                     onClick = { onStudy(deck.id.value) },
                                     leadingIcon = KnowlyIcons.Play,
                                 )
-                                Spacer(Modifier.height(KnowlySpacing.Sm))
+                                Spacer(Modifier.height(KnowlySpacing.Md))
                             } else if (counts.total == 0 ||
                                 examGradeCount == 0
                             ) {
@@ -688,7 +736,7 @@ fun DeckDetailScreen(
                                         },
                                     ),
                                 )
-                                Spacer(Modifier.height(KnowlySpacing.Sm))
+                                Spacer(Modifier.height(KnowlySpacing.Md))
                             }
                             if (examGradeCount > 0) {
                                 KnowlySecondaryButton(
@@ -701,9 +749,9 @@ fun DeckDetailScreen(
                                     },
                                     leadingIcon = KnowlyIcons.ListChecks,
                                 )
-                                Spacer(Modifier.height(KnowlySpacing.Sm))
+                                Spacer(Modifier.height(KnowlySpacing.Md))
                             }
-                            Spacer(Modifier.height(KnowlySpacing.Sm))
+                            Spacer(Modifier.height(KnowlySpacing.Md))
                             BodyText(
                                 stringResource(
                                     R.string.w3l_detail_counts,
@@ -714,30 +762,41 @@ fun DeckDetailScreen(
                                 ),
                             )
                             if (isDemo) {
+                                Spacer(Modifier.height(KnowlySpacing.Xs))
                                 BodyText(
                                     stringResource(R.string.w4_detail_demo_export_off),
                                 )
-                            } else {
+                            }
+                            Spacer(Modifier.height(KnowlySpacing.Md))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                if (!isDemo) {
+                                    KnowlySecondaryButton(
+                                        text = stringResource(R.string.w3l_detail_export),
+                                        onClick = { showExportReview = true },
+                                        leadingIcon = KnowlyIcons.Download,
+                                        fillWidth = false,
+                                    )
+                                }
                                 KnowlySecondaryButton(
-                                    text = stringResource(R.string.w3l_detail_export),
-                                    onClick = { showExportReview = true },
-                                    leadingIcon = KnowlyIcons.Download,
+                                    text = stringResource(R.string.w2_print_deck),
+                                    onClick = { onPrintDeck(deck.id.value) },
                                     fillWidth = false,
                                 )
                             }
-                            Spacer(Modifier.height(KnowlySpacing.Sm))
-                            KnowlySecondaryButton(
-                                text = stringResource(R.string.w2_print_deck),
-                                onClick = { onPrintDeck(deck.id.value) },
-                                fillWidth = false,
-                            )
                         }
                     }
                     if (deck.questions.isNotEmpty()) {
                         item(contentType = "header") {
-                            KnowlySectionHeader(
+                            CalmSectionHeader(
                                 stringResource(R.string.detail_questions_header),
-                                modifier = Modifier.padding(top = KnowlySpacing.Xs),
+                                modifier = Modifier.padding(
+                                    top = SectionGap,
+                                    bottom = KnowlySpacing.Xs,
+                                ),
                             )
                         }
                         if (isDemo) {
@@ -745,6 +804,7 @@ fun DeckDetailScreen(
                                 BodyText(
                                     stringResource(R.string.w4_detail_demo_flags_off),
                                 )
+                                Spacer(Modifier.height(KnowlySpacing.Sm))
                             }
                         }
                         items(
@@ -756,8 +816,12 @@ fun DeckDetailScreen(
                             val suspended = question.id in deck.suspended
                             val note = deck.notes[question.id]
                                 ?.takeIf { it.isNotBlank() }
-                            // List row: Flat, no per-item shadow layer.
-                            KnowlyCard(variant = KnowlyCardVariant.Flat) {
+                            // Light row: padding + hairline, no card box.
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = KnowlySpacing.Lg),
+                            ) {
                                 KnowlyEyebrow(
                                     text = if (question.concept.isNullOrBlank()) {
                                         stringResource(
@@ -773,36 +837,47 @@ fun DeckDetailScreen(
                                         )
                                     },
                                 )
-                                Spacer(Modifier.height(KnowlySpacing.Xs))
+                                Spacer(Modifier.height(KnowlySpacing.Sm))
                                 Text(
                                     text = question.question,
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = palette.foreground,
                                 )
                                 if (note != null) {
-                                    Spacer(Modifier.height(KnowlySpacing.Sm))
-                                    KnowlyCard(variant = KnowlyCardVariant.Quiet) {
-                                        KnowlyEyebrow(
-                                            text = stringResource(
-                                                R.string.w5_your_note,
-                                            ),
+                                    Spacer(Modifier.height(KnowlySpacing.Md))
+                                    Row(modifier = Modifier.fillMaxWidth()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(3.dp)
+                                                .heightIn(min = KnowlySpacing.Xl)
+                                                .background(palette.accent),
                                         )
-                                        Spacer(Modifier.height(KnowlySpacing.Xxs))
-                                        Text(
-                                            text = note,
-                                            style = MaterialTheme.typography
-                                                .bodyMedium,
-                                            color = palette.foreground,
-                                        )
+                                        Spacer(Modifier.width(KnowlySpacing.Sm))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            KnowlyEyebrow(
+                                                text = stringResource(
+                                                    R.string.w5_your_note,
+                                                ),
+                                            )
+                                            Spacer(
+                                                Modifier.height(KnowlySpacing.Xxs),
+                                            )
+                                            Text(
+                                                text = note,
+                                                style = MaterialTheme.typography
+                                                    .bodyMedium,
+                                                color = palette.foreground,
+                                            )
+                                        }
                                     }
                                 }
-                                Spacer(Modifier.height(KnowlySpacing.Sm))
+                                Spacer(Modifier.height(KnowlySpacing.Md))
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(
-                                        KnowlySpacing.Xs,
+                                        KnowlySpacing.Sm,
                                     ),
                                     verticalArrangement = Arrangement.spacedBy(
-                                        KnowlySpacing.Xs,
+                                        KnowlySpacing.Sm,
                                     ),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
@@ -863,9 +938,16 @@ fun DeckDetailScreen(
                                     )
                                 }
                             }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(KnowlyBorder.Hairline)
+                                    .background(palette.border),
+                            )
                         }
                         if (deck.questions.size > visibleQuestions) {
                             item(contentType = "action") {
+                                Spacer(Modifier.height(KnowlySpacing.Md))
                                 KnowlySecondaryButton(
                                     text = stringResource(
                                         R.string.w4_detail_show_more,

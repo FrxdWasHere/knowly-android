@@ -1,7 +1,13 @@
 package io.github.frxdwashere.knowly.feature.studysystems.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -20,7 +26,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -33,7 +42,12 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEmptyState
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEyebrow
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcon
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
+import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyKpi
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyProgressIndicator
@@ -82,19 +96,34 @@ private fun formatClock(ms: Long): String {
 private fun SurfaceCard(
     title: String, body: String, count: Int?, strings: StudyStrings, onClick: () -> Unit,
 ) {
+    val palette = LocalKnowlyPalette.current
     KnowlyCard(
         onClick = onClick,
         contentDescription = "$title. $body",
         variant = KnowlyCardVariant.Flat,
+        contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium,
+        Text(title, style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.semantics { heading() })
-        Spacer(Modifier.height(KnowlySpacing.Xxs))
-        Text(body, style = MaterialTheme.typography.bodyMedium)
-        if (count != null) {
-            Spacer(Modifier.height(KnowlySpacing.Xs))
-            KnowlyChip(text = strings.cards.format(count))
+        Spacer(Modifier.height(KnowlySpacing.Xs))
+        Text(
+            body, style = KnowlyTextStyles.Description,
+            color = palette.mutedForeground,
+        )
+        Spacer(Modifier.height(KnowlySpacing.Md))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (count != null) KnowlyChip(text = strings.cards.format(count))
+            Spacer(Modifier.weight(1f))
+            KnowlyIcon(icon = KnowlyIcons.ChevronRight, tint = palette.mutedForeground)
         }
+    }
+}
+
+@Composable
+private fun HubSectionHeader(text: String) {
+    Column {
+        Spacer(Modifier.height(KnowlySpacing.Md))
+        KnowlySectionHeader(text)
     }
 }
 
@@ -114,8 +143,14 @@ fun StudySystemsHub(
         )
     }
     LazyColumn(
-        modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
-        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = KnowlySpacing.GutterCompact,
+            end = KnowlySpacing.GutterCompact,
+            top = KnowlySpacing.Lg,
+            bottom = KnowlySpacing.Xxxl,
+        ),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
     ) {
         item(contentType = "header") { KnowlyPageHeader(title = strings.hubTitle, eyebrow = strings.hubEyebrow) }
         if (library.decks.isEmpty()) {
@@ -127,24 +162,55 @@ fun StudySystemsHub(
             }
         } else {
             item(contentType = "summary") {
-                Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
-                    KnowlyKpi(stats.dueCount.toString(), strings.due)
-                    KnowlyKpi(stats.weakCount.toString(), strings.weak)
-                    KnowlyKpi(stats.leechCount.toString(), strings.leeches)
-                    KnowlyKpi(stats.level.toString(), strings.level)
+                // One hero card, one clear primary action; the modes
+                // below are grouped instead of 13 competing cards.
+                KnowlyCard(
+                    contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
+                ) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xl),
+                        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        KnowlyKpi(stats.dueCount.toString(), strings.due)
+                        KnowlyKpi(stats.weakCount.toString(), strings.weak)
+                        KnowlyKpi(stats.leechCount.toString(), strings.leeches)
+                        KnowlyKpi(stats.level.toString(), strings.level)
+                    }
+                    Spacer(Modifier.height(KnowlySpacing.Lg))
+                    KnowlyPrimaryButton(
+                        text = strings.start + " · " + if (stats.dueCount > 0) {
+                            strings.focus
+                        } else {
+                            strings.exam
+                        },
+                        onClick = {
+                            onOpen(
+                                if (stats.dueCount > 0) {
+                                    StudySurface.FOCUS
+                                } else {
+                                    StudySurface.EXAM
+                                },
+                            )
+                        },
+                    )
                 }
             }
+            item(key = "hub-practice", contentType = "hub-section") { HubSectionHeader(strings.hubPractice) }
             item(key = "surface-EXAM", contentType = "surface-card") { SurfaceCard(strings.exam, strings.examBody, stats.cardCount, strings) { onOpen(StudySurface.EXAM) } }
             item(key = "surface-CRAM", contentType = "surface-card") { SurfaceCard(strings.cram, strings.cramBody, stats.cardCount, strings) { onOpen(StudySurface.CRAM) } }
             item(key = "surface-ARENA", contentType = "surface-card") { SurfaceCard(strings.arena, strings.arenaBody, stats.dueCount, strings) { onOpen(StudySurface.ARENA) } }
             item(key = "surface-FOCUS", contentType = "surface-card") { SurfaceCard(strings.focus, strings.focusBody, stats.dueCount, strings) { onOpen(StudySurface.FOCUS) } }
+            item(key = "hub-fix", contentType = "hub-section") { HubSectionHeader(strings.hubFixWeak) }
             item(key = "surface-REPAIR", contentType = "surface-card") { SurfaceCard(strings.repairQueue, strings.repairQueueBody, stats.weakCount, strings) { onOpen(StudySurface.REPAIR) } }
             item(key = "surface-LEECHES", contentType = "surface-card") { SurfaceCard(strings.leeches, strings.leechesBody, stats.leechCount, strings) { onOpen(StudySurface.LEECHES) } }
             item(key = "surface-WEAK_SPOTS", contentType = "surface-card") { SurfaceCard(strings.weakSpots, strings.weakSpotsBody, null, strings) { onOpen(StudySurface.WEAK_SPOTS) } }
             item(key = "surface-LEARNING_PATH", contentType = "surface-card") { SurfaceCard(strings.learningPath, strings.learningPathBody, null, strings) { onOpen(StudySurface.LEARNING_PATH) } }
+            item(key = "hub-browse", contentType = "hub-section") { HubSectionHeader(strings.hubBrowse) }
             item(key = "surface-TAGS", contentType = "surface-card") { SurfaceCard(strings.tagExplorer, strings.tagExplorerBody, null, strings) { onOpen(StudySurface.TAGS) } }
             item(key = "surface-QUESTION_BANK", contentType = "surface-card") { SurfaceCard(strings.questionBank, strings.questionBankBody, stats.cardCount, strings) { onOpen(StudySurface.QUESTION_BANK) } }
             item(key = "surface-CARD_BROWSER", contentType = "surface-card") { SurfaceCard(strings.cardBrowser, strings.cardBrowserBody, stats.cardCount, strings) { onOpen(StudySurface.CARD_BROWSER) } }
+            item(key = "hub-progress", contentType = "hub-section") { HubSectionHeader(strings.hubProgress) }
             item(key = "surface-ACHIEVEMENTS", contentType = "surface-card") { SurfaceCard(strings.achievements, strings.achievementsBody, null, strings) { onOpen(StudySurface.ACHIEVEMENTS) } }
             item(key = "surface-STATS", contentType = "surface-card") { SurfaceCard(strings.stats, strings.statsBody, null, strings) { onOpen(StudySurface.STATS) } }
         }
@@ -161,14 +227,17 @@ fun StudyCardRow(
     onToggleBookmark: ((StudyCard) -> Unit)? = null,
     onToggleSuspended: ((StudyCard) -> Unit)? = null,
 ) {
-    KnowlyCard(modifier = modifier, variant = KnowlyCardVariant.Flat) {
+    KnowlyCard(
+        modifier = modifier, variant = KnowlyCardVariant.Flat,
+        contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
+    ) {
         KnowlyEyebrow(
             "${card.deckTitle} · ${strings.typeLabel(card.question.type.wireName)}" +
                 " · ${strings.difficultyLabel(card.question.difficulty.wireName)}",
         )
-        Spacer(Modifier.height(KnowlySpacing.Xxs))
-        Text(card.question.question, style = MaterialTheme.typography.bodyLarge)
         Spacer(Modifier.height(KnowlySpacing.Xs))
+        Text(card.question.question, style = MaterialTheme.typography.bodyLarge)
+        Spacer(Modifier.height(KnowlySpacing.Md))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
             if (card.isDueAt(nowMs)) KnowlyChip(strings.due)
             if (isWeak(card.srs)) KnowlyChip(strings.weak)
@@ -203,8 +272,14 @@ private fun CardList(
     onToggleSuspended: ((StudyCard) -> Unit)? = null,
 ) {
     LazyColumn(
-        modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
-        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = KnowlySpacing.GutterCompact,
+            end = KnowlySpacing.GutterCompact,
+            top = KnowlySpacing.Lg,
+            bottom = KnowlySpacing.Xxxl,
+        ),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
     ) {
         item(key = "list-header", contentType = "header") {
             KnowlyPageHeader(title = title, description = body)
@@ -250,8 +325,14 @@ fun WeakSpotsScreen(
 ) {
     val spots = remember(library) { weakSpots(library.progress, library.cards) }
     LazyColumn(
-        modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
-        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = KnowlySpacing.GutterCompact,
+            end = KnowlySpacing.GutterCompact,
+            top = KnowlySpacing.Lg,
+            bottom = KnowlySpacing.Xxxl,
+        ),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
     ) {
         item(contentType = "header") { KnowlyPageHeader(title = strings.weakSpots, description = strings.weakSpotsBody) }
         if (spots.isEmpty()) item(contentType = "empty") {
@@ -261,6 +342,7 @@ fun WeakSpotsScreen(
             KnowlyCard(
                 onClick = { onDrillConcept(spot.concept) },
                 variant = KnowlyCardVariant.Flat,
+                contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
             ) {
                 Text(spot.concept, style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.semantics { heading() })
@@ -288,8 +370,14 @@ fun TagExplorerScreen(
 ) {
     val tags = remember(library, nowMs) { tagStats(library.cards, nowMs) }
     LazyColumn(
-        modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
-        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = KnowlySpacing.GutterCompact,
+            end = KnowlySpacing.GutterCompact,
+            top = KnowlySpacing.Lg,
+            bottom = KnowlySpacing.Xxxl,
+        ),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
     ) {
         item(contentType = "header") { KnowlyPageHeader(title = strings.tagExplorer, description = strings.tagExplorerBody) }
         if (tags.isEmpty()) item(contentType = "empty") {
@@ -299,6 +387,7 @@ fun TagExplorerScreen(
             KnowlyCard(
                 onClick = { onOpenTag(tag.tag) },
                 variant = KnowlyCardVariant.Flat,
+                contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
             ) {
                 Text(tag.tag, style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.semantics { heading() })
@@ -423,8 +512,14 @@ fun LearningPathScreen(
     onStartNode: (List<String>) -> Unit, modifier: Modifier = Modifier,
 ) {
     LazyColumn(
-        modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
-        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = KnowlySpacing.GutterCompact,
+            end = KnowlySpacing.GutterCompact,
+            top = KnowlySpacing.Lg,
+            bottom = KnowlySpacing.Xxxl,
+        ),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
     ) {
         item(contentType = "header") {
             KnowlyPageHeader(title = strings.learningPath, description = path.title)
@@ -442,6 +537,7 @@ fun LearningPathScreen(
                 onClick = if (node.state == PathNodeState.AVAILABLE)
                     ({ onStartNode(node.cardKeys) }) else null,
                 variant = KnowlyCardVariant.Flat,
+                contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
             ) {
                 KnowlyEyebrow(strings.pathStateLabel(node.state.name))
                 Text(node.title, style = MaterialTheme.typography.titleMedium,
@@ -464,12 +560,21 @@ fun AchievementsScreen(
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
-        modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
-        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = KnowlySpacing.GutterCompact,
+            end = KnowlySpacing.GutterCompact,
+            top = KnowlySpacing.Lg,
+            bottom = KnowlySpacing.Xxxl,
+        ),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
     ) {
         item(contentType = "header") { KnowlyPageHeader(title = strings.achievements) }
         items(achievements, key = { it.id }, contentType = { "achievement-row" }) { achievement ->
-            KnowlyCard(variant = KnowlyCardVariant.Flat) {
+            KnowlyCard(
+                variant = KnowlyCardVariant.Flat,
+                contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
+            ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
                     Text(
                         strings.achievementTitle(achievement.id),
@@ -491,22 +596,34 @@ fun AchievementsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StatsScreen(stats: LibraryStats, strings: StudyStrings, modifier: Modifier = Modifier) {
     LazyColumn(
-        modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
-        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = KnowlySpacing.GutterCompact,
+            end = KnowlySpacing.GutterCompact,
+            top = KnowlySpacing.Lg,
+            bottom = KnowlySpacing.Xxxl,
+        ),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
     ) {
         item(contentType = "header") { KnowlyPageHeader(title = strings.stats) }
         item(contentType = "summary") {
-            KnowlyCard {
-                Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
+            KnowlyCard(
+                contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xl),
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+                ) {
                     KnowlyKpi(stats.level.toString(), strings.level)
                     KnowlyKpi(stats.lifetimeXp.toString(), strings.xp)
                     KnowlyKpi("${"%.0f".format(stats.accuracyPercent)}%", strings.accuracy)
                     KnowlyKpi(stats.streak.toString(), strings.streak)
                 }
-                Spacer(Modifier.height(KnowlySpacing.Sm))
+                Spacer(Modifier.height(KnowlySpacing.Lg))
                 KnowlyProgressIndicator(
                     progress = {
                         if (stats.xpNeededForLevel <= 0) 0f
@@ -518,7 +635,9 @@ fun StatsScreen(stats: LibraryStats, strings: StudyStrings, modifier: Modifier =
             }
         }
         item(contentType = "forecast") {
-            KnowlyCard {
+            KnowlyCard(
+                contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
+            ) {
                 Text(strings.due, style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.semantics { heading() })
                 Text(
@@ -536,7 +655,10 @@ fun StatsScreen(stats: LibraryStats, strings: StudyStrings, modifier: Modifier =
             }
         }
         items(stats.subjects, key = { it.subject }, contentType = { "subject-row" }) { subject ->
-            KnowlyCard(variant = KnowlyCardVariant.Flat) {
+            KnowlyCard(
+                variant = KnowlyCardVariant.Flat,
+                contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
+            ) {
                 Text(subject.subject, style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.semantics { heading() })
                 Text(
@@ -605,9 +727,21 @@ fun SittingScreen(
     val reviewByKey = remember(state.queue) {
         state.queue.associateBy { it.key }
     }
+    // One question in focus; Check/Next/Submit pinned below with
+    // safe insets instead of scrolling with the options.
+    Column(
+        modifier = modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
     LazyColumn(
-        modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
-        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+        modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth().weight(1f),
+        contentPadding = PaddingValues(
+            start = KnowlySpacing.GutterCompact,
+            end = KnowlySpacing.GutterCompact,
+            top = KnowlySpacing.Lg,
+            bottom = KnowlySpacing.Xxxl,
+        ),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Lg),
     ) {
         item(contentType = "header") {
             val title = when (state.config.mode) {
@@ -617,15 +751,21 @@ fun SittingScreen(
                 SittingMode.FOCUS -> strings.focus
                 SittingMode.REPAIR -> strings.repairQueue
             }
-            KnowlyPageHeader(title = title, eyebrow = strings.hubEyebrow)
+            KnowlyEyebrow(strings.hubEyebrow)
+            Spacer(Modifier.height(KnowlySpacing.Xs))
+            Text(
+                title, style = KnowlyTextStyles.SectionTitle,
+                modifier = Modifier.semantics { heading() },
+            )
             if (distinctTotal > 0 && !state.isComplete) {
+                Spacer(Modifier.height(KnowlySpacing.Md))
                 Text(
                     strings.questionOf.format(
                         minOf(state.index + 1, state.queue.size), state.queue.size,
                     ),
                     style = MaterialTheme.typography.labelMedium,
                 )
-                Spacer(Modifier.height(KnowlySpacing.Xxs))
+                Spacer(Modifier.height(KnowlySpacing.Xs))
                 KnowlyProgressIndicator(
                     progress = {
                         if (state.queue.isEmpty()) 0f
@@ -633,9 +773,14 @@ fun SittingScreen(
                     },
                 )
             }
+            Spacer(Modifier.height(KnowlySpacing.Sm))
             SittingCountdownText(state, strings, nowMsProvider)
             if (state.config.mode == SittingMode.ARENA && !state.isComplete) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                Spacer(Modifier.height(KnowlySpacing.Sm))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                ) {
                     KnowlyChip(strings.livesLeft.format(state.livesLeft))
                     KnowlyChip(strings.combo.format(state.combo))
                     KnowlyChip("${strings.score}: ${state.score}")
@@ -646,11 +791,16 @@ fun SittingScreen(
         when {
             state.isComplete && sittingResult != null -> item(contentType = "result") {
                 val result = sittingResult
-                KnowlyCard {
+                KnowlyCard(
+                    contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
+                ) {
                     Text(strings.results, style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.semantics { heading() })
-                    Spacer(Modifier.height(KnowlySpacing.Xs))
-                    Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
+                    Spacer(Modifier.height(KnowlySpacing.Lg))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xl),
+                        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+                    ) {
                         KnowlyKpi("${result.correct}/${result.total}", strings.correct)
                         KnowlyKpi("${"%.0f".format(result.accuracyPercent)}%", strings.accuracy)
                         KnowlyKpi(result.xpEarned.toString(), strings.xpEarned)
@@ -659,10 +809,10 @@ fun SittingScreen(
                         Spacer(Modifier.height(KnowlySpacing.Xs))
                         KnowlyChip(if (passed) strings.passed else strings.notPassed)
                     }
-                    Spacer(Modifier.height(KnowlySpacing.Sm))
-                    KnowlyButton(text = strings.next, onClick = onDone)
+                    Spacer(Modifier.height(KnowlySpacing.Lg))
+                    KnowlyPrimaryButton(text = strings.next, onClick = onDone)
                 }
-                Spacer(Modifier.height(KnowlySpacing.Sm))
+                Spacer(Modifier.height(KnowlySpacing.Lg))
                 Text(strings.reviewAnswers, style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.semantics { heading() })
             }
@@ -671,9 +821,9 @@ fun SittingScreen(
                     title = strings.breakTime, body = strings.breakBody,
                     icon = KnowlyIcons.Clock,
                 )
+                Spacer(Modifier.height(KnowlySpacing.Lg))
+                KnowlyPrimaryButton(text = strings.resume, onClick = onResume)
                 Spacer(Modifier.height(KnowlySpacing.Sm))
-                KnowlyButton(text = strings.resume, onClick = onResume)
-                Spacer(Modifier.height(KnowlySpacing.Xs))
                 KnowlyButton(
                     text = strings.finishEarly, variant = KnowlyButtonVariant.Outline,
                     onClick = onFinishEarly,
@@ -685,7 +835,10 @@ fun SittingScreen(
                     item(contentType = "empty") { KnowlyEmptyState(title = strings.noCards, body = strings.noCardsBody) }
                 } else {
                     item(contentType = "question-card") {
-                        KnowlyCard {
+                        KnowlyCard(
+                            contentPadding =
+                                PaddingValues(KnowlySpacing.CardPaddingRoomy),
+                        ) {
                             KnowlyEyebrow(
                                 "${card.deckTitle} · " +
                                     strings.typeLabel(card.question.type.wireName) +
@@ -694,9 +847,9 @@ fun SittingScreen(
                                         card.question.difficulty.wireName,
                                     ),
                             )
-                            Spacer(Modifier.height(KnowlySpacing.Xs))
+                            Spacer(Modifier.height(KnowlySpacing.Md))
                             Text(card.question.question,
-                                style = MaterialTheme.typography.titleLarge)
+                                style = KnowlyTextStyles.SectionTitle)
                             // Hint is revealed on demand, like Home/Reader,
                             // never shown by default (QA SS-D6).
                             card.question.hint?.takeIf { it.isNotBlank() }
@@ -704,7 +857,7 @@ fun SittingScreen(
                                     var hintShown by remember(card.key) {
                                         mutableStateOf(false)
                                     }
-                                    Spacer(Modifier.height(KnowlySpacing.Xxs))
+                                    Spacer(Modifier.height(KnowlySpacing.Md))
                                     if (hintShown) {
                                         Text(
                                             strings.hintLabel.format(hint),
@@ -723,7 +876,7 @@ fun SittingScreen(
                                         )
                                     }
                                 }
-                            Spacer(Modifier.height(KnowlySpacing.Sm))
+                            Spacer(Modifier.height(KnowlySpacing.SectionGap))
                             val lastAttempt = state.attempts.lastOrNull()
                             QuestionInput(
                                 presented = presented, strings = strings,
@@ -748,32 +901,33 @@ fun SittingScreen(
                                 attempt.correct -> strings.correct
                                 else -> strings.incorrect
                             }
-                            KnowlyCard {
+                            KnowlyCard(
+                                contentPadding =
+                                    PaddingValues(KnowlySpacing.CardPaddingRoomy),
+                            ) {
                                 Text(
-                                    feedback, style = MaterialTheme.typography.titleMedium,
+                                    feedback, style = MaterialTheme.typography.titleLarge,
                                     modifier = Modifier.semantics {
                                         liveRegion = LiveRegionMode.Polite
                                         heading()
                                     },
                                 )
                                 card.question.explanation?.takeIf { it.isNotBlank() }?.let {
-                                    Spacer(Modifier.height(KnowlySpacing.Xxs))
-                                    Text(it, style = MaterialTheme.typography.bodyMedium)
+                                    Spacer(Modifier.height(KnowlySpacing.Md))
+                                    Text(it, style = MaterialTheme.typography.bodyLarge)
                                 }
                                 if (!attempt?.correct.orFalse()) {
-                                    Spacer(Modifier.height(KnowlySpacing.Xxs))
+                                    Spacer(Modifier.height(KnowlySpacing.Md))
                                     Text(
                                         card.question.canonicalAnswer(),
                                         style = MaterialTheme.typography.bodyLarge,
                                     )
                                 }
-                                Spacer(Modifier.height(KnowlySpacing.Sm))
-                                KnowlyButton(text = strings.next, onClick = onNext)
                             }
                         }
                     } else {
                         item(contentType = "controls") {
-                            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
                                 if (state.config.mode == SittingMode.EXAM) {
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
                                         KnowlyChip(
@@ -799,7 +953,10 @@ fun SittingScreen(
                                             )
                                         }
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                                        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                                    ) {
                                         KnowlyButton(
                                             text = strings.previous,
                                             variant = KnowlyButtonVariant.Outline,
@@ -813,17 +970,8 @@ fun SittingScreen(
                                             onClick = { onGoTo(state.index + 1) },
                                         )
                                     }
-                                    KnowlyButton(text = strings.submitExam, onClick = onSubmitExam)
                                 } else {
-                                    KnowlyButton(
-                                        text = strings.check, enabled = pending != null,
-                                        onClick = { pending?.let(onAnswer) },
-                                    )
-                                    KnowlyButton(
-                                        text = strings.skipped,
-                                        variant = KnowlyButtonVariant.Ghost,
-                                        onClick = onSkip,
-                                    )
+                                    // Check/Skip live in the pinned bar.
                                     KnowlyButton(
                                         text = strings.finishEarly,
                                         variant = KnowlyButtonVariant.Outline,
@@ -839,7 +987,10 @@ fun SittingScreen(
         if (state.isComplete) {
             items(reviewAttempts, key = { it.eventId }, contentType = { "review-row" }) { attempt ->
                 val card = reviewByKey[attempt.cardKey]
-                if (card != null) KnowlyCard(variant = KnowlyCardVariant.Flat) {
+                if (card != null) KnowlyCard(
+                variant = KnowlyCardVariant.Flat,
+                contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
+            ) {
                     KnowlyEyebrow(
                         when {
                             attempt.skipped -> strings.skipped
@@ -853,6 +1004,77 @@ fun SittingScreen(
                 }
             }
         }
+    }
+    if (!state.isComplete && state.phase != SittingPhase.BREAK &&
+        presented != null && state.current != null
+    ) {
+        val palette = LocalKnowlyPalette.current
+        Column(
+            modifier = Modifier
+                .widthIn(max = 840.dp)
+                .fillMaxWidth()
+                .background(palette.background)
+                .navigationBarsPadding()
+                .imePadding(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(palette.border),
+            )
+            Column(
+                modifier = Modifier.padding(
+                    start = KnowlySpacing.GutterCompact,
+                    end = KnowlySpacing.GutterCompact,
+                    top = KnowlySpacing.Sm,
+                    bottom = KnowlySpacing.Md,
+                ),
+            ) {
+                when {
+                    state.phase == SittingPhase.FEEDBACK ->
+                        KnowlyPrimaryButton(text = strings.next, onClick = onNext)
+                    state.config.mode == SittingMode.EXAM ->
+                        KnowlyPrimaryButton(
+                            text = strings.submitExam, onClick = onSubmitExam,
+                        )
+                    LocalDensity.current.fontScale > 1.3f ->
+                        Column(
+                            verticalArrangement =
+                                Arrangement.spacedBy(KnowlySpacing.Xs),
+                        ) {
+                            KnowlyPrimaryButton(
+                                text = strings.check, enabled = pending != null,
+                                onClick = { pending?.let(onAnswer) },
+                            )
+                            KnowlyButton(
+                                text = strings.skipped,
+                                variant = KnowlyButtonVariant.Ghost,
+                                fillWidth = true,
+                                onClick = onSkip,
+                            )
+                        }
+                    else -> Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement =
+                            Arrangement.spacedBy(KnowlySpacing.Sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        KnowlyButton(
+                            text = strings.skipped,
+                            variant = KnowlyButtonVariant.Ghost,
+                            onClick = onSkip,
+                        )
+                        KnowlyPrimaryButton(
+                            text = strings.check, enabled = pending != null,
+                            onClick = { pending?.let(onAnswer) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+    }
     }
 }
 

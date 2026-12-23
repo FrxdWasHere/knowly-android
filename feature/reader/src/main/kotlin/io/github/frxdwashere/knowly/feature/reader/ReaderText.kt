@@ -146,7 +146,9 @@ fun MarkdownNodes(
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+        // Paragraph rhythm: generous air between ideas; line
+        // height itself comes from the body styles (15/25).
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
     ) {
         for (node in nodes) {
             when (node) {
@@ -167,7 +169,7 @@ fun MarkdownNodes(
                     color = color,
                 )
                 is MdNode.ListBlock -> Column(
-                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
                 ) {
                     node.items.forEachIndexed { index, item ->
                         Row(modifier = Modifier.fillMaxWidth()) {
@@ -206,7 +208,7 @@ fun MarkdownNodes(
                                 RoundedCornerShape(percent = 50),
                             ),
                     )
-                    Spacer(Modifier.width(KnowlySpacing.Sm))
+                    Spacer(Modifier.width(KnowlySpacing.Md))
                     MarkdownNodes(
                         nodes = node.children,
                         modifier = Modifier.weight(1f),
@@ -228,7 +230,7 @@ fun MarkdownNodes(
                             RoundedCornerShape(KnowlyRadius.Md),
                         )
                         .horizontalScroll(rememberScrollState())
-                        .padding(KnowlySpacing.Sm),
+                        .padding(KnowlySpacing.Md),
                 ) {
                     Text(
                         text = node.code,
@@ -247,8 +249,8 @@ fun MarkdownNodes(
                             RoundedCornerShape(KnowlyRadius.Md),
                         )
                         .padding(
-                            horizontal = KnowlySpacing.Md,
-                            vertical = KnowlySpacing.Sm,
+                            horizontal = KnowlySpacing.Lg,
+                            vertical = KnowlySpacing.Md,
                         )
                         .semantics { contentDescription = node.latex },
                 ) {
@@ -261,7 +263,7 @@ fun MarkdownNodes(
                 MdNode.Rule -> Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = KnowlySpacing.Xxs)
+                        .padding(vertical = KnowlySpacing.Xs)
                         .height(KnowlyBorder.Hairline)
                         .background(LocalKnowlyPalette.current.border),
                 )
@@ -295,8 +297,8 @@ private fun MarkdownTable(
                     fontWeight = FontWeight.Bold,
                     color = color,
                     modifier = Modifier
-                        .widthIn(min = 120.dp, max = 240.dp)
-                        .padding(KnowlySpacing.Xs),
+                        .widthIn(min = 140.dp, max = 260.dp)
+                        .padding(KnowlySpacing.Sm),
                 )
             }
         }

@@ -79,7 +79,7 @@ fun QuestionAnswerView(
     val palette = LocalKnowlyPalette.current
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
     ) {
         MarkdownText(
             markdown = question.question,
@@ -95,7 +95,7 @@ fun QuestionAnswerView(
         when (question.type) {
             QuestionType.MULTIPLE_CHOICE -> Column(
                 modifier = Modifier.selectableGroup(),
-                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
             ) {
                 presented.options.forEach { option ->
                     KnowlyOptionRow(
@@ -113,7 +113,7 @@ fun QuestionAnswerView(
             }
             QuestionType.TRUE_FALSE -> Column(
                 modifier = Modifier.selectableGroup(),
-                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
             ) {
                 // presented.options is fixed ["true", "false"]; labels
                 // localise, submitted values stay wire values.
@@ -139,7 +139,7 @@ fun QuestionAnswerView(
                 }
             }
             QuestionType.MULTIPLE_SELECT -> Column(
-                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
             ) {
                 Text(
                     text = stringResource(R.string.reader_select_all),
@@ -187,7 +187,7 @@ fun QuestionAnswerView(
                     modifier = Modifier.fillMaxWidth(),
                 )
             QuestionType.FLASHCARD -> Column(
-                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
             ) {
                 if (!draft.revealed) {
                     KnowlySecondaryButton(
@@ -201,7 +201,7 @@ fun QuestionAnswerView(
                     MarkdownText(markdown = question.answer)
                     Row(
                         horizontalArrangement =
-                            Arrangement.spacedBy(KnowlySpacing.Xs),
+                            Arrangement.spacedBy(KnowlySpacing.Sm),
                     ) {
                         KnowlyPrimaryButton(
                             text = stringResource(R.string.reader_knew_it),
@@ -225,7 +225,7 @@ fun QuestionAnswerView(
                 }
             }
             QuestionType.ORDERING -> Column(
-                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
             ) {
                 Text(
                     text = stringResource(R.string.reader_ordering_instructions),
@@ -308,7 +308,7 @@ fun QuestionAnswerView(
                 }
             }
             QuestionType.MATCHING -> Column(
-                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
             ) {
                 Text(
                     text = stringResource(R.string.reader_matching_instructions),
@@ -321,7 +321,7 @@ fun QuestionAnswerView(
                         .firstOrNull { it.left == left }?.right
                     Column(
                         verticalArrangement =
-                            Arrangement.spacedBy(KnowlySpacing.Xxs),
+                            Arrangement.spacedBy(KnowlySpacing.Xs),
                     ) {
                         Text(
                             text = stringResource(
@@ -336,9 +336,9 @@ fun QuestionAnswerView(
                         )
                         FlowRow(
                             horizontalArrangement =
-                                Arrangement.spacedBy(KnowlySpacing.Xs),
+                                Arrangement.spacedBy(KnowlySpacing.Sm),
                             verticalArrangement =
-                                Arrangement.spacedBy(KnowlySpacing.Xs),
+                                Arrangement.spacedBy(KnowlySpacing.Sm),
                         ) {
                             presented.matchingRights.forEach { right ->
                                 KnowlyChip(
@@ -360,7 +360,7 @@ fun QuestionAnswerView(
                 }
             }
             QuestionType.WORD_BANK -> Column(
-                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
             ) {
                 Text(
                     text = stringResource(R.string.reader_word_bank_instructions),
@@ -368,8 +368,8 @@ fun QuestionAnswerView(
                     color = palette.mutedForeground,
                 )
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                    horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
                 ) {
                     draft.sequence.forEachIndexed { index, word ->
                         val description = if (word.isBlank()) {
@@ -402,8 +402,8 @@ fun QuestionAnswerView(
                     }
                 }
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                    horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
                 ) {
                     presented.wordBankPool.forEach { word ->
                         val usedCount = draft.sequence.count { it == word }
@@ -477,7 +477,7 @@ fun CheckpointQuestionView(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
     ) {
         QuestionAnswerView(
             presented = presented,
@@ -522,7 +522,7 @@ fun CheckpointQuestionView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .semantics { liveRegion = LiveRegionMode.Polite },
-                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     io.github.frxdwashere.knowly.core.designsystem.KnowlyIcon(
@@ -594,7 +594,7 @@ fun BlockChoiceQuestionView(
     val palette = LocalKnowlyPalette.current
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
     ) {
         val lineStart = question.lineStart
         if (lineStart != null) {
@@ -614,7 +614,7 @@ fun BlockChoiceQuestionView(
         )
         Column(
             modifier = Modifier.selectableGroup(),
-            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
         ) {
             question.options.forEach { option ->
                 KnowlyOptionRow(
@@ -646,7 +646,7 @@ fun BlockChoiceQuestionView(
                 modifier = Modifier.semantics {
                     liveRegion = LiveRegionMode.Polite
                 },
-                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
             ) {
                 Text(
                     text = stringResource(

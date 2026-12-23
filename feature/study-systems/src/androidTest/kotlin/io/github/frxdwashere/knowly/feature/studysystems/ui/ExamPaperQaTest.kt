@@ -61,11 +61,8 @@ class ExamPaperQaTest {
         rule.onAllNodesWithText("Flag").onFirst().performClick()
         rule.onAllNodesWithText("Flagged").onFirst().assertIsDisplayed()
         rule.onNodeWithText("Mitochondrion").performScrollTo().performClick()
-        // Submit is below the fold: lazy items are not composed
-        // until scrolled to, so scroll the list to the node.
-        rule.onNode(hasScrollAction())
-            .performScrollToNode(hasText("Submit exam"))
-        rule.onNodeWithText("Submit exam").performClick()
+        // Submit is pinned in the bottom bar, always composed.
+        rule.onNodeWithText("Submit exam").assertIsDisplayed().performClick()
         // Retake sits in the results item at the top; the list is
         // scrolled to Submit at the bottom, so that lazy item is not
         // composed yet. Scroll the list to it (same as Submit above)
@@ -76,9 +73,7 @@ class ExamPaperQaTest {
         // Only q1 answered correctly: 1 mark, plus ranking untouched = 0.
         assertEquals(1.0, submittedScore!!, 0.0)
         rule.onNodeWithText("Retake").performClick()
-        rule.onNode(hasScrollAction())
-            .performScrollToNode(hasText("Submit exam"))
-        rule.onNodeWithText("Submit exam").assertExists()
+        rule.onNodeWithText("Submit exam").assertIsDisplayed()
         assertTrue(true)
     }
 }

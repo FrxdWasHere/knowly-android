@@ -51,7 +51,7 @@ fun QuestionInput(
     revealedCorrect: Boolean? = null,
 ) {
     val question = presented.question
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
         when (question.type) {
             QuestionType.MULTIPLE_CHOICE, QuestionType.TRUE_FALSE -> {
                 var selected by remember(presented) { mutableStateOf<String?>(null) }
@@ -85,7 +85,7 @@ fun QuestionInput(
             }
             QuestionType.MULTIPLE_SELECT -> {
                 var selected by remember(presented) { mutableStateOf<Set<String>>(emptySet()) }
-                Text(strings.selectAllThatApply, style = MaterialTheme.typography.labelMedium)
+                Text(strings.selectAllThatApply, style = MaterialTheme.typography.bodyMedium)
                 presented.options.forEach { option ->
                     KnowlyOptionRow(
                         // True/false wire values render localized;
@@ -126,7 +126,7 @@ fun QuestionInput(
                 var revealed by remember(presented) { mutableStateOf(false) }
                 if (!revealed) {
                     KnowlyButton(
-                        text = strings.reveal, enabled = enabled,
+                        text = strings.reveal, enabled = enabled, fillWidth = true,
                         onClick = { revealed = true },
                     )
                 } else {
@@ -135,8 +135,11 @@ fun QuestionInput(
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
-                    Spacer(Modifier.height(KnowlySpacing.Xs))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                    Spacer(Modifier.height(KnowlySpacing.Md))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                    ) {
                         KnowlyChip(
                             text = strings.gotIt, enabled = enabled,
                             onClick = { onChange(AnswerSubmission.SelfGrade(true)) },
@@ -150,7 +153,7 @@ fun QuestionInput(
             }
             QuestionType.ORDERING -> {
                 var sequence by remember(presented) { mutableStateOf<List<String>>(emptyList()) }
-                Text(strings.tapInOrder, style = MaterialTheme.typography.labelMedium)
+                Text(strings.tapInOrder, style = MaterialTheme.typography.bodyMedium)
                 presented.items.forEach { item ->
                     val position = sequence.indexOf(item)
                     KnowlyOptionRow(
@@ -169,7 +172,7 @@ fun QuestionInput(
             QuestionType.MATCHING -> {
                 var pairs by remember(presented) { mutableStateOf<List<MatchPair>>(emptyList()) }
                 var pendingLeft by remember(presented) { mutableStateOf<String?>(null) }
-                Text(strings.matchPairs, style = MaterialTheme.typography.labelMedium)
+                Text(strings.matchPairs, style = MaterialTheme.typography.bodyMedium)
                 presented.matchingLefts.forEach { left ->
                     val matched = pairs.firstOrNull { it.left == left }
                     KnowlyOptionRow(
@@ -184,8 +187,11 @@ fun QuestionInput(
                         },
                     )
                 }
-                Spacer(Modifier.height(KnowlySpacing.Xxs))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                Spacer(Modifier.height(KnowlySpacing.Xs))
+                FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                    ) {
                     presented.matchingRights
                         .filter { right -> pairs.none { it.right == right } }
                         .forEach { right ->
@@ -206,7 +212,7 @@ fun QuestionInput(
             }
             QuestionType.WORD_BANK -> {
                 var sequence by remember(presented) { mutableStateOf<List<String>>(emptyList()) }
-                Text(strings.fillBlanks, style = MaterialTheme.typography.labelMedium)
+                Text(strings.fillBlanks, style = MaterialTheme.typography.bodyMedium)
                 if (sequence.isNotEmpty()) {
                     Text(
                         text = sequence.joinToString(" · "),
@@ -214,7 +220,10 @@ fun QuestionInput(
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                    ) {
                     presented.wordBankPool.forEach { word ->
                         val used = sequence.count { it == word }
                         val available = presented.wordBankPool.count { it == word }

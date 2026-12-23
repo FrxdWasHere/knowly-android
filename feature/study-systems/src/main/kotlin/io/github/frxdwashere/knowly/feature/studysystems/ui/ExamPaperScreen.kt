@@ -3,6 +3,10 @@ package io.github.frxdwashere.knowly.feature.studysystems.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -23,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -40,6 +45,8 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyKpi
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyOptionRow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyOptionState
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
+import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySlider
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextField
@@ -202,15 +209,25 @@ fun ExamPaperScreen(
     }
     // Answered count only moves when answers do, not on timer ticks.
     val answeredCount = remember(state.answers, exam) { state.answeredCount }
+    Column(
+        modifier = modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
     LazyColumn(
-        modifier = modifier.fillMaxSize().padding(KnowlySpacing.GutterCompact),
-        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+        modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth().weight(1f),
+        contentPadding = PaddingValues(
+            start = KnowlySpacing.GutterCompact,
+            end = KnowlySpacing.GutterCompact,
+            top = KnowlySpacing.Lg,
+            bottom = KnowlySpacing.Xxxl,
+        ),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Lg),
     ) {
         item(contentType = "header") {
             KnowlyPageHeader(title = exam.title, eyebrow = exam.subject)
             if (exam.instructions.isNotBlank()) {
                 Text(exam.instructions, style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.height(KnowlySpacing.Xs))
+                Spacer(Modifier.height(KnowlySpacing.Md))
             }
             ExamPaperStatusText(
                 state = state,
@@ -230,18 +247,26 @@ fun ExamPaperScreen(
         }
         if (submitted != null) {
             item(contentType = "result") {
-                KnowlyCard {
-                    Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
+                KnowlyCard(
+                    contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
+                ) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xl),
+                        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+                    ) {
                         KnowlyKpi(
                             "${formatMarks(submitted.score)} / ${formatMarks(submitted.total)}",
                             strings.score,
                         )
                         KnowlyKpi("${submitted.percentage.roundToInt()}%", strings.score)
                     }
-                    Spacer(Modifier.height(KnowlySpacing.Xs))
+                    Spacer(Modifier.height(KnowlySpacing.Md))
                     KnowlyChip(if (submitted.passed) strings.passed else strings.notPassed)
-                    Spacer(Modifier.height(KnowlySpacing.Sm))
-                    Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                    Spacer(Modifier.height(KnowlySpacing.Lg))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                    ) {
                         KnowlyButton(text = strings.retake, onClick = onRetake)
                         KnowlyButton(
                             text = strings.done,
@@ -255,6 +280,7 @@ fun ExamPaperScreen(
         exam.sections.forEach { section ->
             item(key = "section-${section.id}", contentType = "section") {
                 Column {
+                    Spacer(Modifier.height(KnowlySpacing.Md))
                     Text(
                         section.title,
                         style = MaterialTheme.typography.titleLarge,
@@ -264,7 +290,7 @@ fun ExamPaperScreen(
                         Text(it, style = MaterialTheme.typography.bodyMedium)
                     }
                     section.stimulus?.takeIf { it.isNotBlank() }?.let {
-                        Spacer(Modifier.height(KnowlySpacing.Xs))
+                        Spacer(Modifier.height(KnowlySpacing.Md))
                         StimulusText(it)
                     }
                 }
@@ -291,11 +317,37 @@ fun ExamPaperScreen(
                 )
             }
         }
-        if (submitted == null) {
-            item(contentType = "action") {
-                KnowlyButton(text = strings.submit, onClick = onSubmit)
+    }
+    if (submitted == null) {
+        // Submit pinned clear of the navigation bar / keyboard —
+        // never buried under the last question.
+        val palette = LocalKnowlyPalette.current
+        Column(
+            modifier = Modifier
+                .widthIn(max = 840.dp)
+                .fillMaxWidth()
+                .background(palette.background)
+                .navigationBarsPadding()
+                .imePadding(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(palette.border),
+            )
+            Column(
+                modifier = Modifier.padding(
+                    start = KnowlySpacing.GutterCompact,
+                    end = KnowlySpacing.GutterCompact,
+                    top = KnowlySpacing.Sm,
+                    bottom = KnowlySpacing.Md,
+                ),
+            ) {
+                KnowlyPrimaryButton(text = strings.submit, onClick = onSubmit)
             }
         }
+    }
     }
 }
 
@@ -379,7 +431,10 @@ private fun ExamPaperQuestionItem(
     onFlag: (questionId: String) -> Unit,
     onSelfMark: (questionId: String, fraction: Double) -> Unit,
 ) {
-    KnowlyCard(variant = KnowlyCardVariant.Flat) {
+    KnowlyCard(
+        variant = KnowlyCardVariant.Flat,
+        contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
+    ) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
@@ -398,9 +453,9 @@ private fun ExamPaperQuestionItem(
                 )
             }
         }
-        Spacer(Modifier.height(KnowlySpacing.Xs))
-        Text(question.question, style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(KnowlySpacing.Sm))
+        Spacer(Modifier.height(KnowlySpacing.Md))
+        Text(question.question, style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(KnowlySpacing.Lg))
         ExamQuestionInput(
             state = presentation,
             question = question,
@@ -411,7 +466,7 @@ private fun ExamPaperQuestionItem(
             onChange = { given -> onAnswer(question.id, given) },
         )
         if (submitted && attemptItem != null) {
-            Spacer(Modifier.height(KnowlySpacing.Sm))
+            Spacer(Modifier.height(KnowlySpacing.Lg))
             Text(
                 "${formatMarks(attemptItem.earned)} / " +
                     "${formatMarks(attemptItem.possible)}" +
@@ -471,7 +526,7 @@ private fun StimulusText(text: String) {
 
 @Composable
 internal fun Stimulus(question: ExamQuestion) {
-    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
         question.diagram?.takeIf { it.isNotBlank() }?.let {
             Text(
                 it,
@@ -495,7 +550,7 @@ internal fun Stimulus(question: ExamQuestion) {
         }
         question.stimulusChart?.let { chart ->
             val max = maxOf(chart.values.maxOrNull() ?: 1.0, 1.0)
-            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs)) {
+            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
                 chart.labels.forEachIndexed { i, label ->
                     val value = chart.values.getOrNull(i) ?: 0.0
                     Row {
@@ -532,7 +587,7 @@ private fun ChoiceList(
     onChange: (String) -> Unit,
     labelFor: (String) -> String = { it },
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
         options.forEach { option ->
             KnowlyOptionRow(
                 text = labelFor(option),
@@ -570,7 +625,7 @@ internal fun ExamQuestionInput(
         onChange(encodeCompoundAnswer(next))
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
         when (question.type) {
             ExamQuestionType.PASSAGE_SET, ExamQuestionType.CASE_SET,
             ExamQuestionType.SOURCE_ANALYSIS, ExamQuestionType.MULTI_PART,
@@ -719,7 +774,10 @@ internal fun ExamQuestionInput(
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                    ) {
                         KnowlyChip(
                             text = strings.gotIt,
                             selected = value == "got-it",
@@ -844,7 +902,10 @@ internal fun ExamQuestionInput(
                         },
                     )
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                    ) {
                     rights.filter { right -> chosen.none { it.right == right } }
                         .forEach { right ->
                             KnowlyChip(
@@ -867,7 +928,10 @@ internal fun ExamQuestionInput(
                 val chosen = decodePairAnswer(value).associate { it.left to it.right }
                 question.pairs.forEach { pair ->
                     Text(pair.left, style = MaterialTheme.typography.titleSmall)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                    ) {
                         labels.forEach { label ->
                             KnowlyChip(
                                 text = label,
@@ -902,7 +966,10 @@ internal fun ExamQuestionInput(
                     )
                 }
                 val pool = state.presentedWordBank(question)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                    ) {
                     pool.forEach { word ->
                         val used = sequence.count { it == word }
                         val available = pool.count { it == word }
@@ -986,7 +1053,10 @@ internal fun ExamQuestionInput(
                     },
                 )
                 Text(strings.confidence, style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                    ) {
                     listOf(
                         "1" to strings.guessing,
                         "2" to strings.fairlySure,
@@ -1013,7 +1083,10 @@ internal fun ExamQuestionInput(
                     )
                     grid.rows.forEach { row ->
                         Text(row, style = MaterialTheme.typography.titleSmall)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                        FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                    ) {
                             grid.columns.forEach { column ->
                                 val cell = grid.cell(row, column)
                                 KnowlyChip(

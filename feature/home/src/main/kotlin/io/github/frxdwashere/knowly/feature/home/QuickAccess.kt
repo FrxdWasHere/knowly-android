@@ -113,17 +113,17 @@ fun quickAccessGroups(
     )
 
 /**
- * Column count for the tile grid. Three across only when each tile
- * stays wide enough for its title/subtitle at the current font
- * scale; large text (the 200% gate) drops to one wide tile per row
- * instead of squeezing three narrow columns until text truncates.
+ * Column count for the tile grid, spacious redesign: TWO airy
+ * columns on phone (three across at full bottom-bar width was the
+ * cramped grid Fred flagged), three only on genuinely wide windows
+ * (content itself caps at 720dp, so a fourth column would only
+ * narrow tiles again). Large text (the 200% gate) drops to one
+ * wide tile per row instead of squeezing until text truncates.
  */
 internal fun quickAccessColumns(widthDp: Int, fontScale: Float): Int = when {
     fontScale >= 1.6f -> 1
-    fontScale >= 1.25f -> 2
-    widthDp < 360 -> 2
-    widthDp >= 720 -> 4
-    else -> 3
+    widthDp >= 600 -> 3
+    else -> 2
 }
 
 /**
@@ -175,7 +175,7 @@ fun QuickAccessTile(
             indication = ripple(color = palette.primary),
             onClick = onClick,
         )
-        .padding(KnowlySpacing.Sm)
+        .padding(KnowlySpacing.Lg)
         .semantics(mergeDescendants = true) {
             role = Role.Button
             contentDescription = "$title. $subtitle" +
@@ -184,7 +184,7 @@ fun QuickAccessTile(
     val iconDisc: @Composable () -> Unit = {
         Box(
             modifier = Modifier
-                .size(40.dp)
+                .size(44.dp)
                 .background(disc, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
@@ -197,7 +197,7 @@ fun QuickAccessTile(
             style = MaterialTheme.typography.titleMedium,
             color = palette.foreground,
         )
-        Spacer(Modifier.height(KnowlySpacing.Xxs))
+        Spacer(Modifier.height(KnowlySpacing.Xs))
         Text(
             text = subtitle,
             style = MaterialTheme.typography.bodySmall,
@@ -224,7 +224,7 @@ fun QuickAccessTile(
             modifier = tileModifier,
         ) {
             iconDisc()
-            Spacer(Modifier.width(KnowlySpacing.Sm))
+            Spacer(Modifier.width(KnowlySpacing.Md))
             Column(modifier = Modifier.weight(1f)) { texts() }
             Spacer(Modifier.width(KnowlySpacing.Xs))
             KnowlyIcon(
@@ -245,7 +245,7 @@ fun QuickAccessTile(
                     tint = palette.mutedForeground,
                 )
             }
-            Spacer(Modifier.height(KnowlySpacing.Xs))
+            Spacer(Modifier.height(KnowlySpacing.Md))
             texts()
         }
     }

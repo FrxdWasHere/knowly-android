@@ -2,7 +2,10 @@ package io.github.frxdwashere.knowly.feature.reader
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +28,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -48,18 +52,18 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextField
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
+import io.github.frxdwashere.knowly.core.domain.examDisplayAnswer
 import io.github.frxdwashere.knowly.core.model.CourseId
+import io.github.frxdwashere.knowly.core.model.ExamQuestion
 import io.github.frxdwashere.knowly.core.model.LessonId
 import io.github.frxdwashere.knowly.core.model.ModuleId
-import io.github.frxdwashere.knowly.core.domain.examDisplayAnswer
-import io.github.frxdwashere.knowly.core.model.ExamQuestion
 import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.ReadingStatus
 import io.github.frxdwashere.knowly.data.library.AppProfile
 import io.github.frxdwashere.knowly.data.library.KnowlyRepository
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlin.math.roundToInt
 
 /**
  * Lesson reader, standalone-module reader and assessment/final-exam
@@ -103,7 +107,7 @@ private fun NotesEditor(
     onSave: (String) -> Unit,
 ) {
     var notes by remember(initialNotes) { mutableStateOf(initialNotes.orEmpty()) }
-    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
         KnowlySectionHeader(text = stringResource(R.string.reader_notes_label))
         KnowlyTextField(
             value = notes,
@@ -124,6 +128,7 @@ private fun NotesEditor(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BookmarkedBlocksRow(
     // Precomputed by the caller (remembered): resolving each chip
@@ -132,9 +137,14 @@ private fun BookmarkedBlocksRow(
     onJump: (Int) -> Unit,
 ) {
     if (bookmarkedIndices.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
         KnowlyEyebrow(text = stringResource(R.string.reader_bookmarked_blocks))
-        Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+        // FlowRow: a plain Row clipped bookmark chips off the edge
+        // once there were more than a few (or at 200% text).
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+        ) {
             bookmarkedIndices.forEach { index ->
                 KnowlyChip(
                     text = stringResource(
@@ -261,12 +271,13 @@ fun LessonReaderScreen(
                 }
                 LazyColumn(
                     state = listState,
-                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+                    // Generous block rhythm: one idea, then air.
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xl),
                 ) {
                     item(key = "header", contentType = "header") {
                         Column(
                             verticalArrangement =
-                                Arrangement.spacedBy(KnowlySpacing.Sm),
+                                Arrangement.spacedBy(KnowlySpacing.Md),
                         ) {
                             if (viewModel.isDemo) ReaderDemoBanner()
                             ReaderMetaChips(
@@ -309,7 +320,7 @@ fun LessonReaderScreen(
                     item(key = "summary", contentType = "summary") {
                         Column(
                             verticalArrangement =
-                                Arrangement.spacedBy(KnowlySpacing.Sm),
+                                Arrangement.spacedBy(KnowlySpacing.Md),
                         ) {
                             lesson.summary?.takeIf { it.isNotBlank() }
                                 ?.let { summary ->
@@ -359,7 +370,7 @@ fun LessonReaderScreen(
                     item(key = "footer", contentType = "footer") {
                         Column(
                             verticalArrangement =
-                                Arrangement.spacedBy(KnowlySpacing.Md),
+                                Arrangement.spacedBy(KnowlySpacing.Lg),
                         ) {
                             if (attempts > 0) {
                                 Text(
@@ -413,49 +424,84 @@ fun LessonReaderScreen(
                                     fontWeight = FontWeight.Bold,
                                 )
                             }
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(
-                                    KnowlySpacing.Xs,
-                                ),
+                            // Previous/next stack full width at
+                            // large font / narrow width instead of
+                            // squeezing both labels into half rows.
+                            BoxWithConstraints(
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
                                 val previous = lessons
                                     .getOrNull(lessonIndex - 1)
                                 val next = lessons
                                     .getOrNull(lessonIndex + 1)
-                                if (previous != null) {
-                                    KnowlySecondaryButton(
-                                        text = stringResource(
-                                            R.string.reader_previous_lesson,
-                                        ),
-                                        fillWidth = false,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = {
-                                            callbacks.onNavigate(
-                                                ReaderDestination.Lesson(
-                                                    courseId, previous.id.value,
-                                                ),
-                                            )
-                                        },
-                                    )
+                                val stacked = maxWidth < 440.dp ||
+                                    LocalDensity.current.fontScale >= 1.3f
+                                @Composable
+                                fun PreviousButton(
+                                    modifier: Modifier = Modifier,
+                                ) {
+                                    if (previous != null) {
+                                        KnowlySecondaryButton(
+                                            text = stringResource(
+                                                R.string.reader_previous_lesson,
+                                            ),
+                                            fillWidth = stacked,
+                                            modifier = modifier,
+                                            onClick = {
+                                                callbacks.onNavigate(
+                                                    ReaderDestination.Lesson(
+                                                        courseId,
+                                                        previous.id.value,
+                                                    ),
+                                                )
+                                            },
+                                        )
+                                    }
                                 }
-                                if (next != null) {
-                                    KnowlyPrimaryButton(
-                                        text = stringResource(
-                                            R.string.reader_next_lesson,
-                                        ),
-                                        fillWidth = false,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = {
-                                            callbacks.onNavigate(
-                                                ReaderDestination.Lesson(
-                                                    courseId, next.id.value,
-                                                ),
-                                            )
-                                        },
-                                    )
+                                @Composable
+                                fun NextButton(
+                                    modifier: Modifier = Modifier,
+                                ) {
+                                    if (next != null) {
+                                        KnowlyPrimaryButton(
+                                            text = stringResource(
+                                                R.string.reader_next_lesson,
+                                            ),
+                                            fillWidth = stacked,
+                                            modifier = modifier,
+                                            onClick = {
+                                                callbacks.onNavigate(
+                                                    ReaderDestination.Lesson(
+                                                        courseId, next.id.value,
+                                                    ),
+                                                )
+                                            },
+                                        )
+                                    }
+                                }
+                                if (stacked) {
+                                    Column(
+                                        verticalArrangement =
+                                            Arrangement.spacedBy(
+                                                KnowlySpacing.Sm,
+                                            ),
+                                    ) {
+                                        NextButton()
+                                        PreviousButton()
+                                    }
+                                } else {
+                                    Row(
+                                        horizontalArrangement =
+                                            Arrangement.spacedBy(
+                                                KnowlySpacing.Md,
+                                            ),
+                                    ) {
+                                        PreviousButton(Modifier.weight(1f))
+                                        NextButton(Modifier.weight(1f))
+                                    }
                                 }
                             }
-                            Spacer(Modifier.height(KnowlySpacing.Xl))
+                            Spacer(Modifier.height(KnowlySpacing.Xxl))
                         }
                     }
                 }
@@ -554,12 +600,13 @@ fun ModuleReaderScreen(
                 }
                 LazyColumn(
                     state = listState,
-                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+                    // Generous block rhythm: one idea, then air.
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xl),
                 ) {
                     item(key = "header", contentType = "header") {
                         Column(
                             verticalArrangement =
-                                Arrangement.spacedBy(KnowlySpacing.Sm),
+                                Arrangement.spacedBy(KnowlySpacing.Md),
                         ) {
                             if (viewModel.isDemo) ReaderDemoBanner()
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -647,7 +694,7 @@ fun ModuleReaderScreen(
                     item(key = "summary", contentType = "summary") {
                         Column(
                             verticalArrangement =
-                                Arrangement.spacedBy(KnowlySpacing.Sm),
+                                Arrangement.spacedBy(KnowlySpacing.Md),
                         ) {
                             module.description?.takeIf { it.isNotBlank() }
                                 ?.let { description ->
@@ -697,7 +744,7 @@ fun ModuleReaderScreen(
                     item(key = "footer", contentType = "footer") {
                         Column(
                             verticalArrangement =
-                                Arrangement.spacedBy(KnowlySpacing.Md),
+                                Arrangement.spacedBy(KnowlySpacing.Lg),
                         ) {
                             if (attempts > 0) {
                                 Text(
@@ -751,7 +798,7 @@ fun ModuleReaderScreen(
                                     fontWeight = FontWeight.Bold,
                                 )
                             }
-                            Spacer(Modifier.height(KnowlySpacing.Xl))
+                            Spacer(Modifier.height(KnowlySpacing.Xxl))
                         }
                     }
                 }
@@ -965,7 +1012,7 @@ fun AssessmentScreen(
                 )
             }
             viewModel.phase == AssessmentPhase.INTRO -> LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Lg),
             ) {
                 if (viewModel.isDemo) {
                     item(contentType = "banner") { ReaderDemoBanner() }
@@ -973,7 +1020,7 @@ fun AssessmentScreen(
                 item(contentType = "section") {
                     Column(
                         verticalArrangement =
-                            Arrangement.spacedBy(KnowlySpacing.Sm),
+                            Arrangement.spacedBy(KnowlySpacing.Md),
                     ) {
                         Text(
                             text = stringResource(
@@ -1007,12 +1054,12 @@ fun AssessmentScreen(
                 val presented = viewModel.presented
                     .getOrNull(viewModel.index)
                 LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Lg),
                 ) {
                     item(key = "progress", contentType = "progress") {
                         Column(
                             verticalArrangement =
-                                Arrangement.spacedBy(KnowlySpacing.Xs),
+                                Arrangement.spacedBy(KnowlySpacing.Sm),
                         ) {
                             Text(
                                 text = stringResource(
@@ -1124,7 +1171,7 @@ fun AssessmentScreen(
                             }
                         }
                     }
-                    item(contentType = "spacer") { Spacer(Modifier.height(KnowlySpacing.Xl)) }
+                    item(contentType = "spacer") { Spacer(Modifier.height(KnowlySpacing.Xxl)) }
                 }
             }
             viewModel.phase == AssessmentPhase.SELF_MARK -> {
@@ -1134,7 +1181,7 @@ fun AssessmentScreen(
                     item(key = "self-mark-heading", contentType = "self-mark-heading") {
                         Column(
                             verticalArrangement =
-                                Arrangement.spacedBy(KnowlySpacing.Sm),
+                                Arrangement.spacedBy(KnowlySpacing.Md),
                             modifier = Modifier.semantics {
                                 liveRegion = LiveRegionMode.Polite
                             },
@@ -1229,7 +1276,7 @@ fun AssessmentScreen(
                             onClick = viewModel::finishSelfMark,
                         )
                     }
-                    item(contentType = "spacer") { Spacer(Modifier.height(KnowlySpacing.Xl)) }
+                    item(contentType = "spacer") { Spacer(Modifier.height(KnowlySpacing.Xxl)) }
                 }
             }
             else -> {
@@ -1241,7 +1288,7 @@ fun AssessmentScreen(
                     item(key = "result", contentType = "result") {
                         Column(
                             verticalArrangement =
-                                Arrangement.spacedBy(KnowlySpacing.Sm),
+                                Arrangement.spacedBy(KnowlySpacing.Md),
                             modifier = Modifier.semantics {
                                 liveRegion = LiveRegionMode.Polite
                             },
@@ -1528,7 +1575,7 @@ fun AssessmentScreen(
                                 }
                         }
                     }
-                    item(contentType = "spacer") { Spacer(Modifier.height(KnowlySpacing.Xl)) }
+                    item(contentType = "spacer") { Spacer(Modifier.height(KnowlySpacing.Xxl)) }
                 }
             }
         }

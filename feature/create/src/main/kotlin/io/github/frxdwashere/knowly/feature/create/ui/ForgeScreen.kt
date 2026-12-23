@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
@@ -20,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -29,7 +31,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyControlSize
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyOptionRow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
@@ -203,17 +207,33 @@ internal fun ForgeScreen(
     ) {
         item(key = "request") {
             SectionCard(title = stringResource(R.string.cr_forge_step1)) {
-                ChipRow(
+                TypeChoiceGrid(
                     options = listOf(
-                        ArtifactKind.DECK.name to stringResource(R.string.cr_kind_deck),
-                        ArtifactKind.MODULE.name to
+                        Triple(
+                            ArtifactKind.DECK.name,
+                            stringResource(R.string.cr_kind_deck),
+                            KnowlyIcons.Layers,
+                        ),
+                        Triple(
+                            ArtifactKind.MODULE.name,
                             stringResource(R.string.cr_kind_module),
-                        ArtifactKind.COURSE.name to
+                            KnowlyIcons.BookOpen,
+                        ),
+                        Triple(
+                            ArtifactKind.COURSE.name,
                             stringResource(R.string.cr_kind_course),
-                        ArtifactKind.CHEAT_SHEET.name to
+                            KnowlyIcons.GraduationCap,
+                        ),
+                        Triple(
+                            ArtifactKind.CHEAT_SHEET.name,
                             stringResource(R.string.cr_kind_cheat_sheet),
-                        ArtifactKind.EXAM.name to
+                            KnowlyIcons.ListChecks,
+                        ),
+                        Triple(
+                            ArtifactKind.EXAM.name,
                             stringResource(R.string.cr_kind_exam),
+                            KnowlyIcons.Award,
+                        ),
                     ),
                     selected = request.kind.name,
                     onSelect = {
@@ -236,15 +256,15 @@ internal fun ForgeScreen(
                     label = stringResource(R.string.cr_forge_topic),
                     placeholder = stringResource(R.string.cr_forge_topic_placeholder),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
-                    Column(modifier = Modifier.weight(1f)) {
+                AdaptiveFieldRow(
+                    first = {
                         Field(
                             value = request.subject,
                             onValueChange = { request = request.copy(subject = it) },
                             label = stringResource(R.string.cr_subject),
                         )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
+                    },
+                    second = {
                         Field(
                             value = request.gradeLevel,
                             onValueChange = {
@@ -252,8 +272,8 @@ internal fun ForgeScreen(
                             },
                             label = stringResource(R.string.cr_forge_grade_level),
                         )
-                    }
-                }
+                    },
+                )
                 ChipRow(
                     options = listOf(
                         "en" to stringResource(R.string.cr_language_english),
@@ -464,7 +484,7 @@ internal fun ForgeScreen(
                                 error = if (ok) null else copyFailedText
                             },
                             variant = KnowlyButtonVariant.Primary,
-                            size = KnowlyControlSize.Small,
+                            size = KnowlyControlSize.Default,
                         )
                         KnowlyButton(
                             text = stringResource(R.string.cr_share),
@@ -485,7 +505,10 @@ internal fun ForgeScreen(
                             size = KnowlyControlSize.Small,
                         )
                     }
-                    KnowlyCard {
+                    KnowlyCard(
+                        variant = KnowlyCardVariant.Flat,
+                        contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
+                    ) {
                         SelectionContainer {
                             Text(
                                 text = truncatedTextPreview(
@@ -531,7 +554,7 @@ internal fun ForgeScreen(
                         text = stringResource(R.string.cr_forge_check),
                         onClick = { analyze(pickedContent?.text ?: reply) },
                         variant = KnowlyButtonVariant.Primary,
-                        size = KnowlyControlSize.Small,
+                        size = KnowlyControlSize.Default,
                         enabled = (reply.isNotBlank() || pickedContent != null) &&
                             !busy,
                         loading = busy,
@@ -698,8 +721,11 @@ private fun PickedContentCard(
     enabled: Boolean,
     onRemove: () -> Unit,
 ) {
-    KnowlyCard {
-        Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+    KnowlyCard(
+        variant = KnowlyCardVariant.Flat,
+        contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
             Text(
                 text = picked.name,
                 style = MaterialTheme.typography.titleMedium,
@@ -1115,7 +1141,7 @@ private fun ForgeSourcePicker(
     onToggle: (ForgeSourceOption) -> Unit,
     onClear: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
         Text(
             text = stringResource(R.string.cr_forge_source_picker),
             style = MaterialTheme.typography.titleSmall,
@@ -1161,7 +1187,8 @@ private fun ForgeSourcePicker(
             label = stringResource(R.string.cr_forge_source_search),
         )
         Row(
-            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
         ) {
             Text(
                 text = stringResource(

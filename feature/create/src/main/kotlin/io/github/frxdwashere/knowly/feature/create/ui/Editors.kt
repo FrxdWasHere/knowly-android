@@ -1,10 +1,10 @@
 package io.github.frxdwashere.knowly.feature.create.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +29,7 @@ import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.data.library.AppProfile
 import io.github.frxdwashere.knowly.feature.create.ALL_BLOCK_TYPES
 import io.github.frxdwashere.knowly.feature.create.AssessmentDraft
+import io.github.frxdwashere.knowly.feature.create.BlockContentDraft
 import io.github.frxdwashere.knowly.feature.create.BlockDraft
 import io.github.frxdwashere.knowly.feature.create.CheatPointDraft
 import io.github.frxdwashere.knowly.feature.create.CheatSectionDraft
@@ -37,9 +38,9 @@ import io.github.frxdwashere.knowly.feature.create.CourseDraft
 import io.github.frxdwashere.knowly.feature.create.CourseModuleDraft
 import io.github.frxdwashere.knowly.feature.create.CreateGateway
 import io.github.frxdwashere.knowly.feature.create.DeckDraft
-import io.github.frxdwashere.knowly.feature.create.ExamQuestionDraft
 import io.github.frxdwashere.knowly.feature.create.DraftIssue
 import io.github.frxdwashere.knowly.feature.create.DraftStore
+import io.github.frxdwashere.knowly.feature.create.ExamQuestionDraft
 import io.github.frxdwashere.knowly.feature.create.LessonDraft
 import io.github.frxdwashere.knowly.feature.create.ModuleDraft
 import io.github.frxdwashere.knowly.feature.create.QuestionDraft
@@ -48,20 +49,19 @@ import io.github.frxdwashere.knowly.feature.create.STRUCTURED_BLOCK_TYPES
 import io.github.frxdwashere.knowly.feature.create.SaveResult
 import io.github.frxdwashere.knowly.feature.create.SourceDraft
 import io.github.frxdwashere.knowly.feature.create.ValidationDebouncer
-import io.github.frxdwashere.knowly.feature.create.errors
-import io.github.frxdwashere.knowly.feature.create.newLocalId
-import io.github.frxdwashere.knowly.feature.create.BlockContentDraft
 import io.github.frxdwashere.knowly.feature.create.defaultBlockContent
 import io.github.frxdwashere.knowly.feature.create.effectiveContent
+import io.github.frxdwashere.knowly.feature.create.errors
 import io.github.frxdwashere.knowly.feature.create.isSavedSuccess
+import io.github.frxdwashere.knowly.feature.create.newLocalId
 import io.github.frxdwashere.knowly.feature.create.seededExamPayload
 import io.github.frxdwashere.knowly.feature.create.seededFor
-import io.github.frxdwashere.knowly.feature.create.withContent
 import io.github.frxdwashere.knowly.feature.create.toEnvelope
 import io.github.frxdwashere.knowly.feature.create.validateCheatSheet
 import io.github.frxdwashere.knowly.feature.create.validateCourse
 import io.github.frxdwashere.knowly.feature.create.validateDeck
 import io.github.frxdwashere.knowly.feature.create.validateModule
+import io.github.frxdwashere.knowly.feature.create.withContent
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -93,7 +93,7 @@ internal fun SaveBar(
     isDemo: Boolean,
     onSave: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
         IssueList(issues)
         if (isDemo) {
             StatusMessage(
@@ -118,6 +118,8 @@ internal fun SaveBar(
         }
         KnowlyPrimaryButton(
             text = stringResource(R.string.cr_save),
+            size = io.github.frxdwashere.knowly.core.designsystem
+                .KnowlyControlSize.Large,
             onClick = onSave,
             enabled = !busy && !isDemo && issues.errors().isEmpty(),
             loading = busy,
@@ -898,24 +900,24 @@ internal fun ModuleEditor(
                     },
                     label = stringResource(R.string.cr_question_difficulty),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
-                    Column(modifier = Modifier.weight(1f)) {
+                AdaptiveFieldRow(
+                    first = {
                         Field(
                             value = draft.emoji,
                             onValueChange = { draft = draft.copy(emoji = it) },
                             label = stringResource(R.string.cr_emoji),
                         )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
+                    },
+                    second = {
                         Field(
                             value = draft.estimatedMinutes,
                             onValueChange = {
                                 draft = draft.copy(estimatedMinutes = it)
-                            },
-                            label = stringResource(R.string.cr_estimated_minutes),
-                        )
-                    }
-                }
+                        },
+                        label = stringResource(R.string.cr_estimated_minutes),
+                    )
+                    },
+                )
                 LinesField(
                     values = draft.objectives,
                     onValuesChange = { draft = draft.copy(objectives = it) },
@@ -1076,24 +1078,24 @@ internal fun CourseEditor(
                     label = stringResource(R.string.cr_description),
                     singleLine = false,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
-                    Column(modifier = Modifier.weight(1f)) {
+                AdaptiveFieldRow(
+                    first = {
                         Field(
                             value = draft.level,
                             onValueChange = { draft = draft.copy(level = it) },
                             label = stringResource(R.string.cr_level),
                         )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
+                    },
+                    second = {
                         Field(
                             value = draft.estimatedMinutes,
                             onValueChange = {
                                 draft = draft.copy(estimatedMinutes = it)
-                            },
-                            label = stringResource(R.string.cr_estimated_minutes),
-                        )
-                    }
-                }
+                        },
+                        label = stringResource(R.string.cr_estimated_minutes),
+                    )
+                    },
+                )
                 LinesField(
                     values = draft.objectives,
                     onValuesChange = { draft = draft.copy(objectives = it) },
@@ -1510,24 +1512,24 @@ private fun AssessmentEditor(
             onValueChange = { onChange(assessment.copy(title = it)) },
             label = stringResource(R.string.cr_title),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
-            Column(modifier = Modifier.weight(1f)) {
+        AdaptiveFieldRow(
+            first = {
                 Field(
                     value = assessment.passingScore,
                     onValueChange = { onChange(assessment.copy(passingScore = it)) },
                     label = stringResource(R.string.cr_passing_score),
                 )
-            }
-            Column(modifier = Modifier.weight(1f)) {
+            },
+            second = {
                 Field(
                     value = assessment.timeLimitMinutes,
                     onValueChange = {
                         onChange(assessment.copy(timeLimitMinutes = it))
-                    },
-                    label = stringResource(R.string.cr_time_limit),
-                )
-            }
-        }
+                },
+                label = stringResource(R.string.cr_time_limit),
+            )
+            },
+        )
         QuestionPoolEditor(
             questions = assessment.questions,
             onChange = { onChange(assessment.copy(questions = it)) },

@@ -91,7 +91,7 @@ private fun <T> EntryList(
 
 @Composable
 private fun FormHeading(text: String, supporting: String? = null) {
-    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
         Text(
             text = text,
             style = MaterialTheme.typography.titleSmall,

@@ -5,6 +5,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -68,7 +71,6 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyKpi
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyLoadingSpinner
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyOptionRow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyOptionState
-import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyProgressIndicator
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
@@ -210,246 +212,287 @@ fun StudySessionScreen(
 
     val session = snapshot.session
     val palette = LocalKnowlyPalette.current
-    Box(
-        modifier = Modifier.fillMaxSize().background(palette.background),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-    Column(
-        modifier = Modifier
-            .widthIn(max = 840.dp)
-            .fillMaxWidth()
-            .verticalScroll(scrollState)
-            .padding(
-                start = KnowlySpacing.GutterCompact,
-                end = KnowlySpacing.GutterCompact,
-                top = KnowlySpacing.Sm,
-                bottom = KnowlySpacing.Lg,
-            ),
-    ) {
-        KnowlyButton(
-            text = stringResource(R.string.w3s_back),
-            onClick = { requestBack() },
-            variant = KnowlyButtonVariant.Ghost,
-            size = KnowlyControlSize.Small,
-            leadingIcon = KnowlyIcons.ChevronLeft,
-        )
-        Spacer(Modifier.height(KnowlySpacing.Xs))
-        KnowlyPageHeader(
-            title = title,
-            eyebrow = stringResource(
-                if (effectiveMode == SessionMode.REVIEW) {
-                    R.string.w5_review_session_eyebrow
-                } else {
-                    R.string.w5_study_eyebrow
-                },
-            ),
-            compactTitle = true,
-        )
-        // Density: every block above the options is chrome. The
-        // stack used to leave one option visible on a phone; keep
-        // gaps at Sm/Xs until the question card.
-        Spacer(Modifier.height(KnowlySpacing.Sm))
-
-        if (demo) {
-            DemoBanner()
-            Spacer(Modifier.height(KnowlySpacing.Sm))
-        }
-
-        if (viewModel.persistQueue.hasFailure) {
-            KnowlyBanner(
-                title = stringResource(R.string.w3s_save_failed),
-                status = KnowlyStatus.Destructive,
-                icon = KnowlyIcons.CircleX,
-                actionText = stringResource(R.string.w4s_retry_save),
-                onAction = { viewModel.retryPersist() },
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-            Spacer(Modifier.height(KnowlySpacing.Sm))
-        } else if (viewModel.persistQueue.hasUnpersisted) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.semantics(mergeDescendants = true) {
-                    liveRegion = LiveRegionMode.Polite
-                },
-            ) {
-                KnowlyLoadingSpinner()
-                Spacer(Modifier.width(KnowlySpacing.Sm))
-                Text(
-                    text = stringResource(R.string.w4s_saving),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = palette.mutedForeground,
-                )
-            }
-            Spacer(Modifier.height(KnowlySpacing.Sm))
-        }
-
-        if (viewModel.amendFailed) {
-            KnowlyBanner(
-                title = stringResource(R.string.w6_amend_failed),
-                status = KnowlyStatus.Destructive,
-                icon = KnowlyIcons.CircleX,
-                actionText = stringResource(R.string.w4s_retry_save),
-                onAction = { viewModel.retryPersist() },
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-            Spacer(Modifier.height(KnowlySpacing.Sm))
-        }
-
-        if (viewModel.finishFailed) {
-            KnowlyBanner(
-                title = stringResource(R.string.w4s_finish_failed),
-                status = KnowlyStatus.Destructive,
-                icon = KnowlyIcons.CircleX,
-                actionText = stringResource(R.string.w4s_retry_finish),
-                onAction = { viewModel.finishIfComplete() },
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-            Spacer(Modifier.height(KnowlySpacing.Sm))
-        }
-
-        if (viewModel.flagFailed) {
-            KnowlyBanner(
-                title = stringResource(R.string.w4s_flag_failed),
-                status = KnowlyStatus.Warning,
-                icon = KnowlyIcons.TriangleAlert,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-            Spacer(Modifier.height(KnowlySpacing.Sm))
-        }
-
-        when {
-            questions.isEmpty() -> {
-                KnowlyEmptyState(
-                    title = stringResource(R.string.w3s_empty_title),
-                    body = stringResource(R.string.w3s_empty_body),
-                    icon = KnowlyIcons.BookOpen,
-                    actionText = stringResource(R.string.w3s_back),
-                    onAction = { requestBack() },
-                )
-            }
-
-            session.isComplete -> {
-                val summary = session.summary()
-                val summaryFocus = remember { FocusRequester() }
-                LaunchedEffect(Unit) { runCatching { summaryFocus.requestFocus() } }
-                KnowlyCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        KnowlyIconTile(
-                            icon = KnowlyIcons.Trophy,
-                            size = 48.dp,
-                        )
-                        Spacer(Modifier.width(KnowlySpacing.Md))
-                        Text(
-                            text = stringResource(R.string.w3s_complete_title),
-                            style = KnowlyTextStyles.SectionTitle,
-                            color = palette.foreground,
-                            modifier = Modifier
-                                .focusRequester(summaryFocus)
-                                .semantics {
-                                    heading()
-                                    liveRegion = LiveRegionMode.Polite
-                                },
-                        )
-                    }
-                    Spacer(Modifier.height(KnowlySpacing.Md))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(
-                            KnowlySpacing.Xl,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(
-                            KnowlySpacing.Md,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        KnowlyKpi(
-                            value = summary.correct.toString(),
-                            label = stringResource(R.string.w5_correct_state),
-                            valueColor = palette.success,
-                            icon = KnowlyIcons.CircleCheck,
-                        )
-                        KnowlyKpi(
-                            value = "${summary.accuracyPercent.toInt()}%",
-                            label = stringResource(R.string.w5_accuracy_label),
-                            icon = KnowlyIcons.Target,
-                        )
-                        KnowlyKpi(
-                            value = summary.xpEarned.toString(),
-                            label = stringResource(R.string.w5_xp_label),
-                            icon = KnowlyIcons.Zap,
-                        )
-                        KnowlyKpi(
-                            value = summary.bestCombo.toString(),
-                            label = stringResource(R.string.w5_best_combo_label),
-                            icon = KnowlyIcons.Flame,
-                        )
-                    }
-                    Spacer(Modifier.height(KnowlySpacing.Md))
-                    SummaryRow(
-                        stringResource(R.string.w3s_summary_correct, summary.correct),
-                    )
-                    SummaryRow(
-                        stringResource(
-                            R.string.w3s_summary_answered,
-                            summary.answered,
-                            summary.total,
-                        ),
-                    )
-                    SummaryRow(
-                        stringResource(R.string.w3s_summary_skipped, summary.skipped),
-                    )
-                    SummaryRow(
-                        stringResource(
-                            R.string.w3s_summary_accuracy,
-                            summary.accuracyPercent.toInt(),
-                        ),
-                    )
-                    SummaryRow(
-                        stringResource(R.string.w3s_summary_xp, summary.xpEarned),
-                    )
-                    SummaryRow(
-                        stringResource(
-                            R.string.w3s_summary_best_combo,
-                            summary.bestCombo,
-                        ),
-                    )
-                    Spacer(Modifier.height(KnowlySpacing.Md))
-                    KnowlyPrimaryButton(
-                        text = stringResource(R.string.w3s_done),
-                        onClick = {
-                            viewModel.clearFinishedSession(
-                                initialBookmarks,
-                                initialSuspended,
-                            )
-                            onFinished()
-                        },
-                    )
-                }
-            }
-
-            else -> {
-                val presented = session.currentPresentation()
-                val question = session.currentQuestion
-                if (presented != null && question != null) {
-                    SessionBody(
-                        snapshot = snapshot,
-                        presented = presented,
-                        isReview = effectiveMode == SessionMode.REVIEW,
-                        isDemo = demo,
-                        nextEnabled = !viewModel.persistQueue.hasFailure,
-                        onDraftChange = { draft -> viewModel.onDraftChange(draft) },
-                        onSubmit = { submission -> viewModel.submit(submission) },
-                        onSkip = { viewModel.skip() },
-                        onGrade = { grade -> viewModel.gradeRow(grade) },
-                        onNext = { viewModel.next() },
-                        onAmend = { viewModel.amendLast() },
-                        onToggleBookmarked = { viewModel.toggleBookmarked(it) },
-                        onToggleSuspended = { viewModel.toggleSuspended(it) },
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(KnowlySpacing.Xl))
+    val presented = if (questions.isNotEmpty() && !session.isComplete) {
+        session.currentPresentation()
+    } else {
+        null
     }
+    // Calm study surface (Fred 2026-12-23 redesign): a quiet pinned
+    // header (back + title + progress), one question in the scroll
+    // area, and the primary action pinned in a bottom bar with safe
+    // insets — Check/Next never scroll away or crowd the options.
+    Column(
+        modifier = Modifier.fillMaxSize().background(palette.background),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Column(
+            modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = KnowlySpacing.Sm,
+                        end = KnowlySpacing.GutterCompact,
+                        top = KnowlySpacing.Sm,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                KnowlyButton(
+                    text = stringResource(R.string.w3s_back),
+                    onClick = { requestBack() },
+                    variant = KnowlyButtonVariant.Ghost,
+                    size = KnowlyControlSize.Small,
+                    leadingIcon = KnowlyIcons.ChevronLeft,
+                )
+                Spacer(Modifier.width(KnowlySpacing.Xs))
+                Column(modifier = Modifier.weight(1f)) {
+                    KnowlyEyebrow(
+                        text = stringResource(
+                            if (effectiveMode == SessionMode.REVIEW) {
+                                R.string.w5_review_session_eyebrow
+                            } else {
+                                R.string.w5_study_eyebrow
+                            },
+                        ),
+                    )
+                    Text(
+                        text = title,
+                        style = KnowlyTextStyles.CardTitle,
+                        color = palette.foreground,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.padding(
+                    horizontal = KnowlySpacing.GutterCompact,
+                ),
+            ) {
+                if (demo) {
+                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                    DemoBanner()
+                }
+            if (viewModel.persistQueue.hasFailure) {
+                KnowlyBanner(
+                    title = stringResource(R.string.w3s_save_failed),
+                    status = KnowlyStatus.Destructive,
+                    icon = KnowlyIcons.CircleX,
+                    actionText = stringResource(R.string.w4s_retry_save),
+                    onAction = { viewModel.retryPersist() },
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                Spacer(Modifier.height(KnowlySpacing.Sm))
+            } else if (viewModel.persistQueue.hasUnpersisted) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.semantics(mergeDescendants = true) {
+                        liveRegion = LiveRegionMode.Polite
+                    },
+                ) {
+                    KnowlyLoadingSpinner()
+                    Spacer(Modifier.width(KnowlySpacing.Sm))
+                    Text(
+                        text = stringResource(R.string.w4s_saving),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.mutedForeground,
+                    )
+                }
+                Spacer(Modifier.height(KnowlySpacing.Sm))
+            }
+
+            if (viewModel.amendFailed) {
+                KnowlyBanner(
+                    title = stringResource(R.string.w6_amend_failed),
+                    status = KnowlyStatus.Destructive,
+                    icon = KnowlyIcons.CircleX,
+                    actionText = stringResource(R.string.w4s_retry_save),
+                    onAction = { viewModel.retryPersist() },
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                Spacer(Modifier.height(KnowlySpacing.Sm))
+            }
+
+            if (viewModel.finishFailed) {
+                KnowlyBanner(
+                    title = stringResource(R.string.w4s_finish_failed),
+                    status = KnowlyStatus.Destructive,
+                    icon = KnowlyIcons.CircleX,
+                    actionText = stringResource(R.string.w4s_retry_finish),
+                    onAction = { viewModel.finishIfComplete() },
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                Spacer(Modifier.height(KnowlySpacing.Sm))
+            }
+
+            if (viewModel.flagFailed) {
+                KnowlyBanner(
+                    title = stringResource(R.string.w4s_flag_failed),
+                    status = KnowlyStatus.Warning,
+                    icon = KnowlyIcons.TriangleAlert,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                Spacer(Modifier.height(KnowlySpacing.Sm))
+            }
+
+            }
+            if (presented != null) {
+                SessionProgress(snapshot = snapshot)
+            }
+        }
+        Column(
+            modifier = Modifier
+                .widthIn(max = 840.dp)
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(scrollState)
+                .padding(
+                    start = KnowlySpacing.GutterCompact,
+                    end = KnowlySpacing.GutterCompact,
+                    top = KnowlySpacing.Lg,
+                    bottom = KnowlySpacing.Xxxl,
+                ),
+        ) {
+            when {
+                questions.isEmpty() -> {
+                    Spacer(Modifier.height(KnowlySpacing.Xxl))
+                    KnowlyEmptyState(
+                        title = stringResource(R.string.w3s_empty_title),
+                        body = stringResource(R.string.w3s_empty_body),
+                        icon = KnowlyIcons.BookOpen,
+                        actionText = stringResource(R.string.w3s_back),
+                        onAction = { requestBack() },
+                    )
+                }
+
+                session.isComplete -> {
+                    val summary = session.summary()
+                    val summaryFocus = remember { FocusRequester() }
+                    LaunchedEffect(Unit) { runCatching { summaryFocus.requestFocus() } }
+                    KnowlyCard(contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            KnowlyIconTile(
+                                icon = KnowlyIcons.Trophy,
+                                size = 48.dp,
+                            )
+                            Spacer(Modifier.width(KnowlySpacing.Md))
+                            Text(
+                                text = stringResource(R.string.w3s_complete_title),
+                                style = KnowlyTextStyles.SectionTitle,
+                                color = palette.foreground,
+                                modifier = Modifier
+                                    .focusRequester(summaryFocus)
+                                    .semantics {
+                                        heading()
+                                        liveRegion = LiveRegionMode.Polite
+                                    },
+                            )
+                        }
+                        Spacer(Modifier.height(KnowlySpacing.Lg))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(
+                                KnowlySpacing.Xl,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(
+                                KnowlySpacing.Md,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            KnowlyKpi(
+                                value = summary.correct.toString(),
+                                label = stringResource(R.string.w5_correct_state),
+                                valueColor = palette.success,
+                                icon = KnowlyIcons.CircleCheck,
+                            )
+                            KnowlyKpi(
+                                value = "${summary.accuracyPercent.toInt()}%",
+                                label = stringResource(R.string.w5_accuracy_label),
+                                icon = KnowlyIcons.Target,
+                            )
+                            KnowlyKpi(
+                                value = summary.xpEarned.toString(),
+                                label = stringResource(R.string.w5_xp_label),
+                                icon = KnowlyIcons.Zap,
+                            )
+                            KnowlyKpi(
+                                value = summary.bestCombo.toString(),
+                                label = stringResource(R.string.w5_best_combo_label),
+                                icon = KnowlyIcons.Flame,
+                            )
+                        }
+                        Spacer(Modifier.height(KnowlySpacing.Lg))
+                        SummaryRow(
+                            stringResource(R.string.w3s_summary_correct, summary.correct),
+                        )
+                        SummaryRow(
+                            stringResource(
+                                R.string.w3s_summary_answered,
+                                summary.answered,
+                                summary.total,
+                            ),
+                        )
+                        SummaryRow(
+                            stringResource(R.string.w3s_summary_skipped, summary.skipped),
+                        )
+                        SummaryRow(
+                            stringResource(
+                                R.string.w3s_summary_accuracy,
+                                summary.accuracyPercent.toInt(),
+                            ),
+                        )
+                        SummaryRow(
+                            stringResource(R.string.w3s_summary_xp, summary.xpEarned),
+                        )
+                        SummaryRow(
+                            stringResource(
+                                R.string.w3s_summary_best_combo,
+                                summary.bestCombo,
+                            ),
+                        )
+                        Spacer(Modifier.height(KnowlySpacing.Lg))
+                        KnowlyPrimaryButton(
+                            text = stringResource(R.string.w3s_done),
+                            onClick = {
+                                viewModel.clearFinishedSession(
+                                    initialBookmarks,
+                                    initialSuspended,
+                                )
+                                onFinished()
+                            },
+                        )
+                    }
+                }
+
+                else -> {
+                    if (presented != null) {
+                        SessionBody(
+                            snapshot = snapshot,
+                            presented = presented,
+                            isReview = effectiveMode == SessionMode.REVIEW,
+                            isDemo = demo,
+                            onDraftChange = { draft -> viewModel.onDraftChange(draft) },
+                            onSubmit = { submission -> viewModel.submit(submission) },
+                            onGrade = { grade -> viewModel.gradeRow(grade) },
+                            onAmend = { viewModel.amendLast() },
+                            onToggleBookmarked = { viewModel.toggleBookmarked(it) },
+                            onToggleSuspended = { viewModel.toggleSuspended(it) },
+                        )
+                    }
+                }
+            }
+        }
+        if (presented != null) {
+            SessionActionBar(
+                snapshot = snapshot,
+                presented = presented,
+                isReview = effectiveMode == SessionMode.REVIEW,
+                nextEnabled = !viewModel.persistQueue.hasFailure,
+                onDraftChange = { draft -> viewModel.onDraftChange(draft) },
+                onSubmit = { submission -> viewModel.submit(submission) },
+                onSkip = { viewModel.skip() },
+                onNext = { viewModel.next() },
+            )
+        }
     }
     if (showLeaveDialog) {
         KnowlyConfirmDialog(
@@ -476,6 +519,252 @@ private fun SummaryRow(text: String) {
     )
 }
 
+/** Quiet pinned progress: count, percent, slim bar, one XP meta line. */
+@Composable
+private fun SessionProgress(snapshot: StudyUiSnapshot) {
+    val session = snapshot.session
+    val total = session.questions.size
+    val completed = session.answers.size
+    val palette = LocalKnowlyPalette.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                start = KnowlySpacing.GutterCompact,
+                end = KnowlySpacing.GutterCompact,
+                top = KnowlySpacing.Md,
+            ),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            KnowlyEyebrow(
+                text = stringResource(
+                    R.string.w3s_question_of,
+                    (session.index + 1).coerceAtMost(total),
+                    total,
+                ),
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = stringResource(
+                    R.string.w3s_progress_percent,
+                    if (total == 0) 0 else completed * 100 / total,
+                ),
+                style = KnowlyTextStyles.Meta,
+                color = palette.mutedForeground,
+            )
+        }
+        Spacer(Modifier.height(KnowlySpacing.Xs))
+        KnowlyProgressIndicator(
+            progress = { if (total == 0) 0f else completed.toFloat() / total.toFloat() },
+            contentDescription = stringResource(
+                R.string.w3s_question_of,
+                (session.index + 1).coerceAtMost(total),
+                total,
+            ),
+        )
+        Spacer(Modifier.height(KnowlySpacing.Xs))
+        // Gamification as one quiet line, not three competing chips.
+        Text(
+            text = listOf(
+                stringResource(R.string.w3s_xp, session.xpEarned),
+                stringResource(R.string.w3s_combo, session.combo),
+                snapshot.streak?.let { stringResource(R.string.w3s_streak, it) }
+                    ?: stringResource(R.string.w3s_streak_unknown),
+            ).joinToString("  ·  "),
+            style = KnowlyTextStyles.Meta,
+            color = palette.mutedForeground,
+        )
+    }
+}
+
+/**
+ * Pinned primary action (Check / Next / Show answer / Got it) with
+ * Skip beside it, clear of the navigation bar and keyboard. Grade
+ * rows (review self-grade) stay in the scroll area — four buttons
+ * pinned would crowd the question at large text.
+ */
+@Composable
+private fun SessionActionBar(
+    snapshot: StudyUiSnapshot,
+    presented: PresentedQuestion,
+    isReview: Boolean,
+    nextEnabled: Boolean,
+    onDraftChange: (StudyDraft) -> Unit,
+    onSubmit: (AnswerSubmission) -> Unit,
+    onSkip: () -> Unit,
+    onNext: () -> Unit,
+) {
+    val session = snapshot.session
+    val draft = snapshot.draft
+    val question = presented.question
+    val total = session.questions.size
+    val inFeedback = session.phase == SessionPhase.FEEDBACK
+    val pending = draft.pending
+    val flashcardRevealed =
+        question.type == QuestionType.FLASHCARD && draft.revealed
+    if (pending != null || (flashcardRevealed && isReview)) return
+
+    val palette = LocalKnowlyPalette.current
+    Column(
+        modifier = Modifier
+            .widthIn(max = 840.dp)
+            .fillMaxWidth()
+            .background(palette.background)
+            .navigationBarsPadding()
+            .imePadding(),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(palette.border),
+        )
+        Column(
+            modifier = Modifier.padding(
+                start = KnowlySpacing.GutterCompact,
+                end = KnowlySpacing.GutterCompact,
+                top = KnowlySpacing.Sm,
+                bottom = KnowlySpacing.Md,
+            ),
+        ) {
+            if (inFeedback) {
+                KnowlyPrimaryButton(
+                    text = stringResource(
+                        if (session.index >= total - 1) {
+                            R.string.w3s_finish
+                        } else {
+                            R.string.w3s_next
+                        },
+                    ),
+                    onClick = onNext,
+                    // A failed persist blocks advancing until retry
+                    // succeeds; the answer is kept, never lost (H10).
+                    enabled = nextEnabled,
+                )
+            } else {
+                val primaryText: String
+                val primaryEnabled: Boolean
+                val primaryAction: () -> Unit
+                when (question.type) {
+                    QuestionType.MULTIPLE_CHOICE, QuestionType.TRUE_FALSE -> {
+                        primaryText = stringResource(R.string.w3s_check)
+                        primaryEnabled = draft.selected != null
+                        primaryAction = {
+                            draft.selected?.let { onSubmit(AnswerSubmission.Text(it)) }
+                        }
+                    }
+                    QuestionType.MULTIPLE_SELECT -> {
+                        primaryText = stringResource(R.string.w3s_check)
+                        primaryEnabled = draft.multiSelected.isNotEmpty()
+                        primaryAction = {
+                            onSubmit(AnswerSubmission.Selection(draft.multiSelected))
+                        }
+                    }
+                    QuestionType.FILL_BLANK, QuestionType.SHORT_ANSWER -> {
+                        primaryText = stringResource(R.string.w3s_check)
+                        primaryEnabled = draft.text.isNotBlank()
+                        primaryAction = {
+                            onSubmit(AnswerSubmission.Text(draft.text.trim()))
+                        }
+                    }
+                    QuestionType.FLASHCARD -> {
+                        if (draft.revealed) {
+                            primaryText = stringResource(R.string.w3s_got_it)
+                            primaryEnabled = true
+                            primaryAction = {
+                                onSubmit(AnswerSubmission.SelfGrade(remembered = true))
+                            }
+                        } else {
+                            primaryText = stringResource(R.string.w3s_show_answer)
+                            primaryEnabled = true
+                            primaryAction = {
+                                onDraftChange(draft.copy(revealed = true))
+                            }
+                        }
+                    }
+                    QuestionType.ORDERING -> {
+                        val ordering = if (draft.ordering.size == presented.items.size) {
+                            draft.ordering
+                        } else {
+                            presented.items
+                        }
+                        primaryText = stringResource(R.string.w3s_check)
+                        primaryEnabled = ordering.isNotEmpty()
+                        primaryAction = { onSubmit(AnswerSubmission.Sequence(ordering)) }
+                    }
+                    QuestionType.MATCHING -> {
+                        primaryText = stringResource(R.string.w3s_check)
+                        primaryEnabled = question.pairs.isNotEmpty() &&
+                            draft.matchPairs.size == question.pairs.size
+                        primaryAction = { onSubmit(AnswerSubmission.Pairs(draft.matchPairs)) }
+                    }
+                    QuestionType.WORD_BANK -> {
+                        val filled = if (draft.wordFilled.size == question.blanks.size) {
+                            draft.wordFilled
+                        } else {
+                            List(question.blanks.size) { null }
+                        }
+                        primaryText = stringResource(R.string.w3s_check)
+                        primaryEnabled = filled.isNotEmpty() && filled.all { it != null }
+                        primaryAction = {
+                            onSubmit(AnswerSubmission.Sequence(filled.filterNotNull()))
+                        }
+                    }
+                }
+                val secondaryText = if (flashcardRevealed) {
+                    stringResource(R.string.w3s_missed_it)
+                } else {
+                    stringResource(R.string.w3s_skip)
+                }
+                val secondaryAction: () -> Unit = if (flashcardRevealed) {
+                    { onSubmit(AnswerSubmission.SelfGrade(remembered = false)) }
+                } else {
+                    onSkip
+                }
+                // Side by side normally; stacked at large text so
+                // neither label squeezes (200% gate).
+                if (LocalDensity.current.fontScale > 1.3f) {
+                    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                        KnowlyPrimaryButton(
+                            text = primaryText,
+                            enabled = primaryEnabled,
+                            onClick = primaryAction,
+                        )
+                        KnowlyButton(
+                            text = secondaryText,
+                            onClick = secondaryAction,
+                            variant = KnowlyButtonVariant.Ghost,
+                            fillWidth = true,
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        KnowlyButton(
+                            text = secondaryText,
+                            onClick = secondaryAction,
+                            variant = KnowlyButtonVariant.Ghost,
+                        )
+                        KnowlyPrimaryButton(
+                            text = primaryText,
+                            enabled = primaryEnabled,
+                            onClick = primaryAction,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SessionBody(
@@ -483,12 +772,9 @@ private fun SessionBody(
     presented: PresentedQuestion,
     isReview: Boolean,
     isDemo: Boolean,
-    nextEnabled: Boolean,
     onDraftChange: (StudyDraft) -> Unit,
     onSubmit: (AnswerSubmission) -> Unit,
-    onSkip: () -> Unit,
     onGrade: (SrsGrade) -> Unit,
-    onNext: () -> Unit,
     onAmend: () -> Unit = {},
     onToggleBookmarked: (QuestionId) -> Unit,
     onToggleSuspended: (QuestionId) -> Unit,
@@ -496,63 +782,9 @@ private fun SessionBody(
     val session = snapshot.session
     val draft = snapshot.draft
     val question = presented.question
-    val total = session.questions.size
-    val completed = session.answers.size
     val inFeedback = session.phase == SessionPhase.FEEDBACK
     val pending = draft.pending
-
     val palette = LocalKnowlyPalette.current
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        KnowlyChip(
-            text = stringResource(R.string.w3s_xp, session.xpEarned),
-            icon = KnowlyIcons.Zap,
-        )
-        KnowlyChip(
-            text = stringResource(R.string.w3s_combo, session.combo),
-            icon = KnowlyIcons.Flame,
-        )
-        KnowlyChip(
-            text = snapshot.streak?.let { stringResource(R.string.w3s_streak, it) }
-                ?: stringResource(R.string.w3s_streak_unknown),
-            icon = KnowlyIcons.Calendar,
-        )
-    }
-    Spacer(Modifier.height(KnowlySpacing.Xs))
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        KnowlyEyebrow(
-            text = stringResource(
-                R.string.w3s_question_of,
-                (session.index + 1).coerceAtMost(total),
-                total,
-            ),
-        )
-        Text(
-            text = stringResource(
-                R.string.w3s_progress_percent,
-                if (total == 0) 0 else completed * 100 / total,
-            ),
-            style = KnowlyTextStyles.Meta,
-            color = palette.mutedForeground,
-        )
-    }
-    Spacer(Modifier.height(KnowlySpacing.Xxs))
-    KnowlyProgressIndicator(
-        progress = { if (total == 0) 0f else completed.toFloat() / total.toFloat() },
-        contentDescription = stringResource(
-            R.string.w3s_question_of,
-            (session.index + 1).coerceAtMost(total),
-            total,
-        ),
-    )
-    Spacer(Modifier.height(KnowlySpacing.Sm))
 
     // Focus lands on each new prompt (H12); feedback takes focus below.
     val promptFocus = remember { FocusRequester() }
@@ -562,28 +794,29 @@ private fun SessionBody(
         }
     }
     // The question sits on paper: always light, even in dark chrome.
+    // One generous stem block — nothing else competes with it.
     PaperSurface(modifier = Modifier.fillMaxWidth()) {
         // Inside PaperSurface the palette local is the paper set, so
         // eyebrow/foreground/muted below are paper colours in both modes.
         val paper = LocalKnowlyPalette.current
         Column(
             modifier = Modifier.padding(
-                horizontal = KnowlySpacing.CardPadding,
-                vertical = KnowlySpacing.Sm,
+                horizontal = KnowlySpacing.CardPaddingRoomy,
+                vertical = KnowlySpacing.Xl,
             ),
         ) {
             KnowlyEyebrow(text = typeLabel(question.type))
-            Spacer(Modifier.height(KnowlySpacing.Xs))
+            Spacer(Modifier.height(KnowlySpacing.Md))
             Text(
                 text = question.question,
-                style = KnowlyTextStyles.CardTitle,
+                style = KnowlyTextStyles.SectionTitle,
                 color = paper.foreground,
                 modifier = Modifier
                     .focusRequester(promptFocus)
                     .semantics { heading() },
             )
             question.concept?.takeIf { it.isNotBlank() }?.let { concept ->
-                Spacer(Modifier.height(KnowlySpacing.Xs))
+                Spacer(Modifier.height(KnowlySpacing.Md))
                 Text(
                     text = stringResource(R.string.w3s_concept, concept),
                     style = KnowlyTextStyles.Meta,
@@ -592,20 +825,54 @@ private fun SessionBody(
             }
         }
     }
-    Spacer(Modifier.height(KnowlySpacing.Sm))
+    Spacer(Modifier.height(KnowlySpacing.SectionGap))
 
-    // In-session bookmark/suspend (H12); off in demo with honest copy (H9).
+    // Hint before the answer controls, so traversal is
+    // prompt -> hint -> answers (H12), never answers first.
+    val hint = question.hint?.takeIf { it.isNotBlank() }
+    if (hint != null && !inFeedback && pending == null) {
+        if (draft.hintShown) {
+            KnowlyBanner(
+                title = stringResource(R.string.w3s_hint_label, hint),
+                status = KnowlyStatus.Info,
+                icon = KnowlyIcons.Sparkles,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        } else {
+            KnowlySecondaryButton(
+                text = stringResource(R.string.w3s_hint),
+                onClick = { onDraftChange(draft.copy(hintShown = true)) },
+                leadingIcon = KnowlyIcons.Sparkles,
+                fillWidth = false,
+            )
+        }
+        Spacer(Modifier.height(KnowlySpacing.Lg))
+    }
+
+    QuestionControls(
+        presented = presented,
+        draft = draft,
+        isReview = isReview,
+        enabled = !inFeedback && pending == null,
+        revealed = inFeedback || pending != null,
+        onDraftChange = onDraftChange,
+        onSubmit = onSubmit,
+        onGrade = onGrade,
+    )
+
+    // Bookmark/suspend are secondary: below the answers, not between
+    // the stem and the options. Off in demo with honest copy (H9).
+    Spacer(Modifier.height(KnowlySpacing.Lg))
     if (isDemo) {
         Text(
             text = stringResource(R.string.w4s_demo_flags_off),
             style = KnowlyTextStyles.Meta,
             color = palette.mutedForeground,
         )
-        Spacer(Modifier.height(KnowlySpacing.Xs))
     } else {
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
             modifier = Modifier.fillMaxWidth(),
         ) {
             KnowlyChip(
@@ -633,47 +900,12 @@ private fun SessionBody(
                 onClick = { onToggleSuspended(question.id) },
             )
         }
-        Spacer(Modifier.height(KnowlySpacing.Sm))
     }
-
-    // Hint before the answer controls, so traversal is
-    // prompt -> hint -> answers (H12), never answers first.
-    val hint = question.hint?.takeIf { it.isNotBlank() }
-    if (hint != null && !inFeedback && pending == null) {
-        if (draft.hintShown) {
-            KnowlyBanner(
-                title = stringResource(R.string.w3s_hint_label, hint),
-                status = KnowlyStatus.Info,
-                icon = KnowlyIcons.Sparkles,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        } else {
-            KnowlySecondaryButton(
-                text = stringResource(R.string.w3s_hint),
-                onClick = { onDraftChange(draft.copy(hintShown = true)) },
-                leadingIcon = KnowlyIcons.Sparkles,
-                fillWidth = false,
-            )
-        }
-        Spacer(Modifier.height(KnowlySpacing.Sm))
-    }
-
-
-    QuestionControls(
-        presented = presented,
-        draft = draft,
-        isReview = isReview,
-        enabled = !inFeedback && pending == null,
-        revealed = inFeedback || pending != null,
-        onDraftChange = onDraftChange,
-        onSubmit = onSubmit,
-        onGrade = onGrade,
-    )
 
     when {
         pending != null -> {
             // Review: answered, result shown, self-grade commits.
-            Spacer(Modifier.height(KnowlySpacing.Md))
+            Spacer(Modifier.height(KnowlySpacing.SectionGap))
             FeedbackCard(
                 question = question,
                 draft = draft,
@@ -682,13 +914,13 @@ private fun SessionBody(
                 xpEarned = null,
                 focusOnAppear = true,
             )
-            Spacer(Modifier.height(KnowlySpacing.Md))
+            Spacer(Modifier.height(KnowlySpacing.Lg))
             GradeRow(onGrade = onGrade)
         }
 
         inFeedback -> {
             val last = session.answers.lastOrNull()
-            Spacer(Modifier.height(KnowlySpacing.Md))
+            Spacer(Modifier.height(KnowlySpacing.SectionGap))
             FeedbackCard(
                 question = question,
                 draft = draft,
@@ -704,7 +936,7 @@ private fun SessionBody(
                 !last.correct && !last.skipped && !last.amended &&
                 last.srsGrade == SrsGrade.AGAIN
             ) {
-                Spacer(Modifier.height(KnowlySpacing.Md))
+                Spacer(Modifier.height(KnowlySpacing.Lg))
                 KnowlySecondaryButton(
                     text = stringResource(R.string.w6_amend_right),
                     onClick = onAmend,
@@ -712,7 +944,7 @@ private fun SessionBody(
                 )
             }
             if (last?.amended == true) {
-                Spacer(Modifier.height(KnowlySpacing.Md))
+                Spacer(Modifier.height(KnowlySpacing.Lg))
                 Text(
                     text = stringResource(R.string.w6_amend_done),
                     style = MaterialTheme.typography.bodyMedium,
@@ -722,29 +954,10 @@ private fun SessionBody(
                     },
                 )
             }
-            Spacer(Modifier.height(KnowlySpacing.Md))
-            KnowlyPrimaryButton(
-                text = stringResource(
-                    if (session.index >= total - 1) R.string.w3s_finish else R.string.w3s_next,
-                ),
-                onClick = onNext,
-                // A failed persist blocks advancing until retry succeeds;
-                // the answer is kept, never lost (H10).
-                enabled = nextEnabled,
-            )
+            // Next/Finish lives in the pinned action bar.
         }
 
-        else -> {
-            val flashcardRevealed =
-                question.type == QuestionType.FLASHCARD && draft.revealed
-            if (!flashcardRevealed) {
-                Spacer(Modifier.height(KnowlySpacing.Sm))
-                KnowlySecondaryButton(
-                    text = stringResource(R.string.w3s_skip),
-                    onClick = onSkip,
-                )
-            }
-        }
+        else -> Unit
     }
 }
 
@@ -753,7 +966,7 @@ private fun GradeRow(onGrade: (SrsGrade) -> Unit) {
     KnowlySectionHeader(
         stringResource(R.string.w3s_review_grade_prompt),
     )
-    Spacer(Modifier.height(KnowlySpacing.Xs))
+    Spacer(Modifier.height(KnowlySpacing.Md))
     val grades = listOf(
         Triple(SrsGrade.AGAIN, R.string.w3s_grade_again, KnowlyButtonVariant.Destructive),
         Triple(SrsGrade.HARD, R.string.w3s_grade_hard, KnowlyButtonVariant.Secondary),
@@ -827,7 +1040,7 @@ private fun QuestionControls(
         QuestionType.MULTIPLE_CHOICE, QuestionType.TRUE_FALSE -> {
             Column(
                 modifier = Modifier.selectableGroup(),
-                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
             ) {
                 Text(
                     text = stringResource(R.string.w4s_select_one_check),
@@ -861,22 +1074,11 @@ private fun QuestionControls(
                         onClick = { onDraftChange(draft.copy(selected = option)) },
                     )
                 }
-                if (enabled) {
-                    KnowlyPrimaryButton(
-                        text = stringResource(R.string.w3s_check),
-                        enabled = draft.selected != null,
-                        onClick = {
-                            draft.selected?.let {
-                                onSubmit(AnswerSubmission.Text(it))
-                            }
-                        },
-                    )
-                }
             }
         }
 
         QuestionType.MULTIPLE_SELECT -> {
-            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
                 Text(
                     text = stringResource(R.string.w3s_select_all),
                     style = KnowlyTextStyles.Meta,
@@ -915,18 +1117,11 @@ private fun QuestionControls(
                         },
                     )
                 }
-                if (enabled) {
-                    KnowlyPrimaryButton(
-                        text = stringResource(R.string.w3s_check),
-                        enabled = draft.multiSelected.isNotEmpty(),
-                        onClick = { onSubmit(AnswerSubmission.Selection(draft.multiSelected)) },
-                    )
-                }
             }
         }
 
         QuestionType.FILL_BLANK, QuestionType.SHORT_ANSWER -> {
-            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
                 KnowlyTextField(
                     value = draft.text,
                     onValueChange = { onDraftChange(draft.copy(text = it)) },
@@ -935,21 +1130,15 @@ private fun QuestionControls(
                     singleLine = question.type == QuestionType.FILL_BLANK,
                     minLines = if (question.type == QuestionType.FILL_BLANK) 1 else 3,
                 )
-                if (enabled) {
-                    KnowlyPrimaryButton(
-                        text = stringResource(R.string.w3s_check),
-                        enabled = draft.text.isNotBlank(),
-                        onClick = { onSubmit(AnswerSubmission.Text(draft.text.trim())) },
-                    )
-                }
             }
         }
 
         QuestionType.FLASHCARD -> {
-            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
                 if (!draft.revealed) {
                     val showAnswerLabel = stringResource(R.string.w3s_show_answer)
                     KnowlyCard(
+                        contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
                         onClick = if (enabled) {
                             { onDraftChange(draft.copy(revealed = true)) }
                         } else {
@@ -963,13 +1152,11 @@ private fun QuestionControls(
                             color = LocalKnowlyPalette.current.mutedForeground,
                         )
                     }
-                    KnowlyPrimaryButton(
-                        text = stringResource(R.string.w3s_show_answer),
-                        enabled = enabled,
-                        onClick = { onDraftChange(draft.copy(revealed = true)) },
-                    )
                 } else {
-                    KnowlyCard(variant = KnowlyCardVariant.Quiet) {
+                    KnowlyCard(
+                        variant = KnowlyCardVariant.Quiet,
+                        contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
+                    ) {
                         KnowlyEyebrow(
                             text = stringResource(R.string.w3s_flashcard_back),
                         )
@@ -985,20 +1172,8 @@ private fun QuestionControls(
                     if (enabled) {
                         if (isReview) {
                             GradeRow(onGrade = onGrade)
-                        } else {
-                            KnowlyPrimaryButton(
-                                text = stringResource(R.string.w3s_got_it),
-                                onClick = {
-                                    onSubmit(AnswerSubmission.SelfGrade(remembered = true))
-                                },
-                            )
-                            KnowlySecondaryButton(
-                                text = stringResource(R.string.w3s_missed_it),
-                                onClick = {
-                                    onSubmit(AnswerSubmission.SelfGrade(remembered = false))
-                                },
-                            )
                         }
+                        // Got it / Missed it live in the pinned action bar.
                     }
                 }
             }
@@ -1010,7 +1185,7 @@ private fun QuestionControls(
             } else {
                 presented.items
             }
-            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
                 Text(
                     text = stringResource(R.string.w3s_ordering_instructions),
                     style = KnowlyTextStyles.Meta,
@@ -1019,7 +1194,7 @@ private fun QuestionControls(
                 ordering.forEachIndexed { index, item ->
                     val moveUpLabel = stringResource(R.string.w3s_move_up, item)
                     val moveDownLabel = stringResource(R.string.w3s_move_down, item)
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .semantics {
@@ -1054,13 +1229,16 @@ private fun QuestionControls(
                                     },
                                 )
                             },
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
                     ) {
                         Text(
                             text = stringResource(R.string.w3s_position, index + 1, item),
                             style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.weight(1f),
                         )
+                        Row(
+                            horizontalArrangement =
+                                Arrangement.spacedBy(KnowlySpacing.Sm),
+                        ) {
                         KnowlySecondaryButton(
                             text = stringResource(R.string.w4s_move_up_short),
                             onClick = {
@@ -1076,7 +1254,6 @@ private fun QuestionControls(
                                 contentDescription = moveUpLabel
                             },
                         )
-                        Spacer(Modifier.width(KnowlySpacing.Xxs))
                         KnowlySecondaryButton(
                             text = stringResource(R.string.w4s_move_down_short),
                             onClick = {
@@ -1092,20 +1269,14 @@ private fun QuestionControls(
                                 contentDescription = moveDownLabel
                             },
                         )
+                        }
                     }
-                }
-                if (enabled) {
-                    KnowlyPrimaryButton(
-                        text = stringResource(R.string.w3s_check),
-                        enabled = ordering.isNotEmpty(),
-                        onClick = { onSubmit(AnswerSubmission.Sequence(ordering)) },
-                    )
                 }
             }
         }
 
         QuestionType.MATCHING -> {
-            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
                 Text(
                     text = stringResource(R.string.w3s_matching_instructions),
                     style = MaterialTheme.typography.bodyMedium,
@@ -1124,7 +1295,7 @@ private fun QuestionControls(
                 KnowlySectionHeader(stringResource(R.string.w3s_matching_lefts))
                 Column(
                     modifier = Modifier.selectableGroup(),
-                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
                 ) {
                 presented.matchingLefts.forEach { left ->
                     KnowlyOptionRow(
@@ -1147,7 +1318,7 @@ private fun QuestionControls(
                 KnowlySectionHeader(stringResource(R.string.w3s_matching_rights))
                 Column(
                     modifier = Modifier.selectableGroup(),
-                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
                 ) {
                 presented.matchingRights.forEach { right ->
                     KnowlyOptionRow(
@@ -1202,14 +1373,6 @@ private fun QuestionControls(
                         )
                     }
                 }
-                if (enabled) {
-                    KnowlyPrimaryButton(
-                        text = stringResource(R.string.w3s_check),
-                        enabled = question.pairs.isNotEmpty() &&
-                            draft.matchPairs.size == question.pairs.size,
-                        onClick = { onSubmit(AnswerSubmission.Pairs(draft.matchPairs)) },
-                    )
-                }
             }
         }
 
@@ -1219,7 +1382,7 @@ private fun QuestionControls(
             } else {
                 List(question.blanks.size) { null }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
                 Text(
                     text = stringResource(R.string.w3s_wordbank_instructions),
                     style = MaterialTheme.typography.bodyMedium,
@@ -1256,8 +1419,8 @@ private fun QuestionControls(
                 }
                 KnowlySectionHeader(stringResource(R.string.w3s_wordbank_pool))
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                    horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     wordBankAvailable(presented.wordBankPool, filled).forEach { word ->
@@ -1278,17 +1441,6 @@ private fun QuestionControls(
                             },
                         )
                     }
-                }
-                if (enabled) {
-                    KnowlyPrimaryButton(
-                        text = stringResource(R.string.w3s_check),
-                        enabled = filled.isNotEmpty() && filled.all { it != null },
-                        onClick = {
-                            onSubmit(
-                                AnswerSubmission.Sequence(filled.filterNotNull()),
-                            )
-                        },
-                    )
                 }
             }
         }
@@ -1321,7 +1473,7 @@ private fun FeedbackCard(
         else -> palette.destructive
     }
     Column {
-        KnowlyCard {
+        KnowlyCard(contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 KnowlyIconTile(
                     icon = when {
@@ -1343,9 +1495,9 @@ private fun FeedbackCard(
                             palette.destructiveContainer,
                         )
                     },
-                    size = 48.dp,
+                    size = 56.dp,
                 )
-                Spacer(Modifier.width(KnowlySpacing.Md))
+                Spacer(Modifier.width(KnowlySpacing.Lg))
                 Text(
                     text = when {
                         skipped -> stringResource(R.string.w3s_skipped_feedback)
@@ -1363,7 +1515,7 @@ private fun FeedbackCard(
                 )
             }
             if (xpEarned != null && xpEarned > 0) {
-                Spacer(Modifier.height(KnowlySpacing.Sm))
+                Spacer(Modifier.height(KnowlySpacing.Lg))
                 KnowlyChip(
                     text = stringResource(R.string.w3s_xp_earned, xpEarned),
                     icon = KnowlyIcons.Zap,
@@ -1371,13 +1523,13 @@ private fun FeedbackCard(
                 )
             }
             yourAnswerText(question, draft)?.let { yours ->
-                Spacer(Modifier.height(KnowlySpacing.Xs))
+                Spacer(Modifier.height(KnowlySpacing.Lg))
                 Text(
                     text = stringResource(R.string.w3s_your_answer, yours),
                     style = MaterialTheme.typography.bodyLarge,
                 )
             }
-            Spacer(Modifier.height(KnowlySpacing.Xs))
+            Spacer(Modifier.height(KnowlySpacing.Md))
             Text(
                 text = stringResource(
                     R.string.w3s_correct_answer,
@@ -1404,7 +1556,7 @@ private fun FeedbackCard(
             question.tutor?.whyWrong
                 ?.filter { it.option in chosen && it.why.isNotBlank() }
                 ?.forEach { whyWrong ->
-                    Spacer(Modifier.height(KnowlySpacing.Xs))
+                    Spacer(Modifier.height(KnowlySpacing.Lg))
                     KnowlyEyebrow(
                         text = stringResource(R.string.w3s_why_wrong, whyWrong.option),
                     )
@@ -1420,12 +1572,12 @@ private fun FeedbackCard(
 
 @Composable
 private fun ExplanationBlock(labelRes: Int, body: String) {
-    Spacer(Modifier.height(KnowlySpacing.Sm))
+    Spacer(Modifier.height(KnowlySpacing.Lg))
     KnowlyEyebrow(text = stringResource(labelRes))
-    Spacer(Modifier.height(KnowlySpacing.Xxs))
+    Spacer(Modifier.height(KnowlySpacing.Xs))
     Text(
         text = body,
-        style = MaterialTheme.typography.bodyMedium,
+        style = MaterialTheme.typography.bodyLarge,
         color = LocalKnowlyPalette.current.mutedForeground,
     )
 }

@@ -2,6 +2,7 @@ package io.github.frxdwashere.knowly.feature.create.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -24,21 +25,21 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyControlSize
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
-import io.github.frxdwashere.knowly.core.model.QuestionTypeRegistry
-import io.github.frxdwashere.knowly.feature.create.EXAM_GRADE_TYPE_WIRES
 import io.github.frxdwashere.knowly.core.model.ASSERTION_REASON_VERDICTS
+import io.github.frxdwashere.knowly.core.model.QuestionTypeRegistry
 import io.github.frxdwashere.knowly.feature.create.ChecklistDraft
+import io.github.frxdwashere.knowly.feature.create.EXAM_GRADE_TYPE_WIRES
 import io.github.frxdwashere.knowly.feature.create.ExamPartDraft
 import io.github.frxdwashere.knowly.feature.create.ExamQuestionDraft
 import io.github.frxdwashere.knowly.feature.create.ExamTableRowDraft
-import io.github.frxdwashere.knowly.feature.create.RubricDraft
-import io.github.frxdwashere.knowly.feature.create.newLocalId
-import io.github.frxdwashere.knowly.feature.create.seededExamPayload
 import io.github.frxdwashere.knowly.feature.create.PairDraft
 import io.github.frxdwashere.knowly.feature.create.QuestionDraft
 import io.github.frxdwashere.knowly.feature.create.R
+import io.github.frxdwashere.knowly.feature.create.RubricDraft
 import io.github.frxdwashere.knowly.feature.create.WHY_CORRECT_TYPES
 import io.github.frxdwashere.knowly.feature.create.WhyWrongDraft
+import io.github.frxdwashere.knowly.feature.create.newLocalId
+import io.github.frxdwashere.knowly.feature.create.seededExamPayload
 
 internal val QUESTION_TYPE_WIRES: List<String> = listOf(
     "multiple-choice", "multiple-select", "true-false", "fill-blank",
@@ -105,7 +106,10 @@ internal fun QuestionEditor(
     var showTutor by remember(draft.id) { mutableStateOf(false) }
     var showMeta by remember(draft.id) { mutableStateOf(false) }
     val label = stringResource(R.string.cr_question_number, index + 1)
-    KnowlyCard(variant = KnowlyCardVariant.Flat) {
+    KnowlyCard(
+        variant = KnowlyCardVariant.Flat,
+        contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
             RowControls(
                 label = "$label · ${questionTypeLabel(draft.type)}",
@@ -313,7 +317,7 @@ private fun OptionsEditor(
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Field(
@@ -425,7 +429,7 @@ private fun StringListEditor(
         values.forEachIndexed { index, value ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Field(
@@ -459,7 +463,7 @@ private fun MatchingEditor(
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
         draft.pairs.forEachIndexed { index, pair ->
             Row(
-                horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -710,7 +714,10 @@ internal fun ExamQuestionEditor(
     // Every edit through this form authors the typed payload.
     fun emit(updated: ExamQuestionDraft) =
         onChange(updated.copy(payloadLoaded = true))
-    KnowlyCard(variant = KnowlyCardVariant.Flat) {
+    KnowlyCard(
+        variant = KnowlyCardVariant.Flat,
+        contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
             RowControls(
                 label = stringResource(R.string.cr_question_number, index + 1) +
@@ -1158,7 +1165,7 @@ private fun ExamPairsEditor(
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
         draft.pairs.forEachIndexed { index, pair ->
             Row(
-                horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -1436,7 +1443,7 @@ private fun ExamRubricEditor(
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
         draft.rubric.forEachIndexed { index, entry ->
             Row(
-                horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -1507,7 +1514,7 @@ private fun ExamChecklistEditor(
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
         draft.checklist.forEachIndexed { index, entry ->
             Row(
-                horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -1619,7 +1626,7 @@ private fun ExamGridEditor(
     draft.gridCorrect.filter { it !in cells }.forEach { stale ->
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
         ) {
             Text(
                 text = stringResource(R.string.cr_exam_grid_stale, stale),

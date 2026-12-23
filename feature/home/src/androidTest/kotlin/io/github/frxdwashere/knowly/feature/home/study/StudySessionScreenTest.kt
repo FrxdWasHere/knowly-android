@@ -385,11 +385,11 @@ class StudySessionScreenTest {
             rule.onAllNodesWithText("Try saving again")
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithText("Try saving again").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Finish").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithText("Try saving again").assertIsDisplayed()
+        rule.onNodeWithText("Finish").assertIsNotEnabled()
         clickText("Try saving again")
         rule.waitUntil(timeoutMillis = 5_000) { repo.commits.size == 2 }
-        rule.onNodeWithText("Finish").performScrollTo().assertIsEnabled()
+        rule.onNodeWithText("Finish").assertIsEnabled()
         finishToSummary()
     }
 
@@ -400,7 +400,7 @@ class StudySessionScreenTest {
         clickText(CHECK)
         assertFeedback(correct = true)
         clickText("Next")
-        rule.onNodeWithText("Question 2 of 2").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Question 2 of 2").assertIsDisplayed()
         clickText("True")
         clickText(CHECK)
         assertFeedback(correct = true)
@@ -432,17 +432,22 @@ class StudySessionScreenTest {
         }
     }
 
+    // Check/Next/Finish are pinned in the bottom action bar (not in
+    // the scroll area), so scroll-to is best-effort for every node.
     private fun checkButton() =
-        rule.onNodeWithText(CHECK).performScrollTo()
+        rule.onNodeWithText(CHECK).also { runCatching { it.performScrollTo() } }
 
     private fun clickText(text: String) {
-        rule.onNodeWithText(text).performScrollTo().performClick()
+        val node = rule.onNodeWithText(text)
+        runCatching { node.performScrollTo() }
+        node.performClick()
         rule.waitForIdle()
     }
 
     private fun clickContentDescription(description: String) {
-        rule.onNodeWithContentDescription(description)
-            .performScrollTo().performClick()
+        val node = rule.onNodeWithContentDescription(description)
+        runCatching { node.performScrollTo() }
+        node.performClick()
         rule.waitForIdle()
     }
 

@@ -3,9 +3,11 @@ package io.github.frxdwashere.knowly.feature.reader
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -42,11 +46,23 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyProgressIndicator
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyStatus
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.designsystem.wash
 import kotlinx.coroutines.delay
 
 /** Shared reader chrome: header, message banner, load states, meta rows. */
+
+/**
+ * Calm reader chrome (spacious redesign, Fred 2026-12-23): the back
+ * control and actions get their own quiet top row, then the eyebrow
+ * and a full-width display title — the title is never squeezed
+ * between buttons. Content sits in a centred reading column capped
+ * at [READER_COLUMN_MAX] with an adaptive gutter, so lessons stay a
+ * comfortable measure on tablets/foldables instead of stretching
+ * edge to edge, and the title wraps freely at 200% text.
+ */
+internal val READER_COLUMN_MAX = 680.dp
 
 @Composable
 fun ReaderScaffold(
@@ -65,40 +81,58 @@ fun ReaderScaffold(
             onClearMessage()
         }
     }
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = KnowlySpacing.GutterCompact),
-    ) {
-        Spacer(Modifier.height(KnowlySpacing.Md))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (onBack != null) {
-                KnowlyIconButton(
-                    icon = KnowlyIcons.ChevronLeft,
-                    contentDescription = stringResource(R.string.reader_back),
-                    onClick = onBack,
-                )
-                Spacer(Modifier.width(KnowlySpacing.Xxs))
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                if (eyebrow != null) {
-                    KnowlyEyebrow(text = eyebrow)
-                }
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.semantics { heading() },
-                )
-            }
-            actions?.invoke()
-        }
-        Spacer(Modifier.height(KnowlySpacing.Md))
-        if (message != null) {
-            ReaderMessageBanner(message, onClearMessage)
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val gutter = KnowlySpacing.gutterForWidth(maxWidth)
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .widthIn(max = READER_COLUMN_MAX + gutter * 2)
+                .fillMaxSize()
+                .padding(horizontal = gutter),
+        ) {
             Spacer(Modifier.height(KnowlySpacing.Md))
+            if (onBack != null || actions != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (onBack != null) {
+                        KnowlyIconButton(
+                            icon = KnowlyIcons.ChevronLeft,
+                            contentDescription = stringResource(
+                                R.string.reader_back,
+                            ),
+                            onClick = onBack,
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    actions?.invoke()
+                }
+                Spacer(Modifier.height(KnowlySpacing.Sm))
+            }
+            if (eyebrow != null) {
+                KnowlyEyebrow(text = eyebrow)
+                Spacer(Modifier.height(KnowlySpacing.Xs))
+            }
+            Text(
+                text = title,
+                // The header is fixed above the scrolling column,
+                // so detail/reading titles step down one size —
+                // calm and full width without eating the viewport.
+                style = if (onBack == null) {
+                    KnowlyTextStyles.PageTitleCompact
+                } else {
+                    MaterialTheme.typography.headlineLarge
+                },
+                modifier = Modifier.semantics { heading() },
+            )
+            Spacer(Modifier.height(KnowlySpacing.Lg))
+            if (message != null) {
+                ReaderMessageBanner(message, onClearMessage)
+                Spacer(Modifier.height(KnowlySpacing.Lg))
+            }
+            Box(modifier = Modifier.weight(1f)) { content() }
         }
-        Box(modifier = Modifier.weight(1f)) { content() }
     }
 }
 
@@ -221,8 +255,8 @@ fun ReaderMetaChips(chips: List<String>, modifier: Modifier = Modifier) {
     if (visible.isEmpty()) return
     FlowRow(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
     ) {
         visible.forEach { chip -> KnowlyChip(text = chip) }
     }
@@ -238,7 +272,7 @@ fun ReaderProgressRow(fraction: Double, modifier: Modifier = Modifier) {
             progress = { fraction.coerceIn(0.0, 1.0).toFloat() },
             contentDescription = description,
         )
-        Spacer(Modifier.height(KnowlySpacing.Xxs))
+        Spacer(Modifier.height(KnowlySpacing.Xs))
         Text(
             text = description,
             style = MaterialTheme.typography.bodyMedium,
@@ -275,16 +309,18 @@ fun ReaderRowCard(
         onClick = onClick,
         contentDescription = description,
         variant = KnowlyCardVariant.Flat,
+        contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ReaderIdentityTile(emoji, colorToken, fallbackIcon)
-            Spacer(Modifier.width(KnowlySpacing.Sm))
+            ReaderIdentityTile(
+                emoji, colorToken, fallbackIcon, size = 56.dp,
+            )
+            Spacer(Modifier.width(KnowlySpacing.Md))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (favorite) {
@@ -296,23 +332,25 @@ fun ReaderRowCard(
                     }
                 }
                 if (!subtitle.isNullOrBlank()) {
+                    Spacer(Modifier.height(KnowlySpacing.Xxs))
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = KnowlyTextStyles.Description,
                         color = palette.mutedForeground,
                     )
                 }
+                Spacer(Modifier.height(KnowlySpacing.Xxs))
                 Text(
                     text = meta,
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.mutedForeground,
                 )
                 if (progressFraction != null && progressFraction > 0.0) {
-                    Spacer(Modifier.height(KnowlySpacing.Xs))
+                    Spacer(Modifier.height(KnowlySpacing.Sm))
                     ReaderProgressRow(progressFraction)
                 }
             }
-            Spacer(Modifier.width(KnowlySpacing.Xs))
+            Spacer(Modifier.width(KnowlySpacing.Sm))
             KnowlyIcon(
                 icon = KnowlyIcons.ChevronRight,
                 tint = palette.mutedForeground,
@@ -321,7 +359,13 @@ fun ReaderRowCard(
     }
 }
 
-/** Favorite / export / delete action row used on detail screens. */
+/**
+ * Favorite / export / delete actions. Export is the one clear
+ * action; favourite/delete stay quiet icon controls. On a narrow
+ * column or at large font scale the row stacks — Export full width
+ * first, icons below — instead of crushing the Export label
+ * between two 48dp targets (200% text, long Filipino copy).
+ */
 @Composable
 fun ReaderDetailActions(
     favorite: Boolean?,
@@ -331,10 +375,10 @@ fun ReaderDetailActions(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-    ) {
+    val palette = LocalKnowlyPalette.current
+    val fontScale = LocalDensity.current.fontScale
+    @Composable
+    fun FavoriteButton() {
         if (favorite != null && onToggleFavorite != null) {
             KnowlyIconButton(
                 icon = KnowlyIcons.Star,
@@ -347,28 +391,51 @@ fun ReaderDetailActions(
                 ),
                 onClick = onToggleFavorite,
                 enabled = !busy,
-                tint = if (favorite) {
-                    LocalKnowlyPalette.current.primary
-                } else {
-                    LocalKnowlyPalette.current.mutedForeground
-                },
+                tint = if (favorite) palette.primary else palette.mutedForeground,
             )
         }
-        Box(modifier = Modifier.weight(1f)) {
-            io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton(
-                text = stringResource(R.string.reader_export),
-                leadingIcon = KnowlyIcons.Upload,
-                enabled = !busy,
-                onClick = onExport,
-            )
-        }
+    }
+    @Composable
+    fun DeleteButton() {
         KnowlyIconButton(
             icon = KnowlyIcons.Trash,
             contentDescription = stringResource(R.string.reader_delete),
             onClick = onDelete,
             enabled = !busy,
-            tint = LocalKnowlyPalette.current.destructive,
+            tint = palette.destructive,
         )
+    }
+    @Composable
+    fun ExportButton() {
+        io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton(
+            text = stringResource(R.string.reader_export),
+            leadingIcon = KnowlyIcons.Upload,
+            enabled = !busy,
+            onClick = onExport,
+        )
+    }
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        if (maxWidth < 380.dp || fontScale >= 1.5f) {
+            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+                ExportButton()
+                Row(
+                    horizontalArrangement =
+                        Arrangement.spacedBy(KnowlySpacing.Sm),
+                ) {
+                    FavoriteButton()
+                    DeleteButton()
+                }
+            }
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+            ) {
+                FavoriteButton()
+                Box(modifier = Modifier.weight(1f)) { ExportButton() }
+                DeleteButton()
+            }
+        }
     }
 }
 
@@ -378,32 +445,45 @@ fun ReaderPrimaryAction(text: String, onClick: () -> Unit) {
     KnowlyPrimaryButton(text = text, onClick = onClick)
 }
 
-/** Build-exam / Forge-exam buttons on course and module screens. */
+/**
+ * Build-exam / Forge-exam actions: side by side when there is room,
+ * stacked full width on narrow columns / large font so neither
+ * label is squeezed (200% text).
+ */
 @Composable
 fun ReaderExamActions(
     onBuildExam: () -> Unit,
     onForgeExam: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-    ) {
-        Box(modifier = Modifier.weight(1f)) {
-            io.github.frxdwashere.knowly.core.designsystem
-                .KnowlySecondaryButton(
-                    text = stringResource(R.string.reader_build_exam),
-                    leadingIcon = KnowlyIcons.ListChecks,
-                    onClick = onBuildExam,
-                )
-        }
-        Box(modifier = Modifier.weight(1f)) {
-            io.github.frxdwashere.knowly.core.designsystem
-                .KnowlySecondaryButton(
-                    text = stringResource(R.string.reader_forge_exam),
-                    leadingIcon = KnowlyIcons.Sparkles,
-                    onClick = onForgeExam,
-                )
+    val fontScale = LocalDensity.current.fontScale
+    @Composable
+    fun BuildButton() {
+        io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton(
+            text = stringResource(R.string.reader_build_exam),
+            leadingIcon = KnowlyIcons.ListChecks,
+            onClick = onBuildExam,
+        )
+    }
+    @Composable
+    fun ForgeButton() {
+        io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton(
+            text = stringResource(R.string.reader_forge_exam),
+            leadingIcon = KnowlyIcons.Sparkles,
+            onClick = onForgeExam,
+        )
+    }
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        if (maxWidth < 440.dp || fontScale >= 1.3f) {
+            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+                BuildButton()
+                ForgeButton()
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
+                Box(modifier = Modifier.weight(1f)) { BuildButton() }
+                Box(modifier = Modifier.weight(1f)) { ForgeButton() }
+            }
         }
     }
 }

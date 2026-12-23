@@ -2,7 +2,8 @@ package io.github.frxdwashere.knowly.feature.studysystems.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -71,6 +72,7 @@ data class ExamPracticeStrings(
  * auto-passed. [onAnswered] fires once per attempt with the earned
  * fraction (0–1); the caller records progress/stats.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ExamQuestionPractice(
     question: ExamQuestion,
@@ -108,9 +110,9 @@ fun ExamQuestionPractice(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Lg),
     ) {
-        Text(question.question, style = MaterialTheme.typography.bodyLarge)
+        Text(question.question, style = MaterialTheme.typography.titleLarge)
         ExamQuestionInput(
             state = state,
             question = question,
@@ -127,11 +129,11 @@ fun ExamQuestionPractice(
                         liveRegion = LiveRegionMode.Polite
                     },
                     verticalArrangement =
-                        Arrangement.spacedBy(KnowlySpacing.Xs),
+                        Arrangement.spacedBy(KnowlySpacing.Md),
                 ) {
                     Text(
                         practiceStrings.answerKey,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleMedium,
                     )
                     val key = examDisplayAnswer(question)
                     if (key.isNotBlank()) {
@@ -151,9 +153,11 @@ fun ExamQuestionPractice(
                         practiceStrings.selfMarkPrompt,
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    Row(
+                    FlowRow(
                         horizontalArrangement =
-                            Arrangement.spacedBy(KnowlySpacing.Xs),
+                            Arrangement.spacedBy(KnowlySpacing.Sm),
+                        verticalArrangement =
+                            Arrangement.spacedBy(KnowlySpacing.Sm),
                     ) {
                         listOf(
                             practiceStrings.gotIt to 1.0,
@@ -198,7 +202,7 @@ fun ExamQuestionPractice(
                         liveRegion = LiveRegionMode.Polite
                     },
                     verticalArrangement =
-                        Arrangement.spacedBy(KnowlySpacing.Xs),
+                        Arrangement.spacedBy(KnowlySpacing.Md),
                 ) {
                     Text(
                         when {
@@ -208,7 +212,7 @@ fun ExamQuestionPractice(
                             )
                             else -> practiceStrings.notYet
                         },
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleMedium,
                     )
                     if (earned < 0.999) {
                         val key = examDisplayAnswer(question)
@@ -222,7 +226,7 @@ fun ExamQuestionPractice(
                     question.explanation?.takeIf { it.isNotBlank() }?.let {
                         Text(it, style = MaterialTheme.typography.bodyMedium)
                     }
-                    Spacer(Modifier.height(KnowlySpacing.Xs))
+                    Spacer(Modifier.height(KnowlySpacing.Md))
                     KnowlyButton(
                         text = practiceStrings.tryAgain,
                         variant = KnowlyButtonVariant.Ghost,

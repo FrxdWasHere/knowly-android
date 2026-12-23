@@ -150,6 +150,7 @@
     <string name="cr_divider_note">Visual break lang ang divider sa pagitan ng block.</string>
     <string name="cr_duplicate">I-duplicate</string>
     <string name="cr_edit">I-edit</string>
+    <string name="cr_open">Buksan</string>
     <string name="cr_edit_cheat_sheet">I-edit ang cheat sheet</string>
     <string name="cr_edit_course">I-edit ang course</string>
     <string name="cr_edit_deck">I-edit ang deck</string>

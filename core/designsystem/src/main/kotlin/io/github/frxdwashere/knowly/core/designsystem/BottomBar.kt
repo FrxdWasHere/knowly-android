@@ -20,13 +20,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
@@ -53,7 +56,7 @@ object KnowlyBottomBarTags {
 }
 
 /** Height of the bar itself, before the gesture-bar inset. */
-val KnowlyBottomBarHeight = 68.dp
+val KnowlyBottomBarHeight = 72.dp
 
 /**
  * Paper & Ink bottom navigation (Fred's 2026-12-23 ruling: the
@@ -180,6 +183,16 @@ private fun BottomBarItem(
                 )
             }
         }
+        // Cap label scaling: at 200% font scale a full-size label
+        // ellipsizes in a fifth of the bar; 1.3x stays legible and
+        // whole, and the merged semantics still announce the label.
+        val density = LocalDensity.current
+        CompositionLocalProvider(
+            LocalDensity provides Density(
+                density = density.density,
+                fontScale = density.fontScale.coerceAtMost(1.3f),
+            ),
+        ) {
         Text(
             text = item.label,
             style = MaterialTheme.typography.labelMedium,
@@ -189,5 +202,6 @@ private fun BottomBarItem(
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
         )
+        }
     }
 }

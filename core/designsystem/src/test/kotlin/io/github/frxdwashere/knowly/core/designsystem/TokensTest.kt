@@ -189,17 +189,17 @@ class TokensTest {
     }
 
     @Test fun spacingShapeElevationTokens() {
-        // Web 6.0 compact density (PR #99): p-4/sm:p-5/lg:p-6 shell,
-        // card p-4/sm:p-5.
-        assertEquals(16.dp, KnowlySpacing.GutterCompact)
-        assertEquals(20.dp, KnowlySpacing.GutterMedium)
-        assertEquals(24.dp, KnowlySpacing.GutterExpanded)
-        assertEquals(16.dp, KnowlySpacing.gutterForWidth(390.dp))
-        assertEquals(20.dp, KnowlySpacing.gutterForWidth(700.dp))
-        assertEquals(24.dp, KnowlySpacing.gutterForWidth(1000.dp))
-        assertEquals(16.dp, KnowlySpacing.CardPadding)
-        assertEquals(20.dp, KnowlySpacing.CardPaddingRoomy)
-        assertEquals(24.dp, KnowlySpacing.SectionGap)
+        // Spacious redesign (Fred 2026-12-23): 20/24/32 gutters,
+        // 20dp card padding, 32dp section gaps.
+        assertEquals(20.dp, KnowlySpacing.GutterCompact)
+        assertEquals(24.dp, KnowlySpacing.GutterMedium)
+        assertEquals(32.dp, KnowlySpacing.GutterExpanded)
+        assertEquals(20.dp, KnowlySpacing.gutterForWidth(390.dp))
+        assertEquals(24.dp, KnowlySpacing.gutterForWidth(700.dp))
+        assertEquals(32.dp, KnowlySpacing.gutterForWidth(1000.dp))
+        assertEquals(20.dp, KnowlySpacing.CardPadding)
+        assertEquals(24.dp, KnowlySpacing.CardPaddingRoomy)
+        assertEquals(32.dp, KnowlySpacing.SectionGap)
         // Radius scale is monotonic (web #99 radius derivation).
         assertTrue(KnowlyRadius.Sm < KnowlyRadius.Md)
         assertTrue(KnowlyRadius.Md < KnowlyRadius.Lg)

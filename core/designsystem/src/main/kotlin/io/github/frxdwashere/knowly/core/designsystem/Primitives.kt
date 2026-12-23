@@ -870,10 +870,10 @@ fun KnowlyPageHeader(
                 .background(palette.primary)
                 .clearAndSetSemantics { },
         )
-        Spacer(Modifier.height(KnowlySpacing.Sm))
+        Spacer(Modifier.height(KnowlySpacing.Md))
         if (eyebrow != null) {
             KnowlyEyebrow(text = eyebrow)
-            Spacer(Modifier.height(KnowlySpacing.Xs))
+            Spacer(Modifier.height(KnowlySpacing.Sm))
         }
         Text(
             text = title,
@@ -886,7 +886,7 @@ fun KnowlyPageHeader(
             modifier = Modifier.semantics { heading() },
         )
         if (description != null) {
-            Spacer(Modifier.height(KnowlySpacing.Xs))
+            Spacer(Modifier.height(KnowlySpacing.Sm))
             Text(
                 text = description,
                 style = KnowlyTextStyles.Description,
@@ -894,7 +894,7 @@ fun KnowlyPageHeader(
             )
         }
         if (actions != null) {
-            Spacer(Modifier.height(KnowlySpacing.Sm))
+            Spacer(Modifier.height(KnowlySpacing.Md))
             actions()
         }
     }
