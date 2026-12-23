@@ -226,7 +226,7 @@ fun KnowlyChip(
                 role = Role.Checkbox,
                 onClick = onClick,
             )
-            .semantics(mergeDescendants = true) {
+            .semantics {
                 toggleableState = if (selected) ToggleableState.On else ToggleableState.Off
             }
     }
