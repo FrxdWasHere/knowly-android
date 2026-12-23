@@ -17,6 +17,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.onParent
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
@@ -101,6 +104,60 @@ class ReskinScreensTest {
 
     @get:Rule
     val rule = createComposeRule()
+
+    /**
+     * Guarded click: fail fast (5s) on a missing node instead of
+     * burning minutes in scroll/touch, and fire the semantics
+     * OnClick action (walking to parents for merged rows) when the
+     * node is not fully visible, where touch injection can land on
+     * a dialog scrim / neighbouring row without throwing (notebook
+     * dialog fix 69c8072). Raw performClick outside this helper is
+     * not used in androidTest.
+     */
+    private fun clickNode(node: SemanticsNodeInteraction) {
+        val exists = runCatching {
+            rule.waitUntil(timeoutMillis = 5_000) {
+                runCatching { node.fetchSemanticsNode() }.isSuccess
+            }
+        }.isSuccess
+        if (!exists) node.fetchSemanticsNode() // throws with matcher
+        runCatching { node.performScrollTo() }
+        rule.waitForIdle()
+        val bounds = runCatching {
+            node.fetchSemanticsNode().boundsInRoot
+        }.getOrNull()
+        val rootBounds = runCatching {
+            rule.onRoot().fetchSemanticsNode().boundsInRoot
+        }.getOrNull()
+        val notFullyVisible = bounds != null && rootBounds != null &&
+            (bounds.left < rootBounds.left - 1f ||
+                bounds.right > rootBounds.right + 1f ||
+                bounds.top < rootBounds.top - 1f ||
+                bounds.bottom > rootBounds.bottom + 1f)
+        try {
+            if (notFullyVisible) {
+                throw AssertionError("not fully visible: $bounds")
+            }
+            node.performClick()
+        } catch (e: AssertionError) {
+            var current: SemanticsNodeInteraction? = node
+            var fired = false
+            while (current != null && !fired) {
+                fired = runCatching {
+                    current!!.performSemanticsAction(
+                        androidx.compose.ui.semantics.SemanticsActions.OnClick,
+                    )
+                }.isSuccess
+                current = if (fired) {
+                    null
+                } else {
+                    runCatching { current!!.onParent() }.getOrNull()
+                }
+            }
+            if (!fired) throw e
+        }
+        rule.waitForIdle()
+    }
 
     private fun populatedState() = LibraryState(
         profile = AppProfile.LOCAL,
@@ -235,7 +292,7 @@ class ReskinScreensTest {
             }
         }
         rule.scrollToText("No decks yet").assertIsDisplayed()
-        rule.scrollToText("Import a deck or backup").performClick()
+        clickNode(rule.scrollToText("Import a deck or backup"))
         assertTrue(imported)
     }
 
@@ -267,7 +324,7 @@ class ReskinScreensTest {
             }
         }
         rule.scrollToText("No decks yet").assertIsDisplayed()
-        rule.scrollToText("Open Create & Forge").performClick()
+        clickNode(rule.scrollToText("Open Create & Forge"))
         assertEquals(FeatureRoute.CREATE, opened)
     }
 
@@ -308,7 +365,7 @@ class ReskinScreensTest {
         }
         rule.scrollToText("Search decks and cards")
         rule.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("cell")
-        rule.onNodeWithContentDescription("Clear search").performClick()
+        clickNode(rule.onNodeWithContentDescription("Clear search"))
         rule.scrollToText("Cell Biology").assertIsDisplayed()
     }
 
@@ -348,7 +405,7 @@ class ReskinScreensTest {
         }
         rule.scrollToText("Favourite").assertIsDisplayed()
         rule.scrollToText("Remember: powerhouse of the cell").assertIsDisplayed()
-        rule.scrollToText("Bookmark").performClick()
+        clickNode(rule.scrollToText("Bookmark"))
         assertEquals(true, bookmarked)
     }
 
@@ -374,14 +431,14 @@ class ReskinScreensTest {
                 )
             }
         }
-        rule.scrollToText("Dark").performClick()
+        clickNode(rule.scrollToText("Dark"))
         assertEquals(ThemeChoice.DARK, theme)
         rule.scrollToText("Potato mode")
-        rule.onNodeWithContentDescription("Potato mode").performClick()
+        clickNode(rule.onNodeWithContentDescription("Potato mode"))
         assertEquals(true, potato)
-        rule.scrollToText("About Knowly").performClick()
+        clickNode(rule.scrollToText("About Knowly"))
         rule.onAllNodes(androidx.compose.ui.test.hasText("Knowly 0.1")).onFirst().assertIsDisplayed()
-        rule.onNodeWithText("Close").performClick()
+        clickNode(rule.onNodeWithText("Close"))
     }
 
     @Test

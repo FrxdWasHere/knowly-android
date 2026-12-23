@@ -6,6 +6,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onParent
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
@@ -25,6 +29,60 @@ class SocialScreensTest {
 
     @get:Rule
     val rule = createComposeRule()
+
+    /**
+     * Guarded click: fail fast (5s) on a missing node instead of
+     * burning minutes in scroll/touch, and fire the semantics
+     * OnClick action (walking to parents for merged rows) when the
+     * node is not fully visible, where touch injection can land on
+     * a dialog scrim / neighbouring row without throwing (notebook
+     * dialog fix 69c8072). Raw performClick outside this helper is
+     * not used in androidTest.
+     */
+    private fun clickNode(node: SemanticsNodeInteraction) {
+        val exists = runCatching {
+            rule.waitUntil(timeoutMillis = 5_000) {
+                runCatching { node.fetchSemanticsNode() }.isSuccess
+            }
+        }.isSuccess
+        if (!exists) node.fetchSemanticsNode() // throws with matcher
+        runCatching { node.performScrollTo() }
+        rule.waitForIdle()
+        val bounds = runCatching {
+            node.fetchSemanticsNode().boundsInRoot
+        }.getOrNull()
+        val rootBounds = runCatching {
+            rule.onRoot().fetchSemanticsNode().boundsInRoot
+        }.getOrNull()
+        val notFullyVisible = bounds != null && rootBounds != null &&
+            (bounds.left < rootBounds.left - 1f ||
+                bounds.right > rootBounds.right + 1f ||
+                bounds.top < rootBounds.top - 1f ||
+                bounds.bottom > rootBounds.bottom + 1f)
+        try {
+            if (notFullyVisible) {
+                throw AssertionError("not fully visible: $bounds")
+            }
+            node.performClick()
+        } catch (e: AssertionError) {
+            var current: SemanticsNodeInteraction? = node
+            var fired = false
+            while (current != null && !fired) {
+                fired = runCatching {
+                    current!!.performSemanticsAction(
+                        androidx.compose.ui.semantics.SemanticsActions.OnClick,
+                    )
+                }.isSuccess
+                current = if (fired) {
+                    null
+                } else {
+                    runCatching { current!!.onParent() }.getOrNull()
+                }
+            }
+            if (!fired) throw e
+        }
+        rule.waitForIdle()
+    }
 
     @Test
     fun gatedSocialShowsHonestBannerAndNoTabs() {
@@ -96,7 +154,7 @@ class SocialScreensTest {
                 )
             }
         }
-        rule.onNodeWithTag("delete_entry_button").performScrollTo().performClick()
+        clickNode(rule.onNodeWithTag("delete_entry_button"))
         rule.onNodeWithTag("account_deletion_section")
             .performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("deletion_confirm_button").performScrollTo()
@@ -106,7 +164,7 @@ class SocialScreensTest {
                     androidx.compose.ui.test.hasTestTag("deletion_confirm_button"),
                 ),
         ).onFirst().assertIsNotEnabled()
-        rule.onNodeWithTag("deletion_export_switch").performScrollTo().performClick()
+        clickNode(rule.onNodeWithTag("deletion_export_switch"))
         rule.onNodeWithTag("deletion_password_field").performScrollTo()
         rule.onAllNodes(
             androidx.compose.ui.test.hasSetTextAction() and
@@ -121,7 +179,7 @@ class SocialScreensTest {
                     androidx.compose.ui.test.hasTestTag("deletion_phrase_field"),
                 ),
         ).onFirst().performTextInput("DELETE")
-        rule.onNodeWithTag("deletion_confirm_button").performScrollTo().performClick()
+        clickNode(rule.onNodeWithTag("deletion_confirm_button"))
         assertEquals("password-123" to "DELETE", deletedWith)
     }
 
@@ -165,8 +223,7 @@ class SocialScreensTest {
                 )
             }
         }
-        rule.onNodeWithTag("conflict_keep_both")
-            .performScrollTo().performClick()
+        clickNode(rule.onNodeWithTag("conflict_keep_both"))
         assertEquals(
             listOf(
                 io.github.frxdwashere.knowly.core.sync
@@ -186,7 +243,7 @@ class SocialScreensTest {
         }
         rule.onNodeWithTag("conflict_keep_both").assertIsDisplayed()
         rule.onNodeWithTag("conflict_take_cloud").assertIsDisplayed()
-        rule.onNodeWithTag("conflict_keep_mine").performScrollTo().performClick()
+        clickNode(rule.onNodeWithTag("conflict_keep_mine"))
         assertEquals(
             listOf(io.github.frxdwashere.knowly.core.sync.ConflictChoice.KEEP_LOCAL_FORCE),
             choices,

@@ -7,6 +7,12 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Raw `performClick` sweep: last 41 androidTest sites outside a
+  guarded `clickNode` helper routed through it (5s fail-fast on a
+  missing node + semantics-action fallback for not-fully-visible
+  nodes, all 17 androidTest files); the instrumentation-coverage
+  gate now fails CI if a raw site returns. Web re-check: main
+  still `1278dce`, #117/#118 still open, #119–#124 on watchlist.
 - Web delta `58874a7`→`1278dce` audited (no new merged PRs;
   #117/#118 open on watchlist): Review no-decks state with
   Create action and Library search hidden when empty

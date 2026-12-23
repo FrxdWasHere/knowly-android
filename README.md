@@ -6,7 +6,7 @@ login page comes first; local/demo choices there need no account), no AI
 inside the app, no ads, no analytics, no subscriptions.
 
 > Status: **pre-release development** (web parity pin `1278dce`,
-> merged through PR #116, #117 open on watchlist; see `docs/WEB-PARITY.md`).
+> merged through PR #116, #117–#124 open on watchlist; see `docs/WEB-PARITY.md`).
 > The offline study loop (import → library → study → Review/SRS →
 > export), bottom-bar shell with its own Import item, login-first entry
 > (new/local/demo → onboarding, existing account → dashboard),
@@ -14,8 +14,8 @@ inside the app, no ads, no analytics, no subscriptions.
 > all 29 question types (exam paper editor included), and print
 > (two-column flow, flattened printer-safe PDF, typable
 > cards-per-page N-up flashcards, real image/SVG embedding) are
-> built, with 932 JVM unit `@Test`s in 105 files across all 16
-> modules and 184 instrumentation `@Test`s in 18 files across
+> built, with 946 JVM unit `@Test`s in 106 files across all 16
+> modules and 188 instrumentation `@Test`s in 18 files across
 > 8 modules wired into CI (lint, R8 release assemble, and the
 > API 26 emulator job). Source counts recounted 2026-12-23;
 > per-commit proof is that commit's green CI run, not this

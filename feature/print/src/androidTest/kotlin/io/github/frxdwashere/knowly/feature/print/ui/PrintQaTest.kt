@@ -118,6 +118,15 @@ class PrintQaTest {
     }
 
     private fun clickNode(node: SemanticsNodeInteraction) {
+        // Fail fast on a missing node: entering scroll/idle/touch
+        // with no node burned ~10 minutes per test in CI d9fedb1
+        // before throwing (StudySessionScreenTest guard).
+        val exists = runCatching {
+            rule.waitUntil(timeoutMillis = 5_000) {
+                runCatching { node.fetchSemanticsNode() }.isSuccess
+            }
+        }.isSuccess
+        if (!exists) node.fetchSemanticsNode() // throws with matcher
         runCatching { node.performScrollTo() }
         rule.waitForIdle()
         // A control scrolled to the viewport edge (e.g. Next page
@@ -208,9 +217,10 @@ class PrintQaTest {
         click("Wide")
         clickNth("Normal", 1)
         // Spacing slider (localized description).
-        rule.onAllNodesWithContentDescription("Spacing", substring = true)
-            .onFirst().performScrollTo().performClick()
-        rule.waitForIdle()
+        clickNode(
+            rule.onAllNodesWithContentDescription("Spacing", substring = true)
+                .onFirst(),
+        )
         // Style + footer.
         click("Ink-friendly")
         click("Design")
@@ -226,12 +236,8 @@ class PrintQaTest {
             "Cover page", "Table of contents", "Answer key",
             "Notes lines", "Running header",
         ).forEach { label ->
-            rule.onNodeWithContentDescription(label)
-                .performScrollTo().performClick()
-            rule.waitForIdle()
-            rule.onNodeWithContentDescription(label)
-                .performScrollTo().performClick()
-            rule.waitForIdle()
+            clickNode(rule.onNodeWithContentDescription(label))
+            clickNode(rule.onNodeWithContentDescription(label))
         }
         captureNonBlank()
     }

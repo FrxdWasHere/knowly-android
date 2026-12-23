@@ -19,11 +19,14 @@ keep the two in sync when status changes.
   effect: **0** (More → Potato mode feeds KnowlyTheme's
   motion/flattening path, with system reduced-motion).
 - UI-tested (tapped/typed in a Compose or instrumentation test):
-  **184** androidTest `@Test`s across 8 modules (`:app` +
+  **188** androidTest `@Test`s across 8 modules (`:app` +
   home/reader/create/study-systems/notebooks/print/social),
   counted by `scripts/qa/check_instrumentation_coverage.py`,
   which also gates that every androidTest module is compiled
-  and run in CI. Includes shell/bottom-bar navigation
+  and run in CI and that no raw `.performClick()` remains
+  outside a guarded `clickNode` helper (2026-12-23 sweep:
+  last 41 raw sites routed through fail-fast +
+  not-fully-visible semantics fallback in all 17 files). Includes shell/bottom-bar navigation
   (`ShellNavigationTest`, `BottomBarTest`), login-first entry,
   Check-answer for the nine deck question types on three
   surfaces, and exam-paper sitting; the 20 exam-grade types are
@@ -31,14 +34,14 @@ keep the two in sync when status changes.
   nine-type Check matrix. Plus the CI real-app QA crawl with
   dark/Potato/Filipino/200% screenshots. Live social/sync and
   system surfaces remain gated (see Wave 3 doc).
-- JVM unit tests: 932 `@Test`s across 105 files under `src/test`,
+- JVM unit tests: 946 `@Test`s across 106 files under `src/test`,
   spanning all 16 modules (recounted 2026-12-23; includes
   navigation keys, shell decisions, print
   backport/image/SVG/TIFF/option-answer-image, and exam-editor
   suites). Instrumentation by module: `:app` 14,
-  `:feature:home` 58, `:feature:reader` 21, `:feature:create`
-  13, `:feature:study-systems` 34, `:feature:social` 31,
-  `:feature:notebooks` 8, `:feature:print` 5 (sum 184).
+  `:feature:home` 60, `:feature:reader` 21, `:feature:create`
+  14, `:feature:study-systems` 34, `:feature:social` 31,
+  `:feature:notebooks` 8, `:feature:print` 6 (sum 188).
   These are source counts; a green CI run for the commit in
   question is the tested proof, and device proof stays
   separate (see blockers below).

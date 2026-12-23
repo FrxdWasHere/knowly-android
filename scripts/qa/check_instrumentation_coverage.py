@@ -16,6 +16,14 @@ fails if .github/workflows/ci.yml does not name both
 Adding androidTest sources to a new module therefore fails CI until
 the workflow is extended, instead of passing unnoticed.
 
+Also fails on raw `.performClick()` outside a guarded `clickNode`
+helper: touch injection on a node clipped by the viewport edge can
+land on a dialog scrim / neighbouring row without throwing (notebook
+dialog fix 69c8072), and a missing node burns minutes before
+throwing. Every androidTest click routes through `clickNode`
+(fail-fast + not-fully-visible semantics fallback); the 2026-12-23
+sweep removed the last 41 raw sites, this gate keeps them out.
+
 Tightened after the login/bottom-bar/import coverage audit: a task name
 mentioned only in a ci.yml comment, or as a prefix of a longer task
 name, no longer counts as wiring; Java androidTest sources count
@@ -94,6 +102,37 @@ def _task_wired(ci_text: str, module: str, task: str) -> bool:
     return pattern.search(ci_text) is not None
 
 
+def raw_perform_click_sites(root: Path) -> list[str]:
+    """`.performClick()` call sites in androidTest sources that are
+    not inside a `clickNode` helper body (brace-matched)."""
+    sites = []
+    for module in modules_with_android_tests(root):
+        for path in _android_test_sources(_module_dir(root, module)):
+            if path.suffix != ".kt":
+                continue
+            lines = path.read_text(encoding="utf-8").splitlines()
+            helper_spans = []
+            for i, line in enumerate(lines):
+                if "fun clickNode" in line:
+                    depth = 0
+                    for j in range(i, len(lines)):
+                        depth += lines[j].count("{") - lines[j].count("}")
+                        if j > i and depth == 0:
+                            helper_spans.append((i, j))
+                            break
+            for i, line in enumerate(lines):
+                code = line.split("//", 1)[0]
+                if ".performClick()" in code and not any(
+                    start <= i <= end for start, end in helper_spans
+                ):
+                    sites.append(
+                        f"{path.relative_to(root)}:{i + 1}: raw "
+                        "performClick outside clickNode; route it "
+                        "through the guarded helper"
+                    )
+    return sites
+
+
 def missing_wiring(root: Path) -> list[str]:
     """One message per wiring gap: (module, task) absent from ci.yml,
     or a module whose androidTest sources hold no @Test at all."""
@@ -120,7 +159,7 @@ def main() -> int:
         if len(sys.argv) > 1
         else Path(__file__).resolve().parents[2]
     )
-    gaps = missing_wiring(root)
+    gaps = missing_wiring(root) + raw_perform_click_sites(root)
     if gaps:
         print("instrumentation tests not wired into CI:")
         print("\n".join(gaps))

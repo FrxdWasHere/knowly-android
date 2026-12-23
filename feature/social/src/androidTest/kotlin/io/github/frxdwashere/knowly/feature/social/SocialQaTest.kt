@@ -70,6 +70,15 @@ class SocialQaTest {
     }
 
     private fun clickNode(node: SemanticsNodeInteraction) {
+        // Fail fast on a missing node: entering scroll/idle/touch
+        // with no node burned ~10 minutes per test in CI d9fedb1
+        // before throwing (StudySessionScreenTest guard).
+        val exists = runCatching {
+            rule.waitUntil(timeoutMillis = 5_000) {
+                runCatching { node.fetchSemanticsNode() }.isSuccess
+            }
+        }.isSuccess
+        if (!exists) node.fetchSemanticsNode() // throws with matcher
         runCatching { node.performScrollTo() }
         rule.waitForIdle()
         // A row scrolled to the viewport edge, or clipped by it, can
@@ -276,8 +285,7 @@ class SocialQaTest {
         assertEquals("", blocked)
         click("Block")
         val blocks = rule.onAllNodes(hasText("Block") and hasClickAction())
-        blocks[blocks.fetchSemanticsNodes().lastIndex].performClick()
-        rule.waitForIdle()
+        clickNode(blocks[blocks.fetchSemanticsNodes().lastIndex])
         assertEquals("f1", blocked)
         // Blocked row (Dan) offers Unblock, not a dead end (SO-D1).
         assertShown("Blocked")
@@ -324,9 +332,7 @@ class SocialQaTest {
             "Show me in leagues",
             "Message previews in notifications",
         ).forEach { label ->
-            rule.onNodeWithContentDescription(label)
-                .performScrollTo().performClick()
-            rule.waitForIdle()
+            clickNode(rule.onNodeWithContentDescription(label))
         }
         assertTrue("privacy switches fired $changes times", changes >= 7)
     }

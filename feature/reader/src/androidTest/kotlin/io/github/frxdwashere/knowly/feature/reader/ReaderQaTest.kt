@@ -523,6 +523,15 @@ class ReaderQaTest {
     }
 
     private fun clickNode(node: SemanticsNodeInteraction) {
+        // Fail fast on a missing node: entering scroll/idle/touch
+        // with no node burned ~10 minutes per test in CI d9fedb1
+        // before throwing (StudySessionScreenTest guard).
+        val exists = runCatching {
+            rule.waitUntil(timeoutMillis = 5_000) {
+                runCatching { node.fetchSemanticsNode() }.isSuccess
+            }
+        }.isSuccess
+        if (!exists) node.fetchSemanticsNode() // throws with matcher
         runCatching { node.performScrollTo() }
         rule.waitForIdle()
         // A row scrolled to the viewport edge can have its centre
@@ -608,9 +617,23 @@ class ReaderQaTest {
     }
 
     private fun waitShown(text: String, substring: Boolean = false) {
-        rule.waitUntil(timeoutMillis = 10_000) {
-            rule.onAllNodesWithText(text, substring = substring)
-                .fetchSemanticsNodes().isNotEmpty()
+        // Scroll-search first: a Lazy item below the fold is not
+        // composed, so waiting without scrolling times out even
+        // though the content loaded (CI 51273882536:
+        // library_tabsSearchClearAndRowNavigation, "Bio Cheat
+        // Sheet" never composed within 10s after the spacious
+        // redesign pushed the course grid down). Then wait for
+        // async composition and scroll-search again via
+        // assertShown.
+        if (!targetExists(text, substring)) {
+            rule.scrollToText(text, substring)
+        }
+        if (!targetExists(text, substring)) {
+            runCatching {
+                rule.waitUntil(timeoutMillis = 15_000) {
+                    targetExists(text, substring)
+                }
+            }
         }
         assertShown(text, substring)
     }
@@ -666,6 +689,9 @@ class ReaderQaTest {
         click("All")
         waitShown("Biology Course")
         // Search form: hit row, then clear, then no-results.
+        // Scroll the field back into composition first: the
+        // cheat-sheet check above left the list at the bottom.
+        rule.scrollToText("Search reading material")
         rule.onNode(hasSetTextAction()).performTextInput("cell")
         waitShown("Cell basics")
         clickDesc("Clear search")
@@ -727,10 +753,11 @@ class ReaderQaTest {
         rule.waitUntil(timeoutMillis = 5_000) { repo.checkpointAnswers >= 1 }
         click("Try again")
         // Bookmark toggle on a block.
-        rule.onAllNodes(
-            androidx.compose.ui.test.hasContentDescription("Bookmark this block"),
-        ).onFirst().performScrollTo().performClick()
-        rule.waitForIdle()
+        clickNode(
+            rule.onAllNodes(
+                androidx.compose.ui.test.hasContentDescription("Bookmark this block"),
+            ).onFirst(),
+        )
         // Notes form + save. Compose the notes item first: it is
         // below the fold and no text field exists until scrolled to.
         assertShown("Save notes")

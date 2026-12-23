@@ -141,6 +141,15 @@ class NotebooksQaTest {
     }
 
     private fun clickNode(node: SemanticsNodeInteraction) {
+        // Fail fast on a missing node: entering scroll/idle/touch
+        // with no node burned ~10 minutes per test in CI d9fedb1
+        // before throwing (StudySessionScreenTest guard).
+        val exists = runCatching {
+            rule.waitUntil(timeoutMillis = 5_000) {
+                runCatching { node.fetchSemanticsNode() }.isSuccess
+            }
+        }.isSuccess
+        if (!exists) node.fetchSemanticsNode() // throws with matcher
         runCatching { node.performScrollTo() }
         rule.waitForIdle()
         // A row scrolled to the viewport edge can have its centre
@@ -226,8 +235,19 @@ class NotebooksQaTest {
 
 
     private fun waitShown(text: String) {
-        rule.waitUntil(timeoutMillis = 10_000) {
-            rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        // Scroll-search first (sibling of ReaderQaTest fix, CI
+        // 51273882536): a Lazy item below the fold is not
+        // composed, so waiting without scrolling can time out
+        // on loaded content. Then wait for async composition.
+        if (!targetExists(text)) {
+            rule.scrollToText(text)
+        }
+        if (!targetExists(text)) {
+            runCatching {
+                rule.waitUntil(timeoutMillis = 15_000) {
+                    targetExists(text)
+                }
+            }
         }
         assertShown(text)
     }
@@ -451,10 +471,11 @@ class NotebooksQaTest {
             rule.onAllNodesWithContentDescription("Colour", substring = true)
                 .fetchSemanticsNodes().isNotEmpty(),
         )
-        rule.onAllNodesWithContentDescription("Colour", substring = true)
-            .onFirst().performClick()
-        rule.onNodeWithContentDescription("Stroke width").performClick()
-        rule.waitForIdle()
+        clickNode(
+            rule.onAllNodesWithContentDescription("Colour", substring = true)
+                .onFirst(),
+        )
+        clickNode(rule.onNodeWithContentDescription("Stroke width"))
         // Media chips only compose when the host passes importers /
         // recorder (the app route does; this harness passes null), so
         // they are gated here and listed, not tapped, in the CI crawl.

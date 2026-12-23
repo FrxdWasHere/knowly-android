@@ -13,6 +13,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.onParent
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.performScrollTo
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
 import io.github.frxdwashere.knowly.data.library.DeviceSettings
@@ -31,6 +34,60 @@ class OnboardingScreensTest {
 
     @get:Rule
     val rule = createComposeRule()
+
+    /**
+     * Guarded click: fail fast (5s) on a missing node instead of
+     * burning minutes in scroll/touch, and fire the semantics
+     * OnClick action (walking to parents for merged rows) when the
+     * node is not fully visible, where touch injection can land on
+     * a dialog scrim / neighbouring row without throwing (notebook
+     * dialog fix 69c8072). Raw performClick outside this helper is
+     * not used in androidTest.
+     */
+    private fun clickNode(node: SemanticsNodeInteraction) {
+        val exists = runCatching {
+            rule.waitUntil(timeoutMillis = 5_000) {
+                runCatching { node.fetchSemanticsNode() }.isSuccess
+            }
+        }.isSuccess
+        if (!exists) node.fetchSemanticsNode() // throws with matcher
+        runCatching { node.performScrollTo() }
+        rule.waitForIdle()
+        val bounds = runCatching {
+            node.fetchSemanticsNode().boundsInRoot
+        }.getOrNull()
+        val rootBounds = runCatching {
+            rule.onRoot().fetchSemanticsNode().boundsInRoot
+        }.getOrNull()
+        val notFullyVisible = bounds != null && rootBounds != null &&
+            (bounds.left < rootBounds.left - 1f ||
+                bounds.right > rootBounds.right + 1f ||
+                bounds.top < rootBounds.top - 1f ||
+                bounds.bottom > rootBounds.bottom + 1f)
+        try {
+            if (notFullyVisible) {
+                throw AssertionError("not fully visible: $bounds")
+            }
+            node.performClick()
+        } catch (e: AssertionError) {
+            var current: SemanticsNodeInteraction? = node
+            var fired = false
+            while (current != null && !fired) {
+                fired = runCatching {
+                    current!!.performSemanticsAction(
+                        androidx.compose.ui.semantics.SemanticsActions.OnClick,
+                    )
+                }.isSuccess
+                current = if (fired) {
+                    null
+                } else {
+                    runCatching { current!!.onParent() }.getOrNull()
+                }
+            }
+            if (!fired) throw e
+        }
+        rule.waitForIdle()
+    }
 
     @OptIn(ExperimentalTestApi::class)
     private fun captureNonBlank() {
@@ -62,11 +119,12 @@ class OnboardingScreensTest {
 
     private fun clickTag(tag: String) {
         runCatching { rule.onNodeWithTag(tag).performScrollTo() }
-        rule.onAllNodes(
-            hasClickAction() and
-                (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))),
-        ).onFirst().performClick()
-        rule.waitForIdle()
+        clickNode(
+            rule.onAllNodes(
+                hasClickAction() and
+                    (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))),
+            ).onFirst(),
+        )
     }
 
     @Test

@@ -166,6 +166,15 @@ class HomeQaTest {
     }
 
     private fun clickNode(node: SemanticsNodeInteraction) {
+        // Fail fast on a missing node: entering scroll/idle/touch
+        // with no node burned ~10 minutes per test in CI d9fedb1
+        // before throwing (StudySessionScreenTest guard).
+        val exists = runCatching {
+            rule.waitUntil(timeoutMillis = 5_000) {
+                runCatching { node.fetchSemanticsNode() }.isSuccess
+            }
+        }.isSuccess
+        if (!exists) node.fetchSemanticsNode() // throws with matcher
         runCatching { node.performScrollTo() }
         rule.waitForIdle()
         // A row scrolled to the viewport edge can have its centre
@@ -328,8 +337,7 @@ class HomeQaTest {
             if (rule.onAllNodesWithText("Import / export")
                     .fetchSemanticsNodes().isNotEmpty()
             ) {
-                it.performClick()
-                rule.waitForIdle()
+                clickNode(it)
                 assertEquals(1, importExport)
             }
         }
@@ -426,8 +434,7 @@ class HomeQaTest {
         assertShown("Search could not be completed", substring = true)
         click("Try again")
         assertEquals(1, retries)
-        rule.onNodeWithContentDescription("Clear search").performClick()
-        rule.waitForIdle()
+        clickNode(rule.onNodeWithContentDescription("Clear search"))
         click("Cell Biology")
         assertEquals("bio", opened)
         click("Import / export")
@@ -644,15 +651,7 @@ class HomeQaTest {
         val tile = rule.onNodeWithContentDescription(
             "Notebooks", substring = true,
         )
-        runCatching { tile.performScrollTo() }
-        try {
-            tile.performClick()
-        } catch (e: AssertionError) {
-            tile.performSemanticsAction(
-                androidx.compose.ui.semantics.SemanticsActions.OnClick,
-            )
-        }
-        rule.waitForIdle()
+        clickNode(tile)
         assertTrue("features=$features", features.isNotEmpty())
     }
 

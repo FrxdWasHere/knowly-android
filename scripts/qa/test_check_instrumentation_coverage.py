@@ -16,6 +16,7 @@ from check_instrumentation_coverage import (  # noqa: E402
     android_test_count,
     missing_wiring,
     modules_with_android_tests,
+    raw_perform_click_sites,
 )
 
 
@@ -162,6 +163,38 @@ class InstrumentationCoverageTest(unittest.TestCase):
         )
         self.assertEqual(android_test_count(self.root, ":app"), 2)
         self.assertEqual(missing_wiring(self.root), [])
+
+    def test_raw_perform_click_outside_click_node_fails(self):
+        make_repo(
+            self.root,
+            {":app": True},
+            [":app:assembleDebugAndroidTest",
+             ":app:connectedDebugAndroidTest"],
+            source=(
+                "class T { @Test fun a() { "
+                "rule.onNodeWithText(\"x\").performClick() } }\n"
+            ),
+        )
+        sites = raw_perform_click_sites(self.root)
+        self.assertEqual(len(sites), 1)
+        self.assertIn("raw performClick", sites[0])
+
+    def test_perform_click_inside_click_node_passes(self):
+        make_repo(
+            self.root,
+            {":app": True},
+            [":app:assembleDebugAndroidTest",
+             ":app:connectedDebugAndroidTest"],
+            source=(
+                "class T {\n"
+                "  private fun clickNode(node: N) {\n"
+                "    node.performClick()\n"
+                "  }\n"
+                "  @Test fun a() { clickNode(n) }\n"
+                "}\n"
+            ),
+        )
+        self.assertEqual(raw_perform_click_sites(self.root), [])
 
 
 if __name__ == "__main__":

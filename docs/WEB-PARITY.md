@@ -7,9 +7,14 @@
 ## Current pin (re-checked 2026-12-23)
 
 - Web main: `1278dce`, merged through PR #116; #117 (Phase 3
-  modern primitives, head `6952058`) and #118 (a11y overlay
-  focus/keyboard, head `0ef8000`) open on watchlist, not ported
-  until merged. Delta `58874a7`→`1278dce` audited 2026-12-23 —
+  modern primitives, head `5cf6b28`) and #118 (a11y overlay
+  focus/keyboard, head `7ddcb42`) open on watchlist, not ported
+  until merged. Re-checked 2026-12-23 (later): main unchanged,
+  #117/#118 still open and mergeable/clean, and #119–#124 have
+  joined the watchlist (top visual defects, Index Edition look,
+  Phases 4–6 polish, Phase 7 bug sweep, Phase 9 perf/primitives,
+  Phase 8 responsiveness/a11y) — all open, none ported until
+  merged. Delta `58874a7`→`1278dce` audited 2026-12-23 —
   three direct commits, no new merged PRs:
   - `0a3c628` "More commits" + merge `c3dced5` — dashboard tile
     heights/Metro spans + exam-readiness dashboard tile, proper
@@ -253,7 +258,7 @@ Not implemented / not proven — never faked:
 The 2026-12-22 estimate table is **superseded and removed**:
 it predates the #114–#116 print backport, print image/SVG embedding, the exam
 paper editor, and the shell instrumentation wave
-(184 androidTest `@Test`s across 8 modules, verified by
+(188 androidTest `@Test`s across 8 modules, verified by
 `scripts/qa/check_instrumentation_coverage.py`), and its
 remainder list named N-up duplex imposition, which has since
 landed. No replacement percentage is claimed here until the
