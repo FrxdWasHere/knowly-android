@@ -356,6 +356,19 @@ class QaCrawlVerifiedScreenshotTest(unittest.TestCase):
         self.assertEqual(self.shots, [("library-200pct", True)])
         self.assertEqual(qa.inventory["failures"], [])
 
+    def test_scroll_to_top_until_needle_composes(self):
+        # CI 51277438066: fixed 4 swipes from the language card
+        # stopped mid-tile-grid; scroll until the heading exists.
+        device = self.install("hub_scrolled")
+        self.assertTrue(
+            qa.scroll_to_top_until(("Exam sitting",), attempts=6))
+        self.assertEqual(device.screen, "hub_top")
+
+    def test_scroll_to_top_until_bounded_when_absent(self):
+        self.install("root")
+        self.assertFalse(
+            qa.scroll_to_top_until(("No such heading",), attempts=3))
+
     def test_keyboard_open_blocks_variant_frame(self):
         device = self.install("library_root")
         device.ime_shown = True

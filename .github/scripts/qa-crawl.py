@@ -273,6 +273,26 @@ def swipe_down(height):
     time.sleep(1)
 
 
+def scroll_to_top_until(needles, attempts=12):
+    """Swipe toward the list top until one of `needles` composes.
+
+    Fixed swipe counts break when the layout grows: 4 swipes from
+    the Filipino language card no longer reached the More top
+    after the spacious redesign, so 136-more-filipino-top was
+    captured mid-tile-grid and failed verification (CI
+    51277438066). Needle-driven, like go_more's search-field loop.
+    """
+    for _ in range(attempts):
+        nodes = dump_nodes()
+        if any(find_containing(nodes, needle) is not None
+               for needle in needles):
+            return True
+        swipe_down(screen_height(nodes))
+    nodes = dump_nodes()
+    return any(find_containing(nodes, needle) is not None
+               for needle in needles)
+
+
 def scroll_aligned(label, top=170, attempts=28):
     """Scroll so `label` rests near the top of the viewport.
 
@@ -1143,8 +1163,10 @@ def main():
         verified_screenshot(
             "more-filipino",
             ("Maliwanag", "Madilim", "Wika ng system", "English"))
-        for _ in range(4):
-            swipe_down(screen_height(dump_nodes()))
+        # Scroll target is the search label alone: it sits at the
+        # very top, whereas a "Mga setting" tile lower down could
+        # stop the scroll mid-list and still pass verification.
+        scroll_to_top_until(("Hanapin sa mabilisang access",))
         verified_screenshot(
             "more-filipino-top",
             ("Hanapin sa mabilisang access", "Mabilisang access",
@@ -1155,8 +1177,10 @@ def main():
         # tap_label only scrolls down and overshoots the language
         # card to the list bottom; reset to top first (FIL labels
         # break go_more's English tab tap, so swipe down directly).
-        for _ in range(6):
-            swipe_down(screen_height(dump_nodes()))
+        # Scroll target is the search label alone: it sits at the
+        # very top, whereas a "Mga setting" tile lower down could
+        # stop the scroll mid-list and still pass verification.
+        scroll_to_top_until(("Hanapin sa mabilisang access",))
         hide_keyboard()
         if not tap_label("English", attempts=24):
             visible = [n["text"] or n["desc"] for n in dump_nodes()
