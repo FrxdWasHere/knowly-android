@@ -535,14 +535,19 @@ class ReaderQaTest {
         val rootBounds = runCatching {
             rule.onRoot().fetchSemanticsNode().boundsInRoot
         }.getOrNull()
-        val centreOutside = bounds != null && rootBounds != null &&
-            (bounds.center.x < rootBounds.left ||
-                bounds.center.x > rootBounds.right ||
-                bounds.center.y < rootBounds.top ||
-                bounds.center.y > rootBounds.bottom)
+        // Not just centre-outside: a node clipped by the viewport
+        // edge can have its centre inside the root while the touch
+        // point still lands on a dialog scrim / neighbouring row
+        // (notebook dialog fix 69c8072). Fire the semantics action
+        // for anything not fully visible.
+        val notFullyVisible = bounds != null && rootBounds != null &&
+            (bounds.left < rootBounds.left - 1f ||
+                bounds.right > rootBounds.right + 1f ||
+                bounds.top < rootBounds.top - 1f ||
+                bounds.bottom > rootBounds.bottom + 1f)
         try {
-            if (centreOutside) {
-                throw AssertionError("centre outside viewport: $bounds")
+            if (notFullyVisible) {
+                throw AssertionError("not fully visible: $bounds")
             }
             node.performClick()
         } catch (e: AssertionError) {

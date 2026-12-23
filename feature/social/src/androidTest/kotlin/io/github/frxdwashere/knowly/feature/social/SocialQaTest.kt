@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -68,6 +69,50 @@ class SocialQaTest {
         }
     }
 
+    private fun clickNode(node: SemanticsNodeInteraction) {
+        runCatching { node.performScrollTo() }
+        rule.waitForIdle()
+        // A row scrolled to the viewport edge, or clipped by it, can
+        // have touch injection land on a dialog scrim / neighbouring
+        // row without throwing (notebook dialog fix 69c8072). Fire
+        // the semantics action directly for anything not fully
+        // visible, walking to parents for merged rows.
+        val bounds = runCatching {
+            node.fetchSemanticsNode().boundsInRoot
+        }.getOrNull()
+        val rootBounds = runCatching {
+            rule.onRoot().fetchSemanticsNode().boundsInRoot
+        }.getOrNull()
+        val notFullyVisible = bounds != null && rootBounds != null &&
+            (bounds.left < rootBounds.left - 1f ||
+                bounds.right > rootBounds.right + 1f ||
+                bounds.top < rootBounds.top - 1f ||
+                bounds.bottom > rootBounds.bottom + 1f)
+        try {
+            if (notFullyVisible) {
+                throw AssertionError("not fully visible: $bounds")
+            }
+            node.performClick()
+        } catch (e: AssertionError) {
+            var current: SemanticsNodeInteraction? = node
+            var fired = false
+            while (current != null && !fired) {
+                fired = runCatching {
+                    current!!.performSemanticsAction(
+                        androidx.compose.ui.semantics.SemanticsActions.OnClick,
+                    )
+                }.isSuccess
+                current = if (fired) {
+                    null
+                } else {
+                    runCatching { current!!.onParent() }.getOrNull()
+                }
+            }
+            if (!fired) throw e
+        }
+        rule.waitForIdle()
+    }
+
     private fun click(text: String) {
         rule.scrollToText(text)
         // Header controls (Back) scroll out of Lazy composition;
@@ -98,15 +143,7 @@ class SocialQaTest {
                 rule.onAllNodes(hasText(text)).onFirst()
             else -> rule.onNodeWithContentDescription(text)
         }
-        runCatching { node.performScrollTo() }
-        try {
-            node.performClick()
-        } catch (e: AssertionError) {
-            node.performSemanticsAction(
-                androidx.compose.ui.semantics.SemanticsActions.OnClick,
-            )
-        }
-        rule.waitForIdle()
+        clickNode(node)
     }
 
     private fun assertShown(text: String, substring: Boolean = false) {

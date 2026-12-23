@@ -6,11 +6,32 @@
 
 ## Current pin (re-checked 2026-12-23)
 
-- Web main: `c3dced5`, merged through PR #116; #117 (Phase 3
-  modern primitives) open on watchlist, not ported until merged.
-  Two direct commits since `58874a7` ("More commits", print
-  improvements merge) — print-area, tracked for the next print
-  backport pass; no new merged PR features.
+- Web main: `1278dce`, merged through PR #116; #117 (Phase 3
+  modern primitives, head `6952058`) and #118 (a11y overlay
+  focus/keyboard, head `0ef8000`) open on watchlist, not ported
+  until merged. Delta `58874a7`→`1278dce` audited 2026-12-23 —
+  three direct commits, no new merged PRs:
+  - `0a3c628` "More commits" + merge `c3dced5` — dashboard tile
+    heights/Metro spans + exam-readiness dashboard tile, proper
+    exam print academic layout + 1/2 question columns. **Audited:**
+    Android Home is a single-column phone layout with no
+    dashboardLayout model, so tile resize/spans have no equivalent
+    (not faked); exam readiness already lives in Review
+    (`ExamReadinessPlanner`). Exam print already offers the
+    1/2-column control for every non-flashcard subdivision incl.
+    exams (#114); the forced academic serif override is not
+    ported — Android exam print keeps the chosen doc theme.
+    Sample-JSON timestamp churn, Astryx font import, and SRS/
+    social widget restyles are web-only.
+  - `1278dce` "Antigrav first pass" — copy/empty-state polish.
+    **Backported:** Review with no decks is its own state ("No
+    decks yet" + Open Create & Forge action, EN/FIL, tested) and
+    Library hides search chrome when there are no decks (a live
+    query keeps the field). Already equivalent: streak
+    pluralisation (`%d-day streak`), 0% progress bars (no minimum
+    fill on Android), sign-out reachability (More). Web-only:
+    nav-hint shortening, chat-push copy, sort-select widths,
+    eyebrow renames.
   #114–#116 merged since the `7c39406` pin and are backported
   Android-side (commit `db4d8a1`):
   - #114 — two columns across flowing Print Studio

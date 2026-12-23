@@ -7,6 +7,12 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Web delta `58874a7`→`1278dce` audited (no new merged PRs;
+  #117/#118 open on watchlist): Review no-decks state with
+  Create action and Library search hidden when empty
+  backported; dashboard tile resize and academic exam-print
+  override audited as no-equivalent/theme-conflicting (see
+  `docs/WEB-PARITY.md`).
 - Web #114–#116 backported (web main `58874a7`, merged through
   #116, no open PRs): two-column Print Studio flow (full-width
   headings/cover/exam header, continuous two-column DOCX

@@ -81,16 +81,39 @@ fun ReviewScreen(
             if (!summary.hasWork) {
                 item(contentType = "empty") {
                     Spacer(Modifier.height(KnowlySpacing.Md))
+                    // Web 1278dce: no decks at all is its own state,
+                    // not "caught up" — say so and offer Create.
+                    val noDecks = !state.isDemo && state.isEmpty
                     EmptyStateCard(
-                        title = stringResource(R.string.w3l_review_empty_title),
+                        title = stringResource(
+                            if (noDecks) {
+                                R.string.home_empty_title
+                            } else {
+                                R.string.w3l_review_empty_title
+                            },
+                        ),
                         body = stringResource(
                             when {
                                 state.isDemo -> R.string.w4_review_empty_demo_body
-                                state.isEmpty -> R.string.w3l_review_empty_body
+                                noDecks -> R.string.w6_review_no_decks_body
                                 else -> R.string.w3l_review_caught_up_body
                             },
                         ),
-                        icon = KnowlyIcons.Trophy,
+                        actionText = if (noDecks) {
+                            stringResource(R.string.w6_review_open_create)
+                        } else {
+                            null
+                        },
+                        onAction = if (noDecks) {
+                            { onOpenFeature(FeatureRoute.CREATE) }
+                        } else {
+                            null
+                        },
+                        icon = if (noDecks) {
+                            KnowlyIcons.Library
+                        } else {
+                            KnowlyIcons.Trophy
+                        },
                     )
                 }
             } else {

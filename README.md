@@ -5,7 +5,7 @@ measurable progress — offline first, no account required to study (the
 login page comes first; local/demo choices there need no account), no AI
 inside the app, no ads, no analytics, no subscriptions.
 
-> Status: **pre-release development** (web parity pin `c3dced5`,
+> Status: **pre-release development** (web parity pin `1278dce`,
 > merged through PR #116, #117 open on watchlist; see `docs/WEB-PARITY.md`).
 > The offline study loop (import → library → study → Review/SRS →
 > export), bottom-bar shell with its own Import item, login-first entry

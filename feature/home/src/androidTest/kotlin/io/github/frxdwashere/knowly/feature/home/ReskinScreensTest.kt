@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -251,6 +252,43 @@ class ReskinScreensTest {
             }
         }
         rule.scrollToText("Nothing to review").assertIsDisplayed()
+    }
+
+    @Test
+    fun review_noDecks_showsNoDecksStateWithCreateAction() {
+        var opened: String? = null
+        rule.setContent {
+            KnowlyTheme {
+                ReviewScreen(
+                    state = LibraryState(profile = AppProfile.LOCAL, isDemo = false),
+                    onStartReview = {},
+                    onStartDeck = {},
+                    onOpenFeature = { opened = it },
+                )
+            }
+        }
+        rule.scrollToText("No decks yet").assertIsDisplayed()
+        rule.scrollToText("Open Create & Forge").performClick()
+        assertEquals(FeatureRoute.CREATE, opened)
+    }
+
+    @Test
+    fun library_noDecks_hidesSearchField() {
+        rule.setContent {
+            KnowlyTheme {
+                LibraryScreen(
+                    state = LibraryState(profile = AppProfile.LOCAL, isDemo = false),
+                    query = "",
+                    onQueryChange = {},
+                    searchResults = emptyList(),
+                    searching = false,
+                    onOpenDeck = {},
+                    onImportExport = {},
+                )
+            }
+        }
+        rule.scrollToText("Your library is empty").assertIsDisplayed()
+        rule.onNodeWithText("Search decks and cards").assertDoesNotExist()
     }
 
     @Test

@@ -50,7 +50,6 @@
     <string name="w3l_review_new_all">%1$d bagong card (limit bawat araw: %2$d).</string>
     <string name="w3l_review_total">%1$d card sa balik-aral na ito, pinaghalo mula sa lahat ng deck.</string>
     <string name="w3l_review_empty_title">Walang babalikan</string>
-    <string name="w3l_review_empty_body">Walang kailangang balikan at walang bagong card na naghihintay. Magdagdag o mag-import ng deck mula sa Aklatan para makapagsimula.</string>
     <string name="w3l_review_caught_up_body">Walang kailangang balikan at walang bagong card na naghihintay. Bumalik bukas, o mag-aral ng deck mula sa Aklatan.</string>
     <string name="w3l_settings_saved_note">Naka-save sa device na ito at agad na ipatutupad.</string>
     <string name="w3l_potato_title">Potato mode</string>

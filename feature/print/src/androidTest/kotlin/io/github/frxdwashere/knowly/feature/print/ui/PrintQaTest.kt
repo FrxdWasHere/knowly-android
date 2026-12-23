@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -113,6 +114,10 @@ class PrintQaTest {
                 rule.onAllNodes(hasText(text)).onFirst()
             else -> rule.onNodeWithContentDescription(text)
         }
+        clickNode(node)
+    }
+
+    private fun clickNode(node: SemanticsNodeInteraction) {
         runCatching { node.performScrollTo() }
         rule.waitForIdle()
         // A control scrolled to the viewport edge (e.g. Next page
@@ -125,28 +130,44 @@ class PrintQaTest {
         val rootBounds = runCatching {
             rule.onRoot().fetchSemanticsNode().boundsInRoot
         }.getOrNull()
-        val centreOutside = bounds != null && rootBounds != null &&
-            (bounds.center.x < rootBounds.left ||
-                bounds.center.x > rootBounds.right ||
-                bounds.center.y < rootBounds.top ||
-                bounds.center.y > rootBounds.bottom)
+        // Not just centre-outside: a node clipped by the viewport
+        // edge can have its centre inside the root while the touch
+        // point still lands on a dialog scrim / neighbouring row
+        // (notebook dialog fix 69c8072). Fire the semantics action
+        // for anything not fully visible.
+        val notFullyVisible = bounds != null && rootBounds != null &&
+            (bounds.left < rootBounds.left - 1f ||
+                bounds.right > rootBounds.right + 1f ||
+                bounds.top < rootBounds.top - 1f ||
+                bounds.bottom > rootBounds.bottom + 1f)
         try {
-            if (centreOutside) {
-                throw AssertionError("centre outside viewport: $bounds")
+            if (notFullyVisible) {
+                throw AssertionError("not fully visible: $bounds")
             }
             node.performClick()
         } catch (e: AssertionError) {
-            node.performSemanticsAction(
-                androidx.compose.ui.semantics.SemanticsActions.OnClick,
-            )
+            var current: SemanticsNodeInteraction? = node
+            var fired = false
+            while (current != null && !fired) {
+                fired = runCatching {
+                    current!!.performSemanticsAction(
+                        androidx.compose.ui.semantics.SemanticsActions.OnClick,
+                    )
+                }.isSuccess
+                current = if (fired) {
+                    null
+                } else {
+                    runCatching { current!!.onParent() }.getOrNull()
+                }
+            }
+            if (!fired) throw e
         }
         rule.waitForIdle()
     }
 
     private fun clickNth(text: String, index: Int) {
         val nodes = rule.onAllNodes(hasText(text) and hasClickAction())
-        nodes[index].performScrollTo().performClick()
-        rule.waitForIdle()
+        clickNode(nodes[index])
     }
 
     private fun assertShown(text: String) {

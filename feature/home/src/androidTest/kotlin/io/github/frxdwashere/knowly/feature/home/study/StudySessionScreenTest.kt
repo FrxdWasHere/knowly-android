@@ -14,6 +14,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.onParent
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performSemanticsAction
 import io.github.frxdwashere.knowly.core.contracts.ValidationReport
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
 import io.github.frxdwashere.knowly.core.domain.CommittedAnswer
@@ -437,18 +441,56 @@ class StudySessionScreenTest {
     private fun checkButton() =
         rule.onNodeWithText(CHECK).also { runCatching { it.performScrollTo() } }
 
-    private fun clickText(text: String) {
-        val node = rule.onNodeWithText(text)
+    private fun clickNode(node: SemanticsNodeInteraction) {
         runCatching { node.performScrollTo() }
-        node.performClick()
+        rule.waitForIdle()
+        // A row scrolled to the viewport edge, or clipped by it, can
+        // have touch injection land on a dialog scrim / neighbouring
+        // row without throwing (notebook dialog fix 69c8072). Fire
+        // the semantics action directly for anything not fully
+        // visible, walking to parents for merged rows.
+        val bounds = runCatching {
+            node.fetchSemanticsNode().boundsInRoot
+        }.getOrNull()
+        val rootBounds = runCatching {
+            rule.onRoot().fetchSemanticsNode().boundsInRoot
+        }.getOrNull()
+        val notFullyVisible = bounds != null && rootBounds != null &&
+            (bounds.left < rootBounds.left - 1f ||
+                bounds.right > rootBounds.right + 1f ||
+                bounds.top < rootBounds.top - 1f ||
+                bounds.bottom > rootBounds.bottom + 1f)
+        try {
+            if (notFullyVisible) {
+                throw AssertionError("not fully visible: $bounds")
+            }
+            node.performClick()
+        } catch (e: AssertionError) {
+            var current: SemanticsNodeInteraction? = node
+            var fired = false
+            while (current != null && !fired) {
+                fired = runCatching {
+                    current!!.performSemanticsAction(
+                        androidx.compose.ui.semantics.SemanticsActions.OnClick,
+                    )
+                }.isSuccess
+                current = if (fired) {
+                    null
+                } else {
+                    runCatching { current!!.onParent() }.getOrNull()
+                }
+            }
+            if (!fired) throw e
+        }
         rule.waitForIdle()
     }
 
+    private fun clickText(text: String) {
+        clickNode(rule.onNodeWithText(text))
+    }
+
     private fun clickContentDescription(description: String) {
-        val node = rule.onNodeWithContentDescription(description)
-        runCatching { node.performScrollTo() }
-        node.performClick()
-        rule.waitForIdle()
+        clickNode(rule.onNodeWithContentDescription(description))
     }
 
     private fun typeAnswer(text: String) {

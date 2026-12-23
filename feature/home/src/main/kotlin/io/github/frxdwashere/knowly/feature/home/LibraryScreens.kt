@@ -131,6 +131,10 @@ fun LibraryScreen(
             }
             // Keyed: the conditional banner above shifts this item's
             // position, and the search field carries focus state.
+            // Web 1278dce: no decks, no filter/search chrome — the
+            // empty state is the whole screen. A live query keeps
+            // the field so it can always be cleared.
+            if (!state.isEmpty || trimmedQuery.isNotEmpty()) {
             item(key = "search", contentType = "search") {
                 if (state.isDemo) {
                     Spacer(Modifier.height(KnowlySpacing.Md))
@@ -141,6 +145,7 @@ fun LibraryScreen(
                     label = stringResource(R.string.library_search_label),
                     clearContentDescription = stringResource(R.string.w3l_clear_search),
                 )
+            }
             }
             when {
                 searchFailed && trimmedQuery.isNotEmpty() -> item(contentType = "error") {
