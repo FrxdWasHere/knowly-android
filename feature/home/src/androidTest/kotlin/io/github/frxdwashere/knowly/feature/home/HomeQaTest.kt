@@ -656,10 +656,17 @@ class HomeQaTest {
         assertShown("restore point keeps them", substring = true)
         // The library search field is also editable behind the
         // dialog; target the name field itself, not the first
-        // editable node in the tree.
+        // editable node in the tree. SetText semantics, not
+        // performTextInput: its focus click can land on the IME
+        // left up by an earlier search-field test (the dialog
+        // rides above the keyboard, shrinking its viewport), so
+        // the typed title silently never arrives and confirm
+        // falls back to the default name (CI 51346112393).
         rule.onNodeWithTag("merge-deck-name")
-            .performTextInput("Science combined")
+            .performScrollTo()
+            .performTextReplacement("Science combined")
         rule.waitForIdle()
+        assertShown("Science combined")
         click("Merge decks")
         // Library order decides first-wins, not tap order.
         assertEquals(listOf("bio", "chem"), mergedIds)
@@ -715,7 +722,11 @@ class HomeQaTest {
         )
         click("Split this deck")
         chipClick("By size")
-        rule.onNode(hasSetTextAction())
+        // Tagged field, not hasSetTextAction(): any editable node
+        // added behind the dialog would make that selector
+        // ambiguous (the merge sibling's failure mode).
+        rule.onNodeWithTag("split-deck-size")
+            .performScrollTo()
             .performTextReplacement("1")
         rule.waitForIdle()
         assertShown("This creates 3 decks.")

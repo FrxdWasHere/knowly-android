@@ -1212,6 +1212,7 @@ private fun DeckSplitDialog(
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Number,
                 ),
+                fieldTestTag = "split-deck-size",
             )
         }
         Spacer(Modifier.height(KnowlySpacing.Md))
