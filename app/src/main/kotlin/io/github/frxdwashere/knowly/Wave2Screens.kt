@@ -633,17 +633,24 @@ private fun StartSittingCard(title: String, body: String, onStart: () -> Unit) {
 private fun notebookRoot(context: Context, profile: AppProfile): File =
     File(context.filesDir, "notebooks-" + profile.name.lowercase())
 
-private fun shareNotebookExport(
+/**
+ * Write the export file on IO, then launch the chooser on the
+ * caller's thread (Main): callers used to wrap the whole function
+ * in Dispatchers.IO, which started the chooser off Main, and wrap
+ * the library export too — the library hops to IO itself now.
+ */
+private suspend fun shareNotebookExport(
     context: Context,
     title: String,
     extension: String,
     mime: String,
     bytes: ByteArray,
 ) {
-    val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-    val safe = title.replace(Regex("[^A-Za-z0-9 _-]"), "_").ifBlank { "notebook" }
-    val file = File(dir, "$safe.$extension")
-    file.writeBytes(bytes)
+    val file = withContext(Dispatchers.IO) {
+        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val safe = title.replace(Regex("[^A-Za-z0-9 _-]"), "_").ifBlank { "notebook" }
+        File(dir, "$safe.$extension").apply { writeBytes(bytes) }
+    }
     val uri = FileProvider.getUriForFile(
         context,
         context.packageName + ".fileprovider",
@@ -683,26 +690,22 @@ internal fun NotebooksRoute(
             onOpenNotebook = onOpenNotebook,
             onExportJson = { id, title ->
                 scope.launch {
-                    val text = withContext(Dispatchers.IO) { library.exportJson(id) }
+                    val text = library.exportJson(id)
                     if (text != null) {
-                        withContext(Dispatchers.IO) {
-                            shareNotebookExport(
-                                context, title, "json", "application/json",
-                                text.toByteArray(Charsets.UTF_8),
-                            )
-                        }
+                        shareNotebookExport(
+                            context, title, "json", "application/json",
+                            text.toByteArray(Charsets.UTF_8),
+                        )
                     }
                 }
             },
             onExportZip = { id, title ->
                 scope.launch {
-                    val bytes = withContext(Dispatchers.IO) { library.exportZip(id) }
+                    val bytes = library.exportZip(id)
                     if (bytes != null) {
-                        withContext(Dispatchers.IO) {
-                            shareNotebookExport(
-                                context, title, "zip", "application/zip", bytes,
-                            )
-                        }
+                        shareNotebookExport(
+                            context, title, "zip", "application/zip", bytes,
+                        )
                     }
                 }
             },
@@ -740,26 +743,22 @@ internal fun NotebookEditorRoute(
         audioPlayer = remember { AndroidNotebookAudioPlayer() },
         onExportJson = {
             scope.launch {
-                val text = withContext(Dispatchers.IO) { library.exportJson(notebookId) }
+                val text = library.exportJson(notebookId)
                 if (text != null) {
-                    withContext(Dispatchers.IO) {
-                        shareNotebookExport(
-                            context, "notebook", "json", "application/json",
-                            text.toByteArray(Charsets.UTF_8),
-                        )
-                    }
+                    shareNotebookExport(
+                        context, "notebook", "json", "application/json",
+                        text.toByteArray(Charsets.UTF_8),
+                    )
                 }
             }
         },
         onExportZip = {
             scope.launch {
-                val bytes = withContext(Dispatchers.IO) { library.exportZip(notebookId) }
+                val bytes = library.exportZip(notebookId)
                 if (bytes != null) {
-                    withContext(Dispatchers.IO) {
-                        shareNotebookExport(
-                            context, "notebook", "zip", "application/zip", bytes,
-                        )
-                    }
+                    shareNotebookExport(
+                        context, "notebook", "zip", "application/zip", bytes,
+                    )
                 }
             }
         },

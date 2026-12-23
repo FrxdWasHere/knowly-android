@@ -43,6 +43,11 @@ interface NotebookStore {
  * debounced edit. Running that on the caller's thread janked inking
  * and library open on Potato hardware; export callers already had to
  * wrap the library in Dispatchers.IO by hand to avoid it.
+ *
+ * Construction does no IO either: hosts build the store inside
+ * `remember {}` on Main, so the directories are created lazily by
+ * the first write ([saveLocked] / media write) and every read
+ * tolerates a missing directory.
  */
 class FileNotebookStore(
     private val rootDir: File,
@@ -60,11 +65,6 @@ class FileNotebookStore(
      * its successor on the same `.tmp` file.
      */
     private val saveMutex = Mutex()
-
-    init {
-        notebooksDir.mkdirs()
-        mediaDir.mkdirs()
-    }
 
     private fun fileFor(notebookId: String): File {
         // Ids are ours, but never let one escape the directory.
@@ -124,11 +124,19 @@ class FileNotebookStore(
     }
 }
 
-/** Media files named `<id>.<ext>`; mime is recovered from the extension. */
+/**
+ * Media files named `<id>.<ext>`; mime is recovered from the extension.
+ *
+ * The [BundleMediaStore] interface is synchronous (the bundle codec
+ * resolves/writes media inline while serialising), so these bodies
+ * are file IO on the caller's thread by contract: every caller must
+ * already be off Main — [NotebookLibrary] import/export, the image
+ * and PDF importers, and backup all run them on Dispatchers.IO.
+ * Construction does no IO (hosts build it in `remember {}` on Main);
+ * [newMediaFile] creates the directory on first write and reads
+ * tolerate it missing.
+ */
 class FileBundleMediaStore(private val mediaDir: File) : BundleMediaStore {
-    init {
-        mediaDir.mkdirs()
-    }
 
     private fun safeId(mediaId: String): String =
         mediaId.replace(Regex("[^A-Za-z0-9_-]"), "_")
@@ -201,8 +209,21 @@ data class NotebookLibraryState(
  * Library-level operations over a [NotebookStore]: create/rename/favourite/
  * delete/duplicate, bundle import/export, and full-text search across page
  * text (typed boxes, stickies, transcripts, PDF search text).
+ *
+ * The store hops to IO for its own file work, but the bundle codec
+ * work between store calls — parsing/inflating a bundle of up to
+ * [BundleLimits.MAX_BUNDLE_BYTES], base64 media extraction into the
+ * media store, serialising with media inlined, id remapping, and the
+ * full-text scan — used to run on the caller's thread. Callers are
+ * the library screen's `rememberCoroutineScope` (Main), so import
+ * froze the UI for the whole parse and export callers had to wrap
+ * the library in Dispatchers.IO by hand. Those bodies hop to
+ * [ioDispatcher] here instead.
  */
-class NotebookLibrary(private val store: NotebookStore) {
+class NotebookLibrary(
+    private val store: NotebookStore,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) {
     private val _state = MutableStateFlow(NotebookLibraryState())
     val state: StateFlow<NotebookLibraryState> = _state.asStateFlow()
 
@@ -266,15 +287,18 @@ class NotebookLibrary(private val store: NotebookStore) {
     /** Duplicate with fresh ids so the copy is independent. */
     suspend fun duplicate(notebookId: String, nowMs: Long = System.currentTimeMillis()): Notebook? {
         val original = store.load(notebookId) ?: return null
-        val copy = NotebookBundleCodec.remapNotebookIds(original).let {
-            it.copy(
-                meta = it.meta.copy(
-                    title = it.meta.title + " copy",
-                    createdAtMs = nowMs,
-                    updatedAtMs = nowMs,
-                    lastOpenedAtMs = nowMs,
-                ),
-            )
+        // Remapping copies every page/element; keep it off Main.
+        val copy = withContext(ioDispatcher) {
+            NotebookBundleCodec.remapNotebookIds(original).let {
+                it.copy(
+                    meta = it.meta.copy(
+                        title = it.meta.title + " copy",
+                        createdAtMs = nowMs,
+                        updatedAtMs = nowMs,
+                        lastOpenedAtMs = nowMs,
+                    ),
+                )
+            }
         }
         store.save(copy)
         refresh()
@@ -282,37 +306,55 @@ class NotebookLibrary(private val store: NotebookStore) {
     }
 
     suspend fun importBundle(bytes: ByteArray, isZip: Boolean): BundleImportResult {
-        val result = if (isZip) {
-            NotebookBundleCodec.importZip(bytes, store.media, remapIds = true)
-        } else {
-            NotebookBundleCodec.importJson(
-                bytes.toString(Charsets.UTF_8), store.media, remapIds = true,
-            )
+        // Parse/inflate + media extraction (file writes via the media
+        // store) on IO; only the save/refresh state updates return.
+        val result = withContext(ioDispatcher) {
+            if (isZip) {
+                NotebookBundleCodec.importZip(bytes, store.media, remapIds = true)
+            } else {
+                NotebookBundleCodec.importJson(
+                    bytes.toString(Charsets.UTF_8), store.media, remapIds = true,
+                )
+            }
         }
         store.save(result.notebook)
         refresh()
         return result
     }
 
-    suspend fun exportJson(notebookId: String): String? =
-        store.load(notebookId)?.let { NotebookBundleCodec.exportJson(it, store.media) }
+    suspend fun exportJson(notebookId: String): String? {
+        val notebook = store.load(notebookId) ?: return null
+        // Serialising inlines media bytes read from the media store.
+        return withContext(ioDispatcher) {
+            NotebookBundleCodec.exportJson(notebook, store.media)
+        }
+    }
 
-    suspend fun exportZip(notebookId: String): ByteArray? =
-        store.load(notebookId)?.let { NotebookBundleCodec.exportZip(it, store.media) }
+    suspend fun exportZip(notebookId: String): ByteArray? {
+        val notebook = store.load(notebookId) ?: return null
+        return withContext(ioDispatcher) {
+            NotebookBundleCodec.exportZip(notebook, store.media)
+        }
+    }
 
     /** Notebooks whose title/subject/tags or any page text matches [query]. */
     suspend fun search(query: String): List<NotebookMeta> {
         val q = query.trim().lowercase()
         if (q.isEmpty()) return store.list()
-        return store.list().filter { meta ->
-            if (meta.title.lowercase().contains(q) ||
-                meta.subject.lowercase().contains(q) ||
-                meta.tags.any { it.lowercase().contains(q) }
-            ) {
-                true
-            } else {
-                val notebook = store.load(meta.id)
-                notebook?.pages?.any { textFromPage(it).lowercase().contains(q) } == true
+        // Loads every notebook and scans its page text; off Main.
+        return withContext(ioDispatcher) {
+            store.list().filter { meta ->
+                if (meta.title.lowercase().contains(q) ||
+                    meta.subject.lowercase().contains(q) ||
+                    meta.tags.any { it.lowercase().contains(q) }
+                ) {
+                    true
+                } else {
+                    val notebook = store.load(meta.id)
+                    notebook?.pages?.any {
+                        textFromPage(it).lowercase().contains(q)
+                    } == true
+                }
             }
         }
     }

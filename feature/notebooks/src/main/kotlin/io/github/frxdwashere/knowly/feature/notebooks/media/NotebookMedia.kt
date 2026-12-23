@@ -285,7 +285,12 @@ class AndroidNotebookAudioRecorder(
 
     override suspend fun start(): Boolean {
         if (_state.value.recording) return false
-        val (id, file) = mediaStore.newMediaFile("audio/mp4")
+        // Directory creation is file IO; the recorder itself stays on
+        // the caller's thread (MediaRecorder is not thread-safe and
+        // the amplitude poll runs on Main).
+        val (id, file) = withContext(Dispatchers.IO) {
+            mediaStore.newMediaFile("audio/mp4")
+        }
         val created = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             MediaRecorder(context)
         } else {
@@ -311,7 +316,7 @@ class AndroidNotebookAudioRecorder(
             true
         } catch (e: Exception) {
             runCatching { created.release() }
-            file.delete()
+            withContext(Dispatchers.IO) { file.delete() }
             _state.value = AudioRecorderState(error = e.message)
             false
         }
@@ -362,12 +367,17 @@ class AndroidNotebookAudioRecorder(
         val stopped = runCatching { active.stop() }.isSuccess
         runCatching { active.release() }
         _state.value = AudioRecorderState(elapsedMs = duration)
-        if (!stopped || id == null || file == null || !file.isFile || file.length() == 0L) {
-            file?.delete()
-            return null
+        // Stat/delete are file IO; keep them off the caller's thread.
+        val usable = withContext(Dispatchers.IO) {
+            val ok = stopped && id != null && file != null &&
+                file.isFile && file.length() > 0L
+            if (!ok) file?.delete()
+            ok
         }
+        if (!usable) return null
         return AudioRecordingResult(
-            mediaId = id,
+            // usable implies id != null (checked on IO above).
+            mediaId = checkNotNull(id),
             durationMs = duration.coerceAtMost(AUDIO_MAX_DURATION_MS),
             waveform = downsampleWaveform(peaks),
         )
@@ -381,9 +391,10 @@ class AndroidNotebookAudioRecorder(
             runCatching { active.stop() }
             runCatching { active.release() }
         }
-        outputFile?.delete()
+        val file = outputFile
         outputFile = null
         outputId = null
+        withContext(Dispatchers.IO) { file?.delete() }
         _state.value = AudioRecorderState()
     }
 }
@@ -396,22 +407,59 @@ class AndroidNotebookAudioPlayer : NotebookAudioPlayer {
 
     private var player: MediaPlayer? = null
 
+    /** Media id whose player is still in prepareAsync, if any. */
+    private var preparingMediaId: String? = null
+
     override suspend fun play(mediaId: String, file: File) {
-        if (_playingMediaId.value == mediaId && player?.isPlaying == false) {
-            player?.start()
+        if (_playingMediaId.value == mediaId && player != null) {
+            // Already preparing this clip, or paused: resume. Calling
+            // start() mid-prepare would throw, so preparing is a no-op.
+            if (preparingMediaId != mediaId && player?.isPlaying == false) {
+                runCatching { player?.start() }
+            }
             return
         }
         stop()
         val created = MediaPlayer()
-        created.setDataSource(file.absolutePath)
         created.setOnCompletionListener {
-            _playingMediaId.value = null
-            _positionMs.value = 0L
+            if (player === created) {
+                _playingMediaId.value = null
+                _positionMs.value = 0L
+            }
         }
-        created.prepare()
-        created.start()
+        created.setOnErrorListener { _, _, _ ->
+            if (player === created) {
+                preparingMediaId = null
+                _playingMediaId.value = null
+                _positionMs.value = 0L
+                runCatching { created.release() }
+                player = null
+            }
+            true
+        }
+        created.setOnPreparedListener {
+            if (player === created) {
+                preparingMediaId = null
+                runCatching { created.start() }
+            }
+        }
         player = created
+        preparingMediaId = mediaId
         _playingMediaId.value = mediaId
+        // prepare() blocked the caller's thread (Main) on file IO for
+        // the whole open/decode setup; prepareAsync does it on the
+        // player's own thread and starts via the listener above.
+        runCatching {
+            created.setDataSource(file.absolutePath)
+            created.prepareAsync()
+        }.onFailure {
+            if (player === created) {
+                preparingMediaId = null
+                player = null
+                _playingMediaId.value = null
+            }
+            runCatching { created.release() }
+        }
     }
 
     override suspend fun pause() {
@@ -423,6 +471,7 @@ class AndroidNotebookAudioPlayer : NotebookAudioPlayer {
         runCatching { player?.stop() }
         runCatching { player?.release() }
         player = null
+        preparingMediaId = null
         _playingMediaId.value = null
         _positionMs.value = 0L
     }
@@ -430,6 +479,7 @@ class AndroidNotebookAudioPlayer : NotebookAudioPlayer {
     override fun release() {
         runCatching { player?.release() }
         player = null
+        preparingMediaId = null
         _playingMediaId.value = null
     }
 }

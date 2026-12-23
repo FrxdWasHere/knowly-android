@@ -768,9 +768,19 @@ fun NotebookEditorScreen(
                                 is NoteElement.Tape -> controller.toggleTape(element.id)
                                 is NoteElement.AudioBox -> {
                                     val mediaId = NotebookBundleCodec.mediaIdOf(element.src)
-                                    val file = mediaId?.let(mediaFileFor)
-                                    if (audioPlayer != null && mediaId != null && file != null) {
-                                        scope.launch { audioPlayer.play(mediaId, file) }
+                                    if (audioPlayer != null && mediaId != null) {
+                                        scope.launch {
+                                            // mediaFileFor scans the media
+                                            // directory (listFiles); that
+                                            // is file IO, not tap-handler
+                                            // work on Main.
+                                            val file = withContext(Dispatchers.IO) {
+                                                mediaFileFor(mediaId)
+                                            }
+                                            if (file != null) {
+                                                audioPlayer.play(mediaId, file)
+                                            }
+                                        }
                                     }
                                 }
                                 else -> Unit
