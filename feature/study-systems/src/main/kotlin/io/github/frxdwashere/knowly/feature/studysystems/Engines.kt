@@ -130,22 +130,90 @@ data class CardQuery(
     val includeSuspended: Boolean = true,
 )
 
+/** Normalised searchable text for one card; see [queryCards]. */
+private fun cardSearchHaystack(c: StudyCard): String =
+    normalizeAnswerText(buildString {
+        append(c.question.question).append(' ').append(c.question.canonicalAnswer())
+        append(' ').append(c.question.explanation.orEmpty())
+        append(' ').append(c.question.concept.orEmpty())
+        append(' ').append(c.allTags.joinToString(" "))
+        append(' ').append(c.deckTitle).append(' ').append(c.note.orEmpty())
+    })
+
+/**
+ * Precomputed [cardSearchHaystack]s for one exact [cards] list
+ * instance, aligned by index. Building a haystack joins seven fields
+ * and runs lowercase + two regex passes over the result; doing that
+ * for every card on every Question Bank keystroke (on the main
+ * thread, in composition) was the typing jank on a full library.
+ * Build once off the main thread ([buildCardSearchIndex]), then each
+ * keystroke is a substring scan with no per-card allocation.
+ *
+ * Identity, not equality, ties an index to its cards: a rebuilt list
+ * (new library emission, bookmark toggle) never silently reuses
+ * haystacks computed for different card objects — [queryCards]
+ * ignores a mismatched index and computes haystacks directly, which
+ * is exactly the pre-index behaviour.
+ */
+class CardSearchIndex internal constructor(
+    internal val cards: List<StudyCard>,
+    internal val haystacks: List<String>,
+)
+
+/**
+ * Retained-text budget for a [CardSearchIndex]. The index duplicates
+ * the library's searchable text (normalised) for as long as the
+ * caller holds it, so it is capped rather than unbounded: past
+ * [maxChars] this returns null and search falls back to computing
+ * haystacks per query. 8M chars is far beyond a school library
+ * (thousands of cards) while bounding retention on low-end devices.
+ */
+const val MAX_CARD_SEARCH_INDEX_CHARS: Int = 8_000_000
+
+fun buildCardSearchIndex(
+    cards: List<StudyCard>,
+    maxChars: Int = MAX_CARD_SEARCH_INDEX_CHARS,
+): CardSearchIndex? {
+    val haystacks = ArrayList<String>(cards.size)
+    var totalChars = 0L
+    for (card in cards) {
+        val haystack = cardSearchHaystack(card)
+        totalChars += haystack.length
+        if (totalChars > maxChars) return null
+        haystacks += haystack
+    }
+    return CardSearchIndex(cards, haystacks)
+}
+
 /**
  * Question Bank + Card Browser search. Text matches question, answer,
  * explanation, concept, tags, deck title and note (normalised, every
- * token must hit). Pure and allocation-light enough for a full library.
+ * token must hit). Pass a [CardSearchIndex] built for this exact
+ * [cards] list to skip per-card haystack construction (the
+ * per-keystroke path); without one, haystacks are computed inline.
  */
-fun queryCards(cards: List<StudyCard>, query: CardQuery, nowMs: Long): List<StudyCard> {
-    val tokens = normalizeAnswerText(query.text).split(' ').filter { it.isNotEmpty() }
-    val filtered = cards.filter { c ->
-        if (!query.includeSuspended && c.suspended) return@filter false
-        if (query.deckIds.isNotEmpty() && c.deckId.value !in query.deckIds) return@filter false
-        if (query.types.isNotEmpty() && c.question.type !in query.types) return@filter false
-        if (query.difficulties.isNotEmpty() && c.question.difficulty !in query.difficulties) return@filter false
-        if (query.stages.isNotEmpty() && c.stage !in query.stages) return@filter false
-        if (query.tags.isNotEmpty() && c.allTags.none { t -> query.tags.any { it.equals(t, true) } }) return@filter false
-        if (query.concept != null && !c.question.concept.orEmpty().equals(query.concept, true)) return@filter false
-        if (query.subject != null && !c.subject.equals(query.subject, true)) return@filter false
+fun queryCards(
+    cards: List<StudyCard>,
+    query: CardQuery,
+    nowMs: Long,
+    index: CardSearchIndex? = null,
+): List<StudyCard> {
+    // Distinct, longest first: the longest token is usually the most
+    // selective, so a non-matching card fails on the first scan
+    // instead of after every short token has hit.
+    val tokens = normalizeAnswerText(query.text).split(' ')
+        .filter { it.isNotEmpty() }.distinct()
+        .sortedByDescending { it.length }
+    val haystacks = index?.takeIf { it.cards === cards }?.haystacks
+    val filtered = cards.filterIndexed { position, c ->
+        if (!query.includeSuspended && c.suspended) return@filterIndexed false
+        if (query.deckIds.isNotEmpty() && c.deckId.value !in query.deckIds) return@filterIndexed false
+        if (query.types.isNotEmpty() && c.question.type !in query.types) return@filterIndexed false
+        if (query.difficulties.isNotEmpty() && c.question.difficulty !in query.difficulties) return@filterIndexed false
+        if (query.stages.isNotEmpty() && c.stage !in query.stages) return@filterIndexed false
+        if (query.tags.isNotEmpty() && c.allTags.none { t -> query.tags.any { it.equals(t, true) } }) return@filterIndexed false
+        if (query.concept != null && !c.question.concept.orEmpty().equals(query.concept, true)) return@filterIndexed false
+        if (query.subject != null && !c.subject.equals(query.subject, true)) return@filterIndexed false
         val flagOk = when (query.flag) {
             CardFlag.ANY -> true
             CardFlag.BOOKMARKED -> c.bookmarked
@@ -156,15 +224,11 @@ fun queryCards(cards: List<StudyCard>, query: CardQuery, nowMs: Long): List<Stud
             CardFlag.WEAK -> isWeak(c.srs)
             CardFlag.LEECH -> (c.srs?.lapses ?: 0) >= LEECH_THRESHOLD
         }
-        if (!flagOk) return@filter false
-        if (tokens.isEmpty()) true else {
-            val hay = normalizeAnswerText(buildString {
-                append(c.question.question).append(' ').append(c.question.canonicalAnswer())
-                append(' ').append(c.question.explanation.orEmpty())
-                append(' ').append(c.question.concept.orEmpty())
-                append(' ').append(c.allTags.joinToString(" "))
-                append(' ').append(c.deckTitle).append(' ').append(c.note.orEmpty())
-            })
+        if (!flagOk) return@filterIndexed false
+        if (tokens.isEmpty()) {
+            true
+        } else {
+            val hay = haystacks?.get(position) ?: cardSearchHaystack(c)
             tokens.all { it in hay }
         }
     }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +44,7 @@ import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.feature.studysystems.AchievementState
 import io.github.frxdwashere.knowly.feature.studysystems.CardFlag
 import io.github.frxdwashere.knowly.feature.studysystems.CardQuery
+import io.github.frxdwashere.knowly.feature.studysystems.CardSearchIndex
 import io.github.frxdwashere.knowly.feature.studysystems.CardSort
 import io.github.frxdwashere.knowly.feature.studysystems.LearningPath
 import io.github.frxdwashere.knowly.feature.studysystems.LibraryStats
@@ -53,6 +55,7 @@ import io.github.frxdwashere.knowly.feature.studysystems.SittingState
 import io.github.frxdwashere.knowly.feature.studysystems.StudyCard
 import io.github.frxdwashere.knowly.feature.studysystems.StudyLibrary
 import io.github.frxdwashere.knowly.feature.studysystems.StudyStrings
+import io.github.frxdwashere.knowly.feature.studysystems.buildCardSearchIndex
 import io.github.frxdwashere.knowly.feature.studysystems.collectLeeches
 import io.github.frxdwashere.knowly.feature.studysystems.isWeak
 import io.github.frxdwashere.knowly.feature.studysystems.libraryStats
@@ -61,6 +64,8 @@ import io.github.frxdwashere.knowly.feature.studysystems.repairQueue
 import io.github.frxdwashere.knowly.feature.studysystems.result
 import io.github.frxdwashere.knowly.feature.studysystems.tagStats
 import io.github.frxdwashere.knowly.feature.studysystems.weakSpots
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Every study-systems surface the shell can route to. */
 enum class StudySurface {
@@ -317,10 +322,24 @@ fun QuestionBankScreen(
 ) {
     var text by remember { mutableStateOf("") }
     var type by remember { mutableStateOf<QuestionType?>(null) }
-    val results = remember(library, text, type, nowMs) {
-        queryCards(library.cards, CardQuery(
+    // `library.cards` re-derives every StudyCard on each access, and
+    // a text query used to join + normalise seven fields per card —
+    // both on the main thread, on every keystroke. Derive the list
+    // once per library and precompute the search haystacks off the
+    // main thread; until the index lands (or if the library is past
+    // the index budget) queryCards computes haystacks inline, so
+    // results are never stale or empty while it builds.
+    val cards = remember(library) { library.cards }
+    var searchIndex by remember { mutableStateOf<CardSearchIndex?>(null) }
+    LaunchedEffect(cards) {
+        searchIndex = withContext(Dispatchers.Default) {
+            buildCardSearchIndex(cards)
+        }
+    }
+    val results = remember(cards, text, type, nowMs, searchIndex) {
+        queryCards(cards, CardQuery(
             text = text, types = type?.let { setOf(it) } ?: emptySet(),
-        ), nowMs)
+        ), nowMs, searchIndex)
     }
     CardList(
         strings.questionBank, strings.questionBankBody, results, strings, nowMs, modifier,

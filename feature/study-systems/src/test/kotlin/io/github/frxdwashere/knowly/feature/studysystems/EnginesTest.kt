@@ -3,6 +3,7 @@ package io.github.frxdwashere.knowly.feature.studysystems
 import io.github.frxdwashere.knowly.core.model.Difficulty
 import io.github.frxdwashere.knowly.core.model.QuestionType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -68,6 +69,55 @@ class EnginesTest {
         assertEquals(2, chem.size)
         val page = paginate(cards, page = 1, pageSize = 2)
         assertEquals(5, page.total); assertEquals(3, page.pageCount); assertEquals(2, page.items.size)
+    }
+
+    @Test fun searchIndexMatchesUnindexedQuery() {
+        val index = buildCardSearchIndex(cards)
+        // Question, answer, concept, tag, deck title, punctuation and
+        // duplicate-token queries must agree with the inline path.
+        listOf(
+            "question leech", "right-weak", "cells", "chem", "deck",
+            "Question, LEECH!", "leech leech leech", "no-such-token", "",
+        ).forEach { text ->
+            val query = CardQuery(text = text)
+            assertEquals(
+                "text=$text",
+                queryCards(cards, query, now).map { it.key },
+                queryCards(cards, query, now, index).map { it.key },
+            )
+        }
+        // Filters/sort still apply on the indexed path.
+        val weak = CardQuery(text = "cells", flag = CardFlag.WEAK, sort = CardSort.WEAKEST)
+        assertEquals(
+            queryCards(cards, weak, now).map { it.key },
+            queryCards(cards, weak, now, index).map { it.key },
+        )
+    }
+
+    @Test fun searchIndexForOtherCardsIsIgnored() {
+        // Same size, different list instance/content: the index must
+        // not leak its haystacks into a query over other cards.
+        val other = listOf(deck(questions = listOf(mc("other")))).toStudyCards()
+        val foreign = buildCardSearchIndex(other)
+        assertEquals(
+            listOf("leech"),
+            queryCards(cards, CardQuery(text = "leech"), now, foreign)
+                .map { it.question.id.value },
+        )
+        assertTrue(
+            queryCards(cards, CardQuery(text = "other"), now, foreign).isEmpty(),
+        )
+    }
+
+    @Test fun searchIndexBudgetCapsRetention() {
+        assertNull(buildCardSearchIndex(cards, maxChars = 1))
+        assertTrue(buildCardSearchIndex(emptyList()) != null)
+        // A capped-out (null) index is the plain inline path.
+        assertEquals(
+            listOf("leech"),
+            queryCards(cards, CardQuery(text = "leech"), now, null)
+                .map { it.question.id.value },
+        )
     }
 
     @Test fun repairQueueMergesReasonsAndExcludesSuspended() {
