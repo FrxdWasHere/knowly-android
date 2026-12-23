@@ -936,6 +936,8 @@ interface KnowlyRepository {
         profile: AppProfile,
         paperId: String,
     ): Boolean = false
+
+    /**
      * One past paper's full snapshot for reprinting (web
      * `/print?paper=<id>`): title, print configuration and the
      * snapshotted questions exactly as saved, native nine-type
