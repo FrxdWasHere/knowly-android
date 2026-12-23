@@ -59,7 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -953,7 +953,13 @@ private fun LoginModePill(
                 role = Role.Tab,
                 onClick = onClick,
             )
-            .semantics { contentDescription = text }
+            // Merge so the label is spoken once (contentDescription
+            // duplicated the child Text), and expose the tab's
+            // selected state — Role.Tab alone never announced
+            // which of existing/new account was active.
+            .semantics(mergeDescendants = true) {
+                this.selected = selected
+            }
             .padding(horizontal = KnowlySpacing.Sm, vertical = KnowlySpacing.Sm),
         contentAlignment = Alignment.Center,
     ) {
@@ -1048,9 +1054,14 @@ private fun LoginHero() {
         modifier = Modifier
             .fillMaxWidth()
             // Sized so the sheet's leading CTA starts above the
-            // fold on a small phone; 300dp buried it.
-            .height(216.dp)
+            // fold on a small phone; 300dp buried it. Min, not
+            // fixed: at 200% text the brand block outgrows 216dp
+            // and the tagline clipped under the sheet. Bottom
+            // padding reserves the sheet's Xl overlap so the
+            // tagline never sits beneath it.
+            .heightIn(min = 216.dp)
             .background(palette.blockCoral)
+            .padding(bottom = KnowlySpacing.Xl)
             .testTag("login_hero"),
         contentAlignment = Alignment.Center,
     ) {

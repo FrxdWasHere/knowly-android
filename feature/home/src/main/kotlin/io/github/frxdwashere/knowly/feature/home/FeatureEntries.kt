@@ -9,6 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
@@ -43,7 +44,15 @@ fun FeatureEntriesCard(
 ) {
     // Secondary navigation, kept deliberately slim (one quiet row
     // per route, explanation in the spoken description): Explore
-    // must never bury Review/Library's primary action again.
+    // must never bury Review/Library's primary action again. The
+    // one-line cap lifts at large text (>1.3x, the MoreScreen
+    // gate): at 200% the ellipsis hid most of every Filipino
+    // body line instead of letting the row grow.
+    val lineCap = if (LocalDensity.current.fontScale > 1.3f) {
+        Int.MAX_VALUE
+    } else {
+        1
+    }
     KnowlyCard(
         modifier = modifier,
         contentPadding = PaddingValues(KnowlySpacing.Md),
@@ -76,13 +85,13 @@ fun FeatureEntriesCard(
                     Text(
                         title,
                         style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
+                        maxLines = lineCap,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         body,
                         style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
+                        maxLines = lineCap,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }

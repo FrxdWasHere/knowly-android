@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
@@ -227,6 +228,11 @@ internal fun ExamReadinessPlanner(
     fun formatMs(ms: Long): String =
         Instant.ofEpochMilli(ms).atZone(zone).toLocalDate().format(dateFormat)
 
+    // Hoisted: stringResource is composable, semantics lambdas are not.
+    val prevDayLabel = stringResource(R.string.w6_readiness_prev_day)
+    val nextDayLabel = stringResource(R.string.w6_readiness_next_day)
+    val capacityLessLabel = stringResource(R.string.w6_readiness_capacity_less)
+    val capacityMoreLabel = stringResource(R.string.w6_readiness_capacity_more)
     KnowlyCard(
         contentPadding = PaddingValues(KnowlySpacing.Md),
         modifier = Modifier.testTag("exam-readiness-planner"),
@@ -265,6 +271,13 @@ internal fun ExamReadinessPlanner(
             ) {
                 KnowlyChip(
                     text = "−1",
+                    // Spoken label, not "minus one": the glyph alone
+                    // never says what it steps (strings existed
+                    // EN/FIL but were never wired).
+                    modifier = Modifier.semantics(mergeDescendants = true) {
+                        contentDescription =
+                            prevDayLabel
+                    },
                     onClick = {
                         onSaveExamPlan(examDate.minusDays(1).toString(), capacity)
                     },
@@ -278,6 +291,10 @@ internal fun ExamReadinessPlanner(
                 )
                 KnowlyChip(
                     text = "+1",
+                    modifier = Modifier.semantics(mergeDescendants = true) {
+                        contentDescription =
+                            nextDayLabel
+                    },
                     onClick = {
                         onSaveExamPlan(examDate.plusDays(1).toString(), capacity)
                     },
@@ -292,6 +309,10 @@ internal fun ExamReadinessPlanner(
         ) {
             KnowlyChip(
                 text = "−5",
+                modifier = Modifier.semantics(mergeDescendants = true) {
+                    contentDescription =
+                        capacityLessLabel
+                },
                 enabled = capacity > 1,
                 onClick = {
                     onSaveExamPlan(
@@ -305,6 +326,10 @@ internal fun ExamReadinessPlanner(
             )
             KnowlyChip(
                 text = "+5",
+                modifier = Modifier.semantics(mergeDescendants = true) {
+                    contentDescription =
+                        capacityMoreLabel
+                },
                 enabled = capacity < 200,
                 onClick = {
                     onSaveExamPlan(

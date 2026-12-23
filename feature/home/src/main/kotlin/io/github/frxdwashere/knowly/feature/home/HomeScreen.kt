@@ -724,7 +724,9 @@ private fun ActivityChart(studyDays: Map<String, Int>) {
         verticalAlignment = Alignment.Bottom,
         modifier = Modifier
             .fillMaxWidth()
-            .height(88.dp)
+            // Min, not fixed: count + weekday labels at 200% text
+            // plus a full-height bar exceed 88dp and clipped.
+            .heightIn(min = 88.dp)
             .semantics(mergeDescendants = true) {},
     ) {
         days.forEach { (date, count) ->

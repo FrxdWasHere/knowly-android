@@ -2,6 +2,8 @@ package io.github.frxdwashere.knowly.feature.social
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -204,6 +206,7 @@ fun SocialScreen(
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun FriendsTab(
     friends: List<Friend>,
     onAccept: (AccountId) -> Unit,
@@ -238,9 +241,13 @@ private fun FriendsTab(
                     color = LocalKnowlyPalette.current.mutedForeground,
                 )
                 Spacer(Modifier.height(KnowlySpacing.Xs))
-                Row(
+                // FlowRow, not Row: pending chip + Accept + Decline
+                // overflowed the card at 200% text / in Filipino
+                // ("Gustong makipagkaibigan" + Tanggapin/Tanggihan).
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     when (friend.state) {
                         FriendshipState.PENDING_INCOMING -> {
