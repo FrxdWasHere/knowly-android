@@ -59,11 +59,44 @@ class OnboardingScreensTest {
         val rootBounds = runCatching {
             rule.onRoot().fetchSemanticsNode().boundsInRoot
         }.getOrNull()
-        val notFullyVisible = bounds != null && rootBounds != null &&
+        // Root bounds are not the viewport: a node clipped by its
+        // scrollable ancestor (centre under a fixed page header /
+        // bottom bar after scrolling) still sits inside the root,
+        // so centre touch lands on the header and silently misses
+        // (deck-detail favourite chip after the Index Edition
+        // height shift). Centre outside any scrollable ancestor's
+        // viewport -> semantics click instead.
+        val clippedByScrollable = runCatching {
+            val targetBounds = bounds ?: return@runCatching false
+            val target = node.fetchSemanticsNode()
+            val scrollables = rule
+                .onAllNodes(androidx.compose.ui.test.hasScrollAction())
+                .fetchSemanticsNodes()
+                .associateBy { it.id }
+            var ancestor = target.parent
+            var clipped = false
+            var hops = 0
+            while (ancestor != null && !clipped && hops < 64) {
+                hops++
+                val viewport = scrollables[ancestor.id]?.boundsInRoot
+                if (viewport != null) {
+                    val centreX = (targetBounds.left + targetBounds.right) / 2f
+                    val centreY = (targetBounds.top + targetBounds.bottom) / 2f
+                    clipped = centreX < viewport.left - 1f ||
+                        centreX > viewport.right + 1f ||
+                        centreY < viewport.top - 1f ||
+                        centreY > viewport.bottom + 1f
+                }
+                ancestor = ancestor.parent
+            }
+            clipped
+        }.getOrDefault(false)
+        val notFullyVisible = clippedByScrollable ||
+            (bounds != null && rootBounds != null &&
             (bounds.left < rootBounds.left - 1f ||
                 bounds.right > rootBounds.right + 1f ||
                 bounds.top < rootBounds.top - 1f ||
-                bounds.bottom > rootBounds.bottom + 1f)
+                bounds.bottom > rootBounds.bottom + 1f))
         try {
             if (notFullyVisible) {
                 throw AssertionError("not fully visible: $bounds")
