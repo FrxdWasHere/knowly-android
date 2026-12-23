@@ -547,10 +547,17 @@ class HomeQaTest {
                 )
             }
         }
-        // Favourite first, at rest: after scrolling to Study the
-        // chip sits clipped at the summary card's top edge and a
-        // centre touch silently misses (CI 51316378486/51318756140).
-        click("Mark favourite")
+        // Favourite via semantics action: the chip sits at the
+        // summary card's top edge and scrollToText parks its centre
+        // clipped under the fixed header, so centre touch silently
+        // misses (CI 51316378486/51318756140/51319945658). The
+        // merged chip node carries OnClick + toggleable state.
+        rule.onNodeWithText("Mark favourite")
+            .performScrollTo()
+            .performSemanticsAction(
+                androidx.compose.ui.semantics.SemanticsActions.OnClick,
+            )
+        rule.waitForIdle()
         assertEquals(true, favourite)
         click("Study this deck")
         assertEquals("bio", studied)
