@@ -88,6 +88,14 @@ exists, and what still needs the physical device.
   `observeLibrary` projection (no payload loads for counts),
   marker checks use EXISTS, and library flows run
   `distinctUntilChanged` + `flowOn(Default)`.
+- **Pool analytics skip search haystacks; library cards derived
+  once**: Leeches/Weak Spots/Repair derive whole-pool entries with
+  `includeSearchHaystack = false` (no per-card join + lowercase +
+  regex normalisation for surfaces that never search), weak-spot
+  counting is a single counter pass instead of group-by lists, and
+  `StudyLibrary.cards` is a lazy per-instance derivation instead
+  of a getter re-joining every deck on each access (shell +
+  controller read it several times per surface).
 - **Reader image blocks decode to display size and cache**: image
   blocks decoded the full-size original (a 4000×3000 photo is a
   ~48 MB bitmap for a sub-1,600 px slot), the content/file path

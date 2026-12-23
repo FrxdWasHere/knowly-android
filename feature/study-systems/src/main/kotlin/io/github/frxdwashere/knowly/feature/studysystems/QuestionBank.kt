@@ -38,6 +38,8 @@ data class QuestionBankEntry(
     val note: String? = null,
     /** Question tags plus deck tags, de-duplicated, authored order kept. */
     val tags: List<String> = emptyList(),
+    /** Authored concept, either pool; Weak Spots / Repair group by it. */
+    val concept: String? = null,
     val nativeCard: StudyCard? = null,
     val examQuestion: ExamQuestion? = null,
     /** Normalised searchable text; see [queryQuestionBank]. */
@@ -62,8 +64,16 @@ data class QuestionBankEntry(
  * question content, or to a deck not in the library, are skipped —
  * identity-only refs still count in stats, they just have no prompt
  * to browse.
+ *
+ * [includeSearchHaystack] false skips the per-card normalised
+ * haystack (join + lowercase + regex passes over the whole library)
+ * for surfaces that never search — Leeches / Weak Spots / Tags /
+ * Repair analytics. Such entries must not be handed to
+ * [queryQuestionBank] with text; it would match nothing.
  */
-fun StudyLibrary.questionBankEntries(): List<QuestionBankEntry> {
+fun StudyLibrary.questionBankEntries(
+    includeSearchHaystack: Boolean = true,
+): List<QuestionBankEntry> {
     val examByDeck = examGrade.groupBy { it.deckId }
     return decks.flatMap { deck ->
         val nativeIds = deck.questions.mapTo(HashSet()) { it.id }
@@ -77,8 +87,10 @@ fun StudyLibrary.questionBankEntries(): List<QuestionBankEntry> {
                 srs = card.srs, bookmarked = card.bookmarked,
                 suspended = card.suspended, mastered = card.mastered,
                 note = card.note, tags = card.allTags,
+                concept = card.question.concept,
                 nativeCard = card,
-                searchHaystack = normalizeAnswerText(buildString {
+                searchHaystack = if (!includeSearchHaystack) "" else
+                normalizeAnswerText(buildString {
                     append(card.question.question).append(' ')
                     append(card.question.canonicalAnswer()).append(' ')
                     append(card.question.explanation.orEmpty()).append(' ')
@@ -110,9 +122,10 @@ fun StudyLibrary.questionBankEntries(): List<QuestionBankEntry> {
                     bookmarked = ref.questionId in deck.bookmarks,
                     suspended = ref.questionId in deck.suspended,
                     mastered = ref.questionId in deck.masteredIds,
-                    note = note, tags = tags,
+                    note = note, tags = tags, concept = q.concept,
                     examQuestion = q,
-                    searchHaystack = normalizeAnswerText(
+                    searchHaystack = if (!includeSearchHaystack) "" else
+                    normalizeAnswerText(
                         examSearchText(q, deck.title, tags, note),
                     ),
                 )

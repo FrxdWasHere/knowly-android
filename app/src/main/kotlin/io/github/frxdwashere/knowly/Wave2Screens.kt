@@ -535,10 +535,14 @@ internal fun StudySystemsRoute(
                 StudySurface.WEAK_SPOTS -> WeakSpotsScreen(
                     library = lib, strings = strings, nowMs = nowMsState.longValue,
                     onDrillConcept = { concept ->
+                        // Weak-spot counts span the whole pool; the
+                        // drill sitting grades native cards, so an
+                        // exam-grade-only concept has nothing to
+                        // drill here (deck practice sits those).
                         val cards = lib.cards.filter {
                             it.question.concept == concept && !it.suspended
                         }
-                        startSitting {
+                        if (cards.isNotEmpty()) startSitting {
                             controller.startDrill(
                                 cards,
                                 seed = System.currentTimeMillis().toInt(),
@@ -553,7 +557,7 @@ internal fun StudySystemsRoute(
                         val cards = lib.cards.filter {
                             tag in it.allTags && !it.suspended
                         }
-                        startSitting {
+                        if (cards.isNotEmpty()) startSitting {
                             controller.startDrill(
                                 cards,
                                 seed = System.currentTimeMillis().toInt(),

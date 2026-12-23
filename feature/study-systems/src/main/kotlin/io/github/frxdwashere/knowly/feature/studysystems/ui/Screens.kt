@@ -68,7 +68,7 @@ import io.github.frxdwashere.knowly.feature.studysystems.SittingState
 import io.github.frxdwashere.knowly.feature.studysystems.StudyCard
 import io.github.frxdwashere.knowly.feature.studysystems.StudyLibrary
 import io.github.frxdwashere.knowly.feature.studysystems.StudyStrings
-import io.github.frxdwashere.knowly.feature.studysystems.collectLeeches
+import io.github.frxdwashere.knowly.feature.studysystems.collectPoolLeeches
 import io.github.frxdwashere.knowly.feature.studysystems.filterAchievements
 import io.github.frxdwashere.knowly.feature.studysystems.isWeak
 import io.github.frxdwashere.knowly.feature.studysystems.libraryStats
@@ -76,10 +76,10 @@ import io.github.frxdwashere.knowly.feature.studysystems.queryCardBrowser
 import io.github.frxdwashere.knowly.feature.studysystems.queryQuestionBank
 import io.github.frxdwashere.knowly.feature.studysystems.questionBankEntries
 import io.github.frxdwashere.knowly.feature.studysystems.questionBankTypeFilters
-import io.github.frxdwashere.knowly.feature.studysystems.repairQueue
+import io.github.frxdwashere.knowly.feature.studysystems.poolRepairQueue
+import io.github.frxdwashere.knowly.feature.studysystems.poolWeakSpots
 import io.github.frxdwashere.knowly.feature.studysystems.result
 import io.github.frxdwashere.knowly.feature.studysystems.tagStats
-import io.github.frxdwashere.knowly.feature.studysystems.weakSpots
 
 /** Every study-systems surface the shell can route to. */
 enum class StudySurface {
@@ -263,16 +263,18 @@ fun StudyCardRow(
     }
 }
 
+/**
+ * Whole-pool row list for Leeches / Repair: native + preserved
+ * exam-grade entries, the same rows Question Bank / Card Browser
+ * render. Analytics entries carry no search haystack (see
+ * `questionBankEntries(includeSearchHaystack = false)`).
+ */
 @Composable
-private fun CardList(
-    title: String, body: String, cards: List<StudyCard>, strings: StudyStrings,
-    nowMs: Long, modifier: Modifier = Modifier,
+private fun EntryList(
+    title: String, body: String, entries: List<QuestionBankEntry>,
+    strings: StudyStrings, nowMs: Long, modifier: Modifier = Modifier,
     header: (@Composable () -> Unit)? = null,
-    onToggleBookmark: ((StudyCard) -> Unit)? = null,
-    onToggleSuspended: ((StudyCard) -> Unit)? = null,
-    // Web #121: a filtered no-match empty state is not a dead end —
-    // when the caller has filters to clear, the empty state offers it.
-    onClearFilters: (() -> Unit)? = null,
+    onToggleSuspended: ((QuestionBankEntry) -> Unit)? = null,
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -288,18 +290,18 @@ private fun CardList(
             KnowlyPageHeader(title = title, description = body)
         }
         if (header != null) item(key = "list-controls", contentType = "header") { header() }
-        if (cards.isEmpty()) {
+        if (entries.isEmpty()) {
             item(contentType = "empty") {
                 KnowlyEmptyState(
                     title = strings.noCards, body = strings.noCardsBody,
-                    actionText = if (onClearFilters != null) strings.clearFilters else null,
-                    onAction = onClearFilters,
                 )
             }
         }
-        items(cards, key = { it.key }, contentType = { "study-card-row" }) { card ->
-            StudyCardRow(card, strings, nowMs,
-                onToggleBookmark = onToggleBookmark, onToggleSuspended = onToggleSuspended)
+        items(entries, key = { it.key }, contentType = { "pool-entry-row" }) { entry ->
+            QuestionBankEntryRow(
+                entry, strings, nowMs,
+                onToggleSuspended = onToggleSuspended,
+            )
         }
     }
 }
@@ -308,19 +310,32 @@ private fun CardList(
 fun LeechesScreen(
     library: StudyLibrary, strings: StudyStrings, nowMs: Long,
     onDrill: (List<StudyCard>) -> Unit,
-    onToggleSuspended: (StudyCard) -> Unit,
+    onToggleSuspended: (QuestionBankEntry) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val leeches = remember(library) { collectLeeches(library.cards) }
-    // Stable list instance for CardList; a fresh map{} per
-    // recomposition defeats its item reuse.
-    val leechCards = remember(leeches) { leeches.map { it.card } }
-    CardList(
-        strings.leeches, strings.leechesBody, leechCards, strings, nowMs, modifier,
+    // Whole deck pool: an exam-grade leech is listed (and can be
+    // paused) here, matching hub/stats leech counts. The drill
+    // sitting grades native questions; exam-grade leeches sit
+    // through deck practice / Daily Review papers, so the drill
+    // button carries the native subset and hides when there is none
+    // rather than starting an empty sitting.
+    val leeches = remember(library) {
+        collectPoolLeeches(
+            library.questionBankEntries(includeSearchHaystack = false),
+        )
+    }
+    val leechEntries = remember(leeches) { leeches.map { it.entry } }
+    val drillCards = remember(leeches) {
+        leeches.mapNotNull { it.entry.nativeCard }
+            .filter { !it.suspended }
+    }
+    EntryList(
+        strings.leeches, strings.leechesBody, leechEntries,
+        strings, nowMs, modifier,
         header = {
-            if (leeches.isNotEmpty()) KnowlyButton(
+            if (drillCards.isNotEmpty()) KnowlyButton(
                 text = "${strings.start} · ${strings.repairQueue}",
-                onClick = { onDrill(leeches.filter { !it.card.suspended }.map { it.card }) },
+                onClick = { onDrill(drillCards) },
             )
         },
         onToggleSuspended = onToggleSuspended,
@@ -332,7 +347,12 @@ fun WeakSpotsScreen(
     library: StudyLibrary, strings: StudyStrings, nowMs: Long,
     onDrillConcept: (String) -> Unit, modifier: Modifier = Modifier,
 ) {
-    val spots = remember(library) { weakSpots(library.progress, library.cards) }
+    val spots = remember(library) {
+        poolWeakSpots(
+            library.progress,
+            library.questionBankEntries(includeSearchHaystack = false),
+        )
+    }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -618,15 +638,26 @@ fun RepairQueueScreen(
     library: StudyLibrary, strings: StudyStrings, nowMs: Long,
     onStart: (List<StudyCard>) -> Unit, modifier: Modifier = Modifier,
 ) {
-    val queue = remember(library, nowMs) { repairQueue(library.cards, library.progress, nowMs) }
-    val queueCards = remember(queue) { queue.map { it.card } }
-    CardList(
-        strings.repairQueue, strings.repairQueueBody, queueCards,
+    // Whole deck pool, ranked together; Start carries the native
+    // subset into the drill sitting (exam-grade items sit through
+    // deck practice / Daily Review), hidden when there is none.
+    val queue = remember(library, nowMs) {
+        poolRepairQueue(
+            library.questionBankEntries(includeSearchHaystack = false),
+            library.progress, nowMs,
+        )
+    }
+    val queueEntries = remember(queue) { queue.map { it.entry } }
+    val startCards = remember(queue) {
+        queue.mapNotNull { it.entry.nativeCard }
+    }
+    EntryList(
+        strings.repairQueue, strings.repairQueueBody, queueEntries,
         strings, nowMs, modifier,
         header = {
-            if (queue.isNotEmpty()) KnowlyButton(
+            if (startCards.isNotEmpty()) KnowlyButton(
                 text = strings.start,
-                onClick = { onStart(queue.map { it.card }) },
+                onClick = { onStart(startCards) },
             )
         },
     )

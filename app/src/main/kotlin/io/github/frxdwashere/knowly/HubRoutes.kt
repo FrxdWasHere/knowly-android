@@ -15,6 +15,7 @@ import io.github.frxdwashere.knowly.core.model.TimetableSlot
 import io.github.frxdwashere.knowly.data.library.AppProfile
 import io.github.frxdwashere.knowly.data.library.KnowlyRepository
 import io.github.frxdwashere.knowly.data.library.PaperSummary
+import io.github.frxdwashere.knowly.data.library.backup.PreservedExamQuestion
 import io.github.frxdwashere.knowly.feature.home.BookmarksNotesScreen
 import io.github.frxdwashere.knowly.feature.home.LabelsScreen
 import io.github.frxdwashere.knowly.feature.home.PapersScreen
@@ -41,6 +42,9 @@ internal fun BookmarksRoute(
 ) {
     val scope = rememberCoroutineScope()
     var decks by remember(profile) { mutableStateOf<List<Deck>>(emptyList()) }
+    var preserved by remember(profile) {
+        mutableStateOf<List<PreservedExamQuestion>>(emptyList())
+    }
     var reloadTick by remember(profile) { mutableIntStateOf(0) }
     LaunchedEffect(profile, deckIds, reloadTick) {
         decks = try {
@@ -50,9 +54,20 @@ internal fun BookmarksRoute(
         } catch (_: Exception) {
             emptyList()
         }
+        // Exam-grade deck questions join the hub by question id,
+        // exactly as native ones; without this a starred essay was
+        // invisible here while Card Browser showed it bookmarked.
+        preserved = try {
+            repository.preservedExamQuestions(profile, container = "deck")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
     BookmarksNotesScreen(
         decks = decks,
+        preserved = preserved,
         readOnly = isDemo,
         onBack = onBack,
         onOpenDeck = onOpenDeck,

@@ -37,7 +37,15 @@ data class StudyLibrary(
      */
     val examGrade: List<ExamGradeCardRef> = emptyList(),
 ) {
-    val cards: List<StudyCard> get() = decks.toStudyCards()
+    /**
+     * Native cards, derived once per library instance. This was a
+     * getter: every access re-joined every deck question with its
+     * SRS/flag state, and the shell + controller read it several
+     * times per surface (drill filters, path repair, snapshot
+     * decode). Decks are immutable, so the join cannot go stale
+     * inside one instance; a reload mints a new [StudyLibrary].
+     */
+    val cards: List<StudyCard> by lazy { decks.toStudyCards() }
 }
 
 data class ExamAttemptRecord(

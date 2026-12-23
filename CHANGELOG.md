@@ -7,6 +7,24 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Fixed
+- Leeches, Weak Spots, Repair queue and the Bookmarks & Notes hub
+  cover the exam-grade pool, matching hub/stats counts and
+  Question Bank/Card Browser/Tag Explorer: preserved twenty-type
+  deck questions rank beside native cards as leeches (pausable),
+  count toward concept weak/leech totals, join the repair queue
+  with the same reasons/priority, and surface in the hub when
+  bookmarked or noted (self-marked rows show rubric/correct
+  options instead of a blank answer). Drill sittings still grade
+  native cards only — exam-grade items sit through deck practice /
+  Daily Review papers, and a drill button hides rather than
+  starting an empty sitting when the queue/concept/tag is
+  exam-grade-only. Perf: analytics derive pool entries without
+  search haystacks, weak-spot counting is a single counter pass,
+  and `StudyLibrary.cards` is derived once per library instead of
+  on every access. Unit + instrumentation tests. Web re-check
+  2026-12-24: main still `654b6e9`, no open PRs.
+
+### Fixed
 - Tag Explorer counts cover the exam-grade pool, matching the
   hub/stats counts and Question Bank/Card Browser: card, due,
   weak, mastered and paused counts per tag now include preserved

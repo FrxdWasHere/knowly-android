@@ -363,7 +363,15 @@ Not implemented / not proven — never faked:
   identity-only refs count under deck tags as in stats), so an
   exam-only tag surfaces and deck-tag totals agree with hub/stats.
   Tag drills still queue native cards only — exam-grade questions
-  sit through the paper path, not the repair drill.
+  sit through the paper path, not the repair drill. Leeches, Weak
+  Spots and the Repair queue now rank the same pool together
+  (`PoolEngines.kt`, native-engine semantics: suspended leeches
+  listed/pausable, suspended excluded from weak/repair), and the
+  Bookmarks & Notes hub lists bookmarked/noted exam-grade deck
+  questions beside native ones. Remaining native-only study
+  surfaces: Cram/Arena/Focus/Exam assembly, Learning Paths and
+  the drill sitting itself grade native cards; exam-grade
+  questions sit through deck practice / Daily Review papers.
 - Signed release keystore, Infinix physical-device verdict
   (lag/punch-hole), TalkBack/200%-text/printer/stylus proof,
   Filipino native-speaker review.

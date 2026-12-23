@@ -399,7 +399,7 @@ class StudySystemsQaTest {
                 LeechesScreen(
                     library(), en, now,
                     onDrill = { drilled = it.size },
-                    onToggleSuspended = { suspended = it.question.id.value },
+                    onToggleSuspended = { suspended = it.questionId.value },
                 )
             }
         }
@@ -408,6 +408,45 @@ class StudySystemsQaTest {
         assertTrue(drilled >= 1)
         click("Pause card")
         assertEquals("mc", suspended)
+    }
+
+    @Test
+    fun leeches_examGrade_listedAndPausable() {
+        var suspended = ""
+        val base = library()
+        val withExam = base.copy(
+            decks = base.decks.map {
+                it.copy(
+                    srs = it.srs + (QuestionId("eq1") to SrsCard(
+                        ease = 1.6, reps = 8, lapses = 7,
+                        dueMs = 0L, streak = 0,
+                    )),
+                )
+            },
+            examGrade = listOf(
+                ExamGradeCardRef(
+                    DeckId("bio"), QuestionId("eq1"),
+                    question = ExamQuestion(
+                        id = "eq1", type = ExamQuestionType.ESSAY,
+                        question = "Discuss cell respiration.",
+                    ),
+                    position = 9,
+                ),
+            ),
+        )
+        rule.setContent {
+            KnowlyTheme {
+                LeechesScreen(
+                    withExam, en, now,
+                    onDrill = {},
+                    onToggleSuspended = { suspended = it.questionId.value },
+                )
+            }
+        }
+        // Worst leech first: the exam-grade essay leads the list.
+        assertShown("Discuss cell respiration.")
+        click("Pause card")
+        assertEquals("eq1", suspended)
     }
 
     @Test

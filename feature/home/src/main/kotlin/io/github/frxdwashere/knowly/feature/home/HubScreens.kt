@@ -46,9 +46,9 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextField
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.domain.TimetableLogic
 import io.github.frxdwashere.knowly.core.model.Deck
-import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.TimetableSlot
+import io.github.frxdwashere.knowly.data.library.backup.PreservedExamQuestion
 import java.util.Calendar
 import java.util.UUID
 import kotlinx.coroutines.delay
@@ -60,27 +60,56 @@ import kotlinx.coroutines.delay
  * the repository (deck bookmarks/notes, `state:timetable` blob).
  */
 
+/**
+ * One Bookmarks & Notes row, native or preserved exam-grade.
+ * Bookmark/note state joins by question id in the owning deck for
+ * both pools, so an exam-grade question the learner starred in
+ * Card Browser / Question Bank must surface here too — a native-only
+ * derivation silently hid it (and its note) from the hub.
+ */
 data class BookmarkEntry(
     val deckId: String,
     val deckTitle: String,
-    val question: Question,
+    val questionId: QuestionId,
+    val prompt: String,
+    val answer: String,
+    val explanation: String?,
     val note: String,
     val bookmarked: Boolean,
+    val examGrade: Boolean = false,
 ) {
-    val key: String get() = "$deckId:${question.id.value}"
+    val key: String get() = "$deckId:${questionId.value}"
 }
 
-/** Web entry derivation: bookmarked OR noted, deck order preserved. */
-fun bookmarkEntries(decks: List<Deck>): List<BookmarkEntry> =
-    decks.flatMap { deck ->
-        deck.questions.mapNotNull { question ->
+/**
+ * Web entry derivation: bookmarked OR noted, deck order preserved.
+ * Per deck, native questions in authored order, then that deck's
+ * preserved exam-grade questions in authored-position order (the
+ * Question Bank grouping; native questions carry no full-pool index
+ * to interleave by). Duplicate preserved refs and refs colliding
+ * with a native id never double-list; refs to a deck not in [decks]
+ * are excluded.
+ */
+fun bookmarkEntries(
+    decks: List<Deck>,
+    preserved: List<PreservedExamQuestion> = emptyList(),
+): List<BookmarkEntry> {
+    val preservedByDeck = preserved
+        .filter { it.container == "deck" }
+        .groupBy { it.containerId }
+    return decks.flatMap { deck ->
+        val nativeIds = deck.questions.mapTo(HashSet()) { it.id }
+        val native = deck.questions.mapNotNull { question ->
             val bookmarked = question.id in deck.bookmarks
             val note = deck.notes[question.id].orEmpty()
             if (bookmarked || note.isNotBlank()) {
                 BookmarkEntry(
                     deckId = deck.id.value,
                     deckTitle = deck.title,
-                    question = question,
+                    questionId = question.id,
+                    prompt = question.question,
+                    answer = question.answer,
+                    explanation = question.explanation,
                     note = note,
                     bookmarked = bookmarked,
                 )
@@ -88,7 +117,46 @@ fun bookmarkEntries(decks: List<Deck>): List<BookmarkEntry> =
                 null
             }
         }
+        val seen = HashSet<QuestionId>()
+        val exam = preservedByDeck[deck.id.value].orEmpty()
+            .filter { QuestionId(it.question.id) !in nativeIds }
+            .filter { seen.add(QuestionId(it.question.id)) }
+            .sortedWith(
+                compareBy<PreservedExamQuestion> {
+                    it.position ?: Int.MAX_VALUE
+                },
+            )
+            .mapNotNull { ref ->
+                val questionId = QuestionId(ref.question.id)
+                val bookmarked = questionId in deck.bookmarks
+                val note = deck.notes[questionId].orEmpty()
+                if (!bookmarked && note.isBlank()) {
+                    null
+                } else {
+                    val q = ref.question
+                    BookmarkEntry(
+                        deckId = deck.id.value,
+                        deckTitle = deck.title,
+                        questionId = questionId,
+                        prompt = q.question,
+                        // Self-marked types may carry no canonical
+                        // answer; show what the learner marks
+                        // against instead of a blank answer block.
+                        answer = q.answer.ifBlank {
+                            q.correctOptions.joinToString(", ")
+                        }.ifBlank {
+                            q.rubric.joinToString("\n") { it.criterion }
+                        },
+                        explanation = q.explanation,
+                        note = note,
+                        bookmarked = bookmarked,
+                        examGrade = true,
+                    )
+                }
+            }
+        native + exam
     }
+}
 
 private enum class HubTab { STARRED, NOTES }
 
@@ -96,6 +164,7 @@ private enum class HubTab { STARRED, NOTES }
 @Composable
 fun BookmarksNotesScreen(
     decks: List<Deck>,
+    preserved: List<PreservedExamQuestion> = emptyList(),
     readOnly: Boolean,
     onBack: () -> Unit,
     onOpenDeck: (String) -> Unit,
@@ -104,7 +173,9 @@ fun BookmarksNotesScreen(
     onSetNote: (deckId: String, questionId: QuestionId, String?) -> Unit,
 ) {
     val palette = LocalKnowlyPalette.current
-    val entries = remember(decks) { bookmarkEntries(decks) }
+    val entries = remember(decks, preserved) {
+        bookmarkEntries(decks, preserved)
+    }
     val starred = entries.filter { it.bookmarked }
     val noted = entries.filter { it.note.isNotBlank() }
     var tab by remember { mutableStateOf(HubTab.STARRED) }
@@ -205,23 +276,23 @@ fun BookmarksNotesScreen(
                             onStudyDeck = { onStudyDeck(entry.deckId) },
                             onRemoveBookmark = {
                                 onSetBookmarked(
-                                    entry.deckId, entry.question.id, false,
+                                    entry.deckId, entry.questionId, false,
                                 )
                                 undo = entry.deckTitle to {
                                     onSetBookmarked(
-                                        entry.deckId, entry.question.id, true,
+                                        entry.deckId, entry.questionId, true,
                                     )
                                 }
                             },
                             onSaveNote = { text ->
-                                onSetNote(entry.deckId, entry.question.id, text)
+                                onSetNote(entry.deckId, entry.questionId, text)
                             },
                             onClearNote = {
                                 val previous = entry.note
-                                onSetNote(entry.deckId, entry.question.id, null)
+                                onSetNote(entry.deckId, entry.questionId, null)
                                 undo = entry.deckTitle to {
                                     onSetNote(
-                                        entry.deckId, entry.question.id, previous,
+                                        entry.deckId, entry.questionId, previous,
                                     )
                                 }
                             },
@@ -257,7 +328,7 @@ private fun BookmarkEntryCard(
             )
             Spacer(Modifier.height(KnowlySpacing.Xxs))
             Text(
-                text = entry.question.question,
+                text = entry.prompt,
                 style = MaterialTheme.typography.titleMedium,
                 color = palette.foreground,
             )
@@ -310,11 +381,11 @@ private fun BookmarkEntryCard(
                     color = palette.mutedForeground,
                 )
                 Text(
-                    text = entry.question.answer,
+                    text = entry.answer,
                     style = MaterialTheme.typography.bodyLarge,
                     color = palette.foreground,
                 )
-                entry.question.explanation?.takeIf { it.isNotBlank() }?.let {
+                entry.explanation?.takeIf { it.isNotBlank() }?.let {
                     Spacer(Modifier.height(KnowlySpacing.Xs))
                     Text(
                         text = it,
