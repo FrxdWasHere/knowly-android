@@ -124,6 +124,30 @@ fun NotebookCanvas(
             .background(palette.surface2)
             .semantics { this.contentDescription = contentDescription },
     ) {
+        // Two draw layers, deliberately separate nodes: the static
+        // page (template, every element, text measurement, images)
+        // below, and the live stroke/box overlay above it. Inking
+        // bumps liveTick on every pointer move; when both lived in
+        // one Canvas that invalidated the whole page draw, so a
+        // dense dotted page re-measured every text box and
+        // re-stroked every finished stroke per sampled point —
+        // quadratic lag on Potato hardware. Now a move redraws
+        // only the in-progress stroke. The base layer still
+        // redraws when the page/selection/media actually change
+        // (stroke finished, erase, drag) and on zoom/pan, which
+        // both layers read in the draw phase.
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val (scale, origin) = pageTransform(size, page, zoom, pan)
+            drawPage(
+                page = page,
+                origin = origin,
+                scale = scale,
+                selectedElementId = selectedElementId,
+                mediaBitmaps = mediaBitmaps,
+                textMeasurer = textMeasurer,
+                selectionColor = palette.primary,
+            )
+        }
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
@@ -362,24 +386,7 @@ fun NotebookCanvas(
         ) {
             @Suppress("UNUSED_EXPRESSION")
             liveTick // redraw dependency for the live stroke
-            val fit = min(
-                size.width / page.width.toFloat(),
-                size.height / page.height.toFloat(),
-            ).coerceAtLeast(0.01f)
-            val scale = fit * zoom
-            val origin = Offset(
-                (size.width - page.width.toFloat() * scale) / 2f + pan.x,
-                (size.height - page.height.toFloat() * scale) / 2f + pan.y,
-            )
-            drawPage(
-                page = page,
-                origin = origin,
-                scale = scale,
-                selectedElementId = selectedElementId,
-                mediaBitmaps = mediaBitmaps,
-                textMeasurer = textMeasurer,
-                selectionColor = palette.primary,
-            )
+            val (scale, origin) = pageTransform(size, page, zoom, pan)
             liveStroke?.let { builder ->
                 drawStrokePoints(
                     points = builder.points,
@@ -410,6 +417,26 @@ fun NotebookCanvas(
 }
 
 private const val PALM_REJECT_MS: Long = 350L
+
+/** Fit-to-canvas scale + page origin for [zoom]/[pan]; both draw
+ * layers must agree exactly or live ink drifts from the page. */
+private fun pageTransform(
+    canvasSize: Size,
+    page: NotePage,
+    zoom: Float,
+    pan: Offset,
+): Pair<Float, Offset> {
+    val fit = min(
+        canvasSize.width / page.width.toFloat(),
+        canvasSize.height / page.height.toFloat(),
+    ).coerceAtLeast(0.01f)
+    val scale = fit * zoom
+    val origin = Offset(
+        (canvasSize.width - page.width.toFloat() * scale) / 2f + pan.x,
+        (canvasSize.height - page.height.toFloat() * scale) / 2f + pan.y,
+    )
+    return scale to origin
+}
 
 /** Finger pressure is meaningless on most devices; centre it at 0.5. */
 private fun pressureOf(rawPressure: Float, isStylus: Boolean): Double =
@@ -848,17 +875,20 @@ fun DrawScope.drawStrokePoints(
         return
     }
     // Midpoint-quadratic segments, width from mean pressure per segment so
-    // stylus pressure visibly tapers the line.
+    // stylus pressure visibly tapers the line. One Path reused across
+    // segments (reset between draws; drawPath does not retain it) —
+    // a fresh Path per segment allocated on every redraw of every
+    // stroke on the page.
+    val path = Path()
     for ((start, control, end) in InkGeometry.quadraticSegments(points)) {
-        val path = Path().apply {
-            moveTo(origin.x + start.x.toFloat() * scale, origin.y + start.y.toFloat() * scale)
-            quadraticTo(
-                origin.x + control.x.toFloat() * scale,
-                origin.y + control.y.toFloat() * scale,
-                origin.x + end.x.toFloat() * scale,
-                origin.y + end.y.toFloat() * scale,
-            )
-        }
+        path.reset()
+        path.moveTo(origin.x + start.x.toFloat() * scale, origin.y + start.y.toFloat() * scale)
+        path.quadraticTo(
+            origin.x + control.x.toFloat() * scale,
+            origin.y + control.y.toFloat() * scale,
+            origin.x + end.x.toFloat() * scale,
+            origin.y + end.y.toFloat() * scale,
+        )
         val pressure = (start.pressure + control.pressure + end.pressure) / 3
         drawPath(
             path = path,
