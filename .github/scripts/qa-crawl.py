@@ -333,7 +333,30 @@ def scroll_aligned(label, top=170, attempts=28):
     return bounds is not None and abs(bounds[1] - top) <= 120
 
 
+def _keyboard_occludes(nodes, bounds):
+    """True when a tap/swipe for `bounds` would land on the IME.
+
+    Bounds are in display coordinates, so a control under the
+    keyboard still looks tappable: on Notebooks the search field
+    kept focus from More, the IME covered the lower half, and
+    'New notebook' (centre y=1051 of 1920) sat under the IME
+    suggestion strip. Tapping its centre hit "Suggest contact
+    names? Touch for info.", which opened the contacts
+    permission dialog -- hosted by com.android.packageinstaller
+    on API 26 -- and the strict foreground gate failed the crawl
+    for leaving the app (CI 51328360427). The IME top is not in
+    the dump, so anything reaching into the lower half counts as
+    occluded while the keyboard is shown; bounds=None is the
+    scroll-search swipe, which starts at 75% height, on the keys.
+    """
+    if bounds is not None and \
+            bounds[3] <= screen_height(nodes) * 0.5:
+        return False
+    return keyboard_shown(nodes)
+
+
 def tap_label(label, attempts=14):
+    keyboard_cleared = False
     for _ in range(attempts):
         nodes = dump_nodes()
         if app_state(nodes) == "away":
@@ -350,12 +373,27 @@ def tap_label(label, attempts=14):
             # forever instead of tapping them.
             tab = find_tab(nodes, label)
             if tab is not None:
+                if _keyboard_occludes(nodes, tab):
+                    if keyboard_cleared:
+                        return False
+                    keyboard_cleared = True
+                    hide_keyboard()
+                    continue
                 adb("shell", "input", "tap",
                     str((tab[0] + tab[2]) // 2),
                     str((tab[1] + tab[3]) // 2))
                 time.sleep(2)
                 return True
         bounds = find(nodes, label)
+        if _keyboard_occludes(nodes, bounds):
+            # Never tap or swipe through the IME (see
+            # _keyboard_occludes): hide it once, re-measure, and
+            # give up rather than tap keys if it will not go down.
+            if keyboard_cleared:
+                return False
+            keyboard_cleared = True
+            hide_keyboard()
+            continue
         if bounds is not None:
             height = screen_height(nodes)
             if bounds[1] < 0 and bounds[3] > 120:
@@ -392,6 +430,7 @@ def tap_label(label, attempts=14):
 
 
 def tap_containing(needle, attempts=14):
+    keyboard_cleared = False
     for _ in range(attempts):
         nodes = dump_nodes()
         if app_state(nodes) == "away":
@@ -401,6 +440,12 @@ def tap_containing(needle, attempts=14):
             time.sleep(1)
             continue
         bounds = find_containing(nodes, needle)
+        if _keyboard_occludes(nodes, bounds):
+            if keyboard_cleared:
+                return False
+            keyboard_cleared = True
+            hide_keyboard()
+            continue
         if bounds is not None:
             height = screen_height(nodes)
             if bounds[1] < 0 and bounds[3] > 120:
@@ -1077,6 +1122,11 @@ def main():
     # Notebooks: library + create dialog (cancel).
     if tap_containing("Notebooks"):
         wait_for("Notebooks")
+        # Search focus carries over from More and re-shows the
+        # IME over the lower half (120-notebooks-light.png,
+        # CI 51328360427): hide it so the frame is clean and
+        # 'New notebook' is not under the suggestion strip.
+        hide_keyboard()
         record_screen("notebooks")
         screenshot("notebooks-light")
         if tap_label("New notebook", attempts=6):

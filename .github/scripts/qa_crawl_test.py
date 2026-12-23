@@ -65,6 +65,16 @@ SCREENS = {
              bounds=(100, 300, 900, 420))],
     "launcher": [node("Gmail", package=LAUNCHER),
                  node("Home screen 1 of 1", package=LAUNCHER)],
+    # Notebooks with the IME up over the lower half (CI
+    # 51328360427): 'New notebook' centre (287, 1051) is under
+    # the IME suggestion strip, whose tap opened the API 26
+    # permission dialog in com.android.packageinstaller.
+    "notebooks_keyboard": [
+        node("", bounds=(0, 0, 1080, 1920)),
+        node("Back", bounds=(32, 84, 196, 210)),
+        node("Notebooks", bounds=(53, 460, 470, 580)),
+        node("New notebook", bounds=(53, 983, 521, 1120)),
+        node("Import bundle", bounds=(550, 983, 1022, 1109))],
 }
 
 # Back/tap-Back transitions; root -> launcher is the exit the
@@ -303,6 +313,45 @@ class QaCrawlKeyboardAndOvershootTest(unittest.TestCase):
         self.assertEqual(len(taps), 1)
         self.assertTrue(0 < int(taps[0][4]) < 300)
         self.assertFalse(any("swipe" in c for c in device.commands))
+
+    def test_tap_label_hides_keyboard_before_tapping_occluded(self):
+        # CI 51328360427: tapping 'New notebook' through the IME
+        # suggestion strip opened the contacts permission dialog
+        # (com.android.packageinstaller on API 26) and the strict
+        # foreground gate failed the crawl. The keyboard must go
+        # down before the tap is issued.
+        device = self.install("notebooks_keyboard")
+        device.ime_shown = True
+        self.assertTrue(qa.tap_label("New notebook", attempts=6))
+        self.assertFalse(device.ime_shown)
+        kinds = [c[2] for c in device.commands
+                 if c[:2] == ("shell", "input")]
+        self.assertEqual(kinds, ["keyevent", "tap"])
+        tap = [c for c in device.commands
+               if c[:3] == ("shell", "input", "tap")][0]
+        self.assertEqual((tap[3], tap[4]), ("287", "1051"))
+        self.assertEqual(qa.inventory["failures"], [])
+
+    def test_tap_label_never_taps_through_stuck_keyboard(self):
+        device = self.install("notebooks_keyboard")
+        device.ime_shown = True
+        device.ime_hide_after = None
+        self.assertFalse(qa.tap_label("New notebook", attempts=6))
+        self.assertFalse(any(c[:3] in (("shell", "input", "tap"),
+                                       ("shell", "input", "swipe"))
+                             for c in device.commands))
+        self.assertTrue(any("keyboard still shown" in f
+                            for f in qa.inventory["failures"]))
+
+    def test_tap_containing_hides_keyboard_before_tapping(self):
+        device = self.install("notebooks_keyboard")
+        device.ime_shown = True
+        self.assertTrue(qa.tap_containing("New notebook",
+                                          attempts=6))
+        kinds = [c[2] for c in device.commands
+                 if c[:2] == ("shell", "input")]
+        self.assertEqual(kinds, ["keyevent", "tap"])
+        self.assertEqual(qa.inventory["failures"], [])
 
     def test_tap_label_above_viewport_scrolls_back_down(self):
         device = self.install("achievements_above")
