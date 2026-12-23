@@ -46,10 +46,34 @@ exam-grade split, native↔exam bijection, unknown wire → null,
 self-marked set equals `ExamQuestion.isSelfMarked` rule for every type,
 EN/FIL labels non-blank for all 29.
 
+## Deck-wire route slice (2026-12-24)
+
+`DeckWireRoute` (NATIVE / PRESERVED_EXAM_GRADE) +
+`QuestionTypeRegistry.routeForWireName` is now the one
+classification every deck-wire reader uses: strict import,
+backup repair, and structured mapping route preserved
+exam-grade entries through it instead of re-deriving
+`ExamQuestionType.fromWireName(...).examGrade` per surface
+(unknown wire names route nowhere — reject/repair, never
+guess). The Print Studio flashcard type filter, previously
+native-nine only (a set filter excluded the whole preserved
+pool and no exam-grade type could be selected), now spans
+all 29 wire types: `PrintOptions.flashcardTypeFilter` is an
+`ExamQuestionType`, persisted as the same wire name (legacy
+native saves load unchanged, exam-grade wire names now
+round-trip, unknown still falls back to All), native pool
+matching compares wire names, the preserved pool matches by
+type, and the studio chips list the native nine (resource
+labels) plus the twenty exam-grade types (registry EN/FIL
+labels). Web re-check 2026-12-24: main still `654b6e9`
+(merged through #124), no open PRs — nothing to backport.
+
 ## Migration path (when unification is worth it)
 
 1. Point label/metadata lookups at the registry (StudyStrings,
-   QuestionEditor, Forge) — behaviour-preserving.
+   QuestionEditor, Forge) — behaviour-preserving. (StudyStrings,
+   QuestionEditor, ExamPaperScreen, and now Print Studio chips
+   delegate; Forge preview counts remain native-pool only.)
 2. Introduce rendering/grading capability flags per surface in the
    registry (study, SRS, print, editor) instead of exhaustive `when`s.
 3. Only then widen `QuestionType`, converting `when`s surface by

@@ -1,6 +1,6 @@
 package io.github.frxdwashere.knowly.feature.print.model
 
-import io.github.frxdwashere.knowly.core.model.QuestionType
+import io.github.frxdwashere.knowly.core.model.ExamQuestionType
 import kotlin.math.max
 import kotlin.math.min
 
@@ -161,8 +161,13 @@ data class PrintOptions(
     val deckPrintMode: DeckPrintMode = DeckPrintMode.QUESTIONS,
     /** Flashcard pool filter; ignored outside flashcard mode. */
     val flashcardSubset: FlashcardSubset = FlashcardSubset.ALL,
-    /** Flashcard pool type filter; null = every type. */
-    val flashcardTypeFilter: QuestionType? = null,
+    /**
+     * Flashcard pool type filter over all 29 deck-wire types
+     * (native nine + preserved exam-grade twenty); null = every
+     * type. Persisted as the wire name, so saves written when the
+     * filter named only the native nine load unchanged.
+     */
+    val flashcardTypeFilter: ExamQuestionType? = null,
     val flashcardSelectionMode: FlashcardSelectionMode =
         FlashcardSelectionMode.ALL,
     /** Random selection: cards to draw (clamped to the pool). */

@@ -267,11 +267,34 @@ class DeckExamGradePrintTest {
         val typed = PrintDocumentBuilders.deck(
             deck(),
             flashcards.copy(
-                flashcardTypeFilter = QuestionType.MULTIPLE_CHOICE,
+                flashcardTypeFilter = ExamQuestionType.MULTIPLE_CHOICE,
             ),
             examGradePool = pool,
         )
         assertEquals(2, typed.flashcardPoolSize)
+
+        // An exam-grade type filter selects exactly that type
+        // from the preserved pool (native cards excluded).
+        val essayOnly = PrintDocumentBuilders.deck(
+            deck(),
+            flashcards.copy(
+                flashcardTypeFilter = ExamQuestionType.ESSAY,
+            ),
+            examGradePool = pool,
+        )
+        assertEquals(1, essayOnly.flashcardPoolSize)
+        assertTrue(
+            essayOnly.blocks.filterIsInstance<PrintBlock.Flashcard>()
+                .single().front.contains("Discuss cells."),
+        )
+        val computationOnly = PrintDocumentBuilders.deck(
+            deck(),
+            flashcards.copy(
+                flashcardTypeFilter = ExamQuestionType.COMPUTATION,
+            ),
+            examGradePool = pool,
+        )
+        assertEquals(1, computationOnly.flashcardPoolSize)
 
         // Bookmarked subset reads pool ids from the deck bookmark set.
         val bookmarked = PrintDocumentBuilders.deck(

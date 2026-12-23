@@ -38,6 +38,37 @@ class QuestionTypeRegistryTest {
     @Test fun unknownWireNameIsNullNotGuessed() {
         assertNull(QuestionTypeRegistry.fromWireName("hologram"))
         assertNull(QuestionTypeRegistry.fromWireName(""))
+        assertNull(QuestionTypeRegistry.routeForWireName("hologram"))
+        assertNull(QuestionTypeRegistry.routeForWireName(""))
+    }
+
+    @Test fun deckWireRouteSplitsNineNativeTwentyPreserved() {
+        val byRoute = QuestionTypeRegistry.all.groupBy { it.deckWireRoute }
+        assertEquals(9, byRoute.getValue(DeckWireRoute.NATIVE).size)
+        assertEquals(
+            20,
+            byRoute.getValue(DeckWireRoute.PRESERVED_EXAM_GRADE).size,
+        )
+        for (info in QuestionTypeRegistry.all) {
+            assertEquals(
+                info.wireName,
+                info.deckWireRoute,
+                QuestionTypeRegistry.routeForWireName(info.wireName),
+            )
+            assertEquals(
+                info.wireName,
+                info.native != null,
+                info.deckWireRoute == DeckWireRoute.NATIVE,
+            )
+        }
+        assertEquals(
+            DeckWireRoute.NATIVE,
+            QuestionTypeRegistry.routeForWireName("multiple-choice"),
+        )
+        assertEquals(
+            DeckWireRoute.PRESERVED_EXAM_GRADE,
+            QuestionTypeRegistry.routeForWireName("essay"),
+        )
     }
 
     @Test fun selfMarkedMatchesExamQuestionRule() {

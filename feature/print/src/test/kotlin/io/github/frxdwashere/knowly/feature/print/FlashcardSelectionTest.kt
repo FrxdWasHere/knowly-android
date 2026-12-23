@@ -2,6 +2,7 @@ package io.github.frxdwashere.knowly.feature.print
 
 import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.DeckId
+import io.github.frxdwashere.knowly.core.model.ExamQuestionType
 import io.github.frxdwashere.knowly.core.model.MatchPair
 import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.QuestionId
@@ -160,7 +161,7 @@ class FlashcardSelectionTest {
         assertEquals(
             5,
             FlashcardSelection.pool(
-                typed, FlashcardSubset.ALL, QuestionType.TRUE_FALSE, NOW,
+                typed, FlashcardSubset.ALL, ExamQuestionType.TRUE_FALSE, NOW,
             ).size,
         )
     }
@@ -210,7 +211,7 @@ class FlashcardSelectionTest {
         val options = PrintOptions(
             deckPrintMode = DeckPrintMode.FLASHCARDS,
             flashcardSubset = FlashcardSubset.MISSED,
-            flashcardTypeFilter = QuestionType.MATCHING,
+            flashcardTypeFilter = ExamQuestionType.MATCHING,
             flashcardSelectionMode = FlashcardSelectionMode.RANDOM,
             flashcardSelectionCount = 7,
             flashcardSelectionStart = 2,
@@ -230,6 +231,28 @@ class FlashcardSelectionTest {
         assertEquals(20, corrupt.flashcardSelectionCount)
         assertEquals("flashcard-print", corrupt.flashcardSelectionSeed)
         assertEquals(null, corrupt.flashcardTypeFilter)
+        // Legacy native wire name loads as itself; an exam-grade
+        // wire name now round-trips instead of falling back to All.
+        assertEquals(
+            ExamQuestionType.MATCHING,
+            PrintOptionsCodec.decode(
+                mapOf("flashcardTypeFilter" to "matching"),
+            ).flashcardTypeFilter,
+        )
+        assertEquals(
+            ExamQuestionType.ESSAY,
+            PrintOptionsCodec.decode(
+                mapOf("flashcardTypeFilter" to "essay"),
+            ).flashcardTypeFilter,
+        )
+        assertEquals(
+            "essay",
+            PrintOptionsCodec.encode(
+                PrintOptions(
+                    flashcardTypeFilter = ExamQuestionType.ESSAY,
+                ),
+            )["flashcardTypeFilter"],
+        )
         // Old saves (no selection keys) load as All.
         assertEquals(
             FlashcardSelectionMode.ALL,

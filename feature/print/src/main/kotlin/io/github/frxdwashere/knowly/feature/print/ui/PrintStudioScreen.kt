@@ -45,6 +45,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -82,7 +83,8 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextField
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.designsystem.rememberKnowlyFocus
 import io.github.frxdwashere.knowly.core.designsystem.PaperSurface
-import io.github.frxdwashere.knowly.core.model.QuestionType
+import io.github.frxdwashere.knowly.core.model.ExamQuestionType
+import io.github.frxdwashere.knowly.core.model.QuestionTypeRegistry
 import io.github.frxdwashere.knowly.feature.print.R
 import io.github.frxdwashere.knowly.feature.print.builders.FlashcardSelection
 import io.github.frxdwashere.knowly.feature.print.export.PrintExportFormat
@@ -915,22 +917,39 @@ private fun FlashcardControls(
                 onOptionsChange(options.copy(flashcardTypeFilter = null))
             },
         )
+        // All 29 deck-wire types: the native nine keep their
+        // resource labels; the twenty exam-grade types take the
+        // registry EN/FIL labels (same source as the editors).
         listOf(
-            QuestionType.MULTIPLE_CHOICE to R.string.pr_type_mc,
-            QuestionType.MULTIPLE_SELECT to R.string.pr_type_ms,
-            QuestionType.TRUE_FALSE to R.string.pr_type_tf,
-            QuestionType.FILL_BLANK to R.string.pr_type_fill,
-            QuestionType.SHORT_ANSWER to R.string.pr_type_short,
-            QuestionType.FLASHCARD to R.string.pr_type_flashcard,
-            QuestionType.MATCHING to R.string.pr_type_matching,
-            QuestionType.ORDERING to R.string.pr_type_ordering,
-            QuestionType.WORD_BANK to R.string.pr_type_wordbank,
+            ExamQuestionType.MULTIPLE_CHOICE to R.string.pr_type_mc,
+            ExamQuestionType.MULTIPLE_SELECT to R.string.pr_type_ms,
+            ExamQuestionType.TRUE_FALSE to R.string.pr_type_tf,
+            ExamQuestionType.FILL_BLANK to R.string.pr_type_fill,
+            ExamQuestionType.SHORT_ANSWER to R.string.pr_type_short,
+            ExamQuestionType.FLASHCARD to R.string.pr_type_flashcard,
+            ExamQuestionType.MATCHING to R.string.pr_type_matching,
+            ExamQuestionType.ORDERING to R.string.pr_type_ordering,
+            ExamQuestionType.WORD_BANK to R.string.pr_type_wordbank,
         ).forEach { (type, labelRes) ->
             KnowlyChip(
                 text = stringResource(labelRes),
                 selected = options.flashcardTypeFilter == type,
                 onClick = {
                     onOptionsChange(options.copy(flashcardTypeFilter = type))
+                },
+            )
+        }
+        val language = LocalConfiguration.current.locales[0].language
+        val filipino = language.startsWith("fil") ||
+            language.startsWith("tl")
+        QuestionTypeRegistry.examGradeTypes.forEach { info ->
+            KnowlyChip(
+                text = info.label(filipino),
+                selected = options.flashcardTypeFilter == info.exam,
+                onClick = {
+                    onOptionsChange(
+                        options.copy(flashcardTypeFilter = info.exam),
+                    )
                 },
             )
         }

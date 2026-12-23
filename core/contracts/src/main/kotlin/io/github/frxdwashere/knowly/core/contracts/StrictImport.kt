@@ -1,6 +1,7 @@
 package io.github.frxdwashere.knowly.core.contracts
 
-import io.github.frxdwashere.knowly.core.model.ExamQuestionType
+import io.github.frxdwashere.knowly.core.model.DeckWireRoute
+import io.github.frxdwashere.knowly.core.model.QuestionTypeRegistry
 import io.github.frxdwashere.knowly.core.model.QuestionType
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -650,8 +651,8 @@ object StrictImportParser {
 
     private fun isExamGrade(obj: JsonObject): Boolean =
         obj.stringOrNull("type")
-            ?.let { ExamQuestionType.fromWireName(it) }
-            ?.examGrade == true
+            ?.let { QuestionTypeRegistry.routeForWireName(it) } ==
+            DeckWireRoute.PRESERVED_EXAM_GRADE
 
     /**
      * Strict validation for one preserved exam-grade question:

@@ -1,6 +1,7 @@
 package io.github.frxdwashere.knowly.core.contracts
 
-import io.github.frxdwashere.knowly.core.model.ExamQuestionType
+import io.github.frxdwashere.knowly.core.model.DeckWireRoute
+import io.github.frxdwashere.knowly.core.model.QuestionTypeRegistry
 import io.github.frxdwashere.knowly.core.model.QuestionType
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -734,8 +735,12 @@ object BackupParser {
         val classified = rawQuestions?.mapIndexed { i, el ->
             val q = el as? JsonObject
             val examType = q?.stringOrNull("type")
-                ?.let { ExamQuestionType.fromWireName(it) }
-                ?.takeIf { it.examGrade }
+                ?.let { QuestionTypeRegistry.fromWireName(it) }
+                ?.takeIf {
+                    it.deckWireRoute ==
+                        DeckWireRoute.PRESERVED_EXAM_GRADE
+                }
+                ?.exam
             val dto = if (q != null && examType == null) {
                 tolerantQuestion(q, "$path.questions[$i]", bag, repairs)
             } else {

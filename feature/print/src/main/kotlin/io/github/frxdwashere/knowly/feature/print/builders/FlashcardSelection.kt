@@ -2,9 +2,9 @@ package io.github.frxdwashere.knowly.feature.print.builders
 
 import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.ExamQuestion
+import io.github.frxdwashere.knowly.core.model.ExamQuestionType
 import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.QuestionId
-import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.feature.print.model.FlashcardSelectionMode
 import io.github.frxdwashere.knowly.feature.print.model.FlashcardSubset
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
@@ -38,10 +38,12 @@ object FlashcardSelection {
     fun pool(
         deck: Deck,
         subset: FlashcardSubset = FlashcardSubset.ALL,
-        typeFilter: QuestionType? = null,
+        typeFilter: ExamQuestionType? = null,
         nowMs: Long = System.currentTimeMillis(),
     ): List<Question> = deck.activeQuestions
-        .filter { typeFilter == null || it.type == typeFilter }
+        .filter {
+            typeFilter == null || it.type.wireName == typeFilter.wireName
+        }
         .filter { question ->
             when (subset) {
                 FlashcardSubset.ALL -> true
@@ -63,8 +65,9 @@ object FlashcardSelection {
      * subset filters as [pool]: suspended never print, and
      * bookmarked / due / missed read the deck's per-question state
      * by question id, exactly as for native cards. The type filter
-     * names one of the nine native types, so a set filter excludes
-     * every exam-grade type; "all types" includes them.
+     * spans all 29 deck-wire types: a native filter excludes the
+     * exam-grade pool, an exam-grade filter selects exactly that
+     * type from it, and "all types" includes everything.
      */
     fun examPool(
         deck: Deck,
@@ -97,7 +100,10 @@ object FlashcardSelection {
         options: PrintOptions,
         nowMs: Long,
     ): Boolean {
-        if (options.flashcardTypeFilter != null) return false
+        val typeFilter = options.flashcardTypeFilter
+        if (typeFilter != null && question.type != typeFilter) {
+            return false
+        }
         val id = QuestionId(question.id)
         return id !in deck.suspended && when (options.flashcardSubset) {
             FlashcardSubset.ALL -> true

@@ -1,6 +1,16 @@
 package io.github.frxdwashere.knowly.core.model
 
 /**
+ * How one question type travels the deck wire today: the native nine
+ * model as deck [Question]s; the twenty exam-grade types ride the
+ * preserved side-channel as [ExamQuestion]s until the deck model
+ * itself is widened. One classification for every deck-wire reader
+ * (strict import, backup repair, structured mapping, print filter)
+ * so the split can never drift between surfaces.
+ */
+enum class DeckWireRoute { NATIVE, PRESERVED_EXAM_GRADE }
+
+/**
  * Unified metadata over all 29 Knowly question types, without widening
  * [QuestionType].
  *
@@ -28,6 +38,14 @@ data class QuestionTypeInfo(
     val labelFil: String,
 ) {
     val examGrade: Boolean get() = exam.examGrade
+
+    /** Deck-wire route for this type; see [DeckWireRoute]. */
+    val deckWireRoute: DeckWireRoute
+        get() = if (native != null) {
+            DeckWireRoute.NATIVE
+        } else {
+            DeckWireRoute.PRESERVED_EXAM_GRADE
+        }
     val autoGraded: Boolean get() = exam.autoGraded
 
     /** Self-marked against a rubric/checklist; mirrors [ExamQuestion.isSelfMarked]. */
@@ -84,6 +102,14 @@ object QuestionTypeRegistry {
     private val byWire: Map<String, QuestionTypeInfo> = all.associateBy { it.wireName }
 
     fun fromWireName(wireName: String): QuestionTypeInfo? = byWire[wireName]
+
+    /**
+     * Deck-wire route for a raw wire name, or null when the wire name
+     * is not one of the 29 known types (callers reject/repair it —
+     * never guess a route for an unknown type).
+     */
+    fun routeForWireName(wireName: String): DeckWireRoute? =
+        byWire[wireName]?.deckWireRoute
 
     fun of(native: QuestionType): QuestionTypeInfo = byWire.getValue(native.wireName)
 

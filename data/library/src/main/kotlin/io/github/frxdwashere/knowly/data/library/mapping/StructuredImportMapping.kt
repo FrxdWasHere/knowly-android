@@ -5,7 +5,8 @@ import io.github.frxdwashere.knowly.core.contracts.CheatSheetDto
 import io.github.frxdwashere.knowly.core.contracts.CourseDto
 import io.github.frxdwashere.knowly.core.contracts.ModuleDto
 import io.github.frxdwashere.knowly.core.contracts.QuestionDto
-import io.github.frxdwashere.knowly.core.model.ExamQuestionType
+import io.github.frxdwashere.knowly.core.model.DeckWireRoute
+import io.github.frxdwashere.knowly.core.model.QuestionTypeRegistry
 import io.github.frxdwashere.knowly.data.library.backup.PRESERVED_POSITION_KEY
 import io.github.frxdwashere.knowly.data.library.backup.normalizePreservedEntries
 import io.github.frxdwashere.knowly.data.library.importing.StagedAssessment
@@ -598,8 +599,10 @@ private class StructuredBackupBuilder {
         classified.forEachIndexed { index, (entry, dto) ->
             if (dto == null) {
                 val examType = entry.stringOrNull("type")
-                    ?.let { ExamQuestionType.fromWireName(it) }
-                if (examType != null && examType.examGrade &&
+                    ?.let { QuestionTypeRegistry.fromWireName(it) }
+                if (examType != null &&
+                    examType.deckWireRoute ==
+                    DeckWireRoute.PRESERVED_EXAM_GRADE &&
                     ownerId.isNotBlank()
                 ) {
                     val authoredId = entry.stringOrNull("id")
