@@ -465,6 +465,7 @@ fun LibraryScreen(
                 onValueChange = { mergeTitle = it },
                 label = stringResource(R.string.deck_tools_merge_name_label),
                 placeholder = stringResource(R.string.deck_tools_merge_name_hint),
+                fieldTestTag = "merge-deck-name",
             )
             Spacer(Modifier.height(KnowlySpacing.Md))
             KnowlyTextField(

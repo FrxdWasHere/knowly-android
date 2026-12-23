@@ -654,7 +654,10 @@ class HomeQaTest {
         chipClick("Merge")
         assertShown("Merge selected decks?")
         assertShown("restore point keeps them", substring = true)
-        rule.onAllNodes(hasSetTextAction()).onFirst()
+        // The library search field is also editable behind the
+        // dialog; target the name field itself, not the first
+        // editable node in the tree.
+        rule.onNodeWithTag("merge-deck-name")
             .performTextInput("Science combined")
         rule.waitForIdle()
         click("Merge decks")
