@@ -639,6 +639,7 @@ private fun KnowlyDialogShell(
     onDismiss: () -> Unit,
     closeContentDescription: String?,
     dismissible: Boolean,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     val palette = LocalKnowlyPalette.current
@@ -653,21 +654,28 @@ private fun KnowlyDialogShell(
             dismissOnBackPress = dismissible,
             dismissOnClickOutside = dismissible,
             usePlatformDefaultWidth = false,
+            // Without this the decor consumes the IME inset and
+            // imePadding below never sees the keyboard (the pattern
+            // the notebook create dialog proved out).
+            decorFitsSystemWindows = false,
         ),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                // Text-field dialogs (library tag, notebook rename)
-                // must ride above the keyboard, like the notebook
-                // create sheet already did.
+                // Text-field dialogs (library tag, notebook rename,
+                // notebook create, report details) must ride above
+                // the keyboard instead of being occluded by it.
                 .imePadding()
                 .background(palette.scrim)
-                .padding(horizontal = KnowlySpacing.Lg),
+                .padding(
+                    horizontal = KnowlySpacing.Lg,
+                    vertical = KnowlySpacing.Md,
+                ),
             contentAlignment = Alignment.Center,
         ) {
             KnowlyGatedSurface(
-                modifier = Modifier
+                modifier = modifier
                     .fillMaxWidth()
                     .widthIn(max = 480.dp),
                 shape = RoundedCornerShape(KnowlyRadius.Dialog),
@@ -728,6 +736,7 @@ private fun KnowlyDialogActions(
     loading: Boolean,
     extraText: String? = null,
     onExtra: (() -> Unit)? = null,
+    confirmModifier: Modifier = Modifier,
 ) {
     val confirmVariant = if (destructive) {
         KnowlyButtonVariant.Destructive
@@ -742,6 +751,7 @@ private fun KnowlyDialogActions(
                 KnowlyButton(
                     text = confirmText,
                     onClick = onConfirm,
+                    modifier = confirmModifier,
                     variant = confirmVariant,
                     enabled = confirmEnabled,
                     loading = loading,
@@ -789,6 +799,7 @@ private fun KnowlyDialogActions(
                 KnowlyButton(
                     text = confirmText,
                     onClick = onConfirm,
+                    modifier = confirmModifier,
                     variant = confirmVariant,
                     enabled = confirmEnabled,
                     loading = loading,
@@ -816,6 +827,8 @@ fun KnowlyConfirmDialog(
     destructive: Boolean = false,
     loading: Boolean = false,
     closeContentDescription: String? = null,
+    modifier: Modifier = Modifier,
+    confirmModifier: Modifier = Modifier,
 ) {
     val palette = LocalKnowlyPalette.current
     KnowlyDialogShell(
@@ -823,6 +836,7 @@ fun KnowlyConfirmDialog(
         onDismiss = onDismiss,
         closeContentDescription = closeContentDescription,
         dismissible = !loading,
+        modifier = modifier,
     ) {
         Text(
             text = body,
@@ -838,6 +852,7 @@ fun KnowlyConfirmDialog(
             confirmEnabled = confirmEnabled,
             destructive = destructive,
             loading = loading,
+            confirmModifier = confirmModifier,
         )
     }
 }
@@ -846,6 +861,9 @@ fun KnowlyConfirmDialog(
  * Paper dialog with caller content (e.g. a text field) between the
  * title and the standard actions — the AlertDialog replacement for
  * editors. [extraText]/[onExtra] add a third outline action.
+ * [modifier] lands on the dialog surface and [confirmModifier] on
+ * the confirm button (e.g. QA test tags carried over from a
+ * hand-rolled dialog).
  */
 @Composable
 fun KnowlyDialog(
@@ -860,6 +878,8 @@ fun KnowlyDialog(
     closeContentDescription: String? = null,
     extraText: String? = null,
     onExtra: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    confirmModifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     KnowlyDialogShell(
@@ -867,6 +887,7 @@ fun KnowlyDialog(
         onDismiss = onDismiss,
         closeContentDescription = closeContentDescription,
         dismissible = !loading,
+        modifier = modifier,
     ) {
         content()
         Spacer(Modifier.height(KnowlySpacing.Xl))
@@ -880,6 +901,7 @@ fun KnowlyDialog(
             loading = loading,
             extraText = extraText,
             onExtra = onExtra,
+            confirmModifier = confirmModifier,
         )
     }
 }
