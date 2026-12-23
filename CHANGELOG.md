@@ -7,6 +7,18 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Past Papers reprint + native save (web `/papers` +
+  `/print?paper=<id>`): Reprint opens Print Studio on the
+  paper's snapshot exactly as saved (native + exam-grade
+  questions in saved order, saved ExamOptions owning the
+  session; an undecodable snapshotted question fails closed,
+  never a silent subset), and Print Studio gains Save to
+  paper shelf for deck/exam papers and reprints, appending a
+  PaperRecord with the question snapshot (exam-grade raw JSON
+  at authored positions) to the opaque `state:papers` blob.
+  Demo/corrupt/empty-pool saves write nothing. EN/FIL, codec
+  unit tests, shelf + studio instrumentation. Web re-check
+  2026-12-24: main still `654b6e9`, no open PRs.
 - Past Papers sittings (web `/papers`): log a sitting against
   the answer key (web validation — whole score within the
   paper's question count, optional whole minutes and notes,
@@ -16,8 +28,7 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
   sitting. Writes rewrite only that paper's `sittings` in
   the opaque `state:papers` blob (total read from the
   snapshotted questions, never the caller); a corrupt shelf
-  is never clobbered. Reprinting / saving a paper from
-  Print Studio natively is still not built and not faked.
+  is never clobbered.
   EN/FIL, domain + codec unit tests, shelf instrumentation;
   the QA crawl still visits the (empty, read-only) demo
   shelf, where log/delete are correctly hidden. Web

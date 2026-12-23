@@ -124,4 +124,7 @@
     <string name="pr_cards_per_page">Mga card bawat pahina</string>
     <string name="pr_cards_per_page_max">Mag-type ng bilang mula 1 hanggang %1$d sa sheet na ito. Magkapares na sheet ang harap at mirrored na likod para sa double-sided na print (i-flip sa mahabang gilid).</string>
     <string name="pr_answer_only_backs">Sa %1$d bawat pahina, sagot lang ang naka-print sa likod ng card — tinatanggal ang paliwanag para may espasyo ang sagot.</string>
+    <string name="pr_save_shelf">I-save sa paper shelf</string>
+    <string name="pr_saved_shelf">Naidagdag sa paper shelf mo — i-print ulit anumang oras o itala ang score ng sitting.</string>
+    <string name="pr_save_shelf_failed">Hindi na-save sa paper shelf.</string>
 </resources>

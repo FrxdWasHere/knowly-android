@@ -44,6 +44,8 @@ import io.github.frxdwashere.knowly.core.model.ModuleId
 import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.data.library.AppProfile
 import io.github.frxdwashere.knowly.data.library.KnowlyRepository
+import io.github.frxdwashere.knowly.data.library.PaperExamGradeQuestion
+import io.github.frxdwashere.knowly.data.library.PaperPrintConfig
 import io.github.frxdwashere.knowly.data.library.db.AchievementUnlockEntity
 import io.github.frxdwashere.knowly.data.library.db.ExamAttemptEntity
 import io.github.frxdwashere.knowly.data.library.db.FocusBlockEntity
@@ -62,7 +64,18 @@ import io.github.frxdwashere.knowly.feature.notebooks.ui.NotebookEditorScreen
 import io.github.frxdwashere.knowly.feature.notebooks.ui.NotebookLibraryScreen
 import io.github.frxdwashere.knowly.feature.print.builders.PreservedPrintQuestion
 import io.github.frxdwashere.knowly.feature.print.builders.PrintDocumentBuilders
+import io.github.frxdwashere.knowly.feature.print.model.CustomPaperSize
 import io.github.frxdwashere.knowly.feature.print.model.DeckPrintMode
+import io.github.frxdwashere.knowly.feature.print.model.ExamHeader
+import io.github.frxdwashere.knowly.feature.print.model.HeaderAlign
+import io.github.frxdwashere.knowly.feature.print.model.NumberStyle
+import io.github.frxdwashere.knowly.feature.print.model.OptionCase
+import io.github.frxdwashere.knowly.feature.print.model.PaperFontScale
+import io.github.frxdwashere.knowly.feature.print.model.PaperMarginsMm
+import io.github.frxdwashere.knowly.feature.print.model.PaperOrientation
+import io.github.frxdwashere.knowly.feature.print.model.PaperSizeId
+import io.github.frxdwashere.knowly.feature.print.model.PaperTypeface
+import io.github.frxdwashere.knowly.feature.print.model.PrintStyle
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
 import io.github.frxdwashere.knowly.feature.print.ui.PrintStudioScreen
@@ -790,6 +803,145 @@ private suspend fun KnowlyRepository.preservedPrintQuestions(
     )
 }
 
+/**
+ * Saved-paper configuration (web ExamOptions) -> studio options.
+ * Web spacing is binary (compact space-y-4 / roomy space-y-7);
+ * Android spacing is a percent, mapped 60 / 105 so the ratio
+ * survives. Web fontFamily rounded/handwritten/classic have no
+ * Android typeface and fall back to the theme face; the stored
+ * value itself is preserved on re-save via the base config.
+ */
+internal fun printOptionsFromPaperConfig(
+    config: PaperPrintConfig,
+): PrintOptions = PrintOptions(
+    paper = PaperSizeId.fromWireName(config.paperSize),
+    orientation = if (config.orientation == "landscape") {
+        PaperOrientation.LANDSCAPE
+    } else {
+        PaperOrientation.PORTRAIT
+    },
+    fontScale = when (config.fontSize) {
+        "small" -> PaperFontScale.SMALL
+        "large" -> PaperFontScale.LARGE
+        else -> PaperFontScale.NORMAL
+    },
+    fontSizePt = config.fontSizePt,
+    typeface = when (config.fontFamily) {
+        "sans" -> PaperTypeface.SANS
+        "serif" -> PaperTypeface.SERIF
+        "mono" -> PaperTypeface.MONO
+        else -> PaperTypeface.THEME
+    },
+    spacingPercent = if (config.spacing == "compact") 60 else 105,
+    includeAnswerKey = config.includeAnswerKey,
+    margins = PrintMarginsMm(
+        top = config.marginTopMm,
+        right = config.marginRightMm,
+        bottom = config.marginBottomMm,
+        left = config.marginLeftMm,
+    ),
+    customPaper = CustomPaperSize(
+        width = config.customWidth,
+        height = config.customHeight,
+        unitInches = config.customUnit == "in",
+    ),
+    printStyle = if (config.printStyle == "friendly") {
+        PrintStyle.FRIENDLY
+    } else {
+        PrintStyle.DESIGN
+    },
+    columns = if (config.columns == 2) 2 else 1,
+    numberStyle = when (config.numberStyle) {
+        "q" -> NumberStyle.Q
+        "paren" -> NumberStyle.PAREN
+        else -> NumberStyle.DOT
+    },
+    optionCase = if (config.optionCase == "lower") {
+        OptionCase.LOWER
+    } else {
+        OptionCase.UPPER
+    },
+    answerLines = config.answerLines,
+    headerAlign = if (config.headerAlign == "center") {
+        HeaderAlign.CENTER
+    } else {
+        HeaderAlign.LEFT
+    },
+    docThemeId = config.themeId,
+)
+
+/**
+ * Studio options -> saved-paper configuration. [base] carries
+ * the fields the studio has no control for (header/footer text,
+ * instructions, student lines, points, palette) so re-saving a
+ * reprint preserves them instead of resetting to defaults.
+ */
+internal fun paperConfigFromPrintOptions(
+    title: String,
+    subject: String,
+    options: PrintOptions,
+    base: PaperPrintConfig = PaperPrintConfig(),
+): PaperPrintConfig = base.copy(
+    title = title,
+    subject = subject,
+    columns = options.columnCount,
+    spacing = if (options.spacingPercent < 85) {
+        "compact"
+    } else {
+        "roomy"
+    },
+    answerLines = options.answerLines,
+    includeAnswerKey = options.includeAnswerKey,
+    themeId = options.docThemeId ?: base.themeId,
+    printStyle = if (options.printStyle == PrintStyle.FRIENDLY) {
+        "friendly"
+    } else {
+        "design"
+    },
+    fontFamily = when (options.typeface) {
+        PaperTypeface.SANS -> "sans"
+        PaperTypeface.SERIF -> "serif"
+        PaperTypeface.MONO -> "mono"
+        PaperTypeface.THEME -> base.fontFamily
+    },
+    fontSize = when (options.fontScale) {
+        PaperFontScale.SMALL -> "small"
+        PaperFontScale.LARGE -> "large"
+        PaperFontScale.NORMAL -> "normal"
+    },
+    fontSizePt = options.fontSizePt,
+    headerAlign = if (options.headerAlign == HeaderAlign.CENTER) {
+        "center"
+    } else {
+        "left"
+    },
+    numberStyle = when (options.numberStyle) {
+        NumberStyle.Q -> "q"
+        NumberStyle.PAREN -> "paren"
+        NumberStyle.DOT -> "dot"
+    },
+    optionCase = if (options.optionCase == OptionCase.LOWER) {
+        "lower"
+    } else {
+        "upper"
+    },
+    paperSize = options.paper.wireName,
+    orientation = if (
+        options.orientation == PaperOrientation.LANDSCAPE
+    ) {
+        "landscape"
+    } else {
+        "portrait"
+    },
+    marginTopMm = options.margins.top,
+    marginRightMm = options.margins.right,
+    marginBottomMm = options.margins.bottom,
+    marginLeftMm = options.margins.left,
+    customWidth = options.customPaper.width,
+    customHeight = options.customPaper.height,
+    customUnit = if (options.customPaper.unitInches) "in" else "mm",
+)
+
 @Composable
 internal fun PrintRoute(
     repository: KnowlyRepository,
@@ -798,6 +950,7 @@ internal fun PrintRoute(
     id: String,
     onBack: () -> Unit,
     onOpenPrint: (String, String) -> Unit,
+    isDemo: Boolean = false,
 ) {
     val context = LocalContext.current
     var choices by remember(profile) { mutableStateOf<List<PrintChoice>?>(null) }
@@ -806,6 +959,16 @@ internal fun PrintRoute(
         mutableStateOf<((PrintOptions) -> PrintDocument)?>(null)
     }
     var loadFailed by remember { mutableStateOf(false) }
+    // Reprint (kind "paper"): the saved configuration owns the
+    // studio session, so shared print settings are not overwritten.
+    var initialOptions by remember(kind, id, profile) {
+        mutableStateOf<PrintOptions?>(null)
+    }
+    // Save-to-shelf (web "Save to paper shelf") for exam-shaped
+    // documents; null hides the studio action.
+    var saveToShelf by remember(kind, id, profile) {
+        mutableStateOf<(suspend (PrintOptions) -> Boolean)?>(null)
+    }
 
     LaunchedEffect(repository, profile, kind, id) {
         try {
@@ -839,6 +1002,42 @@ internal fun PrintRoute(
                                     container = "deck",
                                     containerId = id,
                                 )
+                            if (!isDemo && kind != "flashcards") {
+                                val rawPreserved = repository
+                                    .preservedExamQuestions(
+                                        profile,
+                                        container = "deck",
+                                        containerId = id,
+                                    )
+                                saveToShelf = { options ->
+                                    repository.savePaperToShelf(
+                                        profile = profile,
+                                        title = deck.title,
+                                        config =
+                                            paperConfigFromPrintOptions(
+                                                title = deck.title,
+                                                subject = deck.subject,
+                                                options = options,
+                                            ),
+                                        questions =
+                                            deck.activeQuestions,
+                                        examGrade = rawPreserved
+                                            .filter {
+                                                QuestionId(
+                                                    it.question.id,
+                                                ) !in deck.suspended
+                                            }
+                                            .map {
+                                                PaperExamGradeQuestion(
+                                                    question = it.question,
+                                                    rawJson = it.rawJson,
+                                                    position = it.position,
+                                                )
+                                            },
+                                        deckIds = listOf(id),
+                                    ) != null
+                                }
+                            }
                             rebuild = { options ->
                                 if (kind == "exam") {
                                     PrintDocumentBuilders.exam(
@@ -863,6 +1062,77 @@ internal fun PrintRoute(
                                 }
                             }
                             document = rebuild!!(PrintOptions())
+                        }
+                    }
+                    "paper" -> {
+                        // Reprint a saved paper exactly as it was
+                        // (web /print?paper=<id>): snapshot
+                        // questions + saved configuration, deck
+                        // picker hidden by construction.
+                        val paper = repository.paperReprint(
+                            profile, id,
+                        )
+                        if (paper == null) {
+                            loadFailed = true
+                        } else {
+                            val config = paper.config
+                            initialOptions =
+                                printOptionsFromPaperConfig(config)
+                            rebuild = { options ->
+                                PrintDocumentBuilders.exam(
+                                    title = paper.title,
+                                    subject = config.subject,
+                                    questions = paper.questions,
+                                    options = options,
+                                    header = ExamHeader(
+                                        studentName =
+                                            config.studentName,
+                                        studentClass =
+                                            config.studentClass,
+                                        date = config.date,
+                                        instructions = config
+                                            .instructions
+                                            .takeIf {
+                                                config
+                                                    .showInstructions &&
+                                                    it.isNotBlank()
+                                            },
+                                        showNameLines =
+                                            config.showNameLines,
+                                    ),
+                                    pointsPerQuestion =
+                                        config.pointsPerQuestion,
+                                    examGradeEntries =
+                                        paper.examGrade.map {
+                                            PreservedPrintQuestion(
+                                                question = it.question,
+                                                position = it.position,
+                                            )
+                                        },
+                                    showPoints = config.showPoints,
+                                    footerText = config.footerText,
+                                )
+                            }
+                            document = rebuild!!(initialOptions!!)
+                            if (!isDemo) {
+                                saveToShelf = { options ->
+                                    repository.savePaperToShelf(
+                                        profile = profile,
+                                        title = paper.title,
+                                        config =
+                                            paperConfigFromPrintOptions(
+                                                title = paper.title,
+                                                subject =
+                                                    config.subject,
+                                                options = options,
+                                                base = config,
+                                            ),
+                                        questions = paper.questions,
+                                        examGrade = paper.examGrade,
+                                        deckIds = paper.deckIds,
+                                    ) != null
+                                }
+                            }
                         }
                     }
                     "proper-exam" -> {
@@ -964,8 +1234,10 @@ internal fun PrintRoute(
                 } else {
                     PrintStudioScreen(
                         document = doc,
+                        initialOptions = initialOptions,
                         onBack = onBack,
                         rebuildDocument = { options -> rebuild?.invoke(options) ?: doc },
+                        onSaveToShelf = saveToShelf,
                         fileProviderAuthority = context.packageName + ".fileprovider",
                         initialDeckPrintMode = when (kind) {
                             "flashcards" -> DeckPrintMode.FLASHCARDS

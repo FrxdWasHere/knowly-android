@@ -570,6 +570,18 @@ object KnowlyIcons {
         }
     }
 
+    /** Lucide `printer`. */
+    val Printer: ImageVector by lazy {
+        lucideIcon("printer") {
+        lucidePath("M6 9V2h12v7")
+        lucidePath(
+            "M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16" +
+                "a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2",
+        )
+        lucidePath("M6 14h12v8H6z")
+        }
+    }
+
     /** Lucide `tag` (web binder labels). */
     val Tag: ImageVector by lazy {
         lucideIcon("tag") {

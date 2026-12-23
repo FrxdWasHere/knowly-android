@@ -268,6 +268,7 @@ class HubScreensQaTest {
 
     @Test fun papersShelfFilterAndPicker() {
         var picked: Pair<String, List<String>>? = null
+        var reprinted: String? = null
         val labels = listOf(
             BinderLabel("l1", "Term 1", "blue"),
             BinderLabel("l2", "Hard", "rose"),
@@ -296,6 +297,7 @@ class HubScreensQaTest {
                         picked = id to ids
                     },
                     onManageLabels = {},
+                    onReprint = { reprinted = it },
                 )
             }
         }
@@ -317,6 +319,10 @@ class HubScreensQaTest {
             .performSemanticsAction(SemanticsActions.OnClick)
         rule.waitForIdle()
         assertEquals("p2" to listOf("l2"), picked)
+        rule.onNodeWithTag("paper-reprint-p1")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertEquals("p1", reprinted)
     }
 
     @Test fun papersLogSittingHistoryAndDelete() {

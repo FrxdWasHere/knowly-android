@@ -936,6 +936,37 @@ interface KnowlyRepository {
         profile: AppProfile,
         paperId: String,
     ): Boolean = false
+     * One past paper's full snapshot for reprinting (web
+     * `/print?paper=<id>`): title, print configuration and the
+     * snapshotted questions exactly as saved, native nine-type
+     * and exam-grade alike. Null for a missing paper, a corrupt
+     * blob, or any snapshotted question that no longer decodes —
+     * a reprint never silently drops a question.
+     */
+    suspend fun paperReprint(
+        profile: AppProfile,
+        paperId: String,
+    ): PaperReprint? = null
+
+    /**
+     * Save a printed exam configuration to the paper shelf
+     * (web "Save to paper shelf"): appends a PaperRecord
+     * `{id, title, createdAt, options, questions, deckIds?,
+     * sittings: []}` to the `state:papers` blob, snapshotting
+     * [questions] plus any exam-grade [examGrade] entries at
+     * their authored positions so the paper reprints exactly
+     * as it was even if the decks change later. Returns the
+     * new paper id, or null for demo, an empty question pool,
+     * or a corrupt (non-array) blob, which is left untouched.
+     */
+    suspend fun savePaperToShelf(
+        profile: AppProfile,
+        title: String,
+        config: PaperPrintConfig,
+        questions: List<Question>,
+        examGrade: List<PaperExamGradeQuestion> = emptyList(),
+        deckIds: List<String> = emptyList(),
+    ): String? = null
 }
 
 /** Which structured top-level kind an import/export carries. */
@@ -1013,6 +1044,75 @@ data class PaperSittingSummary(
     val percentage: Double = 0.0,
     val minutes: Int? = null,
     val notes: String? = null,
+)
+
+/**
+ * Print configuration a past paper was saved with (web
+ * `ExamOptions`, `src/lib/exam-print.ts`), carried as plain
+ * wire values so the data layer stays print-UI-free. Defaults
+ * are web `defaultExamOptions()`.
+ */
+data class PaperPrintConfig(
+    val title: String = "Practice Exam",
+    val subject: String = "",
+    val headerText: String? = "KNOWLY \u00b7 LEARNING PAPER",
+    val footerText: String? = "Show your thinking \u00b7 Check your work",
+    val date: String = "",
+    val studentName: String = "",
+    val studentClass: String = "",
+    val instructions: String =
+        "Answer all questions. Write clearly in the space " +
+            "provided. No notes or devices allowed unless " +
+            "stated otherwise.",
+    val showNameLines: Boolean = true,
+    val showInstructions: Boolean = true,
+    val showPoints: Boolean = true,
+    val pointsPerQuestion: Double = 1.0,
+    val columns: Int = 1,
+    /** Web spacing: "compact" | "roomy". */
+    val spacing: String = "roomy",
+    val answerLines: Int = 2,
+    val includeAnswerKey: Boolean = true,
+    val themeId: String? = "classic",
+    val palette: String? = null,
+    /** Web printStyle: "design" | "friendly". */
+    val printStyle: String? = "design",
+    val fontFamily: String = "default",
+    /** Web fontSize: "small" | "normal" | "large". */
+    val fontSize: String = "normal",
+    val fontSizePt: Double? = null,
+    val headerAlign: String = "left",
+    val numberStyle: String = "dot",
+    val optionCase: String = "upper",
+    val paperSize: String = "a4",
+    val orientation: String = "portrait",
+    val marginTopMm: Double = 12.7,
+    val marginRightMm: Double = 12.7,
+    val marginBottomMm: Double = 12.7,
+    val marginLeftMm: Double = 12.7,
+    val customWidth: Double = 210.0,
+    val customHeight: Double = 297.0,
+    /** Web customPaper unit: "mm" | "in". */
+    val customUnit: String = "mm",
+)
+
+/** One exam-grade question in a paper snapshot, raw JSON verbatim. */
+data class PaperExamGradeQuestion(
+    val question: ExamQuestion,
+    /** Verbatim stored question JSON (unknown fields survive). */
+    val rawJson: String = "",
+    /** Authored index in the full snapshot pool, when known. */
+    val position: Int? = null,
+)
+
+/** A past paper decoded for reprinting (web PaperRecord). */
+data class PaperReprint(
+    val id: String,
+    val title: String,
+    val config: PaperPrintConfig,
+    val questions: List<Question>,
+    val examGrade: List<PaperExamGradeQuestion> = emptyList(),
+    val deckIds: List<String> = emptyList(),
 )
 
 data class StructuredLibraryState(

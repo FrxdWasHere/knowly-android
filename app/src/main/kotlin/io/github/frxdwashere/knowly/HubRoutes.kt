@@ -207,6 +207,7 @@ internal fun PapersRoute(
     isDemo: Boolean,
     onBack: () -> Unit,
     onManageLabels: () -> Unit,
+    onReprint: (String) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var papers by remember(profile) {
@@ -286,5 +287,6 @@ internal fun PapersRoute(
                 reloadTick++
             }
         },
+        onReprint = onReprint,
     )
 }

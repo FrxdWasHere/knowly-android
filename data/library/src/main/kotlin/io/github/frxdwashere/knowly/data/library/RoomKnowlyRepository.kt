@@ -38,6 +38,7 @@ import io.github.frxdwashere.knowly.core.model.ExamAttempt
 import io.github.frxdwashere.knowly.core.model.ExamQuestion
 import io.github.frxdwashere.knowly.core.model.DeckId
 import io.github.frxdwashere.knowly.core.model.Progress
+import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.SrsCard
 import io.github.frxdwashere.knowly.core.model.TimetableSlot
@@ -4023,6 +4024,44 @@ questionCount = countExportedQuestions(json),
             ?: return@withLock false
         val next = transform(blob.blobJson)
             ?: return@withLock false
+    override suspend fun paperReprint(
+        profile: AppProfile,
+        paperId: String,
+    ): PaperReprint? {
+        ensureProfileLocked(profile)
+        val generationId = activeGenerationId(profile) ?: return null
+        val blob = database.settingsDao()
+            .opaqueBlob(generationId, PaperShelfCodec.BLOB_KEY)
+        return PaperShelfCodec.snapshot(blob?.blobJson, paperId)
+    }
+
+    override suspend fun savePaperToShelf(
+        profile: AppProfile,
+        title: String,
+        config: PaperPrintConfig,
+        questions: List<Question>,
+        examGrade: List<PaperExamGradeQuestion>,
+        deckIds: List<String>,
+    ): String? = writeMutex.withLock {
+        if (profile == AppProfile.DEMO) return@withLock null
+        ensureProfileLocked(profile)
+        val generationId = activeGenerationId(profile)
+            ?: return@withLock null
+        val blob = database.settingsDao()
+            .opaqueBlob(generationId, PaperShelfCodec.BLOB_KEY)
+        val paperId = "paper-" + UUID.randomUUID().toString()
+        // Null = empty pool or corrupt blob: write nothing,
+        // never destroy a damaged shelf over a save.
+        val next = PaperShelfCodec.withNewPaper(
+            blobJson = blob?.blobJson,
+            paperId = paperId,
+            title = title,
+            createdAtMs = clock(),
+            config = config,
+            questions = questions,
+            examGrade = examGrade,
+            deckIds = deckIds,
+        ) ?: return@withLock null
         database.withTransaction {
             database.settingsDao().upsertOpaqueBlobs(
                 listOf(
@@ -4040,6 +4079,7 @@ questionCount = countExportedQuestions(json),
                 .bumpLibraryVersion(profile.profileId, clock())
         }
         true
+        paperId
     }
 
     /** Deck payload with `labelIds` set, or removed when empty. */

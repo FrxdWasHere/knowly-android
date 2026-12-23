@@ -61,9 +61,9 @@ import kotlin.math.floor
  * labels through the shared picker, logs a sitting against
  * the answer key (web validation), shows sitting history,
  * and can remove a sitting or take a paper off the shelf.
- * Reprinting a paper natively is not built yet — the shelf
- * never fakes it; papers are created on web / by backup
- * import until Print Studio saves them natively.
+ * Reprinting opens Print Studio on the paper's snapshot
+ * (web Reprint); papers are saved natively from Print Studio,
+ * on web, or restored from a backup.
  */
 @Composable
 fun PapersScreen(
@@ -82,6 +82,7 @@ fun PapersScreen(
     onRemoveSitting: (paperId: String, sittingId: String) -> Unit =
         { _, _ -> },
     onDeletePaper: (paperId: String) -> Unit = {},
+    onReprint: (paperId: String) -> Unit = {},
 ) {
     val palette = LocalKnowlyPalette.current
     var labelFilter by remember { mutableStateOf("all") }
@@ -220,6 +221,7 @@ fun PapersScreen(
                             onDelete = {
                                 deletePaperId = paper.id
                             },
+                            onReprint = { onReprint(paper.id) },
                         )
                     }
                 }
@@ -430,6 +432,7 @@ private fun PaperCard(
     onLogSitting: () -> Unit,
     onRemoveSitting: (sittingId: String) -> Unit,
     onDelete: () -> Unit,
+    onReprint: () -> Unit,
 ) {
     val palette = LocalKnowlyPalette.current
     var showHistory by remember(paper.id) {
@@ -497,15 +500,23 @@ private fun PaperCard(
                 labelIds = paper.labelIds,
             )
         }
-        if (!readOnly) {
-            Spacer(Modifier.height(KnowlySpacing.Sm))
-            FlowRow(
+        Spacer(Modifier.height(KnowlySpacing.Sm))
+        FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement =
                     Arrangement.spacedBy(KnowlySpacing.Sm),
                 verticalArrangement =
                     Arrangement.spacedBy(KnowlySpacing.Sm),
             ) {
+                KnowlyChip(
+                    text = stringResource(R.string.papers_reprint),
+                    icon = KnowlyIcons.Printer,
+                    onClick = onReprint,
+                    modifier = Modifier.testTag(
+                        "paper-reprint-${paper.id}",
+                    ),
+                )
+                if (!readOnly) {
                 KnowlyChip(
                     text = stringResource(
                         R.string.papers_log_sitting,
@@ -536,8 +547,8 @@ private fun PaperCard(
                         "paper-delete-${paper.id}",
                     ),
                 )
+                }
             }
-        }
         if (paper.sittings.isNotEmpty()) {
             Spacer(Modifier.height(KnowlySpacing.Sm))
             KnowlyButton(

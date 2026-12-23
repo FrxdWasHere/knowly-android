@@ -42,7 +42,7 @@
     <string name="papers_desc">Printed exam papers you saved, with every sitting and its score.</string>
     <string name="papers_sub">Saved papers and sittings</string>
     <string name="papers_empty_title">No past papers yet</string>
-    <string name="papers_empty_body">Papers saved on Knowly web — or restored from a backup — land on this shelf with their sittings.</string>
+    <string name="papers_empty_body">Build a printable exam in Print Studio and save it to this shelf — or restore papers from a backup — then reprint any of them and log every sitting.</string>
     <plurals name="papers_questions">
         <item quantity="one">%1$d question</item>
         <item quantity="other">%1$d questions</item>
@@ -55,6 +55,7 @@
     <string name="papers_picker_desc">Stick colour-coded labels on this paper to find it fast on the shelf.</string>
     <string name="papers_filter_empty_title">Binder labels</string>
     <string name="papers_filter_empty">No papers carry this label yet.</string>
+    <string name="papers_reprint">Reprint</string>
     <string name="papers_clear_filter">Show all papers</string>
     <plurals name="papers_summary">
         <item quantity="one">%1$d paper</item>

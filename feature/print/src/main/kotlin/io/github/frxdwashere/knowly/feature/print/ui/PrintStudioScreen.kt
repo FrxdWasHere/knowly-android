@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -150,6 +151,12 @@ fun PrintStudioScreen(
     settingsStore: PrintSettingsStore? = null,
     /** One-shot deck subdivision from the picker (Questions/Flashcards). */
     initialDeckPrintMode: DeckPrintMode? = null,
+    /**
+     * Save this exam configuration to the paper shelf (web
+     * "Save to paper shelf"); null hides the action (demo,
+     * non-exam documents). Returns true only when persisted.
+     */
+    onSaveToShelf: (suspend (PrintOptions) -> Boolean)? = null,
 ) {
     val context = LocalContext.current
     val store = remember(settingsStore, context) {
@@ -234,6 +241,9 @@ fun PrintStudioScreen(
     var message by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val savedText = stringResource(R.string.pr_saved)
+    val shelfSavedText = stringResource(R.string.pr_saved_shelf)
+    val shelfFailedText =
+        stringResource(R.string.pr_save_shelf_failed)
     val failedText = stringResource(R.string.pr_failed)
     val chooserTitle = stringResource(R.string.pr_share_chooser)
     val redrawnText = stringResource(R.string.pr_redrawn)
@@ -371,6 +381,27 @@ fun PrintStudioScreen(
                 text = stringResource(R.string.pr_share_docx),
                 onClick = { share(PrintExportFormat.DOCX) },
                 modifier = Modifier.weight(1f),
+                enabled = !exportBusy,
+            )
+        }
+        if (onSaveToShelf != null) {
+            Spacer(Modifier.height(KnowlySpacing.Xs))
+            KnowlySecondaryButton(
+                text = stringResource(R.string.pr_save_shelf),
+                onClick = {
+                    scope.launch {
+                        message = if (
+                            runCatching { onSaveToShelf(options) }
+                                .getOrDefault(false)
+                        ) {
+                            shelfSavedText
+                        } else {
+                            shelfFailedText
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+                    .testTag("print-save-shelf"),
                 enabled = !exportBusy,
             )
         }

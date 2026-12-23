@@ -32,6 +32,7 @@ import io.github.frxdwashere.knowly.feature.print.model.PrintDocumentKind
 import io.github.frxdwashere.knowly.feature.print.model.DeckPrintMode
 import io.github.frxdwashere.knowly.feature.print.model.FlashcardSelectionMode
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -361,6 +362,31 @@ class PrintQaTest {
         }
         click("Share DOCX")
         assertShown("Could not create that file.")
+    }
+
+    @Test
+    fun studio_saveToPaperShelf() {
+        var savedWith: PrintOptions? = null
+        rule.setContent {
+            KnowlyTheme {
+                PrintStudioScreen(
+                    document(),
+                    initialOptions = PrintOptions(columns = 2),
+                    onBack = {},
+                    onSaveToShelf = { options ->
+                        savedWith = options
+                        true
+                    },
+                )
+            }
+        }
+        click("Save to paper shelf")
+        rule.waitUntil(timeoutMillis = 10_000) { savedWith != null }
+        assertEquals(2, savedWith!!.columns)
+        assertShown(
+            "Added to your paper shelf — reprint it any time " +
+                "or log a sitting's score.",
+        )
     }
 
     @Test

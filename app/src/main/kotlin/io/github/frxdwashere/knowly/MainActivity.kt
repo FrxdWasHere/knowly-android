@@ -2154,6 +2154,7 @@ private fun KnowlyShellContent(
                                     onOpenPrint = { kind, id ->
                                         push(PrintKey(kind, id))
                                     },
+                                    isDemo = isDemo,
                                 )
                             }
                             entry<AccountKey> {
@@ -2214,6 +2215,9 @@ private fun KnowlyShellContent(
                                     onBack = { goBack() },
                                     onManageLabels = {
                                         push(LabelsKey)
+                                    },
+                                    onReprint = {
+                                        push(PrintKey("paper", it))
                                     },
                                 )
                             }

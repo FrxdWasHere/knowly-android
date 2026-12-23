@@ -42,7 +42,7 @@
     <string name="papers_desc">Mga naka-print na exam paper na na-save mo, kasama ang bawat sitting at score nito.</string>
     <string name="papers_sub">Mga na-save na paper at sitting</string>
     <string name="papers_empty_title">Wala pang nakaraang paper</string>
-    <string name="papers_empty_body">Ang mga paper na na-save sa Knowly web — o na-restore mula sa backup — ay mapupunta sa shelf na ito kasama ang mga sitting nila.</string>
+    <string name="papers_empty_body">Gumawa ng naka-print na exam sa Print Studio at i-save ito sa shelf na ito — o mag-restore ng mga paper mula sa backup — tapos i-print ulit ang alinman at itala ang bawat sitting.</string>
     <plurals name="papers_questions">
         <item quantity="one">%1$d tanong</item>
         <item quantity="other">%1$d tanong</item>
@@ -55,6 +55,7 @@
     <string name="papers_picker_desc">Magdikit ng mga kulay-kodigong label sa paper na ito para mabilis itong mahanap sa shelf.</string>
     <string name="papers_filter_empty_title">Mga binder label</string>
     <string name="papers_filter_empty">Wala pang paper na may label na ito.</string>
+    <string name="papers_reprint">I-print ulit</string>
     <string name="papers_clear_filter">Ipakita ang lahat ng paper</string>
     <plurals name="papers_summary">
         <item quantity="one">%1$d paper</item>

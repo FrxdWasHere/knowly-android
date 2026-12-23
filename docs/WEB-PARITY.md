@@ -87,9 +87,21 @@
     only that paper's `sittings` (or dropping its record) in
     the opaque blob, total read from the snapshotted
     questions, corrupt shelves never clobbered.
-    **Known papers gap, not faked:** reprinting a paper and
-    saving one from Print Studio natively — shelf papers
-    still arrive via web/backup.
+    Reprinting and native saving are now **built** too:
+    Reprint opens Print Studio on the paper's snapshot
+    (web `/print?paper=<id>` — snapshotted questions in saved
+    order, native nine-type and exam-grade alike, saved
+    ExamOptions owning the session so shared print settings
+    are not overwritten; any undecodable snapshotted question
+    fails the reprint closed rather than printing a subset),
+    and Print Studio's Save to paper shelf appends a
+    PaperRecord snapshotting the deck/exam pool (exam-grade
+    raw JSON at authored positions, deckIds kept) for decks
+    and reprints alike. Web binary spacing maps to Android
+    percent (compact 60 / roomy 105, save threshold 85);
+    palette/headerText have no Android print control and are
+    preserved verbatim on re-save via the base config, not
+    rendered. The papers gap is closed.
   - #119/#120 Index Edition look — **backported in Android
     terms, inside Fred's spacious redesign + bottom bar:**
     graph-paper ruling in the cached paper background (Potato

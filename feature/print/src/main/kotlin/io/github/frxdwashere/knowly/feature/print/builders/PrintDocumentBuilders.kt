@@ -291,9 +291,13 @@ object PrintDocumentBuilders {
         item: DeckPrintItem,
         options: PrintOptions,
         points: Double? = null,
+        showPoints: Boolean = true,
     ): List<PrintBlock> = when (item) {
         is DeckPrintItem.Native -> listOf(
-            questionBlock(number, item.question, options, points = points),
+            questionBlock(
+                number, item.question, options,
+                points = if (showPoints) points else null,
+            ),
         )
         // Deck print keeps authored option order like native cards;
         // ordering items and matching rights still shuffle inside
@@ -301,6 +305,7 @@ object PrintDocumentBuilders {
         is DeckPrintItem.ExamGrade -> examQuestionBlocks(
             number, item.question, options,
             shuffleSeed = 42L, shuffleChoiceOptions = false,
+            showPoints = showPoints,
         )
     }
 
@@ -1046,6 +1051,9 @@ object PrintDocumentBuilders {
         pointsPerQuestion: Double = 1.0,
         shuffleSeed: Long? = null,
         examGradeEntries: List<PreservedPrintQuestion> = emptyList(),
+        /** Web ExamOptions.showPoints; false hides marks + total. */
+        showPoints: Boolean = true,
+        footerText: String? = null,
     ): PrintDocument {
         val seen = questions.mapTo(mutableSetOf()) { it.id.value }
         val items: List<DeckPrintItem> = interleaveAuthored(
@@ -1068,7 +1076,8 @@ object PrintDocumentBuilders {
         val blocks = mutableListOf<PrintBlock>()
         ordered.forEachIndexed { index, item ->
             blocks += deckItemBlocks(
-                index + 1, item, options, points = pointsPerQuestion,
+                index + 1, item, options,
+                points = pointsPerQuestion, showPoints = showPoints,
             )
         }
         if (options.includeAnswerKey && ordered.isNotEmpty()) {
@@ -1088,8 +1097,13 @@ object PrintDocumentBuilders {
             kind = PrintDocumentKind.EXAM,
             blocks = blocks,
             examHeader = header.copy(
-                totalPoints = header.totalPoints ?: totalPoints,
+                totalPoints = if (showPoints) {
+                    header.totalPoints ?: totalPoints
+                } else {
+                    null
+                },
             ),
+            footerText = footerText,
             themeId = options.docThemeId,
         )
     }
@@ -1274,6 +1288,7 @@ object PrintDocumentBuilders {
         options: PrintOptions,
         shuffleSeed: Long,
         shuffleChoiceOptions: Boolean = true,
+        showPoints: Boolean = true,
     ): List<PrintBlock> {
         val blocks = mutableListOf<PrintBlock>()
         question.stimulus?.takeIf { it.isNotBlank() }?.let {
@@ -1353,7 +1368,7 @@ object PrintDocumentBuilders {
             number = number,
             prompt = prompt,
             options = printedOptions,
-            points = question.points,
+            points = if (showPoints) question.points else null,
             answerLines = answerLines,
             wordBank = question.wordBank.map(::textWithoutImages),
             matchLeft = question.pairs.map { textWithoutImages(it.left) },
