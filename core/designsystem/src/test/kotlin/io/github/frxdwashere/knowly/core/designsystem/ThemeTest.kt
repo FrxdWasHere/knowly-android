@@ -8,6 +8,7 @@ import androidx.compose.ui.text.font.GenericFontFamily
 import kotlin.math.pow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -183,6 +184,59 @@ class ThemeTest {
                     style.fontFamily == KnowlyFontFamilies.Body,
             )
         }
+    }
+
+    @Test fun selectionChromeUsesPaletteTokenNotMaterialDefault() {
+        // Web ::selection is primary at 35% (the selection token);
+        // M3's stock default is primary at 40% with no token behind
+        // it. Handles are the mode's coral in every palette, paper
+        // included, so a sheet in dark chrome selects light.
+        listOf(
+            KnowlyPalettes.Light,
+            KnowlyPalettes.Dark,
+            KnowlyPalettes.Paper,
+        ).forEach { palette ->
+            val colors = knowlyTextSelectionColors(palette)
+            assertEquals(palette.primary, colors.handleColor)
+            assertEquals(palette.selection, colors.backgroundColor)
+            assertEquals(0.35f, colors.backgroundColor.alpha, 0.001f)
+            assertNotEquals(
+                palette.primary.copy(alpha = 0.4f),
+                colors.backgroundColor,
+            )
+        }
+        assertEquals(
+            Color(0xFFC1282E),
+            knowlyTextSelectionColors(KnowlyPalettes.Paper).handleColor,
+        )
+    }
+
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+    @Test fun overscrollGlowIsCoralAndPotatoDropsIt() {
+        // Platform default glow is black: a grey smear on paper,
+        // invisible in dark. Coral in both modes (paper = light
+        // coral); Potato removes the effect, not just the tint.
+        assertEquals(
+            KnowlyPalettes.Light.primary,
+            knowlyOverscrollConfiguration(KnowlyPalettes.Light, false)
+                ?.glowColor,
+        )
+        assertEquals(
+            KnowlyPalettes.Dark.primary,
+            knowlyOverscrollConfiguration(KnowlyPalettes.Dark, false)
+                ?.glowColor,
+        )
+        assertEquals(
+            Color(0xFFC1282E),
+            knowlyOverscrollConfiguration(KnowlyPalettes.Paper, false)
+                ?.glowColor,
+        )
+        assertNull(
+            knowlyOverscrollConfiguration(KnowlyPalettes.Light, true),
+        )
+        assertNull(
+            knowlyOverscrollConfiguration(KnowlyPalettes.Dark, true),
+        )
     }
 
     @Test fun shapesKeepBoundEditionCardRadius() {

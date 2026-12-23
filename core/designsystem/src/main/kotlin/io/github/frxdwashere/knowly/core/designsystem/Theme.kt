@@ -1,7 +1,12 @@
 package io.github.frxdwashere.knowly.core.designsystem
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalOverscrollConfiguration
+import androidx.compose.foundation.OverscrollConfiguration
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -10,6 +15,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -347,12 +353,45 @@ val KnowlyShapes = Shapes(
 val LocalKnowlyDarkTheme = staticCompositionLocalOf { false }
 
 /**
+ * Text-selection chrome from the palette: coral handles over the web
+ * `::selection` wash (primary at 35%, the [KnowlyPalette.selection]
+ * token). Without this, M3's MaterialTheme default (primary at 40%)
+ * leaks into every field and SelectionContainer, and the token only
+ * ever tinted reader links. Pure so the pairing is unit-tested.
+ */
+internal fun knowlyTextSelectionColors(
+    palette: KnowlyPalette,
+): TextSelectionColors = TextSelectionColors(
+    handleColor = palette.primary,
+    backgroundColor = palette.selection,
+)
+
+/**
+ * Overscroll edge glow in coral instead of the platform black glow,
+ * which read as a grey smear on paper and vanished in dark. Potato
+ * drops the effect entirely (null): the glow is decoration with a
+ * per-fling edge-effect draw, flattened like elevation/dot-grid.
+ * Reduced-motion keeps the tinted glow — it is end-of-scroll
+ * feedback, not travelling motion. Pure so it is unit-tested.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+internal fun knowlyOverscrollConfiguration(
+    palette: KnowlyPalette,
+    potato: Boolean,
+): OverscrollConfiguration? = if (potato) {
+    null
+} else {
+    OverscrollConfiguration(glowColor = palette.primary)
+}
+
+/**
  * Knowly theme. [potato] and [reducedMotion] feed [LocalKnowlyMotion]
  * and [LocalKnowlyPotato] so every design-system component stills and
  * flattens through one path (web Potato central override). Integrators:
  * pass `settings.potatoMode` and the system reduced-motion state;
  * defaults preserve the old call shape.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun KnowlyTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -376,7 +415,21 @@ fun KnowlyTheme(
             colorScheme = if (darkTheme) KnowlyDarkColorScheme else KnowlyLightColorScheme,
             typography = KnowlyTypography,
             shapes = KnowlyShapes,
-            content = content,
-        )
+        ) {
+            // Inside MaterialTheme so these win over its stock
+            // selection colours; remembered so a theme recomposition
+            // never invalidates the whole subtree on identity alone.
+            val selectionColors = remember(palette) {
+                knowlyTextSelectionColors(palette)
+            }
+            val overscroll = remember(palette, potato) {
+                knowlyOverscrollConfiguration(palette, potato)
+            }
+            CompositionLocalProvider(
+                LocalTextSelectionColors provides selectionColors,
+                LocalOverscrollConfiguration provides overscroll,
+                content = content,
+            )
+        }
     }
 }
