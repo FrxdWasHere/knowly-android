@@ -63,11 +63,15 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -376,13 +380,6 @@ fun KnowlyButton(
         // shrink under the 48dp target floor on either axis.
         .widthIn(min = 58.dp)
         .knowlyDisabledAlpha(enabled)
-        .then(
-            if (loading && loadingContentDescription != null) {
-                Modifier.semantics { stateDescription = loadingContentDescription }
-            } else {
-                Modifier
-            },
-        )
     val hovered by interaction.collectIsHoveredAsState()
     @Composable
     fun buttonBody() {
@@ -464,9 +461,44 @@ fun KnowlyButton(
     // shadow sits toward the end edge in RTL too; pressing
     // translates the button toward it, shrinking the visible offset
     // to the pressed value.
+    // Captured outside the semantics lambda, where `text` and
+    // `onClick` name the receiver's properties instead.
+    val buttonLabel = text
+    val buttonClick = onClick
     Box(
         modifier = modifier
-            .semantics(mergeDescendants = true) {}
+            // One semantics node for the whole button, on the
+            // wrapper that carries the caller's modifier (test
+            // tag, content description): role + label + OnClick
+            // here, mirroring the inner clickable's enabled
+            // gate. The clickable Row below is its own merging
+            // boundary, so its OnClick never merged up into this
+            // wrapper — a tagged button's node had no OnClick
+            // and performClick/semantics clicks on the tag threw
+            // (papers sitting save, CI 51396910056), while
+            // TalkBack met an empty merged node above the real
+            // button. Touch, ripple, hover and keyboard focus
+            // stay on the inner clickable (exact visual bounds,
+            // even when a caller weight stretches this wrapper
+            // past a content-width button); only its semantics
+            // are cleared, below, so this node is the sole stop.
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                this.text = androidx.compose.ui.text
+                    .AnnotatedString(buttonLabel)
+                if (!enabled || loading) disabled()
+                if (loading && loadingContentDescription != null) {
+                    stateDescription = loadingContentDescription
+                }
+                onClick {
+                    if (enabled && !loading) {
+                        buttonClick()
+                        true
+                    } else {
+                        false
+                    }
+                }
+            }
             .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
             .then(
                 if (reserve > 0.dp) {
@@ -476,7 +508,7 @@ fun KnowlyButton(
                 },
             ),
     ) {
-        Box {
+        Box(modifier = Modifier.clearAndSetSemantics {}) {
             if (shadow.rest > 0.dp) {
                 Box(
                     modifier = Modifier

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
@@ -116,11 +117,11 @@ class HubScreensQaTest {
         rule.onNodeWithText("Timetable").assertIsDisplayed()
         rule.onNodeWithText("Math").assertIsDisplayed()
         rule.onNodeWithTag("hub-add-class").assertIsDisplayed()
-        // The tag sits on KnowlyButton's shadow wrapper box; the
-        // clickable merged node is the labelled inner row (its
-        // OnClick is not merged up into the wrapper), so click by
-        // text + click action like Save below.
-        clickText("Add a class")
+        // KnowlyButton's wrapper node carries role + label +
+        // OnClick, so the tag itself is clickable (it was not:
+        // the inner clickable Row's OnClick never merged up into
+        // the shadow wrapper — papers save, CI 51396910056).
+        rule.onNodeWithTag("hub-add-class").performClick()
         // Default draft is today 09:00-10:00 with no title: saving
         // must surface the title error, never persist. The error
         // lives outside the editor's bounded scroll column, beside
@@ -371,7 +372,7 @@ class HubScreensQaTest {
         rule.onNodeWithTag("paper-sitting-score")
             .performTextReplacement("21")
         rule.onNodeWithTag("paper-sitting-save")
-            .performSemanticsAction(SemanticsActions.OnClick)
+            .performClick()
         rule.waitForIdle()
         rule.onNodeWithText(
             "Enter a whole number of correct answers " +
@@ -389,7 +390,7 @@ class HubScreensQaTest {
         rule.onNodeWithTag("paper-sitting-verdict")
             .assertIsDisplayed()
         rule.onNodeWithTag("paper-sitting-save")
-            .performSemanticsAction(SemanticsActions.OnClick)
+            .performClick()
         rule.waitForIdle()
         assertEquals(
             listOf("p1", 14, 45, "graphs"), logged,
@@ -410,7 +411,7 @@ class HubScreensQaTest {
         rule.onNodeWithText("Take this paper off the shelf?")
             .assertIsDisplayed()
         rule.onNodeWithTag("paper-delete-confirm")
-            .performSemanticsAction(SemanticsActions.OnClick)
+            .performClick()
         rule.waitForIdle()
         assertEquals("p1", deleted)
     }
