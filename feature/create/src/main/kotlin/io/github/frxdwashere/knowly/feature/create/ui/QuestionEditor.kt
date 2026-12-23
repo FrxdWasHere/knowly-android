@@ -146,9 +146,7 @@ internal fun QuestionEditor(
                 onSelect = { onChange(draft.copy(difficulty = it)) },
                 label = stringResource(R.string.cr_question_difficulty),
             )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-            ) {
+            ButtonRow {
                 KnowlyButton(
                     text = stringResource(
                         if (showTutor) R.string.cr_hide_tutor
@@ -375,7 +373,7 @@ private fun OptionsEditor(
                 )
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+        ButtonRow {
             AddButton(
                 text = stringResource(R.string.cr_add_option),
                 onClick = {
@@ -765,9 +763,7 @@ internal fun ExamQuestionEditor(
                 onSelect = { emit(draft.copy(difficulty = it)) },
                 label = stringResource(R.string.cr_question_difficulty),
             )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-            ) {
+            ButtonRow {
                 KnowlyButton(
                     text = stringResource(
                         if (showTutor) R.string.cr_hide_tutor

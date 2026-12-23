@@ -1,5 +1,7 @@
 package io.github.frxdwashere.knowly.feature.create
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -24,7 +26,12 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyControlSize
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
 import io.github.frxdwashere.knowly.core.domain.CommittedAnswer
 import io.github.frxdwashere.knowly.core.domain.SessionMode
@@ -42,6 +49,7 @@ import io.github.frxdwashere.knowly.data.library.KnowlyRepository
 import io.github.frxdwashere.knowly.data.library.LibraryState
 import io.github.frxdwashere.knowly.data.library.ReviewItem
 import io.github.frxdwashere.knowly.data.library.SearchResult
+import io.github.frxdwashere.knowly.feature.create.ui.ButtonRow
 import io.github.frxdwashere.knowly.feature.create.ui.CreateRoute
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -476,6 +484,70 @@ class CreateQaTest {
                 .fetchSemanticsNodes().isEmpty()
         }
         backToHub()
+    }
+
+    @Test
+    fun buttonRow_wrapsWithinWidthAt200Percent() {
+        // Three action buttons in a plain Row: the last was measured
+        // against the leftover width and crushed at 200% text.
+        // ButtonRow (FlowRow) wraps it to the next line at intrinsic
+        // width instead. Fixed 320dp width keeps this deterministic
+        // across emulator sizes.
+        var densityPx = 0f
+        rule.setContent {
+            val density = LocalDensity.current
+            densityPx = density.density
+            CompositionLocalProvider(
+                LocalDensity provides Density(density.density, fontScale = 2f),
+            ) {
+                KnowlyTheme(darkTheme = true) {
+                    Box(Modifier.width(320.dp)) {
+                        ButtonRow {
+                            KnowlyButton(
+                                text = "Check JSON",
+                                onClick = {},
+                                size = KnowlyControlSize.Small,
+                            )
+                            KnowlyButton(
+                                text = "Pick file",
+                                onClick = {},
+                                variant = KnowlyButtonVariant.Secondary,
+                                size = KnowlyControlSize.Small,
+                            )
+                            KnowlyButton(
+                                text = "Paste reply",
+                                onClick = {},
+                                variant = KnowlyButtonVariant.Secondary,
+                                size = KnowlyControlSize.Small,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
+        val first = rule.onNodeWithText("Check JSON")
+            .fetchSemanticsNode().boundsInRoot
+        val last = rule.onNodeWithText("Paste reply")
+            .fetchSemanticsNode().boundsInRoot
+        listOf("Check JSON", "Pick file", "Paste reply").forEach { label ->
+            val bounds = rule.onNodeWithText(label)
+                .fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "$label $bounds escapes row width $root",
+                bounds.left >= root.left - 1f &&
+                    bounds.right <= root.right + 1f,
+            )
+            assertTrue(
+                "$label height ${bounds.height}px under 48dp",
+                bounds.height >= 48f * densityPx - 1f,
+            )
+        }
+        assertTrue(
+            "last button $last did not wrap below first $first",
+            last.top >= first.bottom - 1f,
+        )
     }
 
     @Test

@@ -446,10 +446,7 @@ internal fun ForgeScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = LocalKnowlyPalette.current.mutedForeground,
                     )
-                    Row(
-                        horizontalArrangement = Arrangement
-                            .spacedBy(KnowlySpacing.Xs),
-                    ) {
+                    ButtonRow {
                         val copyFailedText =
                             stringResource(R.string.cr_copy_failed)
                         KnowlyButton(
@@ -529,7 +526,7 @@ internal fun ForgeScreen(
                     minLines = 6,
                     maxLines = 6,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                ButtonRow {
                     KnowlyButton(
                         text = stringResource(R.string.cr_forge_check),
                         onClick = { analyze(pickedContent?.text ?: reply) },
@@ -1036,7 +1033,7 @@ private fun StagedImportCard(
                 status = KnowlyStatus.Destructive,
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+        ButtonRow {
             KnowlyButton(
                 text = stringResource(R.string.cr_forge_confirm_import),
                 onClick = onConfirm,

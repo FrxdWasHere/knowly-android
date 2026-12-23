@@ -499,10 +499,7 @@ private fun CreateHub(
                                     color = LocalKnowlyPalette.current
                                         .mutedForeground,
                                 )
-                                Row(
-                                    horizontalArrangement = Arrangement
-                                        .spacedBy(KnowlySpacing.Xs),
-                                ) {
+                                ButtonRow {
                                     KnowlyButton(
                                         text = stringResource(R.string.cr_resume),
                                         onClick = { resumeDraft(envelope) },

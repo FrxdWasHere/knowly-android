@@ -274,6 +274,26 @@ internal fun MultiChipRow(
     }
 }
 
+/**
+ * Action buttons that wrap instead of squeezing. A plain Row measures
+ * unweighted buttons against the remaining width, so at 200% text (or
+ * long Filipino labels) the last button in a three-button row was
+ * crushed to its minimum width with its label wrapped/clipped, while
+ * the first buttons kept full width. FlowRow gives every button its
+ * intrinsic width and wraps the overflow to the next line, matching
+ * ChipRow; buttons keep the 48dp Small floor.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ButtonRow(content: @Composable () -> Unit) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+    ) {
+        content()
+    }
+}
+
 /** Up / down / delete controls for a reorderable editor row. */
 @Composable
 internal fun RowControls(

@@ -162,7 +162,7 @@ internal fun ProductivityScreen(
                     },
                     label = stringResource(R.string.cr_goal_set),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                ButtonRow {
                     KnowlyButton(
                         text = stringResource(R.string.cr_goal_lower),
                         onClick = {
@@ -513,10 +513,7 @@ private fun JournalSection(
                             color = LocalKnowlyPalette.current.mutedForeground,
                         )
                     }
-                    Row(
-                        horizontalArrangement = Arrangement
-                            .spacedBy(KnowlySpacing.Xs),
-                    ) {
+                    ButtonRow {
                         KnowlyButton(
                             text = stringResource(R.string.cr_edit),
                             onClick = { editing = entry },
@@ -585,7 +582,7 @@ private fun JournalEditor(
             onValuesChange = { onChange(entry.copy(tags = it)) },
             label = stringResource(R.string.cr_tags),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+        ButtonRow {
             KnowlyPrimaryButton(
                 text = stringResource(R.string.cr_save),
                 onClick = onSave,
