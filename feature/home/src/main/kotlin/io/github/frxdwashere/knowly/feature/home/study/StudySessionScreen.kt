@@ -606,7 +606,14 @@ private fun SessionActionBar(
     val pending = draft.pending
     val flashcardRevealed =
         question.type == QuestionType.FLASHCARD && draft.revealed
-    if (pending != null || (flashcardRevealed && isReview)) return
+    // Review flashcards grade from the scroll-area GradeRow, so the
+    // bar stays out of the way until grading lands in FEEDBACK;
+    // draft.revealed stays true after that, and hiding the bar then
+    // would strand the learner with no Next/Finish (CI d9fedb1:
+    // both review-flashcard tests found no Finish node).
+    if (pending != null ||
+        (flashcardRevealed && isReview && !inFeedback)
+    ) return
 
     val palette = LocalKnowlyPalette.current
     Column(

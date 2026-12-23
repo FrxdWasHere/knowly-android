@@ -143,6 +143,17 @@ def find_containing(nodes, needle):
 # the Filipino screenshot variant, which never taps tabs).
 TAB_LABELS = ("Home", "Review", "Library", "Import", "More")
 
+# Distinctive destination headings for verified variant frames:
+# tab labels repeat in the bottom bar on every root, so they
+# prove nothing; eyebrows/search labels/deck counts are unique
+# to their destination.
+HOME_HEADINGS = ("Your study desk", "Due today")
+LIBRARY_HEADINGS = ("Your decks", "Search decks and cards",
+                    "deck shown", "decks shown")
+MORE_TOP_HEADINGS = ("Search quick access", "Quick access")
+MORE_LIST_HEADINGS = ("Theme", "Language", "Potato mode")
+MORE_TILES_HEADINGS = ("Create and read",)
+
 
 def find_tab(nodes, label):
     """Bounds of bottom-bar item `label`, or None.
@@ -533,6 +544,17 @@ def leave_until(needle=None, tab_root=False, attempts=6, exact=False,
     return False
 
 
+def keyboard_shown(nodes=None):
+    """Soft keyboard provably up: q/p keys in the dump, or
+    dumpsys mInputShown=true (API 26 keys stay out of the
+    app-window dump)."""
+    nodes = nodes if nodes is not None else dump_nodes()
+    if find(nodes, "q") is not None and find(nodes, "p") is not None:
+        return True
+    out = adb("shell", "dumpsys", "input_method").stdout
+    return "mInputShown=true" in out
+
+
 def hide_keyboard():
     """Hide the soft keyboard if smoke's search left it open, so
     crawl screenshots/navigation are not covered by it. The search
@@ -557,11 +579,8 @@ def hide_keyboard():
         if app_state(nodes) == "away":
             ensure_app_foreground("hide keyboard")
             return
-        keys = find(nodes, "q") is not None \
-            and find(nodes, "p") is not None
-        out = adb("shell", "dumpsys", "input_method").stdout
-        shown = "mInputShown=true" in out
-        if keys or shown:
+        shown = keyboard_shown(nodes)
+        if shown:
             if presses >= 3:
                 fail("keyboard still shown after 3 back presses; "
                      "tiles below it are unreachable")
@@ -574,6 +593,7 @@ def hide_keyboard():
         if presses:
             # Verified down: no keys, mInputShown false.
             return
+        out = adb("shell", "dumpsys", "input_method").stdout
         if "mShowRequested=true" not in out:
             return
         # IME on its way up: wait for it to show, then hide it.
@@ -743,6 +763,39 @@ def screenshot(name, required=True):
     if required and not ok:
         inventory["failures"].append(f"screenshot {name} missing/blank")
     return ok
+
+
+def verified_screenshot(name, needles, absent=()):
+    """Variant frame gate: hide the keyboard, then prove the
+    destination heading (one of `needles`, none of `absent`) is
+    composed before capturing/recording under `name`.
+
+    d9fedb1 139-library-200pct.png actually showed More with the
+    keyboard open: the Library tab tap was eaten and the frame
+    was captured unconditionally, so the crawl passed on a
+    mislabelled screenshot. An unverified frame is still saved
+    as '<name>-unverified' for diagnosis, never as the variant
+    proof, and the crawl fails."""
+    hide_keyboard()
+    nodes = dump_nodes()
+    visible = [n["text"] or n["desc"] for n in nodes
+               if n["text"] or n["desc"]]
+    problems = []
+    if keyboard_shown(nodes):
+        problems.append("keyboard still shown")
+    if not any(find_containing(nodes, needle) is not None
+               for needle in needles):
+        problems.append(f"none of {list(needles)} composed")
+    for needle in absent:
+        if find_containing(nodes, needle) is not None:
+            problems.append(f"'{needle}' present (wrong destination)")
+    if problems:
+        fail(f"variant screenshot '{name}' unverified: "
+             + "; ".join(problems)
+             + f"; visible: {visible[:40]}")
+        screenshot(f"{name}-unverified", required=False)
+        return False
+    return screenshot(name)
 
 
 def visit(entry, needle, shot, backs=1, containing=False):
@@ -1038,19 +1091,18 @@ def main():
     # --- Dark variant ---
     if tap_label("Dark"):
         time.sleep(2)
-        screenshot("more-dark")
+        verified_screenshot("more-dark", MORE_LIST_HEADINGS)
         go_more()
         if scroll_aligned("Create and read"):
-            screenshot("more-tiles-dark")
+            verified_screenshot("more-tiles-dark",
+                                MORE_TILES_HEADINGS)
+        go_home()
+        verified_screenshot("home-dark", HOME_HEADINGS,
+                            absent=MORE_TOP_HEADINGS)
+        go_library()
+        verified_screenshot("library-dark", LIBRARY_HEADINGS,
+                            absent=MORE_TOP_HEADINGS)
         go_more()
-        tap_label("Home", attempts=3)
-        time.sleep(1)
-        screenshot("home-dark")
-        tap_label("Library", attempts=3)
-        time.sleep(1)
-        screenshot("library-dark")
-        tap_label("More", attempts=3)
-        time.sleep(1)
         # Paper-light proof inside Print studio under dark theme.
         more_search_visit("Print studio", "Print studio",
                           "print-dark-paper-light")
@@ -1067,16 +1119,15 @@ def main():
     # --- Potato variant (device-local switch in More) ---
     if tap_label("Potato mode", attempts=24):
         time.sleep(2)
-        screenshot("more-potato")
+        verified_screenshot("more-potato", MORE_LIST_HEADINGS)
         go_more()
         if scroll_aligned("Create and read"):
-            screenshot("more-tiles-potato")
-        tap_label("Home", attempts=3)
-        time.sleep(1)
-        screenshot("home-potato")
-        tap_label("More", attempts=3)
-        time.sleep(1)
-        hide_keyboard()
+            verified_screenshot("more-tiles-potato",
+                                MORE_TILES_HEADINGS)
+        go_home()
+        verified_screenshot("home-potato", HOME_HEADINGS,
+                            absent=MORE_TOP_HEADINGS)
+        go_more()
         tap_label("Potato mode", attempts=24)
         time.sleep(1)
     else:
@@ -1089,12 +1140,18 @@ def main():
     if tap_label("Filipino", attempts=20):
         time.sleep(2)
         record_screen("more-filipino")
-        screenshot("more-filipino")
+        verified_screenshot(
+            "more-filipino",
+            ("Maliwanag", "Madilim", "Wika ng system", "English"))
         for _ in range(4):
             swipe_down(screen_height(dump_nodes()))
-        screenshot("more-filipino-top")
+        verified_screenshot(
+            "more-filipino-top",
+            ("Hanapin sa mabilisang access", "Mabilisang access",
+             "Mga setting"))
         if scroll_aligned("Gumawa at magbasa"):
-            screenshot("more-tiles-filipino")
+            verified_screenshot("more-tiles-filipino",
+                                ("Gumawa at magbasa",))
         # tap_label only scrolls down and overshoots the language
         # card to the list bottom; reset to top first (FIL labels
         # break go_more's English tab tap, so swipe down directly).
@@ -1116,17 +1173,19 @@ def main():
     time.sleep(3)
     try:
         go_home()
-        screenshot("home-200pct")
-        tap_label("More", attempts=4)
-        time.sleep(1)
-        for _ in range(4):
-            swipe_down(screen_height(dump_nodes()))
-        screenshot("more-200pct")
+        verified_screenshot("home-200pct", HOME_HEADINGS,
+                            absent=MORE_TOP_HEADINGS)
+        go_more()
+        verified_screenshot("more-200pct", MORE_TOP_HEADINGS)
         if scroll_aligned("Create and read"):
-            screenshot("more-tiles-200pct")
-        tap_label("Library", attempts=4)
-        time.sleep(1)
-        screenshot("library-200pct")
+            verified_screenshot("more-tiles-200pct",
+                                MORE_TILES_HEADINGS)
+        # go_library, not a raw tab tap: at 200% the More search
+        # field re-shows the keyboard over the bar and eats the
+        # tap (139-library-200pct showed More, keyboard open).
+        go_library()
+        verified_screenshot("library-200pct", LIBRARY_HEADINGS,
+                            absent=MORE_TOP_HEADINGS)
     finally:
         adb("shell", "settings", "put", "system", "font_scale", "1.0")
         time.sleep(2)

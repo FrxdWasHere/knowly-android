@@ -58,6 +58,12 @@ jobs:
         run: |
           python3 scripts/qa/test_check_instrumentation_coverage.py
           python3 scripts/qa/check_instrumentation_coverage.py
+      - name: QA crawl guard tests
+        # Fake-device regression tests for qa-crawl.py navigation,
+        # keyboard and verified-variant-screenshot guards; a broken
+        # crawl script fails here in seconds, not 36 minutes into
+        # the emulator job.
+        run: python3 .github/scripts/qa_crawl_test.py
       - name: Verify release metadata
         # versionCode/versionName/changelog gate (docs/RELEASING.md);
         # the release workflow runs the same script bound to the tag.
@@ -150,9 +156,13 @@ jobs:
     # smoke is not enough: this job now also drives the demo review to
     # feedback in the real app and runs the study instrumentation
     # tests, which answer + tap Check for all nine question types.)
-    name: API 26 emulator smoke
+    name: API 26 emulator smoke + QA crawl
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # Crawl alone ran ~36m in 51263067229; instrumentation now has
+    # its own parallel job below instead of queueing behind the
+    # crawl inside this 60m budget (job was cancelled at timeout
+    # with app instrumentation never run).
+    timeout-minutes: 75
     env:
       SUPABASE_URL: ${{ vars.SUPABASE_URL }}
       SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
@@ -179,14 +189,15 @@ jobs:
             | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Build and install on API 26 emulator
+      - name: Assemble debug APK (before emulator boot)
+        run: ./gradlew :app:assembleDebug
+      - name: Install and crawl on API 26 emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 26
           arch: x86_64
           profile: Nexus 5X
           script: |
-            ./gradlew :app:assembleDebug
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb logcat -c || echo "logcat clear failed (API 26 emulator); continuing, fatal check still applies"
             adb shell am start -W -n io.github.frxdwashere.knowly/.MainActivity > /tmp/am_start.txt; cat /tmp/am_start.txt; grep -q "Status: ok" /tmp/am_start.txt || (echo "::error::am start did not report Status ok"; cat /tmp/am_start.txt | while IFS= read -r line; do echo "::error::$line"; done; exit 1)
@@ -205,16 +216,70 @@ jobs:
             if adb logcat -d | grep -E "FATAL EXCEPTION|Process io.github.frxdwashere.knowly .* has died"; then echo "::error::app crashed during QA crawl"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
             if adb logcat -d | grep -E "FATAL EXCEPTION|Process io.github.frxdwashere.knowly .* has died"; then echo "::error::app crashed during demo review study smoke"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
             mkdir -p screenshots; adb shell dumpsys gfxinfo io.github.frxdwashere.knowly framestats > screenshots/gfxinfo-framestats.txt || true; grep -E "Total frames rendered|Janky frames|50th percentile|90th percentile|95th percentile|99th percentile|Number Missed Vsync|Number Slow UI thread|Number Slow draw commands" screenshots/gfxinfo-framestats.txt || true
-            ./gradlew :app:connectedDebugAndroidTest :feature:home:connectedDebugAndroidTest :feature:reader:connectedDebugAndroidTest :feature:create:connectedDebugAndroidTest :feature:social:connectedDebugAndroidTest :feature:study-systems:connectedDebugAndroidTest :feature:notebooks:connectedDebugAndroidTest :feature:print:connectedDebugAndroidTest --stacktrace > /tmp/study_tests.log 2>&1; status=$?; tail -40 /tmp/study_tests.log; if [ $status -ne 0 ]; then echo "::error::instrumentation tests failed (Wave 3 click-every-button + Check-answer UI coverage)"; grep -B2 -A8 -E "FAILED|What went wrong" /tmp/study_tests.log | head -80; python3 -c "import glob,xml.etree.ElementTree as ET; [print('::error::FAILED',c.get('classname'),c.get('name'),chr(10),(f.text or '')[:6000]) for x in glob.glob('feature/*/build/outputs/androidTest-results/connected/debug/*.xml')+glob.glob('app/build/outputs/androidTest-results/connected/debug/*.xml') for c in ET.parse(x).getroot().iter('testcase') for f in c.iter('failure')]"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
-            if adb logcat -d | grep -E "FATAL EXCEPTION"; then echo "::error::fatal crash in logcat after study tests"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
-            echo "Emulator smoke OK: process alive, MainActivity resumed, past loading screen, demo review reached feedback, QA crawl destinations/variant screenshots captured, all app + feature instrumentation tests passed, no fatal crash in logcat."
+            echo "Emulator smoke OK: process alive, MainActivity resumed, past loading screen, demo review reached feedback, QA crawl destinations/variant screenshots captured, no fatal crash in logcat. Instrumentation runs in the parallel instrumentation-api26 job."
       - name: Upload emulator screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: knowly-screenshots
+          path: screenshots/
+          if-no-files-found: ignore
+
+  instrumentation-api26:
+    # All app + feature instrumentation tests on the API 26 floor,
+    # parallel to the smoke/crawl job. They used to queue behind
+    # the ~36m QA crawl in one 60m job: run 51263067229 was
+    # cancelled at the timeout with :app tests never run, and the
+    # two review-flashcard failures alone burned ~10m each.
+    # Test APKs compile before the emulator boots so emulator
+    # time is install + run only; no test is skipped.
+    name: API 26 instrumentation tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android SDK platform 37.2
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-37.2" "build-tools;36.0.0" "platform-tools"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Compile instrumentation tests (before emulator boot)
+        run: ./gradlew :app:assembleDebugAndroidTest :feature:home:assembleDebugAndroidTest :feature:reader:assembleDebugAndroidTest :feature:create:assembleDebugAndroidTest :feature:social:assembleDebugAndroidTest :feature:study-systems:assembleDebugAndroidTest :feature:notebooks:assembleDebugAndroidTest :feature:print:assembleDebugAndroidTest --stacktrace
+      - name: Run instrumentation tests on API 26 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 26
+          arch: x86_64
+          profile: Nexus 5X
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb logcat -c || echo "logcat clear failed (API 26 emulator); continuing, fatal check still applies"
+            ./gradlew :app:connectedDebugAndroidTest :feature:home:connectedDebugAndroidTest :feature:reader:connectedDebugAndroidTest :feature:create:connectedDebugAndroidTest :feature:social:connectedDebugAndroidTest :feature:study-systems:connectedDebugAndroidTest :feature:notebooks:connectedDebugAndroidTest :feature:print:connectedDebugAndroidTest --stacktrace > /tmp/study_tests.log 2>&1; status=$?; tail -40 /tmp/study_tests.log; if [ $status -ne 0 ]; then echo "::error::instrumentation tests failed (Wave 3 click-every-button + Check-answer UI coverage)"; grep -B2 -A8 -E "FAILED|What went wrong" /tmp/study_tests.log | head -80; python3 -c "import glob,xml.etree.ElementTree as ET; [print('::error::FAILED',c.get('classname'),c.get('name'),chr(10),(f.text or '')[:6000]) for x in glob.glob('feature/*/build/outputs/androidTest-results/connected/debug/*.xml')+glob.glob('app/build/outputs/androidTest-results/connected/debug/*.xml') for c in ET.parse(x).getroot().iter('testcase') for f in c.iter('failure')]"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
+            if adb logcat -d | grep -E "FATAL EXCEPTION"; then echo "::error::fatal crash in logcat after instrumentation tests"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
+            echo "Instrumentation OK: all app + feature androidTest suites passed on API 26, no fatal crash in logcat."
+      - name: Upload instrumentation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: knowly-instrumentation-reports
           path: |
-            screenshots/
             feature/*/build/reports/androidTests/**
             app/build/reports/androidTests/**
+            feature/*/build/outputs/androidTest-results/**
+            app/build/outputs/androidTest-results/**
           if-no-files-found: ignore

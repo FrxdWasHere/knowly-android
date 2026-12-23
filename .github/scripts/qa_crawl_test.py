@@ -310,5 +310,65 @@ class QaCrawlKeyboardAndOvershootTest(unittest.TestCase):
         self.assertEqual(device.screen, "achievements_visible")
 
 
+class QaCrawlVerifiedScreenshotTest(unittest.TestCase):
+    """d9fedb1: 139-library-200pct showed More + keyboard while
+    the crawl passed. Variant frames must prove destination and
+    keyboard-down before capture under the variant name."""
+
+    def setUp(self):
+        qa.inventory["failures"] = []
+        qa._away_reported[0] = False
+        qa._display_height[0] = None
+        self.shots = []
+        self._real_screenshot = qa.screenshot
+        qa.screenshot = lambda name, required=True: \
+            self.shots.append((name, required)) or True
+        SCREENS["library_root"] = tab_nodes() + [
+            node("Your decks"), node("Search decks and cards")]
+
+    def tearDown(self):
+        qa.screenshot = self._real_screenshot
+        SCREENS.pop("library_root", None)
+
+    def install(self, screen):
+        device = FakeDevice(screen)
+        qa.dump_nodes = device.dump_nodes
+        qa.adb = device.adb
+        return device
+
+    def test_wrong_destination_not_recorded_as_variant(self):
+        self.install("more_root")
+        ok = qa.verified_screenshot(
+            "library-200pct", qa.LIBRARY_HEADINGS,
+            absent=qa.MORE_TOP_HEADINGS)
+        self.assertFalse(ok)
+        self.assertEqual(
+            self.shots, [("library-200pct-unverified", False)])
+        self.assertTrue(any("library-200pct" in f
+                            for f in qa.inventory["failures"]))
+
+    def test_right_destination_captured(self):
+        self.install("library_root")
+        ok = qa.verified_screenshot(
+            "library-200pct", qa.LIBRARY_HEADINGS,
+            absent=qa.MORE_TOP_HEADINGS)
+        self.assertTrue(ok)
+        self.assertEqual(self.shots, [("library-200pct", True)])
+        self.assertEqual(qa.inventory["failures"], [])
+
+    def test_keyboard_open_blocks_variant_frame(self):
+        device = self.install("library_root")
+        device.ime_shown = True
+        device.ime_hide_after = None
+        ok = qa.verified_screenshot(
+            "library-200pct", qa.LIBRARY_HEADINGS,
+            absent=qa.MORE_TOP_HEADINGS)
+        self.assertFalse(ok)
+        self.assertEqual(
+            self.shots, [("library-200pct-unverified", False)])
+        self.assertTrue(any("keyboard" in f
+                            for f in qa.inventory["failures"]))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
