@@ -7,9 +7,14 @@ import io.github.frxdwashere.knowly.feature.notebooks.model.PageTemplate
 import io.github.frxdwashere.knowly.feature.notebooks.model.newNotebookId
 import io.github.frxdwashere.knowly.feature.notebooks.model.textFromPage
 import java.io.File
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * Notebook persistence boundary. The data layer (Room) can implement this
@@ -27,12 +32,34 @@ interface NotebookStore {
     val media: BundleMediaStore
 }
 
-/** File-backed store rooted at [rootDir] (app filesDir/notebooks). */
-class FileNotebookStore(private val rootDir: File) : NotebookStore {
+/**
+ * File-backed store rooted at [rootDir] (app filesDir/notebooks).
+ *
+ * Every operation hops to [ioDispatcher] itself: callers run on Main
+ * (NotebookController's default scope, the library screen's
+ * rememberCoroutineScope), and these bodies are whole-notebook JSON
+ * serialise/parse plus file IO — list() parses every stored notebook
+ * just for its meta, save() re-serialises every page/stroke on each
+ * debounced edit. Running that on the caller's thread janked inking
+ * and library open on Potato hardware; export callers already had to
+ * wrap the library in Dispatchers.IO by hand to avoid it.
+ */
+class FileNotebookStore(
+    private val rootDir: File,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : NotebookStore {
     private val notebooksDir = File(rootDir, "notebooks")
     private val mediaDir = File(rootDir, "media")
 
     override val media: BundleMediaStore = FileBundleMediaStore(mediaDir)
+
+    /**
+     * Serialises saves: on Main a save ran to completion before the
+     * next edit could cancel/reschedule it, but on the IO pool a
+     * cancelled save's blocking write keeps running and would race
+     * its successor on the same `.tmp` file.
+     */
+    private val saveMutex = Mutex()
 
     init {
         notebooksDir.mkdirs()
@@ -45,9 +72,10 @@ class FileNotebookStore(private val rootDir: File) : NotebookStore {
         return File(notebooksDir, "$safe.json")
     }
 
-    override suspend fun list(): List<NotebookMeta> {
-        val files = notebooksDir.listFiles { file -> file.extension == "json" } ?: return emptyList()
-        return files.mapNotNull { file ->
+    override suspend fun list(): List<NotebookMeta> = withContext(ioDispatcher) {
+        val files = notebooksDir.listFiles { file -> file.extension == "json" }
+            ?: return@withContext emptyList()
+        files.mapNotNull { file ->
             try {
                 NotebookBundleCodec.importJson(file.readText(Charsets.UTF_8)).notebook.meta
             } catch (_: Exception) {
@@ -60,17 +88,24 @@ class FileNotebookStore(private val rootDir: File) : NotebookStore {
         )
     }
 
-    override suspend fun load(notebookId: String): Notebook? {
-        val file = fileFor(notebookId)
-        if (!file.isFile) return null
-        return try {
-            NotebookBundleCodec.importJson(file.readText(Charsets.UTF_8)).notebook
-        } catch (_: Exception) {
-            null
+    override suspend fun load(notebookId: String): Notebook? =
+        withContext(ioDispatcher) {
+            val file = fileFor(notebookId)
+            if (!file.isFile) return@withContext null
+            try {
+                NotebookBundleCodec.importJson(file.readText(Charsets.UTF_8)).notebook
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+    override suspend fun save(notebook: Notebook) {
+        withContext(ioDispatcher) {
+            saveMutex.withLock { saveLocked(notebook) }
         }
     }
 
-    override suspend fun save(notebook: Notebook) {
+    private fun saveLocked(notebook: Notebook) {
         notebooksDir.mkdirs()
         // Stored form keeps media: references (no media store passed, so
         // nothing is inlined); export is the path that inlines.
@@ -85,7 +120,7 @@ class FileNotebookStore(private val rootDir: File) : NotebookStore {
     }
 
     override suspend fun delete(notebookId: String) {
-        fileFor(notebookId).delete()
+        withContext(ioDispatcher) { fileFor(notebookId).delete() }
     }
 }
 
