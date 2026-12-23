@@ -645,7 +645,8 @@ class StudySystemsQaTest {
     fun cramArenaFocusQueues_listPoolAndStartNativeSubset() {
         // Whole-pool queue preview: the exam-grade question is
         // listed beside native cards, Start fires with the native
-        // subset only.
+        // subset only. One setContent, mode switched by state:
+        // setContent may only be called once per test.
         val withExam = library().copy(
             examGrade = listOf(
                 ExamGradeCardRef(
@@ -660,44 +661,35 @@ class StudySystemsQaTest {
             ),
         )
         var started = -1
+        var mode by mutableStateOf("cram")
         rule.setContent {
             KnowlyTheme {
-                CramQueueScreen(
-                    withExam, en, now, seed = 42,
-                    onStart = { started = it.size },
-                )
+                when (mode) {
+                    "arena" -> ArenaQueueScreen(
+                        withExam, en, now, seed = 42,
+                        onStart = { started = it.size },
+                    )
+                    "focus" -> FocusQueueScreen(
+                        withExam, en, now,
+                        onStart = { started = it.size },
+                    )
+                    else -> CramQueueScreen(
+                        withExam, en, now, seed = 42,
+                        onStart = { started = it.size },
+                    )
+                }
             }
         }
-        assertShown("Speed over 180 km in 2.5 h?")
-        click("Start")
-        // 9 native questions, one suspended (tf): 8 sit.
-        assertEquals(8, started)
-
-        started = -1
-        rule.setContent {
-            KnowlyTheme {
-                ArenaQueueScreen(
-                    withExam, en, now, seed = 42,
-                    onStart = { started = it.size },
-                )
-            }
+        // 9 native questions, one suspended (tf): 8 sit, whichever
+        // mode selected the queue.
+        for (next in listOf("cram", "arena", "focus")) {
+            mode = next
+            rule.waitForIdle()
+            started = -1
+            assertShown("Speed over 180 km in 2.5 h?")
+            click("Start")
+            assertEquals(next, 8, started)
         }
-        assertShown("Speed over 180 km in 2.5 h?")
-        click("Start")
-        assertEquals(8, started)
-
-        started = -1
-        rule.setContent {
-            KnowlyTheme {
-                FocusQueueScreen(
-                    withExam, en, now,
-                    onStart = { started = it.size },
-                )
-            }
-        }
-        assertShown("Speed over 180 km in 2.5 h?")
-        click("Start")
-        assertEquals(8, started)
     }
 
     @Test
