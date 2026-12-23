@@ -138,9 +138,9 @@ internal fun knowlyIconTileContainer(palette: KnowlyPalette, tint: Color): Color
  */
 internal fun knowlyBannerFill(palette: KnowlyPalette, status: KnowlyStatus): Color {
     val (container, _) = palette.statusContainer(status)
-    if (!palette.isDark || status == KnowlyStatus.Neutral) return container
+    if (status == KnowlyStatus.Neutral) return container
     val (accent, _) = palette.statusColors(status)
-    return accent.wash(palette.background, 0.10f)
+    return palette.containerFill(accent, container)
 }
 
 /**

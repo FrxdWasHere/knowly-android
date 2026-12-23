@@ -1330,10 +1330,18 @@ private fun FeedbackCard(
                         else -> KnowlyIcons.CircleX
                     },
                     tint = statusColor,
+                    // containerFill, not the raw dark *Container
+                    // grey box; skipped stays surface2 (the
+                    // background in dark — a muted wash is grey).
                     containerColor = when {
-                        correct && !skipped -> palette.successContainer
+                        correct && !skipped -> palette.containerFill(
+                            palette.success, palette.successContainer,
+                        )
                         skipped -> palette.surface2
-                        else -> palette.destructiveContainer
+                        else -> palette.containerFill(
+                            palette.destructive,
+                            palette.destructiveContainer,
+                        )
                     },
                     size = 48.dp,
                 )

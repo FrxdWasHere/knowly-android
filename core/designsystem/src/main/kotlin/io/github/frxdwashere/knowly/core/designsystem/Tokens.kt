@@ -110,6 +110,22 @@ data class KnowlyPalette(
         KnowlyStatus.Info -> accentContainer to onAccentContainer
         KnowlyStatus.Neutral -> surface2 to foreground
     }
+
+    /**
+     * Static fill for a surface tinted by [accent] (callout, tile,
+     * feedback disc): the AA-tuned [container] wash in light, a 10%
+     * wash of the accent over the background in dark. The dark
+     * `*Container` fields are all the surface-hover state colour, so
+     * painting one at rest is a static grey box (no-grey-boxes rule)
+     * and every tint collapses to the same grey; the wash keeps the
+     * accent identity, as web `bg-primary/10` does. Features must
+     * route container fills through here instead of reading a
+     * `*Container` field directly. Not for a neutral/foreground
+     * accent — that wash is grey; use [surface2] (the background in
+     * dark) instead.
+     */
+    fun containerFill(accent: Color, container: Color): Color =
+        if (isDark) accent.wash(background, 0.10f) else container
 }
 
 enum class KnowlyStatus { Success, Warning, Destructive, Info, Neutral }

@@ -373,21 +373,28 @@ fun UnknownBlockView(block: ContentBlock, modifier: Modifier = Modifier) {
 @Composable
 private fun CalloutBlock(block: ContentBlock) {
     val palette = LocalKnowlyPalette.current
+    // containerFill: a resting callout painted with a dark
+    // *Container field is a static surface-hover grey box and every
+    // tone reads identical; the accent wash keeps the tone.
     val (container, onContainer, icon, labelRes) = when (block.tone) {
         CalloutTone.TIP -> CalloutStyle(
-            palette.successContainer, palette.onSuccessContainer,
+            palette.containerFill(palette.success, palette.successContainer),
+            palette.onSuccessContainer,
             KnowlyIcons.Sparkles, R.string.reader_callout_tip,
         )
         CalloutTone.WARNING -> CalloutStyle(
-            palette.warningContainer, palette.onWarningContainer,
+            palette.containerFill(palette.warning, palette.warningContainer),
+            palette.onWarningContainer,
             KnowlyIcons.TriangleAlert, R.string.reader_callout_warning,
         )
         CalloutTone.DEFINITION -> CalloutStyle(
-            palette.primaryContainer, palette.onPrimaryContainer,
+            palette.containerFill(palette.primary, palette.primaryContainer),
+            palette.onPrimaryContainer,
             KnowlyIcons.BookOpen, R.string.reader_callout_definition,
         )
         CalloutTone.INFO, null -> CalloutStyle(
-            palette.accentContainer, palette.onAccentContainer,
+            palette.containerFill(palette.accent, palette.accentContainer),
+            palette.onAccentContainer,
             KnowlyIcons.Info, R.string.reader_callout_info,
         )
     }
@@ -1237,7 +1244,9 @@ private fun MindMapBlock(block: ContentBlock, data: ContentBlockData.MindMap) {
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
-                    palette.primaryContainer,
+                    palette.containerFill(
+                        palette.primary, palette.primaryContainer,
+                    ),
                     RoundedCornerShape(KnowlyRadius.Card),
                 )
                 .border(

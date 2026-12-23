@@ -148,12 +148,15 @@ fun QuickAccessTile(
     val subtitle = stringResource(tile.subtitleRes)
     // Pastel Knowly tints: container washes cycle, icon disc is the
     // matching block colour with ink glyph (readable both modes).
+    // containerFill, not the raw *Container fields: in dark those
+    // are all the surface-hover grey, so every tile was the same
+    // static grey box; the accent wash keeps each tile's tint.
     val containers = listOf(
-        palette.accentContainer,
-        palette.warningContainer,
-        palette.successContainer,
-        palette.primaryContainer,
-        palette.destructiveContainer,
+        palette.containerFill(palette.accent, palette.accentContainer),
+        palette.containerFill(palette.warning, palette.warningContainer),
+        palette.containerFill(palette.success, palette.successContainer),
+        palette.containerFill(palette.primary, palette.primaryContainer),
+        palette.containerFill(palette.destructive, palette.destructiveContainer),
     )
     val disc: Color = palette.blockColors[
         Math.floorMod(tintIndex, palette.blockColors.size)

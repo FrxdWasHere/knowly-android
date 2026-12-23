@@ -97,4 +97,40 @@ class PaperControlsTest {
         assertEquals(ink, arc)
         assertEquals(ink.copy(alpha = 0.35f), ring)
     }
+
+    @Test fun containerFillIsAccentWashNotDarkGreyBox() {
+        val dark = KnowlyPalettes.Dark
+        val pairs = listOf(
+            dark.primary to dark.primaryContainer,
+            dark.accent to dark.accentContainer,
+            dark.destructive to dark.destructiveContainer,
+            dark.success to dark.successContainer,
+            dark.warning to dark.warningContainer,
+        )
+        // Every dark *Container field is the same surface-hover grey;
+        // the fill must be each accent's wash instead, and distinct.
+        val fills = pairs.map { (accent, container) ->
+            val fill = dark.containerFill(accent, container)
+            assertEquals(accent.wash(dark.background, 0.10f), fill)
+            assertNotEquals(dark.surfaceHover, fill)
+            fill
+        }
+        assertEquals(fills.size, fills.toSet().size)
+        // Light (and Paper, which is light) keep the AA-tuned
+        // precomputed containers exactly.
+        for (palette in listOf(KnowlyPalettes.Light, KnowlyPalettes.Paper)) {
+            assertEquals(
+                palette.primaryContainer,
+                palette.containerFill(palette.primary, palette.primaryContainer),
+            )
+            assertEquals(
+                palette.accentContainer,
+                palette.containerFill(palette.accent, palette.accentContainer),
+            )
+            assertEquals(
+                palette.warningContainer,
+                palette.containerFill(palette.warning, palette.warningContainer),
+            )
+        }
+    }
 }
