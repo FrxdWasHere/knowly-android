@@ -6,6 +6,18 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 
 ## [Unreleased]
 
+### Fixed
+- Create/Forge count strings are real `<plurals>` now (the
+  editor-owned follow-up recorded in `docs/ACCESSIBILITY.md`):
+  all ten `cr_count_*` keys (blocks, cheat sheets, courses,
+  decks, lessons, modules, pages, points, questions, sections)
+  carry one/other forms in EN and FIL, so a single-item Forge
+  preview/staged import/source reads "1 question", never
+  "1 questions". FIL one/other share a form (Filipino nouns do
+  not inflect). Key count unchanged in total (2,031 strings +
+  29 plurals = 2,060 entries per locale, recounted). Web re-check
+  2026-12-24: main still `654b6e9`, no open PRs.
+
 ### Added
 - Past Papers reprint + native save (web `/papers` +
   `/print?paper=<id>`): Reprint opens Print Studio on the

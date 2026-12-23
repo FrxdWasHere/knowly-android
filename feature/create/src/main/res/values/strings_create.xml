@@ -117,16 +117,46 @@
     <string name="cr_copied">Copied</string>
     <string name="cr_copy">Copy prompt</string>
     <string name="cr_correct_answer">Correct answer</string>
-    <string name="cr_count_blocks">%1$d blocks</string>
-    <string name="cr_count_cheat_sheets">%1$d cheat sheets</string>
-    <string name="cr_count_courses">%1$d courses</string>
-    <string name="cr_count_decks">%1$d decks</string>
-    <string name="cr_count_lessons">%1$d lessons</string>
-    <string name="cr_count_modules">%1$d modules</string>
-    <string name="cr_count_pages">%1$d pages</string>
-    <string name="cr_count_points">%1$d points</string>
-    <string name="cr_count_questions">%1$d questions</string>
-    <string name="cr_count_sections">%1$d sections</string>
+    <plurals name="cr_count_blocks">
+        <item quantity="one">%1$d block</item>
+        <item quantity="other">%1$d blocks</item>
+    </plurals>
+    <plurals name="cr_count_cheat_sheets">
+        <item quantity="one">%1$d cheat sheet</item>
+        <item quantity="other">%1$d cheat sheets</item>
+    </plurals>
+    <plurals name="cr_count_courses">
+        <item quantity="one">%1$d course</item>
+        <item quantity="other">%1$d courses</item>
+    </plurals>
+    <plurals name="cr_count_decks">
+        <item quantity="one">%1$d deck</item>
+        <item quantity="other">%1$d decks</item>
+    </plurals>
+    <plurals name="cr_count_lessons">
+        <item quantity="one">%1$d lesson</item>
+        <item quantity="other">%1$d lessons</item>
+    </plurals>
+    <plurals name="cr_count_modules">
+        <item quantity="one">%1$d module</item>
+        <item quantity="other">%1$d modules</item>
+    </plurals>
+    <plurals name="cr_count_pages">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
+    <plurals name="cr_count_points">
+        <item quantity="one">%1$d point</item>
+        <item quantity="other">%1$d points</item>
+    </plurals>
+    <plurals name="cr_count_questions">
+        <item quantity="one">%1$d question</item>
+        <item quantity="other">%1$d questions</item>
+    </plurals>
+    <plurals name="cr_count_sections">
+        <item quantity="one">%1$d section</item>
+        <item quantity="other">%1$d sections</item>
+    </plurals>
     <string name="cr_course_editor_description">Modules of lessons, with quizzes and a final exam.</string>
     <string name="cr_course_module_number">Module %1$d</string>
     <string name="cr_create_eyebrow">Create</string>

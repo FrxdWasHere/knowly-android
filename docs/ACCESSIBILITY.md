@@ -36,8 +36,8 @@ at 50% opacity, which WCAG exempts for inactive components.
 
 Keyboard / D-pad input focus shows a 2dp ring in the palette `ring`
 colour (`core/designsystem/FocusRing.kt`, `rememberKnowlyFocus`):
-buttons, icon buttons, chips, switches, segmented control, bottom bar
-rail/sheet items (there is no bottom bar), cards, option rows, and
+buttons, icon buttons, chips, switches, segmented control, bottom-bar
+items (Home/Review/Library/Import/More), cards, option rows, and
 text fields. This is input focus
 only (`onFocusChanged`); touch and TalkBack accessibility focus do
 not draw it, so titles never get the red box touch focus once caused.
@@ -60,8 +60,9 @@ semantics state (`selected` / `toggleableState`) all carry it.
 
 ## Localisation (EN / FIL)
 
-- 1,884 strings + 13 plurals = 1,897 keys per locale
-  (recounted 2026-12-23 across 19 `strings*.xml` files per
+- 2,031 strings + 29 plurals = 2,060 entries per locale (2,058
+  unique keys; two module overrides; recounted 2026-12-24 across
+  23 `strings*.xml` files per
   locale, EN and FIL in exact parity; the systematic audit
   below was 2026-12-20 at 1,318 strings, a dated record);
   key parity and format-placeholder parity are exact, and lint
@@ -69,13 +70,13 @@ semantics state (`selected` / `toggleableState`) all carry it.
   release workflow, `checkReleaseBuilds` in `app/build.gradle.kts`).
 - Count strings that can be 1 use `<plurals>` (one/other) in both
   locales: due badge, library results, search results, notebook
-  pages, reader lessons/checkpoints/blocks, room members. Filipino
+  pages, reader lessons/checkpoints/blocks, room members, and the
+  create/Forge counts (`cr_count_*`, converted 2026-12-24 — "1
+  question", never "1 questions"). Filipino
   nouns do not inflect for number, so FIL one/other share a form —
   the category is explicit so a future locale cannot inherit the
-  English plural by accident. Remaining count strings in the create
-  editor (`cr_count_*`) and multi-count sentences (e.g. "%1$d cards
-  across %2$d decks") still use plain strings; converting the editor
-  set is editor-owned follow-up, multi-count sentences need
+  English plural by accident. Remaining multi-count sentences (e.g.
+  "%1$d cards across %2$d decks") still use plain strings; they need
   restructuring rather than a mechanical plurals swap.
 - Filipino review (2026-12-20): terminology normalized to the UI
   label **Aklatan** (body copy previously mixed in "library", 59

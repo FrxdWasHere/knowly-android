@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
@@ -825,30 +826,30 @@ private fun ForgeAnalysisCard(
             )
             val counts = mutableListOf<String>()
             if (preview.questionCount > 0) {
-                counts += stringResource(
-                    R.string.cr_count_questions, preview.questionCount,
+                counts += pluralStringResource(
+                    R.plurals.cr_count_questions, preview.questionCount, preview.questionCount,
                 )
             }
             if (preview.blockCount > 0) {
-                counts += stringResource(R.string.cr_count_blocks, preview.blockCount)
+                counts += pluralStringResource(R.plurals.cr_count_blocks, preview.blockCount, preview.blockCount)
             }
             if (preview.lessonCount > 0) {
-                counts += stringResource(
-                    R.string.cr_count_lessons, preview.lessonCount,
+                counts += pluralStringResource(
+                    R.plurals.cr_count_lessons, preview.lessonCount, preview.lessonCount,
                 )
             }
             if (preview.moduleCount > 0) {
-                counts += stringResource(
-                    R.string.cr_count_modules, preview.moduleCount,
+                counts += pluralStringResource(
+                    R.plurals.cr_count_modules, preview.moduleCount, preview.moduleCount,
                 )
             }
             if (preview.sectionCount > 0) {
-                counts += stringResource(
-                    R.string.cr_count_sections, preview.sectionCount,
+                counts += pluralStringResource(
+                    R.plurals.cr_count_sections, preview.sectionCount, preview.sectionCount,
                 )
             }
             if (preview.pointCount > 0) {
-                counts += stringResource(R.string.cr_count_points, preview.pointCount)
+                counts += pluralStringResource(R.plurals.cr_count_points, preview.pointCount, preview.pointCount)
             }
             if (counts.isNotEmpty()) {
                 Text(
@@ -995,22 +996,22 @@ private fun StagedImportCard(
         )
         val counts = mutableListOf<String>()
         if (staged.deckCount > 0) {
-            counts += stringResource(R.string.cr_count_decks, staged.deckCount)
+            counts += pluralStringResource(R.plurals.cr_count_decks, staged.deckCount, staged.deckCount)
         }
         if (staged.questionCount > 0) {
-            counts += stringResource(
-                R.string.cr_count_questions, staged.questionCount,
+            counts += pluralStringResource(
+                R.plurals.cr_count_questions, staged.questionCount, staged.questionCount,
             )
         }
         if (staged.courseCount > 0) {
-            counts += stringResource(R.string.cr_count_courses, staged.courseCount)
+            counts += pluralStringResource(R.plurals.cr_count_courses, staged.courseCount, staged.courseCount)
         }
         if (staged.moduleCount > 0) {
-            counts += stringResource(R.string.cr_count_modules, staged.moduleCount)
+            counts += pluralStringResource(R.plurals.cr_count_modules, staged.moduleCount, staged.moduleCount)
         }
         if (staged.cheatSheetCount > 0) {
-            counts += stringResource(
-                R.string.cr_count_cheat_sheets, staged.cheatSheetCount,
+            counts += pluralStringResource(
+                R.plurals.cr_count_cheat_sheets, staged.cheatSheetCount, staged.cheatSheetCount,
             )
         }
         if (counts.isNotEmpty()) {
@@ -1274,14 +1275,15 @@ private fun sourceDetail(option: ForgeSourceOption): String {
             ForgeSourceKind.NOTEBOOK -> R.string.cr_kind_notebook
         },
     )
-    val count = stringResource(
+    val count = pluralStringResource(
         when (option.kind) {
-            ForgeSourceKind.DECK -> R.string.cr_count_questions
-            ForgeSourceKind.MODULE -> R.string.cr_count_blocks
-            ForgeSourceKind.COURSE -> R.string.cr_count_lessons
-            ForgeSourceKind.CHEAT_SHEET -> R.string.cr_count_points
-            ForgeSourceKind.NOTEBOOK -> R.string.cr_count_pages
+            ForgeSourceKind.DECK -> R.plurals.cr_count_questions
+            ForgeSourceKind.MODULE -> R.plurals.cr_count_blocks
+            ForgeSourceKind.COURSE -> R.plurals.cr_count_lessons
+            ForgeSourceKind.CHEAT_SHEET -> R.plurals.cr_count_points
+            ForgeSourceKind.NOTEBOOK -> R.plurals.cr_count_pages
         },
+        option.itemCount,
         option.itemCount,
     )
     return listOf(kind, option.subject, count)

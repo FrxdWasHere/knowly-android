@@ -117,16 +117,46 @@
     <string name="cr_copied">Nakopya na</string>
     <string name="cr_copy">Kopyahin ang prompt</string>
     <string name="cr_correct_answer">Tamang sagot</string>
-    <string name="cr_count_blocks">%1$d block</string>
-    <string name="cr_count_cheat_sheets">%1$d cheat sheet</string>
-    <string name="cr_count_courses">%1$d course</string>
-    <string name="cr_count_decks">%1$d deck</string>
-    <string name="cr_count_lessons">%1$d lesson</string>
-    <string name="cr_count_modules">%1$d module</string>
-    <string name="cr_count_pages">%1$d pahina</string>
-    <string name="cr_count_points">%1$d point</string>
-    <string name="cr_count_questions">%1$d tanong</string>
-    <string name="cr_count_sections">%1$d section</string>
+    <plurals name="cr_count_blocks">
+        <item quantity="one">%1$d block</item>
+        <item quantity="other">%1$d block</item>
+    </plurals>
+    <plurals name="cr_count_cheat_sheets">
+        <item quantity="one">%1$d cheat sheet</item>
+        <item quantity="other">%1$d cheat sheet</item>
+    </plurals>
+    <plurals name="cr_count_courses">
+        <item quantity="one">%1$d course</item>
+        <item quantity="other">%1$d course</item>
+    </plurals>
+    <plurals name="cr_count_decks">
+        <item quantity="one">%1$d deck</item>
+        <item quantity="other">%1$d deck</item>
+    </plurals>
+    <plurals name="cr_count_lessons">
+        <item quantity="one">%1$d lesson</item>
+        <item quantity="other">%1$d lesson</item>
+    </plurals>
+    <plurals name="cr_count_modules">
+        <item quantity="one">%1$d module</item>
+        <item quantity="other">%1$d module</item>
+    </plurals>
+    <plurals name="cr_count_pages">
+        <item quantity="one">%1$d pahina</item>
+        <item quantity="other">%1$d pahina</item>
+    </plurals>
+    <plurals name="cr_count_points">
+        <item quantity="one">%1$d point</item>
+        <item quantity="other">%1$d point</item>
+    </plurals>
+    <plurals name="cr_count_questions">
+        <item quantity="one">%1$d tanong</item>
+        <item quantity="other">%1$d tanong</item>
+    </plurals>
+    <plurals name="cr_count_sections">
+        <item quantity="one">%1$d section</item>
+        <item quantity="other">%1$d section</item>
+    </plurals>
     <string name="cr_course_editor_description">Mga module ng lesson, may quizzes at final exam.</string>
     <string name="cr_course_module_number">Module %1$d</string>
     <string name="cr_create_eyebrow">Lumikha</string>
