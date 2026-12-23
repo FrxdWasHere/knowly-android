@@ -202,7 +202,9 @@ class QuestionBankTest {
         assertEquals(listOf("eq1"), ids(CardFlag.BOOKMARKED))
         assertEquals(listOf("eq1"), ids(CardFlag.MASTERED))
         assertEquals(listOf("eq2"), ids(CardFlag.SUSPENDED))
-        assertEquals(listOf("eq1"), ids(CardFlag.DUE))
+        // Unseen cards are due too (isDue(null) is true, as in
+        // queryCards); only the paused eq2 is excluded.
+        assertEquals(listOf("mc", "eq1", "tf"), ids(CardFlag.DUE))
         assertEquals(listOf("mc", "tf"), ids(CardFlag.NEW))
         assertTrue(ids(CardFlag.WEAK).isEmpty())
         assertTrue(ids(CardFlag.LEECH).isEmpty())
