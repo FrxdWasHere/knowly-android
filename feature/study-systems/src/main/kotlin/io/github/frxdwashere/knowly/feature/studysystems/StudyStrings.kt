@@ -1,5 +1,7 @@
 package io.github.frxdwashere.knowly.feature.studysystems
 
+import io.github.frxdwashere.knowly.core.model.QuestionTypeRegistry
+
 /**
  * EN/FIL copy for every study-systems surface. Kept as data (not
  * Android resources) so engines/tests and the UI share one catalogue
@@ -49,9 +51,19 @@ data class StudyStrings(
     val sortLabels: Map<String, String>,
     val pathStateLabels: Map<String, String>,
     val stageLabels: Map<String, String>,
+    /** True only for [FIL]; picks the registry label language below. */
+    val filipino: Boolean = false,
 ) {
     fun achievementTitle(id: String): String = achievementTitles[id] ?: id
-    fun typeLabel(wireName: String): String = typeLabels[wireName] ?: wireName
+    /**
+     * Native nine come from [typeLabels] verbatim (EN is sentence-case
+     * here, unlike the registry's Title Case exam labels); the twenty
+     * exam-grade types delegate to [QuestionTypeRegistry] instead of
+     * leaking the raw wire name. Unknown wires still echo themselves.
+     */
+    fun typeLabel(wireName: String): String = typeLabels[wireName]
+        ?: QuestionTypeRegistry.fromWireName(wireName)?.label(filipino)
+        ?: wireName
     fun difficultyLabel(wireName: String): String =
         difficultyLabels[wireName] ?: wireName
     fun flagLabel(name: String): String = flagLabels[name] ?: name
@@ -148,6 +160,7 @@ data class StudyStrings(
         )
 
         val FIL = StudyStrings(
+            filipino = true,
             hubTitle = "Sistema ng pag-aaral", hubEyebrow = "Exam · Cram · Arena · Focus",
             exam = "Pagsusulit", examBody = "May oras na papel. I-flag, balikan, isang submit lang.",
             cram = "Cram", cramBody = "Mabilisang review. Bumabalik ang mali hanggang tumama.",
@@ -196,17 +209,11 @@ data class StudyStrings(
             trueLabel = "Totoo", falseLabel = "Mali",
             undo = "I-undo", showHint = "Ipakita ang pahiwatig",
             hintLabel = "Pahiwatig: %1\$s",
-            typeLabels = mapOf(
-                "multiple-choice" to "Multiple choice",
-                "multiple-select" to "Multiple select",
-                "true-false" to "Totoo o mali",
-                "fill-blank" to "Punan ang patlang",
-                "short-answer" to "Maikling sagot",
-                "flashcard" to "Flashcard",
-                "matching" to "Pagtutugma",
-                "ordering" to "Pagkakasunod-sunod",
-                "word-bank" to "Word bank",
-            ),
+            // Identical to the registry's FIL native labels; derive
+            // rather than duplicate (EN above differs, so it stays).
+            typeLabels = QuestionTypeRegistry.nativeTypes.associate {
+                it.wireName to it.labelFil
+            },
             difficultyLabels = mapOf(
                 "easy" to "Madali", "medium" to "Katamtaman",
                 "hard" to "Mahirap",

@@ -54,6 +54,13 @@ class QuestionTypeRegistryTest {
         }
     }
 
+    @Test fun labelSelectorPicksLanguageAndEnMatchesExamLabel() {
+        for (info in QuestionTypeRegistry.all) {
+            assertEquals(info.wireName, info.exam.label, info.label(filipino = false))
+            assertEquals(info.wireName, info.labelFil, info.label(filipino = true))
+        }
+    }
+
     @Test fun enFilLabelsPresentForEveryType() {
         for (info in QuestionTypeRegistry.all) {
             assertTrue(info.wireName, info.labelEn.isNotBlank())

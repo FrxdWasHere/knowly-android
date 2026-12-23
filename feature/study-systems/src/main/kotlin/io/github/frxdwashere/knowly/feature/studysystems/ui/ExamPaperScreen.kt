@@ -57,6 +57,7 @@ import io.github.frxdwashere.knowly.core.model.ExamQuestion
 import io.github.frxdwashere.knowly.core.model.ExamSection
 import io.github.frxdwashere.knowly.core.model.ExamQuestionType
 import io.github.frxdwashere.knowly.core.model.MatchPair
+import io.github.frxdwashere.knowly.core.model.QuestionTypeRegistry
 import io.github.frxdwashere.knowly.feature.studysystems.ExamSittingState
 import kotlin.math.roundToInt
 
@@ -101,10 +102,13 @@ data class ExamPaperStrings(
     val reason: String = "Reason (R): %s",
     val reviewStale: String =
         "This paper changed since you submitted, so self-marks can no longer be saved against it. Your answers are kept — retake to sit the current paper.",
+    /** True only for [Filipino]; picks the registry type-label language. */
+    val filipino: Boolean = false,
 ) {
     companion object {
         val English = ExamPaperStrings()
         val Filipino = ExamPaperStrings(
+            filipino = true,
             answeredOf = "%1\$d sa %2\$d ang nasagutan",
             timeLeft = "%s ang natitira",
             submit = "I-submit ang exam",
@@ -381,7 +385,8 @@ private fun ExamPaperQuestionItem(
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         ) {
             KnowlyEyebrow(
-                "$itemNumber. ${question.type.label} · " +
+                "$itemNumber. " +
+                    "${QuestionTypeRegistry.of(question.type).label(strings.filipino)} · " +
                     strings.marks.format(formatMarks(question.points)),
                 modifier = Modifier.weight(1f),
             )

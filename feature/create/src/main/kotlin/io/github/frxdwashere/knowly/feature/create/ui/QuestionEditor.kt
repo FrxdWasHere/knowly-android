@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
@@ -23,7 +24,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyControlSize
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
-import io.github.frxdwashere.knowly.core.model.ExamQuestionType
+import io.github.frxdwashere.knowly.core.model.QuestionTypeRegistry
 import io.github.frxdwashere.knowly.feature.create.EXAM_GRADE_TYPE_WIRES
 import io.github.frxdwashere.knowly.core.model.ASSERTION_REASON_VERDICTS
 import io.github.frxdwashere.knowly.feature.create.ChecklistDraft
@@ -702,8 +703,12 @@ internal fun ExamQuestionEditor(
 ) {
     var showTutor by remember(draft.id) { mutableStateOf(false) }
     var showMeta by remember(draft.id) { mutableStateOf(false) }
-    val typeLabel = ExamQuestionType.fromWireName(draft.type)?.label
-        ?: draft.type
+    // Registry labels: EN matches the old ExamQuestionType.label,
+    // FIL no longer leaks English; unknown wires echo themselves.
+    val language = LocalConfiguration.current.locales[0].language
+    val filipino = language.startsWith("fil") || language.startsWith("tl")
+    val typeLabel = QuestionTypeRegistry.fromWireName(draft.type)
+        ?.label(filipino) ?: draft.type
     // Every edit through this form authors the typed payload.
     fun emit(updated: ExamQuestionDraft) =
         onChange(updated.copy(payloadLoaded = true))
@@ -720,7 +725,8 @@ internal fun ExamQuestionEditor(
             )
             ChipRow(
                 options = typeWires.map { wire ->
-                    wire to (ExamQuestionType.fromWireName(wire)?.label ?: wire)
+                    wire to (QuestionTypeRegistry.fromWireName(wire)
+                        ?.label(filipino) ?: wire)
                 },
                 selected = draft.type,
                 onSelect = { emit(draft.seededExamPayload(it)) },

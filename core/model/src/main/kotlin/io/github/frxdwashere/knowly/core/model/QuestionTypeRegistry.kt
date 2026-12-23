@@ -32,6 +32,9 @@ data class QuestionTypeInfo(
 
     /** Self-marked against a rubric/checklist; mirrors [ExamQuestion.isSelfMarked]. */
     val selfMarked: Boolean get() = !autoGraded
+
+    /** Display label in the caller's language; EN is [ExamQuestionType.label]. */
+    fun label(filipino: Boolean): String = if (filipino) labelFil else labelEn
 }
 
 object QuestionTypeRegistry {
