@@ -9,6 +9,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.filter
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -552,11 +554,14 @@ class HomeQaTest {
         // clipped under the fixed header, so centre touch silently
         // misses (CI 51316378486/51318756140/51319945658). The
         // merged chip node carries OnClick + toggleable state.
-        // Scroll, settle, then fire OnClick on the chip row (the
-        // text node's parent carries the clickable action).
+        // Scroll, settle, then fire OnClick on the clickable chip
+        // node itself (unmerged tree: the merged parent is the
+        // summary card container, which has no OnClick).
         rule.onNodeWithText("Mark favourite").performScrollTo()
         rule.waitForIdle()
-        rule.onNodeWithText("Mark favourite").onParent()
+        rule.onAllNodes(hasClickAction(), useUnmergedTree = true)
+            .filter(hasAnyDescendant(hasText("Mark favourite")))
+            .onFirst()
             .performSemanticsAction(
                 androidx.compose.ui.semantics.SemanticsActions.OnClick,
             )
