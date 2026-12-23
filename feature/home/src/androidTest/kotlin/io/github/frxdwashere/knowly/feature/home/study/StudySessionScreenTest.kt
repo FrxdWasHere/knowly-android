@@ -477,7 +477,18 @@ class StudySessionScreenTest {
         } catch (e: AssertionError) {
             var current: SemanticsNodeInteraction? = node
             var fired = false
-            while (current != null && !fired) {
+            // Cap the ancestor walk: onParent() never throws and
+            // never returns null -- past the root it yields an empty
+            // selector forever, so an uncapped walk spins infinitely
+            // when no ancestor has OnClick (notebooks slider hang,
+            // CI 51288345263). Stop at 32 hops or when the selector
+            // no longer resolves to a node.
+            var hops = 0
+            while (current != null && !fired && hops < 32) {
+                hops++
+                if (runCatching { current!!.fetchSemanticsNode() }
+                        .isFailure
+                ) break
                 fired = runCatching {
                     current!!.performSemanticsAction(
                         androidx.compose.ui.semantics.SemanticsActions.OnClick,

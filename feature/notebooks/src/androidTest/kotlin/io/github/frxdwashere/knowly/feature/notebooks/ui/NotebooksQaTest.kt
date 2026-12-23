@@ -182,7 +182,18 @@ class NotebooksQaTest {
         } catch (e: AssertionError) {
             var current: SemanticsNodeInteraction? = node
             var fired = false
-            while (current != null && !fired) {
+            // Cap the ancestor walk: onParent() never throws and
+            // never returns null -- past the root it yields an empty
+            // selector forever, so an uncapped walk spins infinitely
+            // when no ancestor has OnClick (notebooks slider hang,
+            // CI 51288345263). Stop at 32 hops or when the selector
+            // no longer resolves to a node.
+            var hops = 0
+            while (current != null && !fired && hops < 32) {
+                hops++
+                if (runCatching { current!!.fetchSemanticsNode() }
+                        .isFailure
+                ) break
                 fired = runCatching {
                     current!!.performSemanticsAction(
                         androidx.compose.ui.semantics.SemanticsActions.OnClick,
@@ -270,7 +281,7 @@ class NotebooksQaTest {
 
     // -- library --------------------------------------------------------
 
-    @Test
+    @Test(timeout = 120_000)
     fun library_empty_searchAndCreateDialogCancel() {
         val library = NotebookLibrary(InMemoryNotebookStore())
         rule.setContent {
@@ -309,7 +320,7 @@ class NotebooksQaTest {
         assertShown("No notebooks yet")
     }
 
-    @Test
+    @Test(timeout = 120_000)
     fun library_createDialogForm_createsAndOpens() {
         val library = NotebookLibrary(InMemoryNotebookStore())
         var opened = ""
@@ -343,7 +354,7 @@ class NotebooksQaTest {
         waitShown("Chemistry")
     }
 
-    @Test
+    @Test(timeout = 120_000)
     fun library_rowActions_favouriteRenameDuplicateExportDelete() {
         val (_, library) = seededLibrary()
         var opened = ""
@@ -411,7 +422,7 @@ class NotebooksQaTest {
         assertTrue(opened.isNotEmpty())
     }
 
-    @Test
+    @Test(timeout = 120_000)
     fun library_darkPotato200Percent_composesAndCaptures() {
         val (_, library) = seededLibrary()
         rule.setContent {
@@ -444,7 +455,7 @@ class NotebooksQaTest {
         return controller
     }
 
-    @Test
+    @Test(timeout = 120_000)
     fun editor_everyToolColourEraserShapeAndSlider() {
         val controller = seededController()
         rule.setContent {
@@ -475,7 +486,25 @@ class NotebooksQaTest {
             rule.onAllNodesWithContentDescription("Colour", substring = true)
                 .onFirst(),
         )
-        clickNode(rule.onNodeWithContentDescription("Stroke width"))
+        // Slider has SetProgress, not OnClick, and no clickable
+        // ancestor: routing it through clickNode entered the
+        // semantics-ancestor fallback when the toolbar edge
+        // clipped it, which spun forever past the root
+        // (CI 51288345263 notebooks hang). Drive it directly.
+        val slider = rule.onNodeWithContentDescription("Stroke width")
+        runCatching { slider.performScrollTo() }
+        rule.waitForIdle()
+        val setViaSemantics = runCatching {
+            slider.performSemanticsAction(
+                androidx.compose.ui.semantics.SemanticsActions.SetProgress,
+            ) { it(8f) }
+        }.isSuccess
+        // No raw-touch fallback: performClick outside clickNode
+        // is gated out, and SetProgress is the slider's real
+        // semantics action -- if it cannot fire, fail honestly.
+        assertTrue("stroke-width SetProgress fired", setViaSemantics)
+        rule.waitForIdle()
+        assertTrue(controller.state.value.strokeWidth != 3.0)
         // Media chips only compose when the host passes importers /
         // recorder (the app route does; this harness passes null), so
         // they are gated here and listed, not tapped, in the CI crawl.
@@ -484,7 +513,7 @@ class NotebooksQaTest {
         )
     }
 
-    @Test
+    @Test(timeout = 120_000)
     fun editor_headerPagesTemplatesSectionsAndBack() {
         val controller = seededController()
         var backed = false
@@ -527,7 +556,7 @@ class NotebooksQaTest {
         assertTrue(backed)
     }
 
-    @Test
+    @Test(timeout = 120_000)
     fun editor_selectedElement_editDuplicateDeleteDialog() {
         val controller = seededController()
         rule.setContent {
@@ -555,7 +584,7 @@ class NotebooksQaTest {
         )
     }
 
-    @Test
+    @Test(timeout = 120_000)
     fun editor_darkPotato200Percent_composesAndCaptures() {
         val controller = seededController()
         rule.setContent {

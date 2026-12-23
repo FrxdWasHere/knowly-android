@@ -231,19 +231,22 @@ jobs:
     # Serial in one job they outgrew the 60m cap: run 51277438066
     # passed 174 tests (app/home/reader/create/social/study-systems)
     # with 0 failures, then was cancelled before notebooks+print
-    # (last in the task list, 14 tests) ever reported -- starvation,
-    # not a hang: both suites' clickNode/waitUntil waits are already
-    # capped at 5-15s like their siblings. Per-module matrix jobs
-    # each get their own emulator and the full 60m, so the slowest
-    # module (home, 60 tests) bounds the wall clock instead of the
-    # 188-test sum. fail-fast off: one module failing must not
+    # (last in the task list, 14 tests) ever reported. Print passed
+    # alone in 51288345263; notebooks was a real hang (clickNode
+    # ancestor walk spinning past the semantics root on the stroke
+    # slider, now capped in every suite + per-test timeouts).
+    # Per-module matrix jobs each get their own emulator, so the
+    # slowest module (home, 60 tests) bounds the wall clock instead
+    # of the 188-test sum. fail-fast off: one module failing must not
     # cancel the others' evidence. Test APKs compile before the
     # emulator boots so emulator time is install + run only; no
     # test is skipped. Matrix entries name the literal Gradle tasks
     # so the instrumentation-coverage gate sees real wiring.
     name: API 26 instrumentation (${{ matrix.label }})
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # Siblings finish in ~5m incl. compile+boot (51288345263);
+    # 25m caps a hung suite's cost without flaking slow runners.
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
