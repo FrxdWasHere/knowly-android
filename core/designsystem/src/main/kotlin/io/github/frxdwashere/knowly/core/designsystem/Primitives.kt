@@ -633,7 +633,13 @@ fun KnowlySlider(
     Slider(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.heightIn(min = KnowlyMinTarget),
+        // Merge descendants so a caller-supplied contentDescription
+        // (in [modifier]) and the slider's own progress/SetProgress
+        // semantics land on one node: a screen reader announces
+        // label + value together, and tests can drive SetProgress
+        // on the labelled node instead of hunting a child.
+        modifier = modifier.heightIn(min = KnowlyMinTarget)
+            .semantics(mergeDescendants = true) {},
         valueRange = valueRange,
         steps = steps,
         enabled = enabled,

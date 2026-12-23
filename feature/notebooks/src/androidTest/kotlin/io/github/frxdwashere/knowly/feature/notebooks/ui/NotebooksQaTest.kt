@@ -7,6 +7,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasSetProgressAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
@@ -30,8 +31,11 @@ import androidx.compose.ui.unit.Density
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
 import io.github.frxdwashere.knowly.feature.notebooks.data.InMemoryNotebookStore
 import io.github.frxdwashere.knowly.feature.notebooks.data.NotebookLibrary
+import io.github.frxdwashere.knowly.feature.notebooks.model.EraserMode
 import io.github.frxdwashere.knowly.feature.notebooks.model.NoteElement
+import io.github.frxdwashere.knowly.feature.notebooks.model.NoteTool
 import io.github.frxdwashere.knowly.feature.notebooks.model.PageTemplate
+import io.github.frxdwashere.knowly.feature.notebooks.model.ShapeKind
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -221,6 +225,31 @@ class NotebooksQaTest {
             node = rule.scrollToText(text)
         }
         clickNode(node)
+    }
+
+    /**
+     * Fire a chip's semantics OnClick directly, with no scroll and
+     * no touch injection. The editor tool/options rows are
+     * horizontalScroll strips: routing every chip through
+     * clickNode meant an animated performScrollTo + touch per
+     * chip, and the editor test burned its whole 120s budget
+     * before finishing (CI 51295532186: timeout inside
+     * slider.performScrollTo's fetch/waitForIdle, after ~25
+     * scroll+touch clicks). The chips are all composed (Row, not
+     * Lazy), so their OnClick is reachable in place; the touch
+     * path stays covered by the library/header tests and the CI
+     * crawl. State assertions at the call site prove each click
+     * actually landed.
+     */
+    private fun clickSemantics(text: String) {
+        val clickable = rule.onAllNodes(hasText(text) and hasClickAction())
+        rule.waitUntil(timeoutMillis = 5_000) {
+            clickable.fetchSemanticsNodes().isNotEmpty()
+        }
+        clickable.onFirst().performSemanticsAction(
+            androidx.compose.ui.semantics.SemanticsActions.OnClick,
+        )
+        rule.waitForIdle()
     }
 
     private fun assertShown(text: String, substring: Boolean = false) {
@@ -456,7 +485,7 @@ class NotebooksQaTest {
     }
 
     @Test(timeout = 120_000)
-    fun editor_everyToolColourEraserShapeAndSlider() {
+    fun editor_everyToolColourEraserAndShape() {
         val controller = seededController()
         rule.setContent {
             KnowlyTheme {
@@ -465,52 +494,88 @@ class NotebooksQaTest {
         }
         assertShown("Biology notes")
         listOf(
-            "Pen", "Pencil", "Highlighter", "Eraser", "Select", "Move",
-            "Text box", "Sticky note", "Study tape", "Shape",
-            "Pan and zoom",
-        ).forEach { click(it) }
+            "Pen" to NoteTool.PEN, "Pencil" to NoteTool.PENCIL,
+            "Highlighter" to NoteTool.HIGHLIGHTER,
+            "Eraser" to NoteTool.ERASER, "Select" to NoteTool.SELECT,
+            "Move" to NoteTool.MOVE, "Text box" to NoteTool.TEXT,
+            "Sticky note" to NoteTool.STICKY,
+            "Study tape" to NoteTool.TAPE, "Shape" to NoteTool.SHAPE,
+            "Pan and zoom" to NoteTool.PAN,
+        ).forEach { (label, tool) ->
+            clickSemantics(label)
+            assertEquals(label, tool, controller.state.value.tool)
+        }
         // Eraser modes appear with the eraser tool.
-        click("Eraser")
-        click("Whole stroke")
-        click("Point eraser")
+        clickSemantics("Eraser")
+        clickSemantics("Whole stroke")
+        assertEquals(EraserMode.STROKE, controller.state.value.eraserMode)
+        clickSemantics("Point eraser")
+        assertEquals(EraserMode.POINT, controller.state.value.eraserMode)
         // Shape kinds appear with the shape tool.
-        click("Shape")
-        listOf("Rectangle", "Ellipse", "Line", "Arrow").forEach { click(it) }
-        // Pen colours + stroke-width slider.
-        click("Pen")
+        clickSemantics("Shape")
+        listOf(
+            "Rectangle" to ShapeKind.RECT, "Ellipse" to ShapeKind.ELLIPSE,
+            "Line" to ShapeKind.LINE, "Arrow" to ShapeKind.ARROW,
+        ).forEach { (label, kind) ->
+            clickSemantics(label)
+            assertEquals(label, kind, controller.state.value.shapeKind)
+        }
+        // Pen colours: second swatch, so the colour actually
+        // changes (the first is the already-selected default).
+        clickSemantics("Pen")
+        val before = controller.state.value.penColor
+        val swatches = rule.onAllNodesWithContentDescription(
+            "Colour", substring = true,
+        )
+        assertTrue(swatches.fetchSemanticsNodes().size >= 2)
+        swatches[1].performSemanticsAction(
+            androidx.compose.ui.semantics.SemanticsActions.OnClick,
+        )
+        rule.waitForIdle()
         assertTrue(
-            rule.onAllNodesWithContentDescription("Colour", substring = true)
-                .fetchSemanticsNodes().isNotEmpty(),
+            "pen colour changed from $before",
+            controller.state.value.penColor != before,
         )
-        clickNode(
-            rule.onAllNodesWithContentDescription("Colour", substring = true)
-                .onFirst(),
-        )
-        // Slider has SetProgress, not OnClick, and no clickable
-        // ancestor: routing it through clickNode entered the
-        // semantics-ancestor fallback when the toolbar edge
-        // clipped it, which spun forever past the root
-        // (CI 51288345263 notebooks hang). Drive it directly.
-        val slider = rule.onNodeWithContentDescription("Stroke width")
-        runCatching { slider.performScrollTo() }
-        rule.waitForIdle()
-        val setViaSemantics = runCatching {
-            slider.performSemanticsAction(
-                androidx.compose.ui.semantics.SemanticsActions.SetProgress,
-            ) { it(8f) }
-        }.isSuccess
-        // No raw-touch fallback: performClick outside clickNode
-        // is gated out, and SetProgress is the slider's real
-        // semantics action -- if it cannot fire, fail honestly.
-        assertTrue("stroke-width SetProgress fired", setViaSemantics)
-        rule.waitForIdle()
-        assertTrue(controller.state.value.strokeWidth != 3.0)
         // Media chips only compose when the host passes importers /
         // recorder (the app route does; this harness passes null), so
         // they are gated here and listed, not tapped, in the CI crawl.
         assertTrue(
             rule.onAllNodesWithText("Add image").fetchSemanticsNodes().isEmpty(),
         )
+    }
+
+    @Test(timeout = 120_000)
+    fun editor_strokeWidthSlider_setProgress() {
+        // Split from the tool sweep: the slider step used to run
+        // last, after ~25 scroll+touch clicks in the horizontal
+        // tool/options strips, and timed out inside
+        // performScrollTo (CI 51295532186). Fresh composition,
+        // default Pen tool, slider already composed in the options
+        // Row -- no scroll needed to reach its semantics action.
+        // Slider has SetProgress, not OnClick, and no clickable
+        // ancestor, so clickNode/touch routing is wrong for it;
+        // select the SetProgress node itself (the labelled node
+        // and the progress node merge in KnowlySlider, but match
+        // the action so this cannot silently pick a label-only
+        // node) and drive it directly.
+        val controller = seededController()
+        rule.setContent {
+            KnowlyTheme {
+                NotebookEditorScreen(controller, onBack = {})
+            }
+        }
+        assertShown("Biology notes")
+        rule.onNodeWithContentDescription("Stroke width").assertExists()
+        val slider = rule.onNode(hasSetProgressAction())
+        val setViaSemantics = runCatching {
+            slider.performSemanticsAction(
+                androidx.compose.ui.semantics.SemanticsActions.SetProgress,
+            ) { it(8f) }
+        }.isSuccess
+        assertTrue("stroke-width SetProgress fired", setViaSemantics)
+        rule.waitUntil(timeoutMillis = 5_000) {
+            controller.state.value.strokeWidth == 8.0
+        }
     }
 
     @Test(timeout = 120_000)
