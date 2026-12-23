@@ -331,6 +331,53 @@ class PrintQaTest {
     }
 
     @Test
+    fun studio_chipRowsWrapWithinWidthAt200Percent() {
+        // Chip rows used to be horizontal scroll strips: the last
+        // paper size sat off the right edge with no affordance,
+        // worse at 200% text. Wrapped, every chip's bounds stay
+        // inside the studio width and keep the 48dp target floor.
+        var densityPx = 0f
+        rule.setContent {
+            val density = LocalDensity.current
+            densityPx = density.density
+            CompositionLocalProvider(
+                LocalDensity provides Density(density.density, fontScale = 2f),
+            ) {
+                KnowlyTheme(darkTheme = true) {
+                    PrintStudioScreen(document(), initialOptions = PrintOptions(), onBack = {})
+                }
+            }
+        }
+        val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
+        val custom = rule.scrollToText("Custom")
+        runCatching { custom.performScrollTo() }
+        rule.waitForIdle()
+        val bounds = custom.fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Custom chip $bounds escapes studio width $root",
+            bounds.left >= root.left - 1f && bounds.right <= root.right + 1f,
+        )
+        assertTrue(
+            "Custom chip height ${bounds.height}px under 48dp",
+            bounds.height >= 48f * densityPx - 1f,
+        )
+        // Switch rows keep the full-width 48dp toggle target too.
+        val switchRow = rule.onNodeWithContentDescription("Running header")
+        runCatching { switchRow.performScrollTo() }
+        rule.waitForIdle()
+        val switchBounds = switchRow.fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Switch row $switchBounds escapes studio width $root",
+            switchBounds.left >= root.left - 1f &&
+                switchBounds.right <= root.right + 1f,
+        )
+        assertTrue(
+            "Switch row height ${switchBounds.height}px under 48dp",
+            switchBounds.height >= 48f * densityPx - 1f,
+        )
+    }
+
+    @Test
     fun studio_darkPotato200Percent_paperStaysLightAndCaptures() {
         rule.setContent {
             val density = LocalDensity.current

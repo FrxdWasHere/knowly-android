@@ -7,10 +7,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -1219,11 +1220,20 @@ private fun OptionLabel(text: String) {
     )
 }
 
+/**
+ * Option chips wrap, never scroll sideways: the old horizontal
+ * scroll strip hid most options off the right edge with no
+ * affordance — at 200% text (and in Filipino, where labels run
+ * long: "Bagong pahina bawat aralin") whole choices were
+ * undiscoverable, and the nested scroll fought the studio's
+ * vertical scroll. Create's ChipRow already wraps the same way.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChipRow(content: @Composable () -> Unit) {
-    Row(
-        modifier = Modifier.horizontalScroll(rememberScrollState()),
+    FlowRow(
         horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
     ) {
         content()
     }
@@ -1265,6 +1275,10 @@ private fun SwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean
             label,
             style = MaterialTheme.typography.bodyLarge,
             color = palette.foreground,
+            // Weight, not SpaceBetween alone: at 200% a long label
+            // ("Header sa bawat pahina") must wrap in the space
+            // left of the 48dp switch, never squeeze it.
+            modifier = Modifier.weight(1f),
         )
         KnowlySwitch(
             checked = checked,
