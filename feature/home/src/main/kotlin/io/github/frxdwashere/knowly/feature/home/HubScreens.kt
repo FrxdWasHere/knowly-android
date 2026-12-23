@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.semantics
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
@@ -668,7 +670,10 @@ private fun SlotEditorDialog(
         onDismiss = onDismiss,
     ) {
         Column(
-            Modifier.verticalScroll(rememberScrollState()),
+            // Bounded: the dialog measures content with unbounded
+            // height, which a scrollable column refuses.
+            Modifier.heightIn(max = 480.dp)
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
         ) {
             KnowlyTextField(
