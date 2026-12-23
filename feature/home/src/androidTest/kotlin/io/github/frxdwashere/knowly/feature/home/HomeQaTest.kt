@@ -552,12 +552,11 @@ class HomeQaTest {
         // clipped under the fixed header, so centre touch silently
         // misses (CI 51316378486/51318756140/51319945658). The
         // merged chip node carries OnClick + toggleable state.
-        // Target the clickable node itself (text + click action),
-        // scroll, settle, then fire OnClick on a fresh fetch.
-        rule.onNode(hasText("Mark favourite") and hasClickAction())
-            .performScrollTo()
+        // Scroll, settle, then fire OnClick on the chip row (the
+        // text node's parent carries the clickable action).
+        rule.onNodeWithText("Mark favourite").performScrollTo()
         rule.waitForIdle()
-        rule.onNode(hasText("Mark favourite") and hasClickAction())
+        rule.onNodeWithText("Mark favourite").onParent()
             .performSemanticsAction(
                 androidx.compose.ui.semantics.SemanticsActions.OnClick,
             )
