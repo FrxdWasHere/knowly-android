@@ -32,7 +32,6 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEmptyState
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
-import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
@@ -87,7 +86,6 @@ import io.github.frxdwashere.knowly.feature.social.PasswordResetScreen
 import io.github.frxdwashere.knowly.feature.social.SocialScreen
 import io.github.frxdwashere.knowly.feature.social.SocialUiState
 import io.github.frxdwashere.knowly.feature.studysystems.ExamAttemptRecord
-import io.github.frxdwashere.knowly.feature.studysystems.ExamBlueprint
 import io.github.frxdwashere.knowly.feature.studysystems.KnowlyStudySystemsRepository
 import io.github.frxdwashere.knowly.feature.studysystems.LearningPath
 import io.github.frxdwashere.knowly.feature.studysystems.PathNode
@@ -107,6 +105,7 @@ import io.github.frxdwashere.knowly.feature.studysystems.ui.AchievementsScreen
 import io.github.frxdwashere.knowly.feature.studysystems.ui.ArenaQueueScreen
 import io.github.frxdwashere.knowly.feature.studysystems.ui.CardBrowserScreen
 import io.github.frxdwashere.knowly.feature.studysystems.ui.CramQueueScreen
+import io.github.frxdwashere.knowly.feature.studysystems.ui.ExamQueueScreen
 import io.github.frxdwashere.knowly.feature.studysystems.ui.FocusQueueScreen
 import io.github.frxdwashere.knowly.feature.studysystems.ui.LearningPathScreen
 import io.github.frxdwashere.knowly.feature.studysystems.ui.LeechesScreen
@@ -476,24 +475,30 @@ internal fun StudySystemsRoute(
                 )
             }
             else -> when (surface) {
-                StudySurface.EXAM -> StartSittingCard(strings.exam, strings.examBody) {
-                    startSitting {
-                        controller.startExam(
-                            ExamBlueprint(
-                                count = 30,
-                                seed = System.currentTimeMillis().toInt(),
-                            ),
-                            nowMs = System.currentTimeMillis(),
-                            timeLimitMs = 30L * 60_000L,
-                        )
-                    }
-                }
-                // Cram / Arena / Focus preview their whole-pool
+                // Exam / Cram / Arena / Focus preview their whole-pool
                 // queue (native + exam-grade) before starting; the
                 // seed is minted once per surface visit so the
                 // previewed selection is the sitting's queue, and
                 // Start carries its native subset (exam-grade items
                 // sit through deck practice / Daily Review papers).
+                StudySurface.EXAM -> {
+                    val seed = remember(surface) {
+                        System.currentTimeMillis().toInt()
+                    }
+                    ExamQueueScreen(
+                        library = lib, strings = strings,
+                        nowMs = nowMsState.longValue, seed = seed,
+                        onStart = { cards ->
+                            startSitting {
+                                controller.startModeQueue(
+                                    SittingMode.EXAM, cards, seed,
+                                    nowMs = System.currentTimeMillis(),
+                                    timeLimitMs = 30L * 60_000L,
+                                )
+                            }
+                        },
+                    )
+                }
                 StudySurface.CRAM -> {
                     val seed = remember(surface) {
                         System.currentTimeMillis().toInt()
@@ -686,22 +691,6 @@ internal fun StudySystemsRoute(
                 null -> Unit
             }
         }
-    }
-}
-
-@Composable
-private fun StartSittingCard(title: String, body: String, onStart: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(KnowlySpacing.GutterCompact),
-        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
-    ) {
-        KnowlyPageHeader(title = title, description = body)
-        KnowlyPrimaryButton(
-            text = stringResource(R.string.w2_start),
-            onClick = onStart,
-        )
     }
 }
 

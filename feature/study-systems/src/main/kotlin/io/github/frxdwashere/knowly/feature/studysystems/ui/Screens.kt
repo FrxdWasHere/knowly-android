@@ -59,6 +59,7 @@ import io.github.frxdwashere.knowly.feature.studysystems.AchievementState
 import io.github.frxdwashere.knowly.feature.studysystems.CardFlag
 import io.github.frxdwashere.knowly.feature.studysystems.CardSort
 import io.github.frxdwashere.knowly.feature.studysystems.CramOrder
+import io.github.frxdwashere.knowly.feature.studysystems.ExamBlueprint
 import io.github.frxdwashere.knowly.feature.studysystems.LearningPath
 import io.github.frxdwashere.knowly.feature.studysystems.LibraryStats
 import io.github.frxdwashere.knowly.feature.studysystems.PathNode
@@ -77,6 +78,7 @@ import io.github.frxdwashere.knowly.feature.studysystems.filterAchievements
 import io.github.frxdwashere.knowly.feature.studysystems.isWeak
 import io.github.frxdwashere.knowly.feature.studysystems.libraryStats
 import io.github.frxdwashere.knowly.feature.studysystems.poolArenaQueue
+import io.github.frxdwashere.knowly.feature.studysystems.poolAssembleExam
 import io.github.frxdwashere.knowly.feature.studysystems.poolCramQueue
 import io.github.frxdwashere.knowly.feature.studysystems.poolFocusQueue
 import io.github.frxdwashere.knowly.feature.studysystems.poolRepairQueue
@@ -660,7 +662,7 @@ fun CardBrowserScreen(
 }
 
 /**
- * Cram / Arena / Focus queue preview over the whole deck pool:
+ * Exam / Cram / Arena / Focus queue preview over the whole pool:
  * the selected queue (native + preserved exam-grade) is listed
  * before the sitting, and Start carries its native subset into
  * the sitting exactly as shown — exam-grade items sit through
@@ -684,6 +686,30 @@ private fun ModeQueueScreen(
                 onClick = { onStart(startCards) },
             )
         },
+    )
+}
+
+/**
+ * Assembled exam paper preview: assembly spans native +
+ * preserved exam-grade questions (stratified by difficulty band
+ * and type), the paper is listed before the sitting, and Start
+ * carries its native subset exactly as shown.
+ */
+@Composable
+fun ExamQueueScreen(
+    library: StudyLibrary, strings: StudyStrings, nowMs: Long,
+    seed: Int, onStart: (List<StudyCard>) -> Unit, modifier: Modifier = Modifier,
+    count: Int = 30,
+) {
+    val queue = remember(library, seed, count) {
+        poolAssembleExam(
+            library.questionBankEntries(includeSearchHaystack = false),
+            ExamBlueprint(count = count, seed = seed),
+        )
+    }
+    ModeQueueScreen(
+        strings.exam, strings.examBody, queue, strings, nowMs,
+        onStart = onStart, modifier = modifier,
     )
 }
 

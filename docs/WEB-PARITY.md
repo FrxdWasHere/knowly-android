@@ -382,9 +382,17 @@ Not implemented / not proven — never faked:
   stages/counts include exam-grade concepts, and Start/a node
   drill carries the native subset exactly as shown (hidden/inert
   when exam-grade-only, no backfill past the selected queue).
-  Remaining native-only study surfaces: Exam assembly and the
-  drill sitting itself grade native cards; exam-grade questions
-  sit through deck practice / Daily Review papers.
+  Exam assembly now spans the same pool (`poolAssembleExam`):
+  the assembled paper stratifies native + exam-grade questions
+  by difficulty band and type spread under the blueprint
+  (suspended/deck/tag/type filters and difficulty weights apply
+  pool-wide; a type-filtered blueprint matches by wire name),
+  the paper previews before the timed sitting, and Start
+  carries its native subset exactly as shown (hidden when
+  exam-grade-only, no backfill past the paper).
+  Remaining native-only study surface: the drill sitting itself
+  grades native cards; exam-grade questions sit through deck
+  practice / Daily Review papers.
 - Signed release keystore, Infinix physical-device verdict
   (lag/punch-hole), TalkBack/200%-text/printer/stylus proof,
   Filipino native-speaker review.

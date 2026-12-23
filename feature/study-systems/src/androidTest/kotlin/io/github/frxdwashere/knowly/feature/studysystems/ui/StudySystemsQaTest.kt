@@ -719,7 +719,7 @@ class StudySystemsQaTest {
     }
 
     @Test
-    fun cramArenaFocusQueues_listPoolAndStartNativeSubset() {
+    fun examCramArenaFocusQueues_listPoolAndStartNativeSubset() {
         // Whole-pool queue preview: the exam-grade question is
         // listed beside native cards, Start fires with the native
         // subset only. One setContent, mode switched by state:
@@ -742,6 +742,10 @@ class StudySystemsQaTest {
         rule.setContent {
             KnowlyTheme {
                 when (mode) {
+                    "exam" -> ExamQueueScreen(
+                        withExam, en, now, seed = 42,
+                        onStart = { started = it.size },
+                    )
                     "arena" -> ArenaQueueScreen(
                         withExam, en, now, seed = 42,
                         onStart = { started = it.size },
@@ -759,7 +763,7 @@ class StudySystemsQaTest {
         }
         // 9 native questions, one suspended (tf): 8 sit, whichever
         // mode selected the queue.
-        for (next in listOf("cram", "arena", "focus")) {
+        for (next in listOf("exam", "cram", "arena", "focus")) {
             mode = next
             rule.waitForIdle()
             started = -1
@@ -770,7 +774,7 @@ class StudySystemsQaTest {
     }
 
     @Test
-    fun cramQueue_examGradeOnly_listedWithoutStart() {
+    fun examAndCramQueues_examGradeOnly_listedWithoutStart() {
         val examOnly = StudyLibrary(
             decks = listOf(
                 Deck(
@@ -791,15 +795,26 @@ class StudySystemsQaTest {
                 ),
             ),
         )
+        var mode by mutableStateOf("exam")
         rule.setContent {
             KnowlyTheme {
-                CramQueueScreen(
-                    examOnly, en, now, seed = 42, onStart = {},
-                )
+                if (mode == "exam") {
+                    ExamQueueScreen(
+                        examOnly, en, now, seed = 42, onStart = {},
+                    )
+                } else {
+                    CramQueueScreen(
+                        examOnly, en, now, seed = 42, onStart = {},
+                    )
+                }
             }
         }
-        assertShown("Speed over 180 km in 2.5 h?")
-        assertAbsent("Start")
+        for (next in listOf("exam", "cram")) {
+            mode = next
+            rule.waitForIdle()
+            assertShown("Speed over 180 km in 2.5 h?")
+            assertAbsent("Start")
+        }
     }
 
     @Test

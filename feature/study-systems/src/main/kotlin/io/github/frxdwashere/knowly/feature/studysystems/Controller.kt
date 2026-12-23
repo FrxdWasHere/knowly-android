@@ -62,7 +62,11 @@ class StudySystemsController(
         timeLimitMs: Long? = null, sessionId: String = newSessionId(),
     ): SittingState {
         val library = _library.value ?: load()
-        val queue = assembleExam(library.cards, blueprint)
+        // Assembly spans the whole pool (native + exam-grade);
+        // the sitting grades the paper's native subset, no
+        // backfill past the assembled paper.
+        val queue = poolAssembleExam(library.poolEntries(), blueprint)
+            .mapNotNull { it.nativeCard }
         return begin(
             sessionId,
             SittingConfig(SittingMode.EXAM, seed = blueprint.seed, timeLimitMs = timeLimitMs),
@@ -72,9 +76,10 @@ class StudySystemsController(
 
     /**
      * Whole-pool entries for queue selection (haystack-free: queues
-     * never search), optionally scoped to [deckIds]. Cram / Arena /
-     * Focus / Repair select over native + preserved exam-grade
-     * questions, matching hub counts and their preview screens; the
+     * never search), optionally scoped to [deckIds]. Exam assembly
+     * and Cram / Arena / Focus / Repair select over native +
+     * preserved exam-grade questions, matching hub counts and
+     * their preview screens; the
      * sitting itself grades the native subset of the selected queue
      * (exam-grade questions sit through deck practice / Daily Review
      * papers), with no backfill past the selected queue — the same
@@ -132,21 +137,24 @@ class StudySystemsController(
     }
 
     /**
-     * Start Cram / Arena / Focus from an explicit native queue —
-     * the native subset of the whole-pool queue its preview screen
-     * selected and showed, so the sitting is exactly the queue the
-     * learner saw (no recompute against a moved clock or seed).
+     * Start Exam / Cram / Arena / Focus from an explicit native
+     * queue — the native subset of the whole-pool queue (or
+     * assembled paper) its preview screen selected and showed, so
+     * the sitting is exactly the queue the learner saw (no
+     * recompute against a moved clock or seed).
      */
     suspend fun startModeQueue(
         mode: SittingMode, cards: List<StudyCard>, seed: Int, nowMs: Long,
+        timeLimitMs: Long? = null,
         sessionId: String = newSessionId(),
     ): SittingState {
         require(
-            mode == SittingMode.CRAM || mode == SittingMode.ARENA ||
-                mode == SittingMode.FOCUS,
-        ) { "startModeQueue is for Cram / Arena / Focus, not $mode" }
+            mode == SittingMode.EXAM || mode == SittingMode.CRAM ||
+                mode == SittingMode.ARENA || mode == SittingMode.FOCUS,
+        ) { "startModeQueue is for Exam / Cram / Arena / Focus, not $mode" }
         return begin(
-            sessionId, SittingConfig(mode, seed = seed),
+            sessionId,
+            SittingConfig(mode, seed = seed, timeLimitMs = timeLimitMs),
             cards.filter { !it.suspended }, nowMs,
         )
     }

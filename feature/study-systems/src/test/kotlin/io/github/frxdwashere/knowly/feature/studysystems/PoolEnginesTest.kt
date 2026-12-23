@@ -3,10 +3,12 @@ package io.github.frxdwashere.knowly.feature.studysystems
 import io.github.frxdwashere.knowly.core.model.ConceptStat
 import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.DeckId
+import io.github.frxdwashere.knowly.core.model.Difficulty
 import io.github.frxdwashere.knowly.core.model.ExamQuestion
 import io.github.frxdwashere.knowly.core.model.ExamQuestionType
 import io.github.frxdwashere.knowly.core.model.Progress
 import io.github.frxdwashere.knowly.core.model.QuestionId
+import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.core.model.SrsCard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -260,6 +262,139 @@ class PoolEnginesTest {
             poolFocusQueue(pool, now, count = 50)
                 .mapNotNull { it.nativeCard }.isEmpty(),
         )
+    }
+
+    @Test
+    fun examAssembly_spansPoolSuspendedExcludedNoBackfill() {
+        val paper = poolAssembleExam(
+            entries(), ExamBlueprint(count = 30, seed = 5),
+        )
+        // Native + exam-grade compete for slots; the suspended
+        // exam-grade card stays out unless the blueprint opts in.
+        assertEquals(
+            setOf("native-leech", "eq-leech", "eq-weak"),
+            paper.map { it.questionId.value }.toSet(),
+        )
+        assertEquals(paper.size, paper.map { it.key }.toSet().size)
+        assertEquals(
+            paper.map { it.key },
+            poolAssembleExam(entries(), ExamBlueprint(count = 30, seed = 5))
+                .map { it.key },
+        )
+        // The sitting subset is the native card only, exactly as
+        // assembled — exam-grade slots are never backfilled past.
+        assertEquals(
+            listOf("native-leech"),
+            paper.mapNotNull { it.nativeCard }
+                .map { it.question.id.value },
+        )
+        val withSuspended = poolAssembleExam(
+            entries(),
+            ExamBlueprint(count = 30, seed = 5, includeSuspended = true),
+        )
+        assertEquals(
+            setOf("native-leech", "eq-leech", "eq-weak", "eq-suspended"),
+            withSuspended.map { it.questionId.value }.toSet(),
+        )
+    }
+
+    @Test
+    fun examAssembly_blueprintFiltersApplyToWholePool() {
+        // Type filter names native types: matched by wire name, so
+        // only the native multiple-choice card passes.
+        assertEquals(
+            listOf("native-leech"),
+            poolAssembleExam(
+                entries(),
+                ExamBlueprint(
+                    count = 30, seed = 5,
+                    types = setOf(QuestionType.MULTIPLE_CHOICE),
+                ),
+            ).map { it.questionId.value },
+        )
+        assertTrue(
+            poolAssembleExam(
+                entries(),
+                ExamBlueprint(
+                    count = 30, seed = 5,
+                    types = setOf(QuestionType.FLASHCARD),
+                ),
+            ).isEmpty(),
+        )
+        // Deck scope and a zero difficulty weight empty the paper:
+        // every fixture question is medium.
+        assertTrue(
+            poolAssembleExam(
+                entries(),
+                ExamBlueprint(count = 30, seed = 5, deckIds = setOf("nope")),
+            ).isEmpty(),
+        )
+        assertTrue(
+            poolAssembleExam(
+                entries(),
+                ExamBlueprint(
+                    count = 30, seed = 5,
+                    difficultyWeights = mapOf(Difficulty.MEDIUM to 0.0),
+                ),
+            ).isEmpty(),
+        )
+        assertTrue(
+            poolAssembleExam(entries(), ExamBlueprint(count = 0, seed = 5))
+                .isEmpty(),
+        )
+        // Tag filter reaches exam-grade tags, case-insensitively.
+        val tagged = StudyLibrary(
+            decks = listOf(deck(questions = listOf(mc("n1")))),
+            progress = Progress(),
+            examGrade = listOf(
+                ExamGradeCardRef(
+                    DeckId("deck-1"), QuestionId("eq-tagged"),
+                    question = ExamQuestion(
+                        id = "eq-tagged", type = ExamQuestionType.ESSAY,
+                        question = "Discuss motion.", tags = listOf("Motion"),
+                    ),
+                    position = 0,
+                ),
+            ),
+        ).questionBankEntries(includeSearchHaystack = false)
+        assertEquals(
+            listOf("eq-tagged"),
+            poolAssembleExam(
+                tagged,
+                ExamBlueprint(count = 30, seed = 5, tags = setOf("motion")),
+            ).map { it.questionId.value },
+        )
+    }
+
+    @Test
+    fun examAssembly_nativeOnlyMatchesNativeEngine() {
+        val many = (1..30).map { i ->
+            mc("q$i", difficulty = Difficulty.entries[i % 3])
+        }
+        val lib = StudyLibrary(
+            decks = listOf(deck(questions = many)),
+            progress = Progress(),
+        )
+        val pool = lib.questionBankEntries(includeSearchHaystack = false)
+        for (blueprint in listOf(
+            ExamBlueprint(count = 12, seed = 99),
+            ExamBlueprint(
+                count = 10, seed = 1,
+                difficultyWeights = mapOf(Difficulty.HARD to 0.0),
+            ),
+            ExamBlueprint(count = 30, seed = 7),
+        )) {
+            assertEquals(
+                assembleExam(lib.cards, blueprint).map { it.key },
+                poolAssembleExam(pool, blueprint).map { it.key },
+            )
+        }
+        // Stratification holds over the pool paper too.
+        val paper = poolAssembleExam(
+            pool, ExamBlueprint(count = 12, seed = 99),
+        )
+        val byDifficulty = paper.groupingBy { it.difficulty }.eachCount()
+        assertTrue(byDifficulty.values.all { it in 3..5 })
     }
 
     @Test

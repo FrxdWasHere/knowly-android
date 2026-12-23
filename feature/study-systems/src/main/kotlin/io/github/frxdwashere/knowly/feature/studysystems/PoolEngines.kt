@@ -2,11 +2,13 @@ package io.github.frxdwashere.knowly.feature.studysystems
 
 import io.github.frxdwashere.knowly.core.domain.Mulberry32
 import io.github.frxdwashere.knowly.core.domain.seededShuffled
+import io.github.frxdwashere.knowly.core.model.Difficulty
 import io.github.frxdwashere.knowly.core.model.Progress
 
 /**
  * Whole-pool analytics and queue selection: the Leeches / Weak
- * Spots / Repair surfaces and the Cram / Arena / Focus queues over
+ * Spots / Repair surfaces, the Cram / Arena / Focus queues and
+ * Exam assembly over
  * [QuestionBankEntry] rows (native nine-type plus preserved
  * exam-grade deck questions), mirroring the native engines in
  * `Engines.kt` semantics exactly — same suspended handling, same
@@ -247,4 +249,65 @@ fun poolFocusQueue(
     val fresh = active.filter { it.isNew && it.key !in weakKeys }
     val all = (due + weak + fresh).distinctBy { it.key }
     return if (count <= 0) all else all.take(count)
+}
+
+/**
+ * [assembleExam] over the whole pool: stratified sampling across
+ * native + preserved exam-grade questions, so an exam-grade card
+ * in a deck competes for paper slots by difficulty band and type
+ * spread exactly as a native card does instead of being invisible
+ * to assembly while hub counts include it. Same blueprint
+ * semantics as the native engine — suspended excluded unless the
+ * blueprint includes them, deck/tag filters, difficulty weights
+ * (zero excludes the band), weighted round-robin across bands,
+ * seeded shuffles, never a duplicate key. The blueprint's type
+ * filter names native types only, so a type-filtered blueprint
+ * matches entries by wire name and exam-grade types (which the
+ * blueprint cannot name) do not pass it; the unfiltered blueprint
+ * the shell builds spans all 29 types. Selection spans the pool;
+ * the sitting still grades the native subset (see the file
+ * header), with no backfill past the assembled paper.
+ */
+fun poolAssembleExam(
+    entries: List<QuestionBankEntry>,
+    blueprint: ExamBlueprint,
+): List<QuestionBankEntry> {
+    val typeWires = blueprint.types.mapTo(HashSet()) { it.wireName }
+    val pool = entries.filter { entry ->
+        (blueprint.includeSuspended || !entry.suspended) &&
+            (blueprint.deckIds.isEmpty() ||
+                entry.deckId.value in blueprint.deckIds) &&
+            (typeWires.isEmpty() || entry.wireType in typeWires) &&
+            (blueprint.tags.isEmpty() || entry.tags.any { tag ->
+                blueprint.tags.any { it.equals(tag, true) }
+            })
+    }
+    if (pool.isEmpty() || blueprint.count <= 0) return emptyList()
+    val rng = Mulberry32(blueprint.seed)
+    // Shuffle inside each difficulty band, then interleave bands by
+    // weighted round-robin so early paper positions are not all easy.
+    val bands = Difficulty.entries.mapNotNull { difficulty ->
+        val weight = blueprint.difficultyWeights[difficulty] ?: 1.0
+        if (weight <= 0.0) return@mapNotNull null
+        val band = pool.filter { it.difficulty == difficulty }
+            .groupBy { it.wireType }.values
+            .flatMap { it.seededShuffled(rng) }
+            .seededShuffled(rng)
+        if (band.isEmpty()) null
+        else Triple(difficulty, weight, ArrayDeque(band))
+    }.toMutableList()
+    val picked = mutableListOf<QuestionBankEntry>()
+    val credit = bands.associate { it.first to 0.0 }.toMutableMap()
+    while (picked.size < blueprint.count && bands.any { it.third.isNotEmpty() }) {
+        for ((difficulty, weight, _) in bands) {
+            credit[difficulty] = (credit[difficulty] ?: 0.0) + weight
+        }
+        val next = bands.filter { it.third.isNotEmpty() }
+            .maxByOrNull { credit[it.first] ?: 0.0 } ?: break
+        credit[next.first] =
+            (credit[next.first] ?: 0.0) - bands.sumOf { it.second }
+        picked += next.third.removeFirst()
+    }
+    // Final paper order shuffled: bands must not leak as ordering.
+    return picked.seededShuffled(Mulberry32(blueprint.seed xor 0x27d4eb2d))
 }
