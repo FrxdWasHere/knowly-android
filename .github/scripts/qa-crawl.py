@@ -106,10 +106,13 @@ def screen_height(nodes):
     if _display_height[0] is None:
         match = re.search(r"(\d+)x(\d+)", adb("shell", "wm", "size").stdout)
         _display_height[0] = int(match.group(2)) if match else 1920
-    return min(
-        max((n["bounds"][3] for n in nodes), default=1920),
-        _display_height[0],
-    )
+    deepest = max((n["bounds"][3] for n in nodes), default=1920)
+    if deepest <= 0:
+        # Every composed node is above the viewport (overshot
+        # list): a non-positive height would invert swipe
+        # directions and scroll further away from the target.
+        return _display_height[0]
+    return min(deepest, _display_height[0])
 
 
 def find(nodes, label):
@@ -324,6 +327,21 @@ def tap_label(label, attempts=14):
         bounds = find(nodes, label)
         if bounds is not None:
             height = screen_height(nodes)
+            if bounds[1] < 0 and bounds[3] > 120:
+                # Overshot: label sliced by the top edge but most
+                # of the card is visible. Tap the visible part;
+                # swiping up (the old fallthrough) scrolls it
+                # further away and it never comes back.
+                adb("shell", "input", "tap",
+                    str((bounds[0] + bounds[2]) // 2),
+                    str(bounds[3] // 2))
+                time.sleep(2)
+                return True
+            if bounds[1] < 0 and bounds[3] <= 120:
+                # (Almost) entirely above the viewport: scroll
+                # back toward the top instead of away from it.
+                swipe_down(height)
+                continue
             if 0 <= bounds[1] and bounds[3] <= height - 40:
                 cx = (bounds[0] + bounds[2]) // 2
                 cy = (bounds[1] + bounds[3]) // 2
@@ -354,6 +372,15 @@ def tap_containing(needle, attempts=14):
         bounds = find_containing(nodes, needle)
         if bounds is not None:
             height = screen_height(nodes)
+            if bounds[1] < 0 and bounds[3] > 120:
+                adb("shell", "input", "tap",
+                    str((bounds[0] + bounds[2]) // 2),
+                    str(bounds[3] // 2))
+                time.sleep(2)
+                return True
+            if bounds[1] < 0 and bounds[3] <= 120:
+                swipe_down(height)
+                continue
             if 0 <= bounds[1] and bounds[3] <= height - 40:
                 cx = (bounds[0] + bounds[2]) // 2
                 cy = (bounds[1] + bounds[3]) // 2
@@ -512,39 +539,64 @@ def hide_keyboard():
     field keeps focus, so the keyboard re-shows on returning to
     More; call this after every go_more().
 
-    Only press back once the keys are actually in the dump:
-    dumpsys mShowRequested=true means the IME was asked to show
-    but may not be up yet, and a back press that lands before it
-    shows goes to the app instead -- at the More root that exits
-    to the launcher (3190f9c: 113-more-light was the launcher).
-    If the keys never appear, the keyboard is not covering
-    anything and there is nothing to hide."""
-    for _ in range(4):
+    Press back only once the keyboard is provably up: keys in the
+    dump, or dumpsys mInputShown=true (on API 26 the keys never
+    enter the app-window dump, so q/p alone gives up with the
+    keyboard covering the More tiles -- e7559d5 115-more-light,
+    tile groups/notebooks/search visits all unreachable).
+    mShowRequested=true alone means the IME was asked to show but
+    may not be up yet; a back press that lands before it shows
+    goes to the app instead -- at the More root that exits to the
+    launcher (3190f9c). So wait for it to show, then hide it, and
+    verify it actually went down before returning: a single press
+    can be eaten while the IME is still animating, and every
+    later tile/entry step then taps keys instead of tiles."""
+    presses = 0
+    for _ in range(10):
         nodes = dump_nodes()
         if app_state(nodes) == "away":
             ensure_app_foreground("hide keyboard")
             return
-        if find(nodes, "q") is not None and find(nodes, "p") is not None:
-            adb("shell", "input", "keyevent", "4")
-            time.sleep(1)
-            ensure_app_foreground("hide keyboard")
-            return
+        keys = find(nodes, "q") is not None \
+            and find(nodes, "p") is not None
         out = adb("shell", "dumpsys", "input_method").stdout
-        if "mInputShown=true" in out:
-            # Keyboard is definitely up, but its keys never enter
-            # the uiautomator dump on API 26 (app window only), so
-            # waiting for q/p gives up with the keyboard covering
-            # the tiles (e7559d5: 115-more-light, tile groups and
-            # search visits all unreachable). Back hides a shown
-            # IME; it cannot exit the app.
+        shown = "mInputShown=true" in out
+        if keys or shown:
+            if presses >= 3:
+                fail("keyboard still shown after 3 back presses; "
+                     "tiles below it are unreachable")
+                return
             adb("shell", "input", "keyevent", "4")
+            presses += 1
             time.sleep(1)
             ensure_app_foreground("hide keyboard")
+            continue
+        if presses:
+            # Verified down: no keys, mInputShown false.
             return
         if "mShowRequested=true" not in out:
             return
         # IME on its way up: wait for it to show, then hide it.
         time.sleep(1)
+
+
+def find_search_field(nodes):
+    """Tap point (x, y) for the More Quick Access search field.
+
+    The floating label ("Search quick access") sits above the
+    input, so tap below it; when the label merges into the field
+    semantics differently, the placeholder ("Exam, notebooks,
+    tags...") is the field itself, so tap its centre. Either
+    needle alone has missed in a dump before (Print studio 'no
+    search field' while the field was on screen)."""
+    label = find(nodes, "Search quick access")
+    if label is not None:
+        return (500, label[3] + 90)
+    placeholder = find_containing(nodes, "notebooks, tags")
+    if placeholder is not None:
+        return ((placeholder[0] + placeholder[2]) // 2,
+                (placeholder[1] + placeholder[3]) // 2)
+    return None
 
 
 def _go_tab(label):
@@ -574,11 +626,22 @@ def go_more():
         if app_state(nodes) == "away":
             ensure_app_foreground("go_more")
             break
-        if find(nodes, "Search quick access") is not None:
+        if find_search_field(nodes) is not None:
             break
         swipe_down(screen_height(nodes))
     hide_keyboard()
     time.sleep(1)
+    # Tile/entry steps tap coordinates the keyboard covers when
+    # it is up. Verify the bottom bar is back in the dump before
+    # handing More to the caller; if it is not, something (a
+    # still-shown keyboard, a stranded destination) is covering
+    # or replacing the root and later taps would land blind.
+    if not bottom_bar_present():
+        hide_keyboard()
+        time.sleep(1)
+        if not bottom_bar_present():
+            fail("bottom bar not visible on More after hiding "
+                 "the keyboard")
 
 
 def gated_reason(label):
@@ -721,20 +784,23 @@ def more_search_visit(entry, dest, shot):
         ensure_app_foreground(f"search visit '{entry}'")
         fail(f"entry '{entry}' not found/tappable (outside the app)")
         return False
+    # A re-shown keyboard (search field kept focus) covers the
+    # tiles and eats the field tap; start from a verified-down
+    # keyboard. Dark-variant visits reach here without go_more().
+    hide_keyboard()
     # Clear any stale query first: appended queries match no tiles.
     if find_containing(dump_nodes(), "Clear search") is not None:
         tap_containing("Clear search", attempts=2)
         time.sleep(1)
-    nodes = dump_nodes()
-    label = find(nodes, "Search quick access")
-    if label is None:
+    field = find_search_field(dump_nodes())
+    if field is None:
         fail(f"entry '{entry}' not found/tappable (no search field)")
         return False
-    adb("shell", "input", "tap", "500", str(label[3] + 90))
+    adb("shell", "input", "tap", str(field[0]), str(field[1]))
     time.sleep(2)
     if find(dump_nodes(), "DENY") is not None:
         tap_label("DENY", attempts=2)
-        adb("shell", "input", "tap", "500", str(label[3] + 90))
+        adb("shell", "input", "tap", str(field[0]), str(field[1]))
         time.sleep(2)
     # First word only: shell-special characters in full titles
     # (Account & sync, Import / export) break `input text`.
@@ -758,12 +824,26 @@ def more_search_visit(entry, dest, shot):
     # Keyboard can cover the filtered tile; hide it and re-dump
     # before tapping (Print/Social taps landed on keys).
     hide_keyboard()
-    matches = [n["bounds"] for n in dump_nodes()
-               if n["text"] == entry or n["desc"] == entry]
-    if not matches:
-        fail(f"entry '{entry}' not found/tappable")
+    # Wait for the filtered tile to settle inside the viewport
+    # (the list re-lays-out as the keyboard leaves); tapping a
+    # stale, still-covered position is how Account/Social
+    # destinations "never showed" while the tile was right there.
+    bounds = None
+    for _ in range(4):
+        nodes = dump_nodes()
+        matches = [n["bounds"] for n in nodes
+                   if n["text"] == entry or n["desc"] == entry]
+        if matches:
+            candidate = max(matches, key=lambda b: b[1])
+            if 0 <= candidate[1] and \
+                    candidate[3] <= screen_height(nodes) - 40:
+                bounds = candidate
+                break
+        time.sleep(1)
+    if bounds is None:
+        fail(f"entry '{entry}' not found/tappable "
+             "(filtered tile never settled in viewport)")
         return False
-    bounds = max(matches, key=lambda b: b[1])
     adb("shell", "input", "tap", str((bounds[0] + bounds[2]) // 2),
         str((bounds[1] + bounds[3]) // 2))
     time.sleep(2)

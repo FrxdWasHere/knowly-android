@@ -49,6 +49,20 @@ SCREENS = {
     "more_root": tab_nodes() + [node("Search quick access")],
     "keyboard": [node("q", package="com.google.android.inputmethod.latin"),
                  node("p", package="com.google.android.inputmethod.latin")],
+    # Achievements card overshot: label sliced by the top edge,
+    # most of the card still visible.
+    "achievements_sliced": [node("Achievements",
+                                 bounds=(0, -100, 500, 300))],
+    # Overshot further: card entirely above the viewport.
+    "achievements_above": [node("Achievements",
+                                bounds=(0, -400, 500, -50))],
+    "achievements_visible": tab_nodes() + [
+        node("Achievements", bounds=(0, 400, 500, 600))],
+    # Search field whose floating label merged away; only the
+    # placeholder needle remains.
+    "more_placeholder": tab_nodes() + [
+        node("Exam, notebooks, tags\u2026",
+             bounds=(100, 300, 900, 420))],
     "launcher": [node("Gmail", package=LAUNCHER),
                  node("Home screen 1 of 1", package=LAUNCHER)],
 }
@@ -68,6 +82,10 @@ class FakeDevice:
         self.commands = []
         self.ime_requested = False
         self.ime_shown = False
+        # Back presses the shown IME eats before it hides
+        # (None = never hides).
+        self.ime_hide_after = 1
+        self.ime_presses = 0
 
     def go(self, screen):
         self.screen = screen
@@ -89,7 +107,17 @@ class FakeDevice:
                    "mShowRequested=true" if self.ime_requested
                    else "mInputShown=false mShowRequested=false")
         elif args[:3] == ("shell", "input", "keyevent"):
-            self.go(BACK_TO[self.screen])
+            if self.ime_shown:
+                # A shown IME consumes back; it cannot exit.
+                self.ime_presses += 1
+                if self.ime_hide_after is not None and \
+                        self.ime_presses >= self.ime_hide_after:
+                    self.ime_shown = False
+                    self.ime_requested = False
+                    if self.screen == "keyboard":
+                        self.go("more_root")
+            else:
+                self.go(BACK_TO[self.screen])
         elif args[:3] == ("shell", "input", "tap"):
             # In-app Back bar sits at the top-left in the fixtures.
             if int(args[4]) < 150 and self.screen in BACK_TO:
@@ -99,6 +127,9 @@ class FakeDevice:
             if int(args[6]) > int(args[4]) and \
                     self.screen == "hub_scrolled":
                 self.go("hub_top")
+            elif int(args[6]) > int(args[4]) and \
+                    self.screen == "achievements_above":
+                self.go("achievements_visible")
         return types.SimpleNamespace(stdout=out, returncode=0)
 
 
@@ -196,6 +227,87 @@ class QaCrawlGuardTest(unittest.TestCase):
         qa.hide_keyboard()
         self.assertEqual(device.screen, "more_root")
         self.assertTrue(any("keyevent" in c for c in device.commands))
+
+
+
+class QaCrawlKeyboardAndOvershootTest(unittest.TestCase):
+    def setUp(self):
+        qa.inventory["failures"] = []
+        qa.inventory["screens"] = []
+        qa._away_reported[0] = False
+        qa._display_height[0] = None
+
+    def install(self, screen):
+        device = FakeDevice(screen)
+        qa.dump_nodes = device.dump_nodes
+        qa.adb = device.adb
+        return device
+
+    def test_hide_keyboard_verifies_and_represses_until_down(self):
+        # First back eaten while IME animates; must press again
+        # and only return once mInputShown is false.
+        device = self.install("keyboard")
+        device.ime_shown = True
+        device.ime_hide_after = 2
+        SCREENS["keyboard"] = [node("Search quick access")]
+        try:
+            qa.hide_keyboard()
+        finally:
+            SCREENS["keyboard"] = [
+                node("q", package="com.google.android.inputmethod.latin"),
+                node("p", package="com.google.android.inputmethod.latin")]
+        self.assertEqual(device.ime_presses, 2)
+        self.assertFalse(device.ime_shown)
+        self.assertEqual(device.screen, "more_root")
+        self.assertEqual(qa.inventory["failures"], [])
+
+    def test_hide_keyboard_caps_presses_and_fails_strictly(self):
+        device = self.install("more_root")
+        device.ime_shown = True
+        device.ime_hide_after = None
+        qa.hide_keyboard()
+        self.assertEqual(device.ime_presses, 3)
+        self.assertEqual(device.screen, "more_root")
+        self.assertNotIn("launcher", device.visited)
+        self.assertTrue(any("keyboard still shown" in f
+                            for f in qa.inventory["failures"]))
+
+    def test_go_more_hides_keyboard_and_verifies_bottom_bar(self):
+        # e7559d5: keyboard up over More covered tiles/bottom
+        # bar. go_more must dismiss it, never exit, and leave
+        # the bar provably present for tile steps.
+        device = self.install("more_root")
+        device.ime_shown = True
+        qa.go_more()
+        self.assertFalse(device.ime_shown)
+        self.assertEqual(device.screen, "more_root")
+        self.assertNotIn("launcher", device.visited)
+        self.assertTrue(qa.bottom_bar_present())
+        self.assertEqual(qa.inventory["failures"], [])
+
+    def test_search_field_placeholder_fallback(self):
+        device = self.install("more_placeholder")
+        field = qa.find_search_field(device.dump_nodes())
+        self.assertEqual(field, (500, 360))
+
+    def test_search_field_label_taps_below_label(self):
+        nodes = [node("Search quick access",
+                      bounds=(100, 200, 600, 260))]
+        self.assertEqual(qa.find_search_field(nodes), (500, 350))
+
+    def test_tap_label_sliced_by_top_edge_taps_visible_part(self):
+        device = self.install("achievements_sliced")
+        self.assertTrue(qa.tap_label("Achievements", attempts=4))
+        taps = [c for c in device.commands
+                if c[:3] == ("shell", "input", "tap")]
+        self.assertEqual(len(taps), 1)
+        self.assertTrue(0 < int(taps[0][4]) < 300)
+        self.assertFalse(any("swipe" in c for c in device.commands))
+
+    def test_tap_label_above_viewport_scrolls_back_down(self):
+        device = self.install("achievements_above")
+        self.assertTrue(qa.tap_label("Achievements", attempts=6))
+        self.assertEqual(device.screen, "achievements_visible")
 
 
 if __name__ == "__main__":
