@@ -1143,6 +1143,12 @@ def main():
     # Search-driven tile visits: scroll-hunting overshoots.
     more_search_visit("Print studio", "Print studio", "print-light")
     go_more()
+    # Bookmarks & Notes hub + Timetable (web /bookmarks, /timetable).
+    more_search_visit("Bookmarks & Notes", "Bookmarks & Notes",
+                      "bookmarks-light")
+    go_more()
+    more_search_visit("Timetable", "Timetable", "timetable-light")
+    go_more()
     # Import is its own bottom-bar item: visit it from the bar,
     # prove the destination (bar still up there), then return via
     # the bar's More item.

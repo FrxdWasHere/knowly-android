@@ -103,9 +103,12 @@ class HubScreensQaTest {
         }
         rule.onNodeWithText("Timetable").assertIsDisplayed()
         rule.onNodeWithText("Math").assertIsDisplayed()
-        rule.onNodeWithTag("hub-add-class")
-            .performSemanticsAction(SemanticsActions.OnClick)
-        rule.waitForIdle()
+        rule.onNodeWithTag("hub-add-class").assertIsDisplayed()
+        // The tag sits on KnowlyButton's shadow wrapper box; the
+        // clickable merged node is the labelled inner row (its
+        // OnClick is not merged up into the wrapper), so click by
+        // text + click action like Save below.
+        clickText("Add a class")
         // Default draft is today 09:00-10:00 with no title: saving
         // must surface the title error, never persist.
         clickText("Save")

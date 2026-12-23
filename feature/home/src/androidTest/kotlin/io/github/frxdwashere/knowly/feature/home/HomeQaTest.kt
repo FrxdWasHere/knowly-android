@@ -306,6 +306,24 @@ class HomeQaTest {
         rule.waitForIdle()
     }
 
+    /**
+     * Merged-node semantics click for rows deep in a LazyColumn:
+     * centre touch after performScrollTo can land on the viewport
+     * edge / system bar and silently miss without throwing (the
+     * language rows after the hub tiles shifted More's layout,
+     * CI 51356379075; same miss the Exit-demo retry below guards).
+     * KnowlyOptionRow's merged OnClick is proven by
+     * ToggleSemanticsTest, so fire it directly.
+     */
+    private fun semanticsClick(text: String) {
+        rule.scrollToText(text)
+        rule.onNode(hasText(text) and hasClickAction())
+            .performSemanticsAction(
+                androidx.compose.ui.semantics.SemanticsActions.OnClick,
+            )
+        rule.waitForIdle()
+    }
+
     private fun assertShown(text: String, substring: Boolean = false) {
         rule.scrollToText(text, substring)
         if (!targetExists(text, substring)) {
@@ -821,9 +839,9 @@ class HomeQaTest {
             listOf(ThemeChoice.LIGHT, ThemeChoice.DARK, ThemeChoice.SYSTEM),
             themes,
         )
-        click("English")
-        click("Filipino")
-        click("System language")
+        semanticsClick("English")
+        semanticsClick("Filipino")
+        semanticsClick("System language")
         assertEquals(listOf("en", "fil", "system"), languages)
         click("Exit demo")
         if (exits == 0) {
