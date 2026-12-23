@@ -101,7 +101,7 @@ class EnginesTest {
         val foreign = buildCardSearchIndex(other)
         assertEquals(
             listOf("leech"),
-            queryCards(cards, CardQuery(text = "leech"), now, foreign)
+            queryCards(cards, CardQuery(text = "leech", includeSuspended = false), now, foreign)
                 .map { it.question.id.value },
         )
         assertTrue(
@@ -115,7 +115,7 @@ class EnginesTest {
         // A capped-out (null) index is the plain inline path.
         assertEquals(
             listOf("leech"),
-            queryCards(cards, CardQuery(text = "leech"), now, null)
+            queryCards(cards, CardQuery(text = "leech", includeSuspended = false), now, null)
                 .map { it.question.id.value },
         )
     }
