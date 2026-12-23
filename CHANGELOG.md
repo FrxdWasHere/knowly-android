@@ -7,6 +7,16 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Card Browser covers the exam-grade pool, matching Question Bank
+  and the hub count: preserved twenty-type deck questions are
+  listed beside native cards, flag-filterable (bookmarked / paused
+  / mastered / due / new / weak / leech) and sortable (authored /
+  weakest / most lapsed / due soonest / hardest / recently seen)
+  with the same semantics native cards had, bookmark/pause joining
+  by question id. Unit + instrumentation tests. Web re-check
+  2026-12-24: main still `654b6e9`, no open PRs.
+
+### Added
 - Question Bank covers the exam-grade pool: preserved twenty-type
   deck questions are listed beside native cards (grouped by deck,
   authored-position order), searchable by prompt, answer,
@@ -15,7 +25,7 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
   exam-grade type present in the library (native nine chips
   unchanged), with bookmark/pause joining by question id like
   native cards. Hub/stats counts already included the pool; the
-  bank now matches them. Card Browser remains native-only.
+  bank now matches them.
   Unit + instrumentation tests. Web re-check 2026-12-24: main
   still `654b6e9`, no open PRs.
 

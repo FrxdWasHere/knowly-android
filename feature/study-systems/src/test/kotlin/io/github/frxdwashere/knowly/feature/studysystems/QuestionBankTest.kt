@@ -2,6 +2,7 @@ package io.github.frxdwashere.knowly.feature.studysystems
 
 import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.DeckId
+import io.github.frxdwashere.knowly.core.model.Difficulty
 import io.github.frxdwashere.knowly.core.model.ExamQuestion
 import io.github.frxdwashere.knowly.core.model.ExamQuestionType
 import io.github.frxdwashere.knowly.core.model.Progress
@@ -187,5 +188,85 @@ class QuestionBankTest {
         assertEquals(1, entries.size)
         assertTrue(!entries.single().examGrade)
         assertEquals(9, questionBankTypeFilters(entries).size)
+    }
+
+    @Test
+    fun cardBrowser_flagsSpanNativeAndExamGrade() {
+        val entries = library().questionBankEntries()
+        fun ids(flag: CardFlag) = queryCardBrowser(
+            entries, flag = flag, sort = CardSort.AUTHORED, nowMs = 1_000L,
+        ).map { it.questionId.value }
+        assertEquals(listOf("mc", "eq1", "eq2", "tf"), ids(CardFlag.ANY))
+        // Exam-grade state joins by id: eq1 bookmarked/mastered/due,
+        // eq2 paused (listed under Paused, excluded from New/Due).
+        assertEquals(listOf("eq1"), ids(CardFlag.BOOKMARKED))
+        assertEquals(listOf("eq1"), ids(CardFlag.MASTERED))
+        assertEquals(listOf("eq2"), ids(CardFlag.SUSPENDED))
+        assertEquals(listOf("eq1"), ids(CardFlag.DUE))
+        assertEquals(listOf("mc", "tf"), ids(CardFlag.NEW))
+        assertTrue(ids(CardFlag.WEAK).isEmpty())
+        assertTrue(ids(CardFlag.LEECH).isEmpty())
+    }
+
+    @Test
+    fun cardBrowser_sortsUseExamGradeSrsAndDifficulty() {
+        val deck = Deck(
+            id = DeckId("d"), title = "D", subject = "S",
+            questions = listOf(
+                Question(
+                    id = QuestionId("nat"), type = QuestionType.FLASHCARD,
+                    question = "Front", answer = "Back",
+                    difficulty = Difficulty.EASY,
+                ),
+            ),
+            srs = mapOf(
+                QuestionId("nat") to SrsCard(
+                    ease = 2.5, reps = 2, lapses = 1, dueMs = 5_000L,
+                    streak = 1, lastReviewedMs = 100L,
+                ),
+                QuestionId("eq") to SrsCard(
+                    ease = 1.6, reps = 8, lapses = 6, dueMs = 2_000L,
+                    streak = 0, lastReviewedMs = 900L,
+                ),
+            ),
+        )
+        val lib = StudyLibrary(
+            decks = listOf(deck), progress = Progress(),
+            examGrade = listOf(
+                ExamGradeCardRef(
+                    DeckId("d"), QuestionId("eq"),
+                    question = ExamQuestion(
+                        id = "eq", type = ExamQuestionType.ESSAY,
+                        question = "Discuss.", difficulty = Difficulty.HARD,
+                    ),
+                    position = 1,
+                ),
+            ),
+        )
+        val entries = lib.questionBankEntries()
+        fun ids(sort: CardSort) = queryCardBrowser(
+            entries, sort = sort, nowMs = 10_000L,
+        ).map { it.questionId.value }
+        // The exam-grade card is weakest, most lapsed, due sooner,
+        // hardest and most recently seen; authored keeps pool order.
+        assertEquals(listOf("nat", "eq"), ids(CardSort.AUTHORED))
+        assertEquals(listOf("eq", "nat"), ids(CardSort.WEAKEST))
+        assertEquals(listOf("eq", "nat"), ids(CardSort.MOST_LAPSED))
+        assertEquals(listOf("eq", "nat"), ids(CardSort.DUE_SOONEST))
+        assertEquals(listOf("eq", "nat"), ids(CardSort.HARDEST))
+        assertEquals(listOf("eq", "nat"), ids(CardSort.NEWEST_SEEN))
+        assertEquals(
+            listOf("nat", "eq"),
+            queryCardBrowser(
+                entries, flag = CardFlag.WEAK,
+                sort = CardSort.AUTHORED, nowMs = 10_000L,
+            ).map { it.questionId.value },
+        )
+        assertEquals(
+            listOf("eq"),
+            queryCardBrowser(
+                entries, flag = CardFlag.LEECH, nowMs = 10_000L,
+            ).map { it.questionId.value },
+        )
     }
 }

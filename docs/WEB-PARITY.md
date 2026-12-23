@@ -351,7 +351,11 @@ Not implemented / not proven — never faked:
   `moduleProgress.srs` backup field; web has no such field yet).
   The Question Bank now browses/searches/filters the preserved
   deck pool beside native cards (bookmark/pause by question id);
-  Card Browser remains native-only.
+  Card Browser now spans the same pool: flag filters
+  (bookmarked/paused/mastered/due/new/weak/leech) and sorts
+  (authored/weakest/most-lapsed/due-soonest/hardest/recently
+  seen) apply to native + exam-grade entries with `queryCards`
+  semantics (`queryCardBrowser`), bookmark/pause by question id.
 - Signed release keystore, Infinix physical-device verdict
   (lag/punch-hole), TalkBack/200%-text/printer/stylus proof,
   Filipino native-speaker review.

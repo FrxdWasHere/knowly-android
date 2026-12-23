@@ -57,7 +57,6 @@ import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.feature.studysystems.AchievementFilter
 import io.github.frxdwashere.knowly.feature.studysystems.AchievementState
 import io.github.frxdwashere.knowly.feature.studysystems.CardFlag
-import io.github.frxdwashere.knowly.feature.studysystems.CardQuery
 import io.github.frxdwashere.knowly.feature.studysystems.CardSort
 import io.github.frxdwashere.knowly.feature.studysystems.LearningPath
 import io.github.frxdwashere.knowly.feature.studysystems.LibraryStats
@@ -73,7 +72,7 @@ import io.github.frxdwashere.knowly.feature.studysystems.collectLeeches
 import io.github.frxdwashere.knowly.feature.studysystems.filterAchievements
 import io.github.frxdwashere.knowly.feature.studysystems.isWeak
 import io.github.frxdwashere.knowly.feature.studysystems.libraryStats
-import io.github.frxdwashere.knowly.feature.studysystems.queryCards
+import io.github.frxdwashere.knowly.feature.studysystems.queryCardBrowser
 import io.github.frxdwashere.knowly.feature.studysystems.queryQuestionBank
 import io.github.frxdwashere.knowly.feature.studysystems.questionBankEntries
 import io.github.frxdwashere.knowly.feature.studysystems.questionBankTypeFilters
@@ -543,21 +542,37 @@ fun QuestionBankEntryRow(
 fun CardBrowserScreen(
     library: StudyLibrary, strings: StudyStrings, nowMs: Long,
     modifier: Modifier = Modifier,
-    onToggleBookmark: ((StudyCard) -> Unit)? = null,
-    onToggleSuspended: ((StudyCard) -> Unit)? = null,
+    onToggleBookmark: ((QuestionBankEntry) -> Unit)? = null,
+    onToggleSuspended: ((QuestionBankEntry) -> Unit)? = null,
 ) {
     var flag by remember { mutableStateOf(CardFlag.ANY) }
     var sort by remember { mutableStateOf(CardSort.WEAKEST) }
-    // Perf: library.cards re-derives every StudyCard on each access;
-    // derive once per library (as QuestionBank does) instead of on
-    // every flag/sort tap.
-    val cards = remember(library) { library.cards }
-    val results = remember(cards, flag, sort, nowMs) {
-        queryCards(cards, CardQuery(flag = flag, sort = sort), nowMs)
+    // The browser spans the whole deck pool, native + preserved
+    // exam-grade, matching the hub count (Question Bank does the
+    // same). Entries derive once per library, not per flag/sort tap;
+    // flag/sort semantics are queryCards' exactly (queryCardBrowser).
+    val entries = remember(library) { library.questionBankEntries() }
+    val results = remember(entries, flag, sort, nowMs) {
+        queryCardBrowser(entries, flag = flag, sort = sort, nowMs = nowMs)
     }
-    CardList(
-        strings.cardBrowser, strings.cardBrowserBody, results, strings, nowMs, modifier,
-        header = {
+    val clearable = flag != CardFlag.ANY || sort != CardSort.WEAKEST
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = KnowlySpacing.GutterCompact,
+            end = KnowlySpacing.GutterCompact,
+            top = KnowlySpacing.Lg,
+            bottom = KnowlySpacing.Xxxl,
+        ),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+    ) {
+        item(key = "list-header", contentType = "header") {
+            KnowlyPageHeader(
+                title = strings.cardBrowser,
+                description = strings.cardBrowserBody,
+            )
+        }
+        item(key = "list-controls", contentType = "header") {
             Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
                     CardFlag.entries.forEach { candidate ->
@@ -572,14 +587,28 @@ fun CardBrowserScreen(
                     }
                 }
             }
-        },
-        onToggleBookmark = onToggleBookmark, onToggleSuspended = onToggleSuspended,
-        onClearFilters = if (flag != CardFlag.ANY || sort != CardSort.WEAKEST) {
-            { flag = CardFlag.ANY; sort = CardSort.WEAKEST }
-        } else {
-            null
-        },
-    )
+        }
+        if (results.isEmpty()) {
+            item(contentType = "empty") {
+                KnowlyEmptyState(
+                    title = strings.noCards, body = strings.noCardsBody,
+                    actionText = if (clearable) strings.clearFilters else null,
+                    onAction = if (clearable) {
+                        { flag = CardFlag.ANY; sort = CardSort.WEAKEST }
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+        items(results, key = { it.key }, contentType = { "card-browser-row" }) { entry ->
+            QuestionBankEntryRow(
+                entry, strings, nowMs,
+                onToggleBookmark = onToggleBookmark,
+                onToggleSuspended = onToggleSuspended,
+            )
+        }
+    }
 }
 
 @Composable

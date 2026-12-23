@@ -46,6 +46,7 @@ data class QuestionBankEntry(
     /** Stable cross-deck identity: question ids are only unique per deck. */
     val key: String get() = "${deckId.value}\u0001${questionId.value}"
     val examGrade: Boolean get() = examQuestion != null
+    val isNew: Boolean get() = srs == null || srs.reps <= 0
     fun isDueAt(nowMs: Long): Boolean = !suspended && isDue(srs, nowMs)
 }
 
@@ -213,5 +214,59 @@ fun queryQuestionBank(
             return@filter false
         }
         tokens.all { it in entry.searchHaystack }
+    }
+}
+
+/**
+ * Card Browser over native + exam-grade entries: the same flag and
+ * sort semantics [queryCards] applies to native cards (suspended
+ * cards stay listed so they can be un-paused; NEW excludes
+ * suspended; sorts tie-break on the cross-deck key), spanning the
+ * whole deck pool the hub count already includes. AUTHORED keeps
+ * [questionBankEntries] order (deck-grouped, exam-grade by authored
+ * position). Exam-grade SRS joins by question id, so due / weak /
+ * leech / lapses mean the same for both pools.
+ */
+fun queryCardBrowser(
+    entries: List<QuestionBankEntry>,
+    flag: CardFlag = CardFlag.ANY,
+    sort: CardSort = CardSort.WEAKEST,
+    nowMs: Long,
+): List<QuestionBankEntry> {
+    val filtered = entries.filter { entry ->
+        when (flag) {
+            CardFlag.ANY -> true
+            CardFlag.BOOKMARKED -> entry.bookmarked
+            CardFlag.SUSPENDED -> entry.suspended
+            CardFlag.MASTERED -> entry.mastered
+            CardFlag.DUE -> entry.isDueAt(nowMs)
+            CardFlag.NEW -> entry.isNew && !entry.suspended
+            CardFlag.WEAK -> isWeak(entry.srs)
+            CardFlag.LEECH -> (entry.srs?.lapses ?: 0) >= LEECH_THRESHOLD
+        }
+    }
+    return when (sort) {
+        CardSort.AUTHORED -> filtered
+        CardSort.WEAKEST -> filtered.sortedWith(
+            compareByDescending<QuestionBankEntry> { weakness(it.srs) }
+                .thenBy { it.key },
+        )
+        CardSort.MOST_LAPSED -> filtered.sortedWith(
+            compareByDescending<QuestionBankEntry> { it.srs?.lapses ?: 0 }
+                .thenBy { it.key },
+        )
+        CardSort.DUE_SOONEST -> filtered.sortedWith(
+            compareBy<QuestionBankEntry> { it.srs?.dueMs ?: Long.MIN_VALUE }
+                .thenBy { it.key },
+        )
+        CardSort.HARDEST -> filtered.sortedWith(
+            compareByDescending<QuestionBankEntry> { it.difficulty.ordinal }
+                .thenBy { it.key },
+        )
+        CardSort.NEWEST_SEEN -> filtered.sortedWith(
+            compareByDescending<QuestionBankEntry> {
+                it.srs?.lastReviewedMs ?: 0L
+            }.thenBy { it.key },
+        )
     }
 }

@@ -524,6 +524,43 @@ class StudySystemsQaTest {
     }
 
     @Test
+    fun cardBrowser_examGrade_listedAndFlagFilterable() {
+        var bookmarked = ""
+        val base = library()
+        val withExam = base.copy(
+            // Exam-grade card is the only bookmarked one, so the
+            // Bookmarked flag isolates its row.
+            decks = base.decks.map {
+                it.copy(bookmarks = setOf(QuestionId("eq1")))
+            },
+            examGrade = listOf(
+                ExamGradeCardRef(
+                    DeckId("bio"), QuestionId("eq1"),
+                    question = ExamQuestion(
+                        id = "eq1", type = ExamQuestionType.COMPUTATION,
+                        question = "Speed over 180 km in 2.5 h?",
+                        answer = "72 km/h",
+                    ),
+                    position = 9,
+                ),
+            ),
+        )
+        rule.setContent {
+            KnowlyTheme {
+                CardBrowserScreen(
+                    withExam, en, now,
+                    onToggleBookmark = { bookmarked = it.questionId.value },
+                    onToggleSuspended = {},
+                )
+            }
+        }
+        click("Bookmarked")
+        assertShown("Speed over 180 km in 2.5 h?")
+        click("Bookmark")
+        assertEquals("eq1", bookmarked)
+    }
+
+    @Test
     fun repairQueue_start_firesWithQueue() {
         var started = -1
         rule.setContent {
