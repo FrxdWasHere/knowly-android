@@ -195,8 +195,14 @@ object KnowlyTextStyles {
     /** 28 display bold tabular figure (web `kpi-value`). */
     val KpiValue = displayStyle(28, 31, FontWeight.Bold)
         .copy(fontFeatureSettings = "tnum")
-    val KpiLabel = bodyStyle(12, 16, FontWeight.SemiBold)
-        .copy(letterSpacing = 0.12.sp)
+    // Index Edition (web #120): KPI labels are mono, like eyebrows.
+    val KpiLabel = TextStyle(
+        fontFamily = KnowlyFontFamilies.Mono,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.12.sp,
+    )
 
     /** Calm 15/24 muted description under a title (web 6.0 leading-6). */
     val Description = bodyStyle(15, 24)

@@ -58,6 +58,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEyebrow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyMinTarget
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
+import io.github.frxdwashere.knowly.core.designsystem.KnowlySparkline
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyRadius
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyProgressIndicator
@@ -902,6 +903,16 @@ private fun ActivityChart(studyDays: Map<String, Int>) {
         return
     }
     BodyText(stringResource(R.string.w6_activity_body, total))
+    // Index Edition sparkline (web #117/#120): the same real 7-day
+    // series as the bars below, shown only with 2+ active days —
+    // never an invented trend.
+    if (days.count { it.second > 0 } >= 2) {
+        Spacer(Modifier.height(KnowlySpacing.Sm))
+        KnowlySparkline(
+            values = days.map { it.second.toFloat() },
+            contentDescription = stringResource(R.string.w6_activity_body, total),
+        )
+    }
     Spacer(Modifier.height(KnowlySpacing.Sm))
     val max = days.maxOf { it.second }.coerceAtLeast(1)
     Row(
@@ -935,7 +946,7 @@ private fun ActivityChart(studyDays: Map<String, Int>) {
                             } else {
                                 palette.accent
                             },
-                            RoundedCornerShape(KnowlyRadius.Sm),
+                            RoundedCornerShape(KnowlyRadius.Index),
                         ),
                 )
                 Spacer(Modifier.height(KnowlySpacing.Xxs))

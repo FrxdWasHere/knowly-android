@@ -306,6 +306,8 @@ object KnowlySpacing {
  * / 12 secondary (ruling 10).
  */
 object KnowlyRadius {
+    /** Index Edition (web #120): squared chips/keys/skeletons/bars. */
+    val Index = 6.dp
     val Sm = 10.dp
     val Md = 12.dp
     val Lg = 16.dp

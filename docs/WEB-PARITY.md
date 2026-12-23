@@ -33,12 +33,22 @@
     is stricter), overlay focus/keyboard (#118).
   - #117/#121/#123 primitives/polish/perf — mostly web-only
     (bundle, Table/Segmented/Tooltip/Field web primitives;
-    Android has Paper equivalents). Sparkline/week-bars: Home
-    already shows real recent-day data; no fake series added.
-  - #119/#120 Index Edition look — **not ported wholesale:**
-    its denser/sharper composition fights Fred's 2026-12-23
-    spacious redesign + bottom bar (Home/Review/Library/Import/
-    More) + Paper & Ink rulings, which win. Paper-ink/print
+    Android has Paper equivalents). **Backported:** the #117
+    sparkline as a design-system primitive (`KnowlySparkline`,
+    hidden under 2 points, real series only) wired to Home's
+    real 7-day studyDays above the week bars (today coral,
+    squared Index bars).
+  - #119/#120 Index Edition look — **backported in Android
+    terms, inside Fred's spacious redesign + bottom bar:**
+    graph-paper ruling in the cached paper background (Potato
+    still plain), mono uppercase index-tab eyebrows with coral
+    tick (semantics keep original text), editorial thick ink
+    rule under page titles, squared mono chips, mono-uppercase
+    KPI labels, ruled blank-index-card empty states with ink
+    icon tile, squared skeletons, and mono A/B/C/D key chips on
+    study/reader/exam answer rows. Not ported: web density,
+    flush sidebar, hover lifts (no hover; press-settle stays),
+    and the 18dp card radius ruling stands. Paper-ink/print
     fixes in #119 are web CSS; Android papers already render
     light with document ink. Delta `58874a7`→`1278dce` audited 2026-12-23 —
   three direct commits, no new merged PRs:

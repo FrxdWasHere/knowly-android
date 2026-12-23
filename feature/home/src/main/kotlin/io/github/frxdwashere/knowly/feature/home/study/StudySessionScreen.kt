@@ -70,6 +70,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyIconTile
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyKpi
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyLoadingSpinner
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyOptionRow
+import io.github.frxdwashere.knowly.core.designsystem.knowlyOptionKeyLabel
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyOptionState
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyProgressIndicator
@@ -1054,9 +1055,10 @@ private fun QuestionControls(
                     style = KnowlyTextStyles.Meta,
                     color = LocalKnowlyPalette.current.mutedForeground,
                 )
-                presented.options.forEach { option ->
+                presented.options.forEachIndexed { index, option ->
                     val isCorrect = option.equals(question.answer, ignoreCase = true)
                     KnowlyOptionRow(
+                        keyLabel = knowlyOptionKeyLabel(index),
                         text = optionLabel(question, option),
                         selected = draft.selected == option,
                         enabled = enabled,
@@ -1091,9 +1093,10 @@ private fun QuestionControls(
                     style = KnowlyTextStyles.Meta,
                     color = LocalKnowlyPalette.current.mutedForeground,
                 )
-                presented.options.forEach { option ->
+                presented.options.forEachIndexed { index, option ->
                     val isCorrect = option in question.correctOptions
                     KnowlyOptionRow(
+                        keyLabel = knowlyOptionKeyLabel(index),
                         text = option,
                         selected = option in draft.multiSelected,
                         enabled = enabled,

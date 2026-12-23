@@ -12,10 +12,14 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
   corrupt-state repair (progress/concept/SRS-ease clamps,
   legacy night-owl flags), unsupported backup envelope
   versions refused, XP level saturation in Create, and
-  Potato/reduced-motion stilling imperative scroll. Index
-  Edition density not ported (conflicts with the spacious
-  redesign); deck-tools merge/split remains a known gap —
-  see `docs/WEB-PARITY.md`.
+  Potato/reduced-motion stilling imperative scroll.
+  Index Edition (#119/#120) ported in Android terms inside the
+  spacious redesign: graph-paper background, index-tab
+  eyebrows, ink page-title rule, squared mono chips/KPI
+  labels/skeletons, ruled empty states, A/B/C/D answer keys,
+  and the #117 sparkline on Home's real 7-day series.
+  Deck-tools merge/split remains a known gap — see
+  `docs/WEB-PARITY.md`.
 - Raw `performClick` sweep: last 41 androidTest sites outside a
   guarded `clickNode` helper routed through it (5s fail-fast on a
   missing node + semantics-action fallback for not-fully-visible

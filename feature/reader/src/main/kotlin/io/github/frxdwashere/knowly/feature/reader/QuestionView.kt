@@ -36,6 +36,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyMinTarget
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyOptionRow
+import io.github.frxdwashere.knowly.core.designsystem.knowlyOptionKeyLabel
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyOptionState
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
@@ -97,8 +98,9 @@ fun QuestionAnswerView(
                 modifier = Modifier.selectableGroup(),
                 verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
             ) {
-                presented.options.forEach { option ->
+                presented.options.forEachIndexed { index, option ->
                     KnowlyOptionRow(
+                        keyLabel = knowlyOptionKeyLabel(index),
                         text = option,
                         selected = draft.text == option,
                         enabled = enabled,
@@ -117,8 +119,9 @@ fun QuestionAnswerView(
             ) {
                 // presented.options is fixed ["true", "false"]; labels
                 // localise, submitted values stay wire values.
-                presented.options.forEach { value ->
+                presented.options.forEachIndexed { index, value ->
                     KnowlyOptionRow(
+                        keyLabel = knowlyOptionKeyLabel(index),
                         text = stringResource(
                             if (value == "true") {
                                 R.string.reader_true
@@ -146,9 +149,10 @@ fun QuestionAnswerView(
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.mutedForeground,
                 )
-                presented.options.forEach { option ->
+                presented.options.forEachIndexed { index, option ->
                     val chosen = option in draft.selected
                     KnowlyOptionRow(
+                        keyLabel = knowlyOptionKeyLabel(index),
                         text = option,
                         selected = chosen,
                         checkbox = true,

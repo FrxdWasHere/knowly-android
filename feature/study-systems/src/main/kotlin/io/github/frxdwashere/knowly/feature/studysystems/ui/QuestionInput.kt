@@ -22,6 +22,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyOptionRow
+import io.github.frxdwashere.knowly.core.designsystem.knowlyOptionKeyLabel
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyOptionState
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextField
@@ -55,8 +56,9 @@ fun QuestionInput(
         when (question.type) {
             QuestionType.MULTIPLE_CHOICE, QuestionType.TRUE_FALSE -> {
                 var selected by remember(presented) { mutableStateOf<String?>(null) }
-                presented.options.forEach { option ->
+                presented.options.forEachIndexed { index, option ->
                     KnowlyOptionRow(
+                        keyLabel = knowlyOptionKeyLabel(index),
                         // True/false wire values render localized;
                         // the submitted value stays the wire value.
                         text = if (question.type == QuestionType.TRUE_FALSE) {
@@ -86,8 +88,9 @@ fun QuestionInput(
             QuestionType.MULTIPLE_SELECT -> {
                 var selected by remember(presented) { mutableStateOf<Set<String>>(emptySet()) }
                 Text(strings.selectAllThatApply, style = MaterialTheme.typography.bodyMedium)
-                presented.options.forEach { option ->
+                presented.options.forEachIndexed { index, option ->
                     KnowlyOptionRow(
+                        keyLabel = knowlyOptionKeyLabel(index),
                         // True/false wire values render localized;
                         // the submitted value stays the wire value.
                         text = if (question.type == QuestionType.TRUE_FALSE) {

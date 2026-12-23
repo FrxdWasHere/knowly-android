@@ -68,14 +68,37 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** Mono sentence-case section label (web `eyebrow`, as shipped). */
+/**
+ * Index Edition section label (web #120): mono uppercase index tab
+ * with a coral tick. Uppercase is visual only — semantics keep the
+ * caller's original text, as web CSS text-transform does.
+ */
 @Composable
 fun KnowlyEyebrow(
     text: String,
     modifier: Modifier = Modifier,
     color: Color = LocalKnowlyPalette.current.mutedForeground,
 ) {
-    Text(text = text, modifier = modifier, style = KnowlyTextStyles.Eyebrow, color = color)
+    val palette = LocalKnowlyPalette.current
+    Row(
+        modifier = modifier.semantics(mergeDescendants = true) {
+            contentDescription = text
+        },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 10.dp, height = 3.dp)
+                .background(palette.primary)
+                .clearAndSetSemantics { },
+        )
+        Spacer(Modifier.width(KnowlySpacing.Xs))
+        Text(
+            text = text.uppercase(java.util.Locale.ROOT),
+            style = KnowlyTextStyles.Eyebrow,
+            color = color,
+        )
+    }
 }
 
 /** KPI figure over quiet label (web `kpi-value` / `kpi-label`). */
@@ -100,7 +123,13 @@ fun KnowlyKpi(
             }
             Text(text = value, style = KnowlyTextStyles.KpiValue, color = valueColor)
         }
-        Text(text = label, style = KnowlyTextStyles.KpiLabel, color = palette.mutedForeground)
+        // Index Edition: KPI labels go mono-uppercase (web #120);
+        // the merged semantics above keep the original label.
+        Text(
+            text = label.uppercase(java.util.Locale.ROOT),
+            style = KnowlyTextStyles.KpiLabel,
+            color = palette.mutedForeground,
+        )
     }
 }
 
@@ -164,8 +193,9 @@ fun KnowlyChip(
     val focus = rememberKnowlyFocus()
     val fill = if (selected) knowlyChipSelectedFill(palette) else palette.surface2
     val content = if (selected) palette.onPrimaryContainer else palette.mutedForeground
+    // Index Edition: chips square off to mono (web #120), not pills.
     var chipModifier = modifier
-        .clip(RoundedCornerShape(percent = 50))
+        .clip(RoundedCornerShape(KnowlyRadius.Index))
         .background(fill)
         .border(
             if (focus.focused) KnowlyBorder.Focus else KnowlyBorder.Hairline,
@@ -174,7 +204,7 @@ fun KnowlyChip(
                 selected -> palette.primary.copy(alpha = 0.6f)
                 else -> palette.border
             },
-            RoundedCornerShape(percent = 50),
+            RoundedCornerShape(KnowlyRadius.Index),
         )
         .then(if (onClick != null) focus.tracking() else Modifier)
     if (onClick != null) {
@@ -218,7 +248,7 @@ fun KnowlyChip(
         }
         Text(
             text = text,
-            style = MaterialTheme.typography.labelMedium,
+            style = KnowlyTextStyles.MonoCount,
             color = content,
         )
     }
@@ -299,9 +329,10 @@ fun KnowlyBlockTile(
 }
 
 /**
- * Empty state (web `empty-state`): 1.5dp dashed hairline, 40/24
- * padding, centred 48dp primary-wash icon tile, display title, muted
- * body, optional action. The dashed edge says "nothing here yet".
+ * Empty state, Index Edition (web #120): a ruled blank index card —
+ * dashed hairline, faint ruled lines, ink icon tile, display title,
+ * muted body, optional action. The dashed edge says "nothing here
+ * yet"; the ruling says "write here".
  */
 @Composable
 fun KnowlyEmptyState(
@@ -318,6 +349,20 @@ fun KnowlyEmptyState(
         modifier = modifier
             .fillMaxWidth()
             .drawBehind {
+                // Ruled lines first (clipped by the card edge in
+                // practice: they stop one gutter short each side).
+                val ruleColor = borderColor.copy(alpha = 0.55f)
+                val pitch = 28.dp.toPx()
+                var y = pitch
+                while (y < size.height) {
+                    drawLine(
+                        color = ruleColor,
+                        start = androidx.compose.ui.geometry.Offset(16.dp.toPx(), y),
+                        end = androidx.compose.ui.geometry.Offset(size.width - 16.dp.toPx(), y),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                    y += pitch
+                }
                 drawRoundRect(
                     color = borderColor,
                     cornerRadius = CornerRadius(KnowlyRadius.Card.toPx()),
@@ -331,7 +376,15 @@ fun KnowlyEmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
     ) {
-        KnowlyIconTile(icon = icon, size = 48.dp, iconSize = KnowlyIconSize.Large)
+        // Ink tile (web #120): foreground fill, background glyph —
+        // inverts with the theme, never a grey box.
+        KnowlyIconTile(
+            icon = icon,
+            size = 48.dp,
+            iconSize = KnowlyIconSize.Large,
+            tint = palette.background,
+            containerColor = palette.foreground,
+        )
         Text(
             text = title,
             style = KnowlyTextStyles.CardTitle,
@@ -394,7 +447,8 @@ fun KnowlySkeleton(
                     Modifier
                 },
             )
-            .clip(RoundedCornerShape(KnowlyRadius.Md))
+            // Index Edition: skeletons square off (web #120).
+            .clip(RoundedCornerShape(KnowlyRadius.Index))
             .background(
                 if (alphaState != null) {
                     palette.surfaceHover
@@ -891,6 +945,16 @@ fun KnowlyPageHeader(
             color = palette.foreground,
             modifier = Modifier.semantics { heading() },
         )
+        // Index Edition editorial rule (web #120): the title sits
+        // over a thick ink rule, full column width.
+        Spacer(Modifier.height(KnowlySpacing.Sm))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(palette.foreground)
+                .clearAndSetSemantics { },
+        )
         if (description != null) {
             Spacer(Modifier.height(KnowlySpacing.Sm))
             Text(
@@ -979,6 +1043,10 @@ fun Modifier.knowlyPaperBackground(): Modifier {
     val coral = palette.primaryGlow.copy(alpha = if (dark) 0.08f else 0.20f)
     val contour = palette.accent.copy(alpha = if (dark) 0.12f else 0.20f)
     val dot = palette.accent.copy(alpha = if (dark) 0.14f else 0.22f)
+    // Index Edition graph paper (web #120): faint ruled grid over
+    // the whole canvas, under the blobs. Cached in the same bitmap,
+    // so scroll cost is unchanged; Potato already returned above.
+    val rule = palette.foreground.copy(alpha = if (dark) 0.045f else 0.055f)
     return this.drawWithCache {
         // Half-resolution raster (soft blobs/contours/dots): a
         // full-screen ARGB bitmap is ~10 MB at 1080x2400 and several
@@ -992,6 +1060,26 @@ fun Modifier.knowlyPaperBackground(): Modifier {
             h.toInt().coerceAtLeast(1),
         )
         val canvas = Canvas(bitmap)
+        val rulePaint = androidx.compose.ui.graphics.Paint().apply { color = rule }
+        val rulePitch = 28.dp.toPx() * scale
+        var ruleX = rulePitch
+        while (ruleX < w) {
+            canvas.drawLine(
+                androidx.compose.ui.geometry.Offset(ruleX, 0f),
+                androidx.compose.ui.geometry.Offset(ruleX, h),
+                rulePaint,
+            )
+            ruleX += rulePitch
+        }
+        var ruleY = rulePitch
+        while (ruleY < h) {
+            canvas.drawLine(
+                androidx.compose.ui.geometry.Offset(0f, ruleY),
+                androidx.compose.ui.geometry.Offset(w, ruleY),
+                rulePaint,
+            )
+            ruleY += rulePitch
+        }
         fun blob(cx: Float, cy: Float, r: Float, color: androidx.compose.ui.graphics.Color) {
             canvas.drawCircle(
                 center = androidx.compose.ui.geometry.Offset(cx, cy),
@@ -1068,6 +1156,79 @@ fun Modifier.knowlyPaperBackground(): Modifier {
                 ),
             )
         }
+    }
+}
+
+/**
+ * Sparkline fractions (web #117): values normalised to 0..1 against
+ * their own min/max. Flat series sit mid-height; non-finite values
+ * read as the series minimum, never as a spike. Pure, unit-tested.
+ */
+internal fun knowlySparklineFractions(values: List<Float>): List<Float> {
+    if (values.isEmpty()) return emptyList()
+    val finite = values.filter { it.isFinite() }
+    if (finite.isEmpty()) return values.map { 0.5f }
+    val min = finite.min()
+    val max = finite.max()
+    if (max == min) return values.map { 0.5f }
+    return values.map { value ->
+        if (value.isFinite()) (value - min) / (max - min) else 0f
+    }
+}
+
+/**
+ * Real-data sparkline (web #117): a small-multiple line over the
+ * caller's own series — hidden under two points, never invented.
+ * [contentDescription] carries the text summary (web role="img");
+ * without one the chart is decorative and stays out of semantics.
+ */
+@Composable
+fun KnowlySparkline(
+    values: List<Float>,
+    modifier: Modifier = Modifier,
+    contentDescription: String? = null,
+    color: Color = LocalKnowlyPalette.current.primary,
+) {
+    if (values.size < 2) return
+    val palette = LocalKnowlyPalette.current
+    val fractions = remember(values) { knowlySparklineFractions(values) }
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .then(
+                if (contentDescription != null) {
+                    Modifier.semantics { this.contentDescription = contentDescription }
+                } else {
+                    Modifier.clearAndSetSemantics { }
+                },
+            ),
+    ) {
+        val pad = 4.dp.toPx()
+        val usableW = (size.width - pad * 2).coerceAtLeast(1f)
+        val usableH = (size.height - pad * 2).coerceAtLeast(1f)
+        fun point(index: Int): androidx.compose.ui.geometry.Offset =
+            androidx.compose.ui.geometry.Offset(
+                x = pad + usableW * index / (fractions.size - 1),
+                y = pad + usableH * (1f - fractions[index]),
+            )
+        // Hairline baseline, then the series, then today's dot.
+        drawLine(
+            color = palette.border,
+            start = androidx.compose.ui.geometry.Offset(pad, size.height - pad),
+            end = androidx.compose.ui.geometry.Offset(size.width - pad, size.height - pad),
+            strokeWidth = 1.dp.toPx(),
+        )
+        for (index in 0 until fractions.size - 1) {
+            drawLine(
+                color = color,
+                start = point(index),
+                end = point(index + 1),
+                strokeWidth = 2.dp.toPx(),
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            )
+        }
+        drawCircle(color = color, radius = 3.dp.toPx(), center = point(fractions.lastIndex))
     }
 }
 

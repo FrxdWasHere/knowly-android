@@ -1080,6 +1080,13 @@ fun KnowlyDeckRow(
 enum class KnowlyOptionState { Default, Correct, Incorrect }
 
 /**
+ * Index Edition answer key (web #120): A, B, C… for the first 26
+ * options, then the plain number. Pure, unit-tested.
+ */
+fun knowlyOptionKeyLabel(index: Int): String =
+    if (index in 0 until 26) ('A' + index).toString() else (index + 1).toString()
+
+/**
  * Selectable option row, web anatomy: 18dp, surface-2/40 fill, hairline
  * border; selected = primary/10 wash + primary/60 border + sheet
  * shadow; revealed correct/incorrect use the success/destructive
@@ -1098,6 +1105,9 @@ fun KnowlyOptionRow(
     checkbox: Boolean = false,
     stateDescription: String? = null,
     revealedState: KnowlyOptionState = KnowlyOptionState.Default,
+    // Index Edition mono A/B/C/D key chip (web #120); decorative —
+    // the option text and radio/checkbox semantics carry the row.
+    keyLabel: String? = null,
 ) {
     val palette = LocalKnowlyPalette.current
     val motion = LocalKnowlyMotion.current
@@ -1184,6 +1194,38 @@ fun KnowlyOptionRow(
             modifier = Modifier.padding(horizontal = KnowlySpacing.Md, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (keyLabel != null) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(KnowlyRadius.Index))
+                        .background(
+                            when {
+                                revealedState == KnowlyOptionState.Correct ->
+                                    palette.success.wash(washBase, 0.16f)
+                                revealedState == KnowlyOptionState.Incorrect ->
+                                    palette.destructive.wash(washBase, 0.16f)
+                                selected -> palette.primary.wash(washBase, 0.16f)
+                                else -> palette.surface2
+                            },
+                        )
+                        .border(
+                            KnowlyBorder.Hairline,
+                            borderColor,
+                            RoundedCornerShape(KnowlyRadius.Index),
+                        )
+                        .clearAndSetSemantics { },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = keyLabel,
+                        style = KnowlyTextStyles.MonoCount,
+                        color = markerTint,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Spacer(Modifier.width(KnowlySpacing.Sm))
+            }
             Box(contentAlignment = Alignment.Center) {
                 KnowlyIcon(
                     icon = markerIcon,
