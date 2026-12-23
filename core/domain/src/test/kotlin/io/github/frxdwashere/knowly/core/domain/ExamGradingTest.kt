@@ -54,6 +54,13 @@ class ExamGradingTest {
     ): Double = gradeExamQuestionFraction(question, given, selfMark)
 
     @Test
+    fun `exactMarks trims dust rounding half-up like web Math round`() {
+        assertEquals(3.5, exactMarks(3.5), 0.0)
+        // 2.5e-6 tie: half-up gives 3e-6, ties-to-even would give 2e-6.
+        assertEquals(0.000003, exactMarks(0.0000025), 0.0)
+    }
+
+    @Test
     fun `compound codec round-trips separators and backslashes`() {
         val parts = listOf("a | b", "C:\\temp", "x => y", "")
         assertEquals(parts, decodeCompoundAnswer(encodeCompoundAnswer(parts)))

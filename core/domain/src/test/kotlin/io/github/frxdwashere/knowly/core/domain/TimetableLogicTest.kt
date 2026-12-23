@@ -102,6 +102,8 @@ class TimetableLogicTest {
     }
 
     @Test fun totalHoursOneDecimal() {
+        // 90 + 45 = 135 min = 2.25 h: the .05 tie rounds half-up
+        // (web JS Math.round) to 2.3, not ties-to-even 2.2.
         val slots = listOf(
             slot("a", end = "10:30"),
             slot("b", day = 1, start = "09:00", end = "09:45"),

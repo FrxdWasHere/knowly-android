@@ -1,7 +1,8 @@
 package io.github.frxdwashere.knowly.core.domain
 
 import io.github.frxdwashere.knowly.core.model.TimetableSlot
-import kotlin.math.round
+import java.util.Locale
+import kotlin.math.floor
 
 /**
  * Weekly timetable logic, ported 1:1 from web `src/lib/timetable.ts`
@@ -33,7 +34,9 @@ object TimetableLogic {
     /** 570 → "09:30", clamped into the day. */
     fun fromMinutes(total: Int): String {
         val clamped = total.coerceIn(0, 24 * 60 - 1)
-        return "%02d:%02d".format(clamped / 60, clamped % 60)
+        // Locale.US: HH:MM is machine-read back by toMinutes/isValidTime,
+        // so digits must never localise (e.g. Arabic-Indic numerals).
+        return "%02d:%02d".format(Locale.US, clamped / 60, clamped % 60)
     }
 
     /** Friendly "2:30 pm" rendering; invalid values pass through. */
@@ -98,10 +101,14 @@ object TimetableLogic {
         return null
     }
 
-    /** Hours of class a week, one decimal (web parity). */
+    /**
+     * Hours of class a week, one decimal (web parity). Half-up like
+     * JS `Math.round`: 135 min is 2.25 h and must read 2.3, whereas
+     * Kotlin `round` ties to even and would give 2.2.
+     */
     fun totalHours(slots: List<TimetableSlot>): Double {
         val minutes = slots.sumOf { slotMinutes(it) }
-        return round(minutes / 60.0 * 10) / 10
+        return floor(minutes / 60.0 * 10 + 0.5) / 10
     }
 
     /** Save-guard verdicts, mirroring the web form's checks in order. */

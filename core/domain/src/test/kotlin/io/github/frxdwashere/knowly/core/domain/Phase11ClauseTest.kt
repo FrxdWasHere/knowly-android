@@ -33,6 +33,8 @@ class Phase11ClauseTest {
 
     @Test fun skipsAreBlanksInScoreAndPerfect() {
         assertEquals(3, quizScorePercentage(1, 30))
+        // 12.5% tie rounds half-up (web Math.round), not to even.
+        assertEquals(13, quizScorePercentage(1, 8))
         assertEquals(100, quizScorePercentage(30, 30))
         assertEquals(0, quizScorePercentage(0, 0))
         val progress = Progress().applySession(

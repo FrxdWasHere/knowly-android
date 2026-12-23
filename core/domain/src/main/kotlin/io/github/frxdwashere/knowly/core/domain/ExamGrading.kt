@@ -8,9 +8,9 @@ import io.github.frxdwashere.knowly.core.model.ExamQuestionType
 import io.github.frxdwashere.knowly.core.model.MatchPair
 import io.github.frxdwashere.knowly.core.model.examPaperFingerprint
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.round
 
 /**
  * Proper Exam grading: a faithful port of web `answers.ts`
@@ -660,8 +660,12 @@ fun gradeExamQuestionFraction(
 /** One learner response: serialised [given] plus optional rubric self-mark. */
 data class ExamResponse(val given: String = "", val selfMarkFraction: Double? = null)
 
-/** Preserve fractional marks exactly, trimming float dust (web exactMarks). */
-fun exactMarks(value: Double): Double = round(value * 1e6) / 1e6
+/**
+ * Preserve fractional marks exactly, trimming float dust (web
+ * exactMarks). Half-up like JS `Math.round`, not Kotlin `round`
+ * (ties to even).
+ */
+fun exactMarks(value: Double): Double = floor(value * 1e6 + 0.5) / 1e6
 
 /** Grade a whole sitting into a paper-bound attempt (web submit()). */
 fun gradeExam(

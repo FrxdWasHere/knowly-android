@@ -2,6 +2,7 @@ package io.github.frxdwashere.knowly.core.domain
 
 import io.github.frxdwashere.knowly.core.model.ConceptStat
 import io.github.frxdwashere.knowly.core.model.Progress
+import kotlin.math.floor
 
 /**
  * Streak and lifetime-progress updates (web store `recordSession` formula).
@@ -40,7 +41,9 @@ fun nextStreak(lastStudyDay: String?, today: String, yesterday: String, streakBe
  */
 fun quizScorePercentage(correct: Int, totalAsked: Int): Int =
     if (totalAsked > 0) {
-        kotlin.math.round(correct.coerceIn(0, totalAsked) * 100.0 / totalAsked).toInt()
+        // Half-up like JS Math.round (1/8 = 12.5% reads 13, not the
+        // 12 that Kotlin round's ties-to-even would give).
+        floor(correct.coerceIn(0, totalAsked) * 100.0 / totalAsked + 0.5).toInt()
     } else {
         0
     }
