@@ -13,6 +13,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -685,6 +686,54 @@ class ReaderQaTest {
         clickNode(rule.scrollToText(desc))
     }
 
+    private fun clickTag(tag: String) {
+        // A bare onNodeWithTag click assumes the node is composed.
+        // The label filter row and the course-detail picker chip sit
+        // in Lazy items near the top; waitShown() scroll-searching
+        // for content further down ("Acids Module", "Cells unit")
+        // de-composes them, so the bare click found no node at all
+        // (CI 51379136388: library_labelFilterNarrows...,
+        // courseDetail_labelPickerToggles; the module picker, still
+        // composed near the top, passed). Scroll the page-sized
+        // lists back to the top / to the tagged node, wait for the
+        // async binder-label load, then click via clickNode.
+        fun exists(): Boolean =
+            rule.onAllNodes(hasTestTag(tag))
+                .fetchSemanticsNodes().isNotEmpty()
+        fun scrollLists(toNode: Boolean) {
+            var index = 0
+            while (index <
+                rule.onAllNodes(hasScrollAction())
+                    .fetchSemanticsNodes().size
+            ) {
+                val node = rule.onAllNodes(hasScrollAction())
+                    .fetchSemanticsNodes()[index]
+                if (node.boundsInRoot.height > 300f) {
+                    runCatching {
+                        val list =
+                            rule.onAllNodes(hasScrollAction())[index]
+                        if (toNode) {
+                            list.performScrollToNode(hasTestTag(tag))
+                        } else {
+                            list.performScrollToIndex(0)
+                        }
+                    }
+                    rule.waitForIdle()
+                    if (exists()) return
+                }
+                index++
+            }
+        }
+        if (!exists()) scrollLists(toNode = false)
+        if (!exists()) {
+            runCatching {
+                rule.waitUntil(timeoutMillis = 5_000) { exists() }
+            }
+        }
+        if (!exists()) scrollLists(toNode = true)
+        clickNode(rule.onNodeWithTag(tag))
+    }
+
     private fun waitShown(text: String, substring: Boolean = false) {
         // Scroll-search first: a Lazy item below the fold is not
         // composed, so waiting without scrolling times out even
@@ -1119,18 +1168,12 @@ class ReaderQaTest {
         waitShown("Biology Course")
         waitShown("Acids Module")
         // Course carries l1; module and cheat sheet do not.
-        rule.onNodeWithTag("reader-labels-filter-l1")
-            .performSemanticsAction(
-                androidx.compose.ui.semantics.SemanticsActions.OnClick,
-            )
+        clickTag("reader-labels-filter-l1")
         rule.waitForIdle()
         waitShown("Biology Course")
         rule.onNodeWithText("Acids Module").assertDoesNotExist()
         rule.onNodeWithText("Bio Cheat Sheet").assertDoesNotExist()
-        rule.onNodeWithTag("reader-labels-filter-all")
-            .performSemanticsAction(
-                androidx.compose.ui.semantics.SemanticsActions.OnClick,
-            )
+        clickTag("reader-labels-filter-all")
         rule.waitForIdle()
         waitShown("Acids Module")
     }
@@ -1141,16 +1184,10 @@ class ReaderQaTest {
             initial = ReaderDestination.CourseDetail("course-1"),
         )
         waitShown("Cells unit")
-        rule.onNodeWithTag("course-labels-picker")
-            .performSemanticsAction(
-                androidx.compose.ui.semantics.SemanticsActions.OnClick,
-            )
+        clickTag("course-labels-picker")
         rule.waitForIdle()
         waitShown("Binder labels")
-        rule.onNodeWithTag("labels-pick-l2")
-            .performSemanticsAction(
-                androidx.compose.ui.semantics.SemanticsActions.OnClick,
-            )
+        clickTag("labels-pick-l2")
         rule.waitForIdle()
         assertEquals(listOf("l1", "l2"), repo.courseLabelIds)
         click("Done")
@@ -1162,16 +1199,10 @@ class ReaderQaTest {
             initial = ReaderDestination.Module("module-1"),
         )
         waitShown("Acids donate protons.")
-        rule.onNodeWithTag("module-labels-picker")
-            .performSemanticsAction(
-                androidx.compose.ui.semantics.SemanticsActions.OnClick,
-            )
+        clickTag("module-labels-picker")
         rule.waitForIdle()
         waitShown("Binder labels")
-        rule.onNodeWithTag("labels-pick-l1")
-            .performSemanticsAction(
-                androidx.compose.ui.semantics.SemanticsActions.OnClick,
-            )
+        clickTag("labels-pick-l1")
         rule.waitForIdle()
         assertEquals(listOf("l1"), repo.moduleLabelIds)
         click("Done")
