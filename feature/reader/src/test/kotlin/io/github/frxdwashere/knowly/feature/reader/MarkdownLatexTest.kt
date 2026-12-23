@@ -1,6 +1,7 @@
 package io.github.frxdwashere.knowly.feature.reader
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -154,6 +155,39 @@ class MarkdownLatexTest {
         val text = latexPlainText("\\frobnicate{x}")
         assertTrue(text.contains("\\frobnicate"))
         assertTrue(text.contains("x"))
+    }
+
+    @Test
+    fun offMainParseThreshold() {
+        // Small blocks stay synchronous (first-frame render, no flash).
+        assertFalse(shouldParseMarkdownOffMain("Short **block**.", emptyList()))
+        assertFalse(
+            shouldParseMarkdownOffMain(
+                "x".repeat(MARKDOWN_OFF_MAIN_CHARS), emptyList(),
+            ),
+        )
+        assertTrue(
+            shouldParseMarkdownOffMain(
+                "x".repeat(MARKDOWN_OFF_MAIN_CHARS + 1), emptyList(),
+            ),
+        )
+        // Each distinct highlight is another full scan of the source,
+        // so a highlighted mid-size block crosses sooner; empty and
+        // duplicate highlights add no scan and must not count.
+        val mid = "x".repeat(MARKDOWN_OFF_MAIN_CHARS * 3 / 8)
+        assertFalse(shouldParseMarkdownOffMain(mid, listOf("", "")))
+        assertFalse(shouldParseMarkdownOffMain(mid, listOf("x", "x")))
+        assertTrue(shouldParseMarkdownOffMain(mid, listOf("x", "y")))
+    }
+
+    @Test
+    fun markdownCacheCostScalesWithSourceAndHighlights() {
+        val base = markdownCacheCostBytes("x".repeat(100), emptyList())
+        assertTrue(markdownCacheCostBytes("x".repeat(200), emptyList()) > base)
+        assertTrue(
+            markdownCacheCostBytes("x".repeat(100), listOf("highlight")) > base,
+        )
+        assertEquals(base, markdownCacheCostBytes("x".repeat(100), emptyList()))
     }
 
     @Test

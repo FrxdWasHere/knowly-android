@@ -99,6 +99,38 @@ fun parseMarkdown(
     highlights: List<String> = emptyList(),
 ): List<MdNode> = parseBlocks(markHighlights(markdown, highlights).lines())
 
+/**
+ * Parse-cost budget for parsing on the main thread in composition.
+ * Most blocks (questions, options, blurbs) are well under this and
+ * parse synchronously, so they render on the first frame with no
+ * blank flash. A long lesson block is several thousand chars of
+ * line/inline scanning — plus one full [markHighlights] scan per
+ * distinct highlight — and parsing it as it scrolls into a
+ * LazyColumn stalls that frame, so past this budget the caller
+ * parses on a background dispatcher instead (see ReaderText.kt).
+ */
+internal const val MARKDOWN_OFF_MAIN_CHARS: Int = 4_000
+
+internal fun shouldParseMarkdownOffMain(
+    markdown: String,
+    highlights: List<String>,
+): Boolean {
+    val highlightPasses = highlights.filter { it.isNotEmpty() }.distinct().size
+    return markdown.length.toLong() * (1L + highlightPasses) >
+        MARKDOWN_OFF_MAIN_CHARS
+}
+
+/**
+ * Retained-size estimate for one cached parse (source + highlights
+ * as UTF-16, plus node overhead), so the parse cache in
+ * ReaderText.kt stays byte-budgeted rather than entry-counted: one
+ * huge block must not pin as much as a whole chapter of small ones.
+ */
+internal fun markdownCacheCostBytes(
+    markdown: String,
+    highlights: List<String>,
+): Long = (markdown.length + highlights.sumOf { it.length }) * 2L + 256L
+
 private fun parseBlocks(lines: List<String>): List<MdNode> {
     val nodes = mutableListOf<MdNode>()
     var i = 0

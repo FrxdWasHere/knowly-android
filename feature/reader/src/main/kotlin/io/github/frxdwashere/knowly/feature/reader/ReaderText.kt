@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -48,6 +50,8 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyRadius
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.designsystem.wash
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Compose rendering for parsed Markdown / LaTeX (see Markdown.kt,
@@ -56,6 +60,28 @@ import io.github.frxdwashere.knowly.core.designsystem.wash
  * 200% font scale reflows instead of clipping; wide tables/code scroll
  * horizontally rather than truncating.
  */
+
+/**
+ * Parsed-node cache for large blocks, process-wide: scrolling a long
+ * block out of the LazyColumn disposes it, and without this every
+ * scroll-back re-parsed it (behind a blank flash once parsing moved
+ * off the main thread). Byte-budgeted via [markdownCacheCostBytes];
+ * small blocks never enter it — they parse synchronously below.
+ */
+private data class MarkdownCacheKey(
+    val markdown: String,
+    val highlights: List<String>,
+)
+
+private class CachedMarkdown(
+    val nodes: List<MdNode>,
+    val costBytes: Long,
+)
+
+private val markdownParseCache = ByteLruCache<MarkdownCacheKey, CachedMarkdown>(
+    maxBytes = 2L * 1024 * 1024,
+    sizeOf = { it.costBytes },
+)
 
 @Composable
 fun MarkdownText(
@@ -66,9 +92,47 @@ fun MarkdownText(
     color: Color = LocalKnowlyPalette.current.foreground,
     onOpenUrl: ((String) -> Unit)? = null,
 ) {
-    val nodes = remember(markdown, highlights) {
-        parseMarkdown(markdown, highlights)
+    if (!shouldParseMarkdownOffMain(markdown, highlights)) {
+        val nodes = remember(markdown, highlights) {
+            parseMarkdown(markdown, highlights)
+        }
+        MarkdownNodes(nodes, modifier, style, color, onOpenUrl)
+        return
     }
+    // Large block: parse on Default instead of stalling the frame it
+    // scrolls in on. A cache hit renders on the first frame; a miss
+    // renders empty for the parse, never the previous block's nodes
+    // (the key check — produceState keeps its value across key
+    // changes) and never raw Markdown as a placeholder.
+    val key = remember(markdown, highlights) {
+        MarkdownCacheKey(markdown, highlights)
+    }
+    val cached = remember(key) { markdownParseCache.get(key)?.nodes }
+    val parsed by produceState<Pair<MarkdownCacheKey, List<MdNode>>?>(
+        initialValue = cached?.let { key to it },
+        key,
+    ) {
+        if (value?.first != key) {
+            // produceState ignores initialValue on a key change, so
+            // re-check the cache here before paying for a parse.
+            markdownParseCache.get(key)?.let { hit ->
+                value = key to hit.nodes
+                return@produceState
+            }
+            val nodes = withContext(Dispatchers.Default) {
+                parseMarkdown(markdown, highlights)
+            }
+            markdownParseCache.put(
+                key,
+                CachedMarkdown(
+                    nodes,
+                    markdownCacheCostBytes(markdown, highlights),
+                ),
+            )
+            value = key to nodes
+        }
+    }
+    val nodes = parsed?.takeIf { it.first == key }?.second ?: emptyList()
     MarkdownNodes(nodes, modifier, style, color, onOpenUrl)
 }
 
