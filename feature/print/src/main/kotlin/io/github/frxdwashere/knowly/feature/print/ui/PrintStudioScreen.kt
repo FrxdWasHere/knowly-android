@@ -1,6 +1,5 @@
 package io.github.frxdwashere.knowly.feature.print.ui
 
-import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -40,7 +39,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -1237,24 +1236,43 @@ fun PrintPagePreview(
     images: Map<String, PreparedPrintImage> = emptyMap(),
 ) {
     val textMeasurer = rememberTextMeasurer()
-    // Decode this sheet's figures once per prepared set (bytes are
-    // already bounded to 1200px by the loader).
-    val bitmaps = remember(page.images, images) {
-        page.images.mapNotNull { placed ->
-            val prepared = images[placed.source] ?: return@mapNotNull null
-            val bitmap = runCatching {
-                BitmapFactory.decodeByteArray(
-                    prepared.bytes, 0, prepared.bytes.size,
-                )
-            }.getOrNull() ?: return@mapNotNull null
-            placed.source to bitmap.asImageBitmap()
-        }.toMap()
+    // Bucketed sheet width in px, learned at first layout, so
+    // figures decode sampled toward their on-screen size. 0 =
+    // not laid out yet; decode waits for it rather than guessing
+    // a width and decoding twice. Bucketing keeps minor width
+    // changes from re-decoding the sheet.
+    var previewWidthPx by remember { mutableIntStateOf(0) }
+    // Decode this sheet's figures off the main thread (sampled,
+    // deduplicated by source — see PrintPreviewBitmaps). The
+    // value is deliberately not reset when the sheet changes:
+    // the previous sheet's bitmaps stay until the new decode
+    // lands, so shared figures do not flicker on a page flip and
+    // new figures pop into their reserved boxes when ready.
+    // Paper and text draw immediately either way.
+    val bitmaps by produceState<Map<String, ImageBitmap>>(
+        initialValue = emptyMap(),
+        page.images, page.geometry.widthPt, previewWidthPx, images,
+    ) {
+        if (previewWidthPx > 0) {
+            value = decodePreviewBitmaps(
+                placedImages = page.images,
+                pageWidthPt = page.geometry.widthPt,
+                previewWidthPx = previewWidthPx,
+                images = images,
+            )
+        }
     }
     val palette = LocalKnowlyPalette.current
     val aspect = (page.geometry.widthPt / page.geometry.heightPt).toFloat()
     Box(
         modifier = modifier
             .aspectRatio(aspect)
+            .onSizeChanged { size ->
+                val bucketed = bucketPreviewWidthPx(size.width)
+                if (bucketed != previewWidthPx) {
+                    previewWidthPx = bucketed
+                }
+            }
             .clip(RoundedCornerShape(4.dp))
             .background(parsePrintColor(page.paperHex))
             .border(1.dp, palette.border, RoundedCornerShape(4.dp))
