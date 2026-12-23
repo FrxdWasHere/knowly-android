@@ -9,6 +9,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,10 +33,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -623,45 +626,51 @@ private fun OptionRows(
     val palette = LocalKnowlyPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
         options.forEach { (value, label) ->
-            val isSelected = value in selected
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .background(if (isSelected) palette.foreground else palette.surface)
-                    .border(
-                        1.dp,
-                        if (isSelected) palette.foreground else palette.border,
-                        RoundedCornerShape(percent = 50),
-                    )
-                    .clickable(
-                        role = if (multi) Role.Checkbox else Role.RadioButton,
-                    ) { onToggle(value) }
-                    .semantics { contentDescription = label }
-                    .padding(
-                        horizontal = KnowlySpacing.Lg,
-                        vertical = KnowlySpacing.Sm,
-                    )
-                    .testTag("ob_option_$value"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = label,
-                    style = KnowlyTextStyles.Stem,
-                    color = if (isSelected) palette.background else palette.foreground,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f),
-                )
-                // Slot always reserved: the centred label must not
-                // jump sideways when the check appears.
-                Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-                    if (isSelected) {
-                        KnowlyIcon(
-                            icon = KnowlyIcons.Check,
-                            size = 20.dp,
-                            tint = palette.background,
+            key(value) {
+                val isSelected = value in selected
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(if (isSelected) palette.foreground else palette.surface)
+                        .border(
+                            1.dp,
+                            if (isSelected) palette.foreground else palette.border,
+                            RoundedCornerShape(percent = 50),
                         )
+                        .clickable(
+                            interactionSource = remember {
+                                MutableInteractionSource()
+                            },
+                            indication = ripple(color = palette.primary),
+                            role = if (multi) Role.Checkbox else Role.RadioButton,
+                        ) { onToggle(value) }
+                        .semantics { contentDescription = label }
+                        .padding(
+                            horizontal = KnowlySpacing.Lg,
+                            vertical = KnowlySpacing.Sm,
+                        )
+                        .testTag("ob_option_$value"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = label,
+                        style = KnowlyTextStyles.Stem,
+                        color = if (isSelected) palette.background else palette.foreground,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f),
+                    )
+                    // Slot always reserved: the centred label must not
+                    // jump sideways when the check appears.
+                    Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                        if (isSelected) {
+                            KnowlyIcon(
+                                icon = KnowlyIcons.Check,
+                                size = 20.dp,
+                                tint = palette.background,
+                            )
+                        }
                     }
                 }
             }

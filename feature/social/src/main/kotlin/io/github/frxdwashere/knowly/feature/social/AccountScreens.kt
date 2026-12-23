@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -945,7 +947,12 @@ private fun LoginModePill(
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(percent = 50))
             .background(if (selected) palette.foreground else Color.Transparent)
-            .clickable(role = Role.Tab, onClick = onClick)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(color = palette.primary),
+                role = Role.Tab,
+                onClick = onClick,
+            )
             .semantics { contentDescription = text }
             .padding(horizontal = KnowlySpacing.Sm, vertical = KnowlySpacing.Sm),
         contentAlignment = Alignment.Center,

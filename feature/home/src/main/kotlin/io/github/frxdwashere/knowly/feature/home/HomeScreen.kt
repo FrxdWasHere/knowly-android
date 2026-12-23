@@ -3,6 +3,7 @@ package io.github.frxdwashere.knowly.feature.home
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -640,7 +642,12 @@ private fun DeckRailCard(
                 RoundedCornerShape(KnowlyRadius.Card),
             )
             .heightIn(min = KnowlyMinTarget)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(color = palette.primary),
+                role = Role.Button,
+                onClick = onClick,
+            )
             .semantics(mergeDescendants = true) {},
     ) {
         Box(
@@ -778,7 +785,12 @@ private fun QuickAction(
                 RoundedCornerShape(KnowlyRadius.Card),
             )
             .heightIn(min = KnowlyMinTarget)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(color = palette.primary),
+                role = Role.Button,
+                onClick = onClick,
+            )
             .padding(KnowlySpacing.Sm)
             .semantics(mergeDescendants = true) {},
     ) {
