@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -50,8 +51,10 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
+import io.github.frxdwashere.knowly.core.domain.BinderLabelLogic
 import io.github.frxdwashere.knowly.core.domain.DeckSplitMode
 import io.github.frxdwashere.knowly.core.domain.splitDeckGroups
+import io.github.frxdwashere.knowly.core.model.BinderLabel
 import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.data.library.DeckSummary
@@ -100,6 +103,8 @@ fun LibraryScreen(
     onBulkExport: (List<String>) -> Unit = {},
     /** Merge picks into one deck: ids, new title, subject (may be blank). */
     onMergeDecks: (List<String>, String, String) -> Unit = { _, _, _ -> },
+    /** Binder labels for row chips + the label filter (web decks index). */
+    binderLabels: List<BinderLabel> = emptyList(),
 ) {
     val trimmedQuery = query.trim()
     // Sorting/grouping/filtering the whole library on every
@@ -109,6 +114,21 @@ fun LibraryScreen(
     val decks = remember(state.decks) { libraryDecks(state.decks) }
     val deckIds = remember(decks) { decks.map { it.id.value } }
     var selection by remember { mutableStateOf(LibrarySelection()) }
+    // Web label filter: "all" or one label id. A deleted label
+    // resets the filter instead of stranding an empty list.
+    var labelFilter by remember { mutableStateOf("all") }
+    LaunchedEffect(binderLabels) {
+        if (labelFilter != "all" &&
+            binderLabels.none { it.id == labelFilter }
+        ) {
+            labelFilter = "all"
+        }
+    }
+    val filteredDecks = remember(decks, labelFilter) {
+        decks.filter {
+            BinderLabelLogic.matchesFilter(it.labelIds, labelFilter)
+        }
+    }
     var showTagDialog by remember { mutableStateOf(false) }
     var showDuplicateDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
@@ -280,8 +300,8 @@ fun LibraryScreen(
                             BodyText(
                                 pluralStringResource(
                                     R.plurals.library_results,
-                                    state.decks.size,
-                                    state.decks.size,
+                                    filteredDecks.size,
+                                    filteredDecks.size,
                                 ),
                             )
                             if (!state.isDemo && !selection.active) {
@@ -317,7 +337,69 @@ fun LibraryScreen(
                             )
                         }
                     }
-                    items(decks, key = { it.id.value }, contentType = { "deck-row" }) { deck ->
+                    if (binderLabels.isNotEmpty()) {
+                        item(contentType = "label-filter") {
+                            FlowRow(
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(KnowlySpacing.Xs),
+                                verticalArrangement =
+                                    Arrangement.spacedBy(KnowlySpacing.Xs),
+                                modifier = Modifier
+                                    .padding(bottom = KnowlySpacing.Sm)
+                                    .testTag("labels-filter-row"),
+                            ) {
+                                KnowlyChip(
+                                    text = stringResource(
+                                        R.string.labels_filter_all,
+                                    ),
+                                    icon = KnowlyIcons.Tag,
+                                    selected = labelFilter == "all",
+                                    onClick = { labelFilter = "all" },
+                                    modifier = Modifier.testTag(
+                                        "labels-filter-all",
+                                    ),
+                                )
+                                binderLabels.forEach { label ->
+                                    KnowlyChip(
+                                        text = label.emoji
+                                            ?.takeIf { it.isNotBlank() }
+                                            ?.let { "$it ${label.name}" }
+                                            ?: label.name,
+                                        swatchColor = binderLabelColor(
+                                            label.color,
+                                        ),
+                                        selected =
+                                            labelFilter == label.id,
+                                        onClick = {
+                                            labelFilter = label.id
+                                        },
+                                        modifier = Modifier.testTag(
+                                            "labels-filter-${label.id}",
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (filteredDecks.isEmpty() && labelFilter != "all") {
+                        item(contentType = "label-filter-empty") {
+                            Column {
+                                BodyText(
+                                    stringResource(
+                                        R.string.labels_filter_empty,
+                                    ),
+                                )
+                                Spacer(Modifier.height(KnowlySpacing.Sm))
+                                KnowlyChip(
+                                    text = stringResource(
+                                        R.string.labels_clear_filter,
+                                    ),
+                                    onClick = { labelFilter = "all" },
+                                )
+                            }
+                        }
+                    }
+                    items(filteredDecks, key = { it.id.value }, contentType = { "deck-row" }) { deck ->
                         if (selection.active) {
                             SelectableDeckRow(
                                 deck = deck,
@@ -325,11 +407,13 @@ fun LibraryScreen(
                                 onToggle = {
                                     selection = selection.toggle(deck.id.value)
                                 },
+                                binderLabels = binderLabels,
                             )
                         } else {
                             DeckSummaryRow(
                                 deck = deck,
                                 onClick = { onOpenDeck(deck.id.value) },
+                                binderLabels = binderLabels,
                             )
                         }
                     }
@@ -589,6 +673,7 @@ private fun SelectableDeckRow(
     deck: DeckSummary,
     selected: Boolean,
     onToggle: () -> Unit,
+    binderLabels: List<BinderLabel> = emptyList(),
 ) {
     val chip: @Composable () -> Unit = {
         KnowlyChip(
@@ -609,6 +694,7 @@ private fun SelectableDeckRow(
             DeckSummaryRow(
                 deck = deck,
                 onClick = onToggle,
+                binderLabels = binderLabels,
                 actionLabelRes = if (selected) {
                     R.string.w3l_bulk_deselect_deck
                 } else {
@@ -665,6 +751,10 @@ fun DeckDetailScreen(
     /** Split this deck (web deck-tools): mode, size, picked tags. */
     onSplitDeck: (DeckSplitMode, Double, List<String>) -> Unit =
         { _, _, _ -> },
+    /** Binder labels + picker (web deck detail label picker). */
+    binderLabels: List<BinderLabel> = emptyList(),
+    onSetDeckLabelIds: (List<String>) -> Unit = {},
+    onManageLabels: () -> Unit = {},
 ) {
     val examGradeCount = examGradeIds.size
     // Header/export counts include the preserved exam-grade pool.
@@ -673,6 +763,7 @@ fun DeckDetailScreen(
     }
     var showExportReview by remember { mutableStateOf(false) }
     var showSplitDialog by remember { mutableStateOf(false) }
+    var showLabelPicker by remember { mutableStateOf(false) }
     var noteTarget by remember { mutableStateOf<Pair<QuestionId, String>?>(null) }
     var visibleQuestions by remember(deck?.id) { mutableIntStateOf(50) }
     // Sliced once per deck/page-size, not a fresh list on every
@@ -751,6 +842,28 @@ fun DeckDetailScreen(
                                     if (!isDemo) onToggleFavorite(!deck.favorite)
                                 },
                             )
+                            if (deck.labelIds.isNotEmpty() &&
+                                binderLabels.isNotEmpty()
+                            ) {
+                                Spacer(Modifier.height(KnowlySpacing.Sm))
+                                LabelChipsRow(
+                                    labels = binderLabels,
+                                    labelIds = deck.labelIds,
+                                )
+                            }
+                            if (!isDemo) {
+                                Spacer(Modifier.height(KnowlySpacing.Sm))
+                                KnowlyChip(
+                                    text = stringResource(
+                                        R.string.labels_picker_title,
+                                    ),
+                                    icon = KnowlyIcons.Tag,
+                                    onClick = { showLabelPicker = true },
+                                    modifier = Modifier.testTag(
+                                        "deck-labels-picker",
+                                    ),
+                                )
+                            }
                             Spacer(Modifier.height(KnowlySpacing.Lg))
                             SummaryStrip(
                                 bordered = false,
@@ -1091,6 +1204,19 @@ fun DeckDetailScreen(
             },
             onDismiss = { showExportReview = false },
             closeContentDescription = stringResource(R.string.w5_close),
+        )
+    }
+    val labelDeck = deck
+    if (showLabelPicker && labelDeck != null && !isDemo) {
+        LabelPickerDialog(
+            labels = binderLabels,
+            labelIds = labelDeck.labelIds,
+            onChange = onSetDeckLabelIds,
+            onManage = {
+                showLabelPicker = false
+                onManageLabels()
+            },
+            onDismiss = { showLabelPicker = false },
         )
     }
     val splitDeck = deck

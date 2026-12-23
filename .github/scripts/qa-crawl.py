@@ -1149,6 +1149,12 @@ def main():
     go_more()
     more_search_visit("Timetable", "Timetable", "timetable-light")
     go_more()
+    # Binder Labels manager (web /labels): demo is read-only, so
+    # this proves the surface + empty state, not the editor
+    # (instrumentation covers create/picker/filter).
+    more_search_visit("Binder Labels", "Binder Labels",
+                      "labels-light")
+    go_more()
     # Import is its own bottom-bar item: visit it from the bar,
     # prove the destination (bar still up there), then return via
     # the bar's More item.

@@ -10,22 +10,28 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.semantics.SemanticsActions
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
+import io.github.frxdwashere.knowly.core.model.BinderLabel
 import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.DeckId
 import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.core.model.TimetableSlot
+import io.github.frxdwashere.knowly.data.library.AppProfile
+import io.github.frxdwashere.knowly.data.library.DeckSummary
+import io.github.frxdwashere.knowly.data.library.LibraryState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
 /**
- * Bookmarks & Notes hub + Timetable surfaces (web `/bookmarks`,
- * `/timetable`): tabs filter starred vs noted, answer expands,
- * week renders grouped by day, and the add-class editor rejects
- * an overlapping slot instead of saving it.
+ * Bookmarks & Notes hub + Timetable + Binder Labels surfaces
+ * (web `/bookmarks`, `/timetable`, `/labels`): tabs filter
+ * starred vs noted, answer expands, week renders grouped by
+ * day, the add-class editor rejects an overlapping slot, the
+ * label editor rejects a blank name then saves, the picker
+ * toggles, and the library label filter narrows the deck list.
  */
 class HubScreensQaTest {
     @get:Rule val rule = createComposeRule()
@@ -146,5 +152,111 @@ class HubScreensQaTest {
             }
         }
         rule.onNodeWithTag("hub-timetable-empty").assertIsDisplayed()
+    }
+
+    @Test fun labelsManagerCreateAndBlankNameGuard() {
+        var saved: List<BinderLabel>? = null
+        val existing = BinderLabel("l1", "Term 1", "blue", "📌")
+        rule.setContent {
+            KnowlyTheme {
+                LabelsScreen(
+                    labels = listOf(existing),
+                    counts = mapOf("l1" to 2),
+                    readOnly = false,
+                    onBack = {},
+                    onSaveLabels = { saved = it },
+                    onDeleteLabel = {},
+                )
+            }
+        }
+        rule.onNodeWithText("Binder Labels").assertIsDisplayed()
+        rule.onNodeWithText("Term 1").assertIsDisplayed()
+        rule.onNodeWithText("stuck on 2 items").assertIsDisplayed()
+        clickText("New label")
+        // Blank name must surface the error, never persist.
+        clickText("Create a label")
+        rule.onNodeWithTag("labels-error").assertIsDisplayed()
+        assertEquals(null, saved)
+        rule.onNodeWithTag("labels-name-field")
+            .performTextReplacement("Needs practice")
+        rule.onNodeWithTag("labels-colour-rose")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        clickText("Create a label")
+        assertEquals(2, saved?.size)
+        assertEquals("Needs practice", saved?.get(1)?.name)
+        assertEquals("rose", saved?.get(1)?.color)
+        assertTrue(saved?.get(1)?.id?.isNotEmpty() == true)
+    }
+
+    @Test fun labelPickerToggles() {
+        var picked: List<String>? = null
+        val labels = listOf(
+            BinderLabel("l1", "Term 1", "blue"),
+            BinderLabel("l2", "Hard", "rose"),
+        )
+        rule.setContent {
+            KnowlyTheme {
+                LabelPickerDialog(
+                    labels = labels,
+                    labelIds = listOf("l1"),
+                    onChange = { picked = it },
+                    onManage = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        rule.onNodeWithText("Binder labels").assertIsDisplayed()
+        rule.onNodeWithTag("labels-pick-l2")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertEquals(listOf("l1", "l2"), picked)
+    }
+
+    @Test fun libraryLabelFilterNarrowsDecks() {
+        val labels = listOf(BinderLabel("l1", "Term 1", "blue"))
+        rule.setContent {
+            KnowlyTheme {
+                LibraryScreen(
+                    state = LibraryState(
+                        profile = AppProfile.LOCAL,
+                        isDemo = false,
+                        decks = listOf(
+                            DeckSummary(
+                                id = DeckId("bio"),
+                                title = "Cell Biology",
+                                cardCount = 10, dueCount = 2,
+                                subject = "Science",
+                                labelIds = listOf("l1"),
+                            ),
+                            DeckSummary(
+                                id = DeckId("chem"),
+                                title = "Chemistry",
+                                cardCount = 8, dueCount = 1,
+                                subject = "Science",
+                            ),
+                        ),
+                    ),
+                    query = "",
+                    onQueryChange = {},
+                    searchResults = emptyList(),
+                    searching = false,
+                    onOpenDeck = {},
+                    onImportExport = {},
+                    binderLabels = labels,
+                )
+            }
+        }
+        rule.onNodeWithText("Cell Biology").assertIsDisplayed()
+        rule.onNodeWithText("Chemistry").assertIsDisplayed()
+        rule.onNodeWithTag("labels-filter-l1")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        rule.onNodeWithText("Cell Biology").assertIsDisplayed()
+        rule.onNodeWithText("Chemistry").assertDoesNotExist()
+        rule.onNodeWithTag("labels-filter-all")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        rule.onNodeWithText("Chemistry").assertIsDisplayed()
     }
 }

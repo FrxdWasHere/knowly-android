@@ -264,6 +264,8 @@ data class DeckLibraryRow(
     val subject: String,
     val description: String?,
     val favorite: Boolean,
+    /** Deck payload JSON (labelIds etc.); deck-level fields only. */
+    val payloadJson: String? = null,
     val cardCount: Int,
     val dueCount: Int,
     val newCount: Int,
@@ -343,7 +345,7 @@ interface DeckDao {
     @Query(
         "SELECT d.deck_id AS deckId, d.title AS title, " +
             "d.subject AS subject, d.description AS description, " +
-            "d.favorite AS favorite, " +
+            "d.favorite AS favorite, d.payload_json AS payloadJson, " +
             "COUNT(q.question_id) AS cardCount, " +
             "COALESCE(SUM(CASE WHEN q.question_id IS NOT NULL " +
             "AND s.question_id IS NOT NULL AND s.suspended = 0 " +
@@ -364,7 +366,7 @@ interface DeckDao {
             "AND s.question_id = q.question_id " +
             "WHERE d.generation_id = :generationId " +
             "GROUP BY d.deck_id, d.title, d.subject, d.description, " +
-            "d.favorite, d.sort_index " +
+            "d.favorite, d.payload_json, d.sort_index " +
             "ORDER BY d.sort_index ASC, d.title ASC",
     )
     suspend fun deckLibraryRows(

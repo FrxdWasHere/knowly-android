@@ -7,6 +7,7 @@ import io.github.frxdwashere.knowly.core.domain.DeckSplitMode
 import io.github.frxdwashere.knowly.core.domain.ReadinessItem
 import io.github.frxdwashere.knowly.core.domain.SessionMode
 import io.github.frxdwashere.knowly.core.domain.SessionSummary
+import io.github.frxdwashere.knowly.core.model.BinderLabel
 import io.github.frxdwashere.knowly.core.model.CheatSheet
 import io.github.frxdwashere.knowly.core.model.CheatSheetId
 import io.github.frxdwashere.knowly.core.model.Course
@@ -807,6 +808,49 @@ interface KnowlyRepository {
     suspend fun saveTimetableSlots(
         profile: AppProfile,
         slots: List<TimetableSlot>,
+    ): Boolean = false
+
+    /**
+     * Binder labels (web `/labels`). Stored in the same
+     * `state:labels` opaque blob backup import/export already
+     * round-trips, so a web backup's labels show up here and
+     * Android edits export back in web shape. Corrupt entries are
+     * dropped on read (web `normalizeLabel`), never crash.
+     */
+    suspend fun binderLabels(profile: AppProfile): List<BinderLabel> =
+        emptyList()
+
+    /**
+     * Replace the whole label list (web upsert semantics are
+     * applied by the caller on the loaded list). False for demo.
+     * Deletion goes through [deleteBinderLabel] so the label is
+     * peeled off everything it was stuck to, like web.
+     */
+    suspend fun saveBinderLabels(
+        profile: AppProfile,
+        labels: List<BinderLabel>,
+    ): Boolean = false
+
+    /**
+     * Remove one label and peel it off every deck, course, module
+     * and paper carrying it (web `deleteLabel`), in one
+     * transaction. False for demo or a missing label.
+     */
+    suspend fun deleteBinderLabel(
+        profile: AppProfile,
+        labelId: String,
+    ): Boolean = false
+
+    /**
+     * Set the labels stuck on one deck (web label picker on deck
+     * detail). Ids are stored verbatim in the deck payload's
+     * `labelIds`; an empty list removes the key, matching web's
+     * optional-field shape. False for demo/missing deck.
+     */
+    suspend fun setDeckLabelIds(
+        profile: AppProfile,
+        deckId: String,
+        labelIds: List<String>,
     ): Boolean = false
 }
 

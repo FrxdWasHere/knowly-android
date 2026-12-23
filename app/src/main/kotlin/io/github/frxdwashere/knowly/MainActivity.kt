@@ -88,11 +88,13 @@ import io.github.frxdwashere.knowly.core.designsystem.knowlyPaperBackground
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.domain.SessionMode
 import io.github.frxdwashere.knowly.core.model.Deck
+import io.github.frxdwashere.knowly.core.model.BinderLabel
 import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.SrsCard
 import io.github.frxdwashere.knowly.core.navigation.AccountKey
 import io.github.frxdwashere.knowly.core.navigation.BookmarksKey
+import io.github.frxdwashere.knowly.core.navigation.LabelsKey
 import io.github.frxdwashere.knowly.core.navigation.TimetableKey
 import io.github.frxdwashere.knowly.core.navigation.CreateKey
 import io.github.frxdwashere.knowly.core.navigation.DeckDetailKey
@@ -662,6 +664,7 @@ private fun KnowlyShellContent(
                 FeatureRoute.SOCIAL -> SocialKey
                 FeatureRoute.BOOKMARKS -> BookmarksKey
                 FeatureRoute.TIMETABLE -> TimetableKey
+                FeatureRoute.LABELS -> LabelsKey
                 else -> ReaderLibraryKey
             },
         )
@@ -1115,6 +1118,22 @@ private fun KnowlyShellContent(
     }
 
     val loadedLibrary = library
+    // Binder labels for Library chips/filter + deck picker.
+    // Reloaded on profile/route/library change: label writes bump
+    // the library version, and returning from the manager is a
+    // route change, so neither path can show a stale list.
+    var binderLabels by remember(profile) {
+        mutableStateOf<List<BinderLabel>>(emptyList())
+    }
+    LaunchedEffect(profile, current, loadedLibrary?.decks) {
+        binderLabels = try {
+            repository.binderLabels(profile)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            binderLabels
+        }
+    }
     val palette = LocalKnowlyPalette.current
     val destination = entryDestination(
         choice = EntryChoice.fromStored(settings.entryChoice),
@@ -1353,6 +1372,7 @@ private fun KnowlyShellContent(
                                     }
                                 }
                                 LibraryScreen(
+                                    binderLabels = binderLabels,
                                     state = loadedLibrary,
                                     query = query,
                                     onQueryChange = { query = it },
@@ -1638,6 +1658,37 @@ private fun KnowlyShellContent(
                                     loading = !deckLoaded,
                                     onBack = { goBack() },
                                     onStudy = { push(StudyKey(it, "study")) },
+                                    binderLabels = binderLabels,
+                                    onSetDeckLabelIds = { labelIds ->
+                                        if (isDemo) {
+                                            pendingMessage =
+                                                ShellMessage.ACTION_FAILED
+                                        } else {
+                                            scope.launch {
+                                                val ok = try {
+                                                    repository.setDeckLabelIds(
+                                                        profile,
+                                                        key.deckId,
+                                                        labelIds,
+                                                    )
+                                                } catch (
+                                                    e: CancellationException
+                                                ) {
+                                                    throw e
+                                                } catch (e: Exception) {
+                                                    false
+                                                }
+                                                if (!ok) {
+                                                    pendingMessage =
+                                                        ShellMessage
+                                                            .ACTION_FAILED
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onManageLabels = {
+                                        push(LabelsKey)
+                                    },
                                     onToggleBookmark = { qid, bookmarked ->
                                         scope.launch {
                                             try {
@@ -2138,6 +2189,16 @@ private fun KnowlyShellContent(
                                     isDemo = isDemo,
                                     onBack = { goBack() },
                                     onOpenDeck = { push(DeckDetailKey(it)) },
+                                )
+                            }
+                            entry<LabelsKey> {
+                                LabelsRoute(
+                                    repository = repository,
+                                    profile = profile,
+                                    deckLabelIds = loadedLibrary.decks
+                                        .map { it.labelIds },
+                                    isDemo = isDemo,
+                                    onBack = { goBack() },
                                 )
                             }
                             entry<ExamsKey> {

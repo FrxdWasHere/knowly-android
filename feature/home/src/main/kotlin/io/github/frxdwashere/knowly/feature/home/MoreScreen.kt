@@ -111,7 +111,7 @@ fun MoreScreen(
         quickAccessGroups(dueBadge = dueBadge, demoBadge = demoBadge)
     }
     // Resolve tile search text once per locale, not per recomposition:
-    // every keystroke used to re-resolve + lowercase all 26 tiles'
+    // every keystroke used to re-resolve + lowercase all 27 tiles'
     // title/subtitle and re-lowercase the query once per tile.
     val locale = androidx.compose.ui.platform.LocalConfiguration
         .current.locales[0]

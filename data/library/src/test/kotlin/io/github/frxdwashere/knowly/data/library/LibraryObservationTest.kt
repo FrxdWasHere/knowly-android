@@ -146,12 +146,14 @@ class LibraryObservationTest {
         cardCount: Int = 0,
         dueCount: Int = 0,
         newCount: Int = 0,
+        payloadJson: String? = null,
     ) = DeckLibraryRow(
         deckId = deckId,
         title = "Deck $deckId",
         subject = "General",
         description = null,
         favorite = false,
+        payloadJson = payloadJson,
         cardCount = cardCount,
         dueCount = dueCount,
         newCount = newCount,
@@ -211,6 +213,26 @@ class LibraryObservationTest {
             ),
             state.decks[0],
         )
+    }
+
+    @Test
+    fun deckLabelIdsRideTheSummary() {
+        val state = buildLibraryState(
+            profile = AppProfile.LOCAL,
+            rows = listOf(
+                row("a", payloadJson = """{"labelIds":["l1","l2"]}"""),
+                row("b", payloadJson = "{corrupt"),
+                row("c"),
+            ),
+            totalDeckQuestions = 0,
+            progress = Progress(),
+            examGrade = emptyList(),
+            examCards = emptyList(),
+            nowMs = 1_000L,
+        )
+        assertEquals(listOf("l1", "l2"), state.decks[0].labelIds)
+        assertEquals(emptyList<String>(), state.decks[1].labelIds)
+        assertEquals(emptyList<String>(), state.decks[2].labelIds)
     }
 
     @Test

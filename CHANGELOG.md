@@ -7,9 +7,18 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Binder Labels (web `/labels`): manager with create/edit/remove
+  (name, optional icon, six web colours, preview, stuck-on
+  counts), label chips on Library deck rows, a Library label
+  filter, and the deck-detail label picker. Labels persist in
+  the `state:labels` blob web backups already round-trip;
+  removing a label peels it off decks, courses, modules and
+  papers in one transaction (web `deleteLabel`). EN/FIL,
+  unit + instrumentation tests, QA crawl visit. Web re-check
+  2026-12-23: main still `654b6e9`, no open PRs.
 - Bookmarks & Notes hub and Timetable surfaces (web
   `/bookmarks`, `/timetable`), closing the last named web-page
-  gaps: starred/notes tabs with undo, week timetable with
+  named gaps at the time: starred/notes tabs with undo, week timetable with
   add/edit/delete, overlap guard and happening-now/next-up.
   Perf/correctness: the timetable clock advances on minute
   boundaries instead of freezing at first composition, and

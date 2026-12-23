@@ -569,6 +569,14 @@ object KnowlyIcons {
         lucidePath("m15 9 6-6")
         }
     }
+
+    /** Lucide `tag` (web binder labels). */
+    val Tag: ImageVector by lazy {
+        lucideIcon("tag") {
+        lucidePath("M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z")
+        lucidePath("M7.0 7.5a0.5 0.5 0 1 0 1.0 0a0.5 0.5 0 1 0 -1.0 0")
+        }
+    }
 }
 
 /**

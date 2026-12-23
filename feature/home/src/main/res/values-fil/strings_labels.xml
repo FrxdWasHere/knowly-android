@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="labels_title">Mga Binder Label</string>
+    <string name="labels_eyebrow">Library</string>
+    <string name="labels_desc">Kulay-kodigin ang library mo parang sticky tab sa binder — igrupo ang mga deck, course at paper sa gusto mong paraan.</string>
+    <string name="labels_sub">Kulay-kodigin ang mga deck, course at paper</string>
+    <string name="labels_new">Bagong label</string>
+    <string name="labels_create">Gumawa ng label</string>
+    <string name="labels_empty_title">Wala pang label</string>
+    <string name="labels_empty_body">Gumawa ng ilan — tulad ng “Term 1”, “Exam board”, o “Kailangang i-practice” — tapos idikit sa deck at i-filter ang library mo gamit ang mga ito.</string>
+    <plurals name="labels_stuck_on">
+        <item quantity="one">nakadikit sa %1$d item</item>
+        <item quantity="other">nakadikit sa %1$d item</item>
+    </plurals>
+    <string name="labels_remove_note">Ang pag-alis ng label ay magtatanggal nito sa lahat — mananatili ang mga deck, course at paper mo.</string>
+    <string name="labels_edit">I-edit ang label</string>
+    <string name="labels_edit_named">I-edit ang %1$s</string>
+    <string name="labels_remove_named">Alisin ang %1$s</string>
+    <string name="labels_editor_desc">Maikling pangalan, opsyonal na icon at kulay — iyon lang ang kailangan ng label.</string>
+    <string name="labels_icon">Icon (opsyonal)</string>
+    <string name="labels_name">Pangalan</string>
+    <string name="labels_name_hint">hal. Term 1</string>
+    <string name="labels_colour">Kulay</string>
+    <string name="labels_colour_blue">Asul</string>
+    <string name="labels_colour_green">Berde</string>
+    <string name="labels_colour_amber">Amber</string>
+    <string name="labels_colour_rose">Rosas</string>
+    <string name="labels_colour_violet">Lila</string>
+    <string name="labels_colour_cyan">Cyan</string>
+    <string name="labels_preview">Preview</string>
+    <string name="labels_save_changes">I-save ang mga pagbabago</string>
+    <string name="labels_err_name">Bigyan ng pangalan ang label mo</string>
+    <string name="labels_remove_title">Alisin ang label na ito?</string>
+    <string name="labels_remove_body">Matatanggal ang %1$s sa bawat deck, course at paper na kinakapitan nito. Mananatili ang mga item mismo.</string>
+    <string name="labels_keep">Huwag alisin</string>
+    <string name="labels_remove">Alisin</string>
+    <string name="labels_picker_title">Mga binder label</string>
+    <string name="labels_picker_desc">Magdikit ng mga kulay-kodigong label sa deck na ito para mabilis itong mahanap sa library.</string>
+    <string name="labels_picker_empty">Wala pang label. Gawin ang una mong label sa label manager.</string>
+    <string name="labels_tap_to_stick">i-tap para idikit</string>
+    <string name="labels_manage">Pamahalaan ang mga label</string>
+    <string name="labels_done">Tapos na</string>
+    <string name="labels_filter_all">Lahat ng label</string>
+    <string name="labels_filter_empty">Wala pang deck na may label na ito.</string>
+    <string name="labels_clear_filter">Ipakita ang lahat ng deck</string>
+</resources>

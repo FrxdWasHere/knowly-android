@@ -17,6 +17,7 @@ import io.github.frxdwashere.knowly.core.domain.recordCheckpoint
 import io.github.frxdwashere.knowly.core.domain.schedule
 import io.github.frxdwashere.knowly.core.domain.withAssessmentResult
 import io.github.frxdwashere.knowly.core.model.AssessmentId
+import io.github.frxdwashere.knowly.core.model.BinderLabel
 import io.github.frxdwashere.knowly.core.model.AssessmentResult
 import io.github.frxdwashere.knowly.core.model.CheatSheet
 import io.github.frxdwashere.knowly.core.model.CheatSheetId
@@ -78,6 +79,7 @@ import io.github.frxdwashere.knowly.data.library.importing.StagedSrsCard
 import io.github.frxdwashere.knowly.data.library.importing.computeImportImpact
 import io.github.frxdwashere.knowly.data.library.mapping.BackupExportInput
 import io.github.frxdwashere.knowly.data.library.mapping.BlobPromotionRegistry
+import io.github.frxdwashere.knowly.data.library.mapping.BinderLabelCodec
 import io.github.frxdwashere.knowly.data.library.mapping.TimetableCodec
 import io.github.frxdwashere.knowly.data.library.mapping.cheatSheetDtoToStructuredImport
 import io.github.frxdwashere.knowly.data.library.mapping.cheatSheetToJson
@@ -113,7 +115,10 @@ import io.github.frxdwashere.knowly.data.library.mapping.deckSlug
 import io.github.frxdwashere.knowly.data.library.mapping.deckToStrictJson
 import io.github.frxdwashere.knowly.data.library.mapping.demoSeedToStagedImport
 import io.github.frxdwashere.knowly.data.library.mapping.parsedBackupToStagedImport
+import io.github.frxdwashere.knowly.data.library.importing.jsonStringArray
 import io.github.frxdwashere.knowly.data.library.mapping.parseJsonObjectOrNull
+import io.github.frxdwashere.knowly.data.library.mapping.parseJsonOrNull
+import io.github.frxdwashere.knowly.data.library.mapping.stringArrayJson
 import io.github.frxdwashere.knowly.data.library.mapping.progressToJson
 import io.github.frxdwashere.knowly.data.library.mapping.questionPayloadToModel
 import io.github.frxdwashere.knowly.data.library.mapping.stringList
@@ -3660,6 +3665,228 @@ questionCount = countExportedQuestions(json),
             database.profileDao().bumpLibraryVersion(profile.profileId, clock())
         }
         true
+    }
+
+    override suspend fun binderLabels(
+        profile: AppProfile,
+    ): List<BinderLabel> {
+        ensureProfileLocked(profile)
+        val generationId = activeGenerationId(profile) ?: return emptyList()
+        val blob = database.settingsDao()
+            .opaqueBlob(generationId, BinderLabelCodec.BLOB_KEY)
+        return BinderLabelCodec.decode(blob?.blobJson)
+    }
+
+    override suspend fun saveBinderLabels(
+        profile: AppProfile,
+        labels: List<BinderLabel>,
+    ): Boolean = writeMutex.withLock {
+        if (profile == AppProfile.DEMO) return@withLock false
+        ensureProfileLocked(profile)
+        val generationId = activeGenerationId(profile)
+            ?: return@withLock false
+        val json = BinderLabelCodec.encode(labels)
+        database.withTransaction {
+            database.settingsDao().upsertOpaqueBlobs(
+                listOf(
+                    OpaqueBlobEntity(
+                        generationId = generationId,
+                        blobKey = BinderLabelCodec.BLOB_KEY,
+                        blobJson = json,
+                        byteSize = json.toByteArray(Charsets.UTF_8)
+                            .size.toLong(),
+                        updatedAtMs = clock(),
+                    ),
+                ),
+            )
+            database.profileDao().bumpLibraryVersion(profile.profileId, clock())
+        }
+        true
+    }
+
+    /**
+     * Web `deleteLabel`: drop the label and peel it off decks
+     * (payload `labelIds`), courses/modules (`label_ids_json`)
+     * and papers (the `state:papers` blob), all in one
+     * transaction so no surface can show a dangling label id.
+     */
+    override suspend fun deleteBinderLabel(
+        profile: AppProfile,
+        labelId: String,
+    ): Boolean = writeMutex.withLock {
+        if (profile == AppProfile.DEMO) return@withLock false
+        ensureProfileLocked(profile)
+        promoteLegacyStructuredLocked(profile)
+        val generationId = activeGenerationId(profile)
+            ?: return@withLock false
+        val labelsBlob = database.settingsDao()
+            .opaqueBlob(generationId, BinderLabelCodec.BLOB_KEY)
+        val labels = BinderLabelCodec.decode(labelsBlob?.blobJson)
+        if (labels.none { it.id == labelId }) return@withLock false
+        val decks = database.deckDao().decks(generationId)
+        val courses = database.structuredDao().courses(generationId)
+        val modules = database.structuredDao().modules(generationId)
+        val papersBlob = database.settingsDao()
+            .opaqueBlob(generationId, "state:papers")
+        val peeledPapers = papersBlob?.blobJson
+            ?.let { peelLabelFromPapers(it, labelId) }
+        val labelsJson = BinderLabelCodec.encode(
+            labels.filter { it.id != labelId },
+        )
+        database.withTransaction {
+            val blobs = mutableListOf(
+                OpaqueBlobEntity(
+                    generationId = generationId,
+                    blobKey = BinderLabelCodec.BLOB_KEY,
+                    blobJson = labelsJson,
+                    byteSize = labelsJson.toByteArray(Charsets.UTF_8)
+                        .size.toLong(),
+                    updatedAtMs = clock(),
+                ),
+            )
+            if (peeledPapers != null &&
+                peeledPapers != papersBlob?.blobJson
+            ) {
+                blobs += OpaqueBlobEntity(
+                    generationId = generationId,
+                    blobKey = "state:papers",
+                    blobJson = peeledPapers,
+                    byteSize = peeledPapers.toByteArray(Charsets.UTF_8)
+                        .size.toLong(),
+                    updatedAtMs = clock(),
+                )
+            }
+            database.settingsDao().upsertOpaqueBlobs(blobs)
+            decks.forEach { deck ->
+                val payload = parseJsonObjectOrNull(deck.payloadJson)
+                if (payload != null &&
+                    labelId in payload.stringList("labelIds")
+                ) {
+                    database.deckDao().upsertDeck(
+                        deck.copy(
+                            payloadJson = payloadWithLabelIds(
+                                payload,
+                                payload.stringList("labelIds")
+                                    .filter { it != labelId },
+                            ),
+                        ),
+                    )
+                }
+            }
+            val peeledCourses = courses.mapNotNull { course ->
+                val ids = parseJsonOrNull(course.labelIdsJson)
+                    ?.let { (it as? JsonArray) }
+                    ?.mapNotNull { el ->
+                        (el as? JsonPrimitive)
+                            ?.takeIf { p -> p.isString }?.content
+                    }.orEmpty()
+                if (labelId in ids) {
+                    course.copy(
+                        labelIdsJson = jsonStringArray(
+                            ids.filter { it != labelId },
+                        ),
+                        updatedAtMs = clock(),
+                    )
+                } else {
+                    null
+                }
+            }
+            if (peeledCourses.isNotEmpty()) {
+                database.structuredDao().upsertCourses(peeledCourses)
+            }
+            val peeledModules = modules.mapNotNull { module ->
+                val ids = parseJsonOrNull(module.labelIdsJson)
+                    ?.let { (it as? JsonArray) }
+                    ?.mapNotNull { el ->
+                        (el as? JsonPrimitive)
+                            ?.takeIf { p -> p.isString }?.content
+                    }.orEmpty()
+                if (labelId in ids) {
+                    module.copy(
+                        labelIdsJson = jsonStringArray(
+                            ids.filter { it != labelId },
+                        ),
+                        updatedAtMs = clock(),
+                    )
+                } else {
+                    null
+                }
+            }
+            if (peeledModules.isNotEmpty()) {
+                database.structuredDao().upsertModules(peeledModules)
+            }
+            database.profileDao().bumpLibraryVersion(profile.profileId, clock())
+        }
+        true
+    }
+
+    override suspend fun setDeckLabelIds(
+        profile: AppProfile,
+        deckId: String,
+        labelIds: List<String>,
+    ): Boolean = writeMutex.withLock {
+        if (profile == AppProfile.DEMO) return@withLock false
+        ensureProfileLocked(profile)
+        val generationId = activeGenerationId(profile)
+            ?: return@withLock false
+        val existing = database.deckDao().deck(generationId, deckId)
+            ?: return@withLock false
+        val payload = parseJsonObjectOrNull(existing.payloadJson)
+            ?: JsonObject(emptyMap())
+        database.withTransaction {
+            database.deckDao().upsertDeck(
+                existing.copy(
+                    payloadJson = payloadWithLabelIds(
+                        payload, labelIds.distinct(),
+                    ),
+                ),
+            )
+            database.profileDao().bumpLibraryVersion(profile.profileId, clock())
+        }
+        true
+    }
+
+    /** Deck payload with `labelIds` set, or removed when empty. */
+    private fun payloadWithLabelIds(
+        payload: JsonObject,
+        labelIds: List<String>,
+    ): String? {
+        val fields = LinkedHashMap<String, JsonElement>(payload)
+        if (labelIds.isEmpty()) {
+            fields.remove("labelIds")
+        } else {
+            fields["labelIds"] = stringArrayJson(labelIds)
+        }
+        return fields.takeIf { it.isNotEmpty() }
+            ?.let { JsonObject(it).toJsonText() }
+    }
+
+    /**
+     * Peel [labelId] from every paper in the `state:papers`
+     * blob, preserving every other field verbatim. Null when the
+     * blob is not a JSON array (left untouched, never destroyed).
+     */
+    private fun peelLabelFromPapers(
+        blobJson: String,
+        labelId: String,
+    ): String? {
+        val root = parseJsonOrNull(blobJson) as? JsonArray
+            ?: return null
+        return JsonArray(
+            root.map { element ->
+                val obj = element as? JsonObject ?: return@map element
+                val ids = obj.stringList("labelIds")
+                if (labelId !in ids) {
+                    element
+                } else {
+                    val fields = LinkedHashMap<String, JsonElement>(obj)
+                    fields["labelIds"] = stringArrayJson(
+                        ids.filter { it != labelId },
+                    )
+                    JsonObject(fields)
+                }
+            },
+        ).toJsonText()
     }
 
     /**

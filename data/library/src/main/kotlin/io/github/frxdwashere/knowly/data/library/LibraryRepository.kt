@@ -12,6 +12,8 @@ data class DeckSummary(
     val description: String? = null,
     val favorite: Boolean = false,
     val newCount: Int = 0,
+    /** Binder labels stuck on this deck (web `labelIds`). */
+    val labelIds: List<String> = emptyList(),
 )
 
 /**

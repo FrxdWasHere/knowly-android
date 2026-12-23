@@ -7,6 +7,8 @@ import io.github.frxdwashere.knowly.data.library.db.CardStateRow
 import io.github.frxdwashere.knowly.data.library.db.DeckLibraryRow
 import io.github.frxdwashere.knowly.data.library.db.ProfilePointerEntity
 import io.github.frxdwashere.knowly.data.library.mapping.isFlagOnlySrs
+import io.github.frxdwashere.knowly.data.library.mapping.parseJsonObjectOrNull
+import io.github.frxdwashere.knowly.data.library.mapping.stringList
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -122,6 +124,8 @@ internal fun buildLibraryState(
             description = row.description,
             favorite = row.favorite,
             newCount = new,
+            labelIds = parseJsonObjectOrNull(row.payloadJson)
+                ?.stringList("labelIds") ?: emptyList(),
         )
     }
     return LibraryState(

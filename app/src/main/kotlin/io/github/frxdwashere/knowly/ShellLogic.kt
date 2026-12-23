@@ -3,6 +3,7 @@ package io.github.frxdwashere.knowly
 import androidx.navigation3.runtime.NavKey
 import io.github.frxdwashere.knowly.core.navigation.AccountKey
 import io.github.frxdwashere.knowly.core.navigation.BookmarksKey
+import io.github.frxdwashere.knowly.core.navigation.LabelsKey
 import io.github.frxdwashere.knowly.core.navigation.TimetableKey
 import io.github.frxdwashere.knowly.core.navigation.CreateKey
 import io.github.frxdwashere.knowly.core.navigation.DeckDetailKey
@@ -55,7 +56,8 @@ internal fun selectedTabFor(key: NavKey?): NavKey = when (key) {
     is ReaderCourseKey, is ReaderLessonKey, is ReaderModuleKey,
     is ReaderCheatSheetKey, is ReaderAssessmentKey -> LibraryKey
     ImportExportKey -> ImportExportKey
-    MoreKey, AccountKey, SocialKey, BookmarksKey, TimetableKey -> MoreKey
+    MoreKey, AccountKey, SocialKey, BookmarksKey, TimetableKey,
+    LabelsKey -> MoreKey
     else -> HomeKey
 }
 

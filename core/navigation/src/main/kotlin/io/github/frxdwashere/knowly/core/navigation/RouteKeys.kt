@@ -85,6 +85,10 @@ data object BookmarksKey : NavKey
 @Serializable
 data object TimetableKey : NavKey
 
+/** Binder labels manager (web `/labels`). */
+@Serializable
+data object LabelsKey : NavKey
+
 /** Proper Exams list (web `/exams`). */
 @Serializable
 data object ExamsKey : NavKey

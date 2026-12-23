@@ -54,6 +54,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyStatus
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.designsystem.wash
+import io.github.frxdwashere.knowly.core.model.BinderLabel
 import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.data.library.DeckSummary
 
@@ -83,6 +84,7 @@ internal fun DeckSummaryRow(
     deck: DeckSummary,
     onClick: () -> Unit,
     actionLabelRes: Int = R.string.w4_open_deck,
+    binderLabels: List<BinderLabel> = emptyList(),
 ) {
     LightDeckRow(
         title = deck.title,
@@ -98,6 +100,8 @@ internal fun DeckSummaryRow(
         actionLabel = stringResource(actionLabelRes),
         deckColorIndex = deckColorIndexFor(deck.id.value),
         favourite = deck.favorite,
+        binderLabels = binderLabels,
+        labelIds = deck.labelIds,
     )
 }
 
@@ -121,6 +125,8 @@ internal fun LightDeckRow(
     favourite: Boolean = false,
     icon: ImageVector = KnowlyIcons.BookOpen,
     modifier: Modifier = Modifier,
+    binderLabels: List<BinderLabel> = emptyList(),
+    labelIds: List<String> = emptyList(),
 ) {
     val palette = LocalKnowlyPalette.current
     var focused by remember { mutableStateOf(false) }
@@ -216,6 +222,15 @@ internal fun LightDeckRow(
                         text = meta,
                         style = KnowlyTextStyles.Meta,
                         color = palette.mutedForeground,
+                    )
+                }
+                // Web LabelChips under the deck meta; names ride
+                // the row's merged spoken description too.
+                if (labelIds.isNotEmpty() && binderLabels.isNotEmpty()) {
+                    Spacer(Modifier.height(KnowlySpacing.Xs))
+                    LabelChipsRow(
+                        labels = binderLabels,
+                        labelIds = labelIds,
                     )
                 }
             }

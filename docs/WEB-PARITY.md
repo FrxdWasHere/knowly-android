@@ -66,7 +66,16 @@
     (web `/bookmarks`, `/timetable`): starred/notes hub with
     undo, and a week timetable with add/edit/delete, overlap
     guard, happening-now/next-up (minute-boundary clock tick,
-    memoised day grouping) and deck links.
+    memoised day grouping) and deck links. Binder Labels (web
+    `/labels`, route audit 2026-12-23) are also **built**:
+    manager (create/edit/remove, six web colours, icon, preview,
+    stuck-on counts), Library row chips + label filter,
+    deck-detail picker; `state:labels` blob persistence with
+    web `normalizeLabel` repair, delete peels decks/courses/
+    modules/papers in one transaction. **Known label gaps, not
+    faked:** no picker/filter on course/module/paper surfaces
+    yet (their `labelIds` round-trip and peel on delete;
+    manager counts cover decks+courses+modules, not papers).
   - #119/#120 Index Edition look — **backported in Android
     terms, inside Fred's spacious redesign + bottom bar:**
     graph-paper ruling in the cached paper background (Potato
