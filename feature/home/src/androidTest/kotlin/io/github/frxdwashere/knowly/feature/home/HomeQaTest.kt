@@ -27,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
@@ -550,25 +551,20 @@ class HomeQaTest {
                 )
             }
         }
-        // Favourite via semantics action: the chip sits at the
-        // summary card's top edge and scrollToText parks its centre
-        // clipped under the fixed header, so centre touch silently
-        // misses (CI 51316378486/51318756140/51319945658). The
-        // merged chip node carries OnClick + toggleable state.
-        // Scroll, settle, then fire OnClick on the clickable chip
-        // node itself (unmerged tree: the merged parent is the
-        // summary card container, which has no OnClick).
+        // Favourite: scroll, settle, touch the label centre.
+        // Semantics OnClick on every ancestor form left favourite
+        // null (CI 51321076104..51326203213); dump the tree on
+        // failure so the next run shows the chip node as-is.
         rule.onNodeWithText("Mark favourite").performScrollTo()
         rule.waitForIdle()
-        rule.onAllNodes(hasClickAction(), useUnmergedTree = true)
-            .filter(hasAnyDescendant(hasText("Mark favourite")))
-            // Innermost clickable ancestor is the chip itself;
-            // outer containers also carry the text as a descendant.
-            .onLast()
-            .performSemanticsAction(
-                androidx.compose.ui.semantics.SemanticsActions.OnClick,
-            )
+        rule.onNodeWithText("Mark favourite").performClick()
         rule.waitForIdle()
+        if (favourite == null) {
+            throw AssertionError(
+                "favourite still null; semantics:\n" +
+                    rule.onRoot(useUnmergedTree = true).printToString(),
+            )
+        }
         assertEquals(true, favourite)
         click("Study this deck")
         assertEquals("bio", studied)
