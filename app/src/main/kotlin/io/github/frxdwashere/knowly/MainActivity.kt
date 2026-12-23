@@ -118,6 +118,7 @@ import io.github.frxdwashere.knowly.core.identity.CallbackResult
 import io.github.frxdwashere.knowly.core.identity.ProfileKind
 import io.github.frxdwashere.knowly.core.identity.SignOutScope
 import io.github.frxdwashere.knowly.data.library.AppProfile
+import io.github.frxdwashere.knowly.data.library.DeckToolsResult
 import io.github.frxdwashere.knowly.data.library.DeviceSettings
 import io.github.frxdwashere.knowly.data.library.DeviceSettingsStore
 import io.github.frxdwashere.knowly.data.library.ExportPayload
@@ -231,7 +232,7 @@ private data class StudyLoad(
 private enum class ShellMessage {
     EXPORT_UNAVAILABLE, EXPORT_SAVED, EXPORT_FAILED,
     SETTINGS_SAVE_FAILED, PROFILE_SWITCH_FAILED, ACTION_FAILED,
-    ERASE_DONE, ERASE_FAILED,
+    ERASE_DONE, ERASE_FAILED, MERGE_DONE, SPLIT_DONE,
 }
 
 /** Branded loading surface: logo, skeleton sheet, ring spinner, label. */
@@ -479,6 +480,8 @@ private fun KnowlyShellContent(
                 ShellMessage.ACTION_FAILED -> R.string.shell_action_failed
                 ShellMessage.ERASE_DONE -> R.string.shell_erase_done
                 ShellMessage.ERASE_FAILED -> R.string.shell_erase_failed
+                ShellMessage.MERGE_DONE -> R.string.shell_merge_done
+                ShellMessage.SPLIT_DONE -> R.string.shell_split_done
             },
         )
     }
@@ -490,6 +493,8 @@ private fun KnowlyShellContent(
             status = when (pendingMessage) {
                 ShellMessage.EXPORT_SAVED,
                 ShellMessage.ERASE_DONE,
+                ShellMessage.MERGE_DONE,
+                ShellMessage.SPLIT_DONE,
                 -> KnowlyStatus.Success
                 ShellMessage.EXPORT_UNAVAILABLE -> KnowlyStatus.Info
                 else -> KnowlyStatus.Destructive
@@ -1463,6 +1468,42 @@ private fun KnowlyShellContent(
                                             }
                                         }
                                     },
+                                    // Merge (web deck-tools): the
+                                    // repository swap replaces the
+                                    // picks with one deck; success
+                                    // and failure both surface, never
+                                    // optimistic.
+                                    onMergeDecks = { deckIds, title, subject ->
+                                        if (isDemo) {
+                                            pendingMessage =
+                                                ShellMessage.ACTION_FAILED
+                                        } else {
+                                            scope.launch {
+                                                val result = try {
+                                                    repository.mergeDecks(
+                                                        profile,
+                                                        deckIds,
+                                                        title,
+                                                        subject,
+                                                    )
+                                                } catch (
+                                                    e: CancellationException
+                                                ) {
+                                                    throw e
+                                                } catch (e: Exception) {
+                                                    null
+                                                }
+                                                pendingMessage = if (
+                                                    result is
+                                                        DeckToolsResult.Done
+                                                ) {
+                                                    ShellMessage.MERGE_DONE
+                                                } else {
+                                                    ShellMessage.ACTION_FAILED
+                                                }
+                                            }
+                                        }
+                                    },
                                 )
                             }
                             entry<MoreKey> {
@@ -1689,6 +1730,45 @@ private fun KnowlyShellContent(
                                                 title = deck?.title ?: "",
                                             ),
                                         )
+                                    },
+                                    // Split (web deck-tools): on
+                                    // success the original deck is
+                                    // gone, so leave detail for the
+                                    // Library the pieces land in.
+                                    onSplitDeck = { mode, size, pickedTags ->
+                                        if (isDemo) {
+                                            pendingMessage =
+                                                ShellMessage.ACTION_FAILED
+                                        } else {
+                                            scope.launch {
+                                                val result = try {
+                                                    repository.splitDeck(
+                                                        profile,
+                                                        key.deckId,
+                                                        mode,
+                                                        size,
+                                                        pickedTags,
+                                                    )
+                                                } catch (
+                                                    e: CancellationException
+                                                ) {
+                                                    throw e
+                                                } catch (e: Exception) {
+                                                    null
+                                                }
+                                                if (
+                                                    result is
+                                                        DeckToolsResult.Done
+                                                ) {
+                                                    goBack()
+                                                    pendingMessage =
+                                                        ShellMessage.SPLIT_DONE
+                                                } else {
+                                                    pendingMessage =
+                                                        ShellMessage.ACTION_FAILED
+                                                }
+                                            }
+                                        }
                                     },
                                 )
                             }

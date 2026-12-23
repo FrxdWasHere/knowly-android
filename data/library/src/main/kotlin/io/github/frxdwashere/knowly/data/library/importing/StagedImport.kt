@@ -191,6 +191,8 @@ data class ImportApplyReport(
     val previousGenerationId: String?,
     val addedDecks: Int = 0,
     val replacedDecks: Int = 0,
+    /** Decks deleted by a merge/split swap (sources of the result). */
+    val removedDecks: Int = 0,
     val addedQuestions: Int = 0,
     /** Study-state rows preserved across a deck replace (C1). */
     val preservedCards: Int = 0,

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Deck merge/split (web deck-tools parity). -->
+    <string name="deck_tools_merge">Pagsamahin</string>
+    <string name="deck_tools_merge_title">Pagsamahin ang mga napiling deck?</string>
+    <plurals name="deck_tools_merge_body">
+        <item quantity="one">Magiging isang bagong deck ang %1$d deck. Isang beses lang itatago ang mga card na nasa higit sa isang deck, at madadala ang study progress, bookmarks, at notes. Papalitan ang mga orihinal na deck; may restore point na magtatago sa kanila.</item>
+        <item quantity="other">Magiging isang bagong deck ang %1$d decks. Isang beses lang itatago ang mga card na nasa higit sa isang deck, at madadala ang study progress, bookmarks, at notes. Papalitan ang mga orihinal na deck; may restore point na magtatago sa kanila.</item>
+    </plurals>
+    <string name="deck_tools_merge_name_label">Pangalan ng bagong deck</string>
+    <string name="deck_tools_merge_name_hint">Semester 1 pinagsama</string>
+    <string name="deck_tools_merge_default_name">Pinagsamang deck</string>
+    <string name="deck_tools_merge_subject_label">Subject (opsyonal)</string>
+    <string name="deck_tools_merge_confirm">Pagsamahin ang mga deck</string>
+    <string name="deck_tools_split">Hatiin ang deck na ito</string>
+    <string name="deck_tools_split_title">Hatiin ang deck na ito?</string>
+    <string name="deck_tools_split_body">Hatiin ang deck na ito sa mas maliliit na deck. Susunod ang study progress, bookmarks, at notes sa kanilang mga card. Papalitan ang orihinal na deck; may restore point na magtatago dito.</string>
+    <string name="deck_tools_split_by_tag">Ayon sa tag</string>
+    <string name="deck_tools_split_by_size">Ayon sa laki</string>
+    <string name="deck_tools_split_tags_hint">Piliin ang mga tag na pagbabasehan ng hati. Ang mga card na walang tugma ay mapupunta sa “other” na deck. Kung walang pipiliin, hahatiin ayon sa lahat ng tag.</string>
+    <string name="deck_tools_split_no_tags">Walang tag ang mga card ng deck na ito. Magdagdag ng tag sa mga card nito, o hatiin ayon sa laki.</string>
+    <string name="deck_tools_split_size_label">Mga card bawat deck</string>
+    <string name="deck_tools_split_size_hint">Mula 1 hanggang 200 card sa bawat bagong deck.</string>
+    <plurals name="deck_tools_split_preview">
+        <item quantity="one">Gagawa ito ng %1$d deck.</item>
+        <item quantity="other">Gagawa ito ng %1$d decks.</item>
+    </plurals>
+    <string name="deck_tools_split_cannot">Isang deck lang ang magagawa ng hatian na ito, kaya walang mahahati. Pumili ng mas maraming tag o mas maliit na laki.</string>
+    <string name="deck_tools_split_confirm">Hatiin ang deck</string>
+</resources>

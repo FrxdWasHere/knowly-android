@@ -15,4 +15,6 @@
     <string name="shell_action_failed">Hindi ma-save ang pagbabagong iyon sa device na ito. Subukan ulit.</string>
     <string name="shell_erase_done">Nabura ang local data sa device na ito. Nanatili ang mga notebook at device settings.</string>
     <string name="shell_erase_failed">Hindi natapos ang pagbura, kaya walang iniulat na nabura. Subukan ulit.</string>
+    <string name="shell_merge_done">Pinagsama ang mga deck sa isa. May restore point na nagtatago sa mga orihinal.</string>
+    <string name="shell_split_done">Hinati ang deck. May restore point na nagtatago sa orihinal.</string>
 </resources>

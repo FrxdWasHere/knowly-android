@@ -386,8 +386,23 @@ class ImportApplier(
      * generation, replace same-id decks in the copy preserving study
      * state, swap. Despite the historical name, the active generation
      * is never mutated in place.
+     *
+     * Deck merge/split (web deck-tools) rides the same swap:
+     * [removeDeckIds] decks are deleted from the candidate copy
+     * (their result decks arrive in [staged]), [extraCards] carries
+     * card rows for preserved exam-grade questions (which staged
+     * validation cannot key to native questions), and
+     * [replacePreservedBlobJson] replaces the preserved-questions
+     * blob whole instead of merging per container. All of it lands
+     * or none of it does; the pre-swap generation is the recovery
+     * point either way.
      */
-    suspend fun applyDecksIntoActiveGeneration(staged: StagedImport): ImportApplyResult {
+    suspend fun applyDecksIntoActiveGeneration(
+        staged: StagedImport,
+        removeDeckIds: Set<String> = emptySet(),
+        extraCards: List<StagedSrsCard> = emptyList(),
+        replacePreservedBlobJson: String? = null,
+    ): ImportApplyResult {
         val problems = validateStagedImport(staged) + kindGuardProblems(staged, seed = false)
         if (problems.isNotEmpty()) return failure(problems)
         return try {
@@ -399,7 +414,9 @@ class ImportApplier(
                         "no active generation for profile ${staged.profileId}",
                     )
                 val activeId = pointer.activeGenerationId
-                if (staged.decks.isEmpty() && staged.structured.isEmpty) {
+                if (staged.decks.isEmpty() && staged.structured.isEmpty &&
+                    removeDeckIds.isEmpty()
+                ) {
                     return@withTransaction ImportApplyReport(
                         generationId = activeId,
                         previousGenerationId = pointer.previousGenerationId,
@@ -413,8 +430,20 @@ class ImportApplier(
                 val existingById = existingDecks.associateBy { it.deckId }
                 val replacedIds = staged.decks.map { it.deckId }
                     .filter { it in existingById }
+                // Merge/split sources: deleted from the candidate,
+                // never preservation-merged (their state was planned
+                // into the result decks upstream). A staged deck with
+                // the same id wins over removal.
+                val removedIds = removeDeckIds.filter {
+                    it in existingById && it !in replacedIds
+                }
                 val existingQuestionCount = database.questionDao().questionCount(activeId)
                 var replacedQuestionCount = 0
+                var removedQuestionCount = 0
+                for (deckId in removedIds) {
+                    removedQuestionCount +=
+                        database.questionDao().questionCountForDeck(activeId, deckId)
+                }
                 val mergedDecks = staged.decks.map { incoming ->
                     val existing = existingById[incoming.deckId]
                     if (existing == null) {
@@ -467,7 +496,7 @@ class ImportApplier(
                     ),
                 )
                 copyGeneration(activeId, candidateId)
-                for (deckId in replacedIds) {
+                for (deckId in replacedIds + removedIds) {
                     database.searchDao().deleteDocumentsForDeck(candidateId, deckId)
                     // Cards are rewritten from the merged set below;
                     // answer history is never deleted (H3/C1).
@@ -513,6 +542,24 @@ class ImportApplier(
                 // Staged preserved exam-grade entries (deck/module/
                 // course import) merge per-container into the
                 // copied blob; other containers stay untouched.
+                // Merge/split instead replaces the blob whole: its
+                // plan already re-homed the removed decks' entries
+                // under the result decks.
+                if (replacePreservedBlobJson != null) {
+                    database.settingsDao().upsertOpaqueBlobs(
+                        listOf(
+                            OpaqueBlobEntity(
+                                generationId = candidateId,
+                                blobKey = PRESERVED_BLOB_KEY,
+                                blobJson = replacePreservedBlobJson,
+                                byteSize = replacePreservedBlobJson
+                                    .toByteArray(Charsets.UTF_8)
+                                    .size.toLong(),
+                                updatedAtMs = now,
+                            ),
+                        ),
+                    )
+                }
                 staged.opaqueBlobs
                     .firstOrNull { it.blobKey == PRESERVED_BLOB_KEY }
                     ?.let { blob ->
@@ -539,16 +586,23 @@ class ImportApplier(
                 preservedCards.chunked(INSERT_CHUNK).forEach { chunk ->
                     database.srsDao().insertCards(chunk.map { it.toEntity(candidateId) })
                 }
+                // Exam-grade card rows planned by merge/split; their
+                // questions live in the preserved blob, not the
+                // questions table, so they insert beside the staged
+                // cards rather than through staged validation.
+                extraCards.chunked(INSERT_CHUNK).forEach { chunk ->
+                    database.srsDao().insertCards(chunk.map { it.toEntity(candidateId) })
+                }
 
                 val actualDecks = database.deckDao().deckCount(candidateId)
                 val actualQuestions = database.questionDao().questionCount(candidateId)
-                val expectedDecks =
-                    existingDecks.size - replacedIds.size + staged.decks.size
-                val expectedQuestions =
-                    existingQuestionCount - replacedQuestionCount +
-                        staged.questions.count {
-                            it.ownerKind == StructuredOwnerKind.DECK
-                        }
+                val expectedDecks = existingDecks.size -
+                    replacedIds.size - removedIds.size + staged.decks.size
+                val expectedQuestions = existingQuestionCount -
+                    replacedQuestionCount - removedQuestionCount +
+                    staged.questions.count {
+                        it.ownerKind == StructuredOwnerKind.DECK
+                    }
                 val validation = GenerationLogic.validateCandidate(
                     candidate = GenerationInfo(
                         generationId = candidateId,
@@ -621,6 +675,7 @@ class ImportApplier(
                     previousGenerationId = plan.pointer.previousGenerationId,
                     addedDecks = staged.decks.size - replacedIds.size,
                     replacedDecks = replacedIds.size,
+                    removedDecks = removedIds.size,
                     addedQuestions = staged.questions.count {
                         it.ownerKind == StructuredOwnerKind.DECK
                     },

@@ -3,6 +3,7 @@ package io.github.frxdwashere.knowly.data.library
 import io.github.frxdwashere.knowly.core.contracts.RepairSummary
 import io.github.frxdwashere.knowly.core.contracts.ValidationReport
 import io.github.frxdwashere.knowly.core.domain.CommittedAnswer
+import io.github.frxdwashere.knowly.core.domain.DeckSplitMode
 import io.github.frxdwashere.knowly.core.domain.ReadinessItem
 import io.github.frxdwashere.knowly.core.domain.SessionMode
 import io.github.frxdwashere.knowly.core.domain.SessionSummary
@@ -298,6 +299,31 @@ sealed interface DeckUpdateResult {
     data class Failed(val problems: List<String>) : DeckUpdateResult
 }
 
+/** Outcome of a deck merge/split; never optimistic. */
+sealed interface DeckToolsResult {
+    /**
+     * The source decks were replaced by [newDeckIds] in one
+     * transactional generation swap; [recoveryGenerationId] holds
+     * the pre-merge/split library.
+     */
+    data class Done(
+        val newDeckIds: List<String>,
+        val recoveryGenerationId: String? = null,
+    ) : DeckToolsResult
+
+    /** No (or not enough) source deck in the active generation. */
+    data object NotFound : DeckToolsResult
+
+    /** The demo profile is read-only. */
+    data object DemoReadOnly : DeckToolsResult
+
+    /** The request cannot produce a valid result; nothing written. */
+    data class Invalid(val problems: List<String>) : DeckToolsResult
+
+    /** The transactional apply failed; the library is unchanged. */
+    data class Failed(val problems: List<String>) : DeckToolsResult
+}
+
 interface KnowlyRepository {
     fun observeLibrary(profile: AppProfile): Flow<LibraryState>
 
@@ -327,6 +353,43 @@ interface KnowlyRepository {
         update: DeckContentUpdate,
     ): DeckUpdateResult = DeckUpdateResult.Failed(
         listOf("updateDeck is not implemented by this repository."),
+    )
+
+    /**
+     * Merge two or more decks into one new deck (web deck-tools),
+     * replacing the sources: questions dedupe by id first-wins,
+     * SRS keeps the more advanced card per question, flags union,
+     * notes merge first-wins, preserved exam-grade questions
+     * follow the same rule. Blank [title] reads "Merged deck";
+     * blank [subject] keeps the first deck's. Transactional with a
+     * recovery generation, like a deck replace import.
+     */
+    suspend fun mergeDecks(
+        profile: AppProfile,
+        deckIds: List<String>,
+        title: String,
+        subject: String,
+    ): DeckToolsResult = DeckToolsResult.Failed(
+        listOf("mergeDecks is not implemented by this repository."),
+    )
+
+    /**
+     * Split one deck into smaller decks (web deck-tools), replacing
+     * the original: tag mode partitions by first picked tag (empty
+     * [pickedTags] means every card tag), size mode chunks in
+     * authored order with [size] floored/clamped (NaN reads as 1).
+     * Per-question state and preserved exam-grade questions follow
+     * their cards. Refused when fewer than two non-empty pieces
+     * would result. Transactional with a recovery generation.
+     */
+    suspend fun splitDeck(
+        profile: AppProfile,
+        deckId: String,
+        mode: DeckSplitMode,
+        size: Double,
+        pickedTags: List<String>,
+    ): DeckToolsResult = DeckToolsResult.Failed(
+        listOf("splitDeck is not implemented by this repository."),
     )
 
     /**

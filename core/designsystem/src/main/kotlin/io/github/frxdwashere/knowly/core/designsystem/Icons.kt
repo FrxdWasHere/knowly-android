@@ -550,6 +550,25 @@ object KnowlyIcons {
         lucidePath("m22 7-8.5 8.5-5-5L2 17")
         }
     }
+
+    /** Lucide `git-merge` (web deck-tools merge). */
+    val GitMerge: ImageVector by lazy {
+        lucideIcon("git-merge") {
+        lucidePath("M3.0 6.0a3.0 3.0 0 1 0 6.0 0a3.0 3.0 0 1 0 -6.0 0")
+        lucidePath("M15.0 18.0a3.0 3.0 0 1 0 6.0 0a3.0 3.0 0 1 0 -6.0 0")
+        lucidePath("M6 21V9a9 9 0 0 0 9 9")
+        }
+    }
+
+    /** Lucide `split` (web deck-tools split). */
+    val Split: ImageVector by lazy {
+        lucideIcon("split") {
+        lucidePath("M16 3h5v5")
+        lucidePath("M8 3H3v5")
+        lucidePath("M12 22v-8.3a4 4 0 0 0-1.172-2.872L4 7")
+        lucidePath("m15 9 6-6")
+        }
+    }
 }
 
 /**

@@ -521,6 +521,170 @@ class RoomKnowlyRepository(
     // ------------------------------------------------------------ review
 
     /**
+     * Deck merge (web deck-tools): plan from the stored source
+     * decks, then one applier swap deletes the sources and inserts
+     * the merged deck, so the pre-merge library is the recovery
+     * generation. See DeckToolsStaging for the carriage rules.
+     */
+    override suspend fun mergeDecks(
+        profile: AppProfile,
+        deckIds: List<String>,
+        title: String,
+        subject: String,
+    ): DeckToolsResult = withContext(Dispatchers.Default) {
+        val distinctIds = deckIds.distinct()
+        if (distinctIds.size < 2) {
+            return@withContext DeckToolsResult.Invalid(
+                listOf("Merge needs at least two decks."),
+            )
+        }
+        writeMutex.withLock {
+            if (profile == AppProfile.DEMO) {
+                return@withLock DeckToolsResult.DemoReadOnly
+            }
+            ensureProfileLocked(profile)
+            val loaded = loadDeckToolsSources(profile, distinctIds)
+                ?: return@withLock DeckToolsResult.NotFound
+            val plan = planDeckMerge(
+                profileId = profile.profileId,
+                sources = loaded.sources,
+                title = title,
+                subject = subject,
+                newDeckId = "deck-" + UUID.randomUUID().toString(),
+                nowMs = clock(),
+                deckCount = loaded.deckCount,
+                preservedBlobJson = loaded.preservedBlobJson,
+            ) ?: return@withLock DeckToolsResult.Invalid(
+                listOf("Merge needs at least two decks."),
+            )
+            applyDeckToolsPlan(plan)
+        }
+    }
+
+    /**
+     * Deck split (web deck-tools): same swap as [mergeDecks], with
+     * the pieces planned from the one source deck. Refused when
+     * fewer than two non-empty pieces would result.
+     */
+    override suspend fun splitDeck(
+        profile: AppProfile,
+        deckId: String,
+        mode: io.github.frxdwashere.knowly.core.domain.DeckSplitMode,
+        size: Double,
+        pickedTags: List<String>,
+    ): DeckToolsResult = withContext(Dispatchers.Default) {
+        writeMutex.withLock {
+            if (profile == AppProfile.DEMO) {
+                return@withLock DeckToolsResult.DemoReadOnly
+            }
+            ensureProfileLocked(profile)
+            val loaded = loadDeckToolsSources(profile, listOf(deckId))
+                ?: return@withLock DeckToolsResult.NotFound
+            val plan = planDeckSplit(
+                profileId = profile.profileId,
+                source = loaded.sources.single(),
+                mode = mode,
+                size = size,
+                pickedTags = pickedTags,
+                newDeckId = { "deck-" + UUID.randomUUID().toString() },
+                preservedBlobJson = loaded.preservedBlobJson,
+            ) ?: return@withLock DeckToolsResult.Invalid(
+                listOf("This deck cannot be split into two or more decks."),
+            )
+            applyDeckToolsPlan(plan)
+        }
+    }
+
+    private data class LoadedDeckToolsSources(
+        val sources: List<DeckToolsSource>,
+        val deckCount: Int,
+        val preservedBlobJson: String?,
+    )
+
+    /**
+     * Load the stored rows a merge/split plan needs, in [deckIds]
+     * order, as one snapshot. Null when any deck is missing — the
+     * operation then writes nothing.
+     */
+    private suspend fun loadDeckToolsSources(
+        profile: AppProfile,
+        deckIds: List<String>,
+    ): LoadedDeckToolsSources? {
+        val snapshot = database.withTransaction {
+            val generationId = activeGenerationId(profile)
+                ?: return@withTransaction null
+            val rows = deckIds.map { deckId ->
+                val entity = database.deckDao().deck(generationId, deckId)
+                    ?: return@withTransaction null
+                Triple(
+                    entity,
+                    database.questionDao().questions(generationId, deckId),
+                    database.srsDao().cardsForDeck(generationId, deckId),
+                )
+            }
+            LoadedDeckToolsSources(
+                sources = rows.map { (entity, questions, cards) ->
+                    DeckToolsSource(
+                        deck = entity.toModel(
+                            questions = questions,
+                            cards = cards,
+                            preservedQuestionIds = emptySet(),
+                        ),
+                        payloadJson = entity.payloadJson,
+                        questionPayloads = questions.associate {
+                            it.questionId to it.payloadJson
+                        },
+                        cards = cards.map { card ->
+                            StagedSrsCard(
+                                deckId = card.deckId,
+                                questionId = card.questionId,
+                                ease = card.ease,
+                                intervalDays = card.intervalDays,
+                                dueAtMs = card.dueAtMs,
+                                reps = card.reps,
+                                lapses = card.lapses,
+                                lastReviewedAtMs = card.lastReviewedAtMs,
+                                streak = card.streak,
+                                suspended = card.suspended,
+                                bookmarked = card.bookmarked,
+                                mastered = card.mastered,
+                                note = card.note,
+                                payloadJson = card.payloadJson,
+                            )
+                        },
+                        sortIndex = entity.sortIndex,
+                    )
+                },
+                deckCount = database.deckDao().deckCount(generationId),
+                preservedBlobJson = database.settingsDao().opaqueBlob(
+                    generationId, "state:$PRESERVED_QUESTIONS_KEY",
+                )?.blobJson,
+            )
+        }
+        return snapshot
+    }
+
+    /** Apply a planned merge/split through the applier swap. */
+    private suspend fun applyDeckToolsPlan(
+        plan: DeckToolsPlan,
+    ): DeckToolsResult =
+        when (
+            val result = applier.applyDecksIntoActiveGeneration(
+                staged = plan.staged,
+                removeDeckIds = plan.removeDeckIds,
+                extraCards = plan.extraCards,
+                replacePreservedBlobJson = plan.preservedBlobJson,
+            )
+        ) {
+            is ImportApplyResult.Failure ->
+                DeckToolsResult.Failed(result.report.problems)
+            is ImportApplyResult.Success -> DeckToolsResult.Done(
+                newDeckIds = plan.newDeckIds,
+                recoveryGenerationId = result.report.recoveryGenerationId,
+            )
+        }
+
+    /**
      * Daily Review queue over all 29 types: overdue cards first
      * (uncapped, oldest due first), then new cards up to the shared
      * [newCap] — preserved exam-grade deck questions compete for the

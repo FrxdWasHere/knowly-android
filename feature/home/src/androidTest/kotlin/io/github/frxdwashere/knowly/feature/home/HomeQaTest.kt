@@ -32,6 +32,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
 import io.github.frxdwashere.knowly.core.contracts.ValidationReport
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
@@ -605,6 +606,121 @@ class HomeQaTest {
         click("Back")
         rule.waitForIdle()
         assertEquals(1, backs)
+    }
+
+    @Test
+    fun library_mergeSelectedDecksDialog() {
+        var mergedIds: List<String> = emptyList()
+        var mergedTitle = ""
+        var mergedSubject = "unset"
+        rule.setContent {
+            KnowlyTheme {
+                LibraryScreen(
+                    state = LibraryState(
+                        profile = AppProfile.LOCAL,
+                        isDemo = false,
+                        decks = listOf(
+                            DeckSummary(
+                                id = DeckId("bio"), title = "Cell Biology",
+                                cardCount = 48, dueCount = 12,
+                                subject = "Science", newCount = 5,
+                            ),
+                            DeckSummary(
+                                id = DeckId("chem"), title = "Chemistry",
+                                cardCount = 30, dueCount = 4,
+                                subject = "Science", newCount = 2,
+                            ),
+                        ),
+                        progress = Progress(xp = 100),
+                        dueCount = 16, newCount = 7, totalQuestions = 78,
+                    ),
+                    query = "",
+                    onQueryChange = {},
+                    searchResults = emptyList(),
+                    searching = false,
+                    onOpenDeck = {},
+                    onImportExport = {},
+                    onMergeDecks = { ids, title, subject ->
+                        mergedIds = ids
+                        mergedTitle = title
+                        mergedSubject = subject
+                    },
+                )
+            }
+        }
+        chipClick("Select decks")
+        chipClick("Select all")
+        assertShown("2 decks selected")
+        chipClick("Merge")
+        assertShown("Merge selected decks?")
+        assertShown("restore point keeps them", substring = true)
+        rule.onAllNodes(hasSetTextAction()).onFirst()
+            .performTextInput("Science combined")
+        rule.waitForIdle()
+        click("Merge decks")
+        // Library order decides first-wins, not tap order.
+        assertEquals(listOf("bio", "chem"), mergedIds)
+        assertEquals("Science combined", mergedTitle)
+        assertEquals("", mergedSubject)
+    }
+
+    @Test
+    fun deckDetail_splitByTagAndBySizeDialogs() {
+        val splits = mutableListOf<Triple<String, Double, List<String>>>()
+        val deck = Deck(
+            id = DeckId("bio"), title = "Cell Biology", subject = "Science",
+            questions = listOf(
+                Question(
+                    id = QuestionId("q1"), type = QuestionType.FLASHCARD,
+                    question = "Mitochondrion?", answer = "ATP",
+                    tags = listOf("cells"),
+                ),
+                Question(
+                    id = QuestionId("q2"), type = QuestionType.FLASHCARD,
+                    question = "Chloroplast?", answer = "Photosynthesis",
+                    tags = listOf("plants"),
+                ),
+                Question(
+                    id = QuestionId("q3"), type = QuestionType.FLASHCARD,
+                    question = "Ribosome?", answer = "Proteins",
+                ),
+            ),
+        )
+        rule.setContent {
+            KnowlyTheme {
+                DeckDetailScreen(
+                    deck = deck, loading = false,
+                    onBack = {}, onStudy = {},
+                    onToggleBookmark = { _, _ -> },
+                    onToggleSuspended = { _, _ -> },
+                    onExportDeck = {},
+                    onSplitDeck = { mode, size, tags ->
+                        splits += Triple(mode.name, size, tags)
+                    },
+                )
+            }
+        }
+        click("Split this deck")
+        assertShown("Split this deck?")
+        // No tags picked = split by every tag, plus "other".
+        assertShown("This creates 3 decks.")
+        chipClick("cells")
+        click("Split deck")
+        assertEquals(
+            listOf(Triple("TAGS", 20.0, listOf("cells"))),
+            splits,
+        )
+        click("Split this deck")
+        chipClick("By size")
+        rule.onNode(hasSetTextAction())
+            .performTextReplacement("1")
+        rule.waitForIdle()
+        assertShown("This creates 3 decks.")
+        click("Split deck")
+        assertEquals(
+            Triple("SIZE", 1.0, emptyList<String>()),
+            splits.last(),
+        )
     }
 
     @Test

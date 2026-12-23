@@ -15,4 +15,6 @@
     <string name="shell_action_failed">That change could not be saved on this device. Try again.</string>
     <string name="shell_erase_done">Local data erased from this device. Notebooks and device settings were kept.</string>
     <string name="shell_erase_failed">The erase could not be completed, so nothing was reported as erased. Try again.</string>
+    <string name="shell_merge_done">Decks merged into one. A restore point keeps the originals.</string>
+    <string name="shell_split_done">Deck split. A restore point keeps the original.</string>
 </resources>

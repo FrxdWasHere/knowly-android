@@ -48,6 +48,10 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextField
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import io.github.frxdwashere.knowly.core.domain.DeckSplitMode
+import io.github.frxdwashere.knowly.core.domain.splitDeckGroups
 import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.data.library.DeckSummary
@@ -72,6 +76,11 @@ import io.github.frxdwashere.knowly.feature.home.library.normalizeBulkTag
  * the caller runs the real repository work (see LibraryBulkActions)
  * and reports failures. There is no bulk delete: the repository
  * contract has no deck-delete API to call.
+ *
+ * Merge (web deck-tools parity) lives in the same selection toolbar:
+ * two or more picks can fuse into one new deck, replacing the
+ * originals. Split lives on deck detail, where the one deck being
+ * broken up is already in hand.
  */
 @Composable
 fun LibraryScreen(
@@ -89,6 +98,8 @@ fun LibraryScreen(
     onBulkAddTag: (List<String>, String) -> Unit = { _, _ -> },
     onBulkDuplicate: (List<String>, String) -> Unit = { _, _ -> },
     onBulkExport: (List<String>) -> Unit = {},
+    /** Merge picks into one deck: ids, new title, subject (may be blank). */
+    onMergeDecks: (List<String>, String, String) -> Unit = { _, _, _ -> },
 ) {
     val trimmedQuery = query.trim()
     // Sorting/grouping/filtering the whole library on every
@@ -101,6 +112,7 @@ fun LibraryScreen(
     var showTagDialog by remember { mutableStateOf(false) }
     var showDuplicateDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
+    var showMergeDialog by remember { mutableStateOf(false) }
     // Picks follow deck ids: prune vanished decks, and leave selection
     // mode for demo/search so the toolbar never floats over a list it
     // does not apply to.
@@ -301,6 +313,7 @@ fun LibraryScreen(
                                 onAddTag = { showTagDialog = true },
                                 onDuplicate = { showDuplicateDialog = true },
                                 onExport = { showExportDialog = true },
+                                onMerge = { showMergeDialog = true },
                             )
                         }
                     }
@@ -416,6 +429,52 @@ fun LibraryScreen(
             closeContentDescription = stringResource(R.string.w5_close),
         )
     }
+    if (showMergeDialog && selection.count >= 2) {
+        var mergeTitle by remember { mutableStateOf("") }
+        var mergeSubject by remember { mutableStateOf("") }
+        val defaultTitle = stringResource(R.string.deck_tools_merge_default_name)
+        KnowlyDialog(
+            title = stringResource(R.string.deck_tools_merge_title),
+            confirmText = stringResource(R.string.deck_tools_merge_confirm),
+            dismissText = stringResource(R.string.w2_cancel),
+            closeContentDescription = stringResource(R.string.w5_close),
+            onConfirm = {
+                onMergeDecks(
+                    // Library order, not tap order: first deck wins
+                    // shared cards and notes, so the order the user
+                    // sees is the order that decides.
+                    selectedDecks.map { it.id.value },
+                    mergeTitle.trim().ifBlank { defaultTitle },
+                    mergeSubject.trim(),
+                )
+                showMergeDialog = false
+                selection = selection.exit()
+            },
+            onDismiss = { showMergeDialog = false },
+        ) {
+            BodyText(
+                pluralStringResource(
+                    R.plurals.deck_tools_merge_body,
+                    selection.count,
+                    selection.count,
+                ),
+            )
+            Spacer(Modifier.height(KnowlySpacing.Md))
+            KnowlyTextField(
+                value = mergeTitle,
+                onValueChange = { mergeTitle = it },
+                label = stringResource(R.string.deck_tools_merge_name_label),
+                placeholder = stringResource(R.string.deck_tools_merge_name_hint),
+            )
+            Spacer(Modifier.height(KnowlySpacing.Md))
+            KnowlyTextField(
+                value = mergeSubject,
+                onValueChange = { mergeSubject = it },
+                label = stringResource(R.string.deck_tools_merge_subject_label),
+                placeholder = selectedDecks.firstOrNull()?.subject,
+            )
+        }
+    }
 }
 
 /**
@@ -435,6 +494,7 @@ private fun LibrarySelectionToolbar(
     onAddTag: () -> Unit,
     onDuplicate: () -> Unit,
     onExport: () -> Unit,
+    onMerge: () -> Unit,
 ) {
     KnowlyCard(contentPadding = PaddingValues(CardPaddingCalm)) {
         Text(
@@ -507,6 +567,12 @@ private fun LibrarySelectionToolbar(
                 icon = KnowlyIcons.Download,
                 enabled = selection.hasSelection,
                 onClick = onExport,
+            )
+            KnowlyChip(
+                text = stringResource(R.string.deck_tools_merge),
+                icon = KnowlyIcons.GitMerge,
+                enabled = selection.count >= 2,
+                onClick = onMerge,
             )
         }
     }
@@ -595,6 +661,9 @@ fun DeckDetailScreen(
     /** Preserved exam-grade question ids in this deck (web 20 types). */
     examGradeIds: Set<QuestionId> = emptySet(),
     onExamGradePractice: (String) -> Unit = {},
+    /** Split this deck (web deck-tools): mode, size, picked tags. */
+    onSplitDeck: (DeckSplitMode, Double, List<String>) -> Unit =
+        { _, _, _ -> },
 ) {
     val examGradeCount = examGradeIds.size
     // Header/export counts include the preserved exam-grade pool.
@@ -602,6 +671,7 @@ fun DeckDetailScreen(
         deck?.let { deckDetailCounts(it, examGradeIds) }
     }
     var showExportReview by remember { mutableStateOf(false) }
+    var showSplitDialog by remember { mutableStateOf(false) }
     var noteTarget by remember { mutableStateOf<Pair<QuestionId, String>?>(null) }
     var visibleQuestions by remember(deck?.id) { mutableIntStateOf(50) }
     // Sliced once per deck/page-size, not a fresh list on every
@@ -791,6 +861,16 @@ fun DeckDetailScreen(
                                     onClick = { onPrintDeck(deck.id.value) },
                                     fillWidth = false,
                                 )
+                                if (!isDemo && counts.total >= 2) {
+                                    KnowlySecondaryButton(
+                                        text = stringResource(
+                                            R.string.deck_tools_split,
+                                        ),
+                                        onClick = { showSplitDialog = true },
+                                        leadingIcon = KnowlyIcons.Split,
+                                        fillWidth = false,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1011,5 +1091,141 @@ fun DeckDetailScreen(
             onDismiss = { showExportReview = false },
             closeContentDescription = stringResource(R.string.w5_close),
         )
+    }
+    val splitDeck = deck
+    if (showSplitDialog && splitDeck != null && !isDemo) {
+        DeckSplitDialog(
+            deck = splitDeck,
+            examGradeCount = examGradeCount,
+            onDismiss = { showSplitDialog = false },
+            onConfirm = { mode, size, pickedTags ->
+                showSplitDialog = false
+                onSplitDeck(mode, size, pickedTags)
+            },
+        )
+    }
+}
+
+/**
+ * Split dialog (web deck-tools): by tag (chips over the deck's card
+ * tags; none picked means every tag, as web defaults) or by size
+ * (cards per deck). The preview counts native pieces with the same
+ * domain grouping the repository plans with; when the deck also
+ * holds exam-grade cards the piece count can only grow, so the
+ * preview stays silent instead of understating it.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DeckSplitDialog(
+    deck: Deck,
+    examGradeCount: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (DeckSplitMode, Double, List<String>) -> Unit,
+) {
+    var mode by remember(deck.id) { mutableStateOf(DeckSplitMode.TAGS) }
+    var sizeText by remember(deck.id) { mutableStateOf("20") }
+    var pickedTags by remember(deck.id) { mutableStateOf<Set<String>>(emptySet()) }
+    val allTags = remember(deck) {
+        deck.questions.flatMap { it.tags }.distinct().sorted()
+    }
+    val size = sizeText.toDoubleOrNull() ?: Double.NaN
+    val pieceCount = remember(deck, mode, size, pickedTags, allTags) {
+        splitDeckGroups(
+            deck = deck,
+            mode = mode,
+            size = size,
+            pickedTags = pickedTags.ifEmpty { allTags.toSet() }.toList(),
+        ).count { it.questions.isNotEmpty() }
+    }
+    val canSplit = pieceCount >= 2 || examGradeCount > 0
+    KnowlyDialog(
+        title = stringResource(R.string.deck_tools_split_title),
+        confirmText = stringResource(R.string.deck_tools_split_confirm),
+        dismissText = stringResource(R.string.w2_cancel),
+        confirmEnabled = canSplit,
+        closeContentDescription = stringResource(R.string.w5_close),
+        onConfirm = {
+            onConfirm(
+                mode,
+                size,
+                // Picked order is tag order, not tap order: the
+                // first picked tag a card carries decides its piece.
+                allTags.filter { it in pickedTags },
+            )
+        },
+        onDismiss = onDismiss,
+    ) {
+        BodyText(stringResource(R.string.deck_tools_split_body))
+        Spacer(Modifier.height(KnowlySpacing.Md))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            KnowlyChip(
+                text = stringResource(R.string.deck_tools_split_by_tag),
+                selected = mode == DeckSplitMode.TAGS,
+                onClick = { mode = DeckSplitMode.TAGS },
+            )
+            KnowlyChip(
+                text = stringResource(R.string.deck_tools_split_by_size),
+                selected = mode == DeckSplitMode.SIZE,
+                onClick = { mode = DeckSplitMode.SIZE },
+            )
+        }
+        Spacer(Modifier.height(KnowlySpacing.Md))
+        if (mode == DeckSplitMode.TAGS) {
+            if (allTags.isEmpty()) {
+                BodyText(stringResource(R.string.deck_tools_split_no_tags))
+            } else {
+                BodyText(stringResource(R.string.deck_tools_split_tags_hint))
+                Spacer(Modifier.height(KnowlySpacing.Sm))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    for (tag in allTags) {
+                        KnowlyChip(
+                            text = tag,
+                            selected = tag in pickedTags,
+                            onClick = {
+                                pickedTags = if (tag in pickedTags) {
+                                    pickedTags - tag
+                                } else {
+                                    pickedTags + tag
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        } else {
+            KnowlyTextField(
+                value = sizeText,
+                onValueChange = { sizeText = it.filter(Char::isDigit) },
+                label = stringResource(R.string.deck_tools_split_size_label),
+                supportingText = stringResource(
+                    R.string.deck_tools_split_size_hint,
+                ),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                ),
+            )
+        }
+        Spacer(Modifier.height(KnowlySpacing.Md))
+        if (examGradeCount == 0) {
+            BodyText(
+                if (pieceCount >= 2) {
+                    pluralStringResource(
+                        R.plurals.deck_tools_split_preview,
+                        pieceCount,
+                        pieceCount,
+                    )
+                } else {
+                    stringResource(R.string.deck_tools_split_cannot)
+                },
+            )
+        }
     }
 }

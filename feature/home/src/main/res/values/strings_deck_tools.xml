@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Deck merge/split (web deck-tools parity). -->
+    <string name="deck_tools_merge">Merge</string>
+    <string name="deck_tools_merge_title">Merge selected decks?</string>
+    <plurals name="deck_tools_merge_body">
+        <item quantity="one">%1$d deck becomes one new deck. Cards that appear in more than one deck are kept once, and study progress, bookmarks, and notes carry over. The original decks are replaced; a restore point keeps them.</item>
+        <item quantity="other">%1$d decks become one new deck. Cards that appear in more than one deck are kept once, and study progress, bookmarks, and notes carry over. The original decks are replaced; a restore point keeps them.</item>
+    </plurals>
+    <string name="deck_tools_merge_name_label">New deck name</string>
+    <string name="deck_tools_merge_name_hint">Semester 1 combined</string>
+    <string name="deck_tools_merge_default_name">Merged deck</string>
+    <string name="deck_tools_merge_subject_label">Subject (optional)</string>
+    <string name="deck_tools_merge_confirm">Merge decks</string>
+    <string name="deck_tools_split">Split this deck</string>
+    <string name="deck_tools_split_title">Split this deck?</string>
+    <string name="deck_tools_split_body">Break this deck into smaller decks. Study progress, bookmarks, and notes follow their cards. The original deck is replaced; a restore point keeps it.</string>
+    <string name="deck_tools_split_by_tag">By tag</string>
+    <string name="deck_tools_split_by_size">By size</string>
+    <string name="deck_tools_split_tags_hint">Pick the tags to split by. Cards matching none of them go into an “other” deck. Picking none splits by every tag.</string>
+    <string name="deck_tools_split_no_tags">This deck has no card tags. Add tags to its cards, or split by size instead.</string>
+    <string name="deck_tools_split_size_label">Cards per deck</string>
+    <string name="deck_tools_split_size_hint">Between 1 and 200 cards in each new deck.</string>
+    <plurals name="deck_tools_split_preview">
+        <item quantity="one">This creates %1$d deck.</item>
+        <item quantity="other">This creates %1$d decks.</item>
+    </plurals>
+    <string name="deck_tools_split_cannot">This split would make only one deck, so there is nothing to split. Pick more tags or a smaller size.</string>
+    <string name="deck_tools_split_confirm">Split deck</string>
+</resources>
