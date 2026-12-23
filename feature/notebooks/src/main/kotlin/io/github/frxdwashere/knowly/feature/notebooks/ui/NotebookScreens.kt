@@ -158,6 +158,8 @@ fun NotebookLibraryScreen(
                 value = state.query,
                 onValueChange = { library.setQuery(it) },
                 label = stringResource(R.string.nb_search),
+                // Web #121: clear must actually clear.
+                clearContentDescription = stringResource(R.string.nb_clear_search),
             )
             Spacer(Modifier.height(KnowlySpacing.Sm))
             Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {

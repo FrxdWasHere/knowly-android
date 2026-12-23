@@ -47,6 +47,11 @@ data class StudyStrings(
     val hubBrowse: String, val hubProgress: String,
     val trueLabel: String, val falseLabel: String,
     val undo: String, val showHint: String, val hintLabel: String,
+    val clearSearch: String, val clearFilters: String,
+    val filterAll: String, val filterUnlocked: String,
+    val filterLocked: String, val locked: String,
+    val noAchievementsMatch: String, val noAchievementsMatchBody: String,
+    val showAll: String,
     val typeLabels: Map<String, String>,
     val difficultyLabels: Map<String, String>,
     val flagLabels: Map<String, String>,
@@ -128,6 +133,12 @@ data class StudyStrings(
             statsBody = "Accuracy, XP and your due forecast.",
             trueLabel = "True", falseLabel = "False",
             undo = "Undo", showHint = "Show hint", hintLabel = "Hint: %1\$s",
+            clearSearch = "Clear search", clearFilters = "Clear filters",
+            filterAll = "All", filterUnlocked = "Unlocked",
+            filterLocked = "Locked", locked = "Locked",
+            noAchievementsMatch = "No achievements here",
+            noAchievementsMatchBody = "Nothing matches this filter yet. Keep studying, or show everything.",
+            showAll = "Show all",
             typeLabels = mapOf(
                 "multiple-choice" to "Multiple choice",
                 "multiple-select" to "Multiple select",
@@ -215,6 +226,13 @@ data class StudyStrings(
             trueLabel = "Totoo", falseLabel = "Mali",
             undo = "I-undo", showHint = "Ipakita ang pahiwatig",
             hintLabel = "Pahiwatig: %1\$s",
+            clearSearch = "I-clear ang paghahanap",
+            clearFilters = "I-clear ang mga filter",
+            filterAll = "Lahat", filterUnlocked = "Na-unlock",
+            filterLocked = "Naka-lock", locked = "Naka-lock",
+            noAchievementsMatch = "Walang achievement dito",
+            noAchievementsMatchBody = "Walang tumutugma sa filter na ito. Mag-aral pa, o ipakita ang lahat.",
+            showAll = "Ipakita ang lahat",
             // Identical to the registry's FIL native labels; derive
             // rather than duplicate (EN above differs, so it stays).
             typeLabels = QuestionTypeRegistry.nativeTypes.associate {

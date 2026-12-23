@@ -20,24 +20,51 @@
     feature/create now saturates like core. Already equivalent:
     deck grading fail-closed, exam import points/tolerance/
     rubric/checklist strictness, import/Keep-both merges carry
-    notes, tags/notes/id-list repair. **Known gap:** web deck-
-    tools merge/split has no Android surface yet (pre-existing,
-    not introduced by #117–#124); when built it must carry notes
-    first-wins, partition split by position (duplicate ids kept),
-    and floor split size (NaN → 1) per #122.
+    notes, tags/notes/id-list repair. Deck-tools merge/split
+    (pre-existing gap, not introduced by #117–#124) is now
+    **built**: merge from Library multi-select, split from deck
+    detail (by tag / by size), EN/FIL, Paper & Ink dialogs.
+    Semantics per #122: notes first-wins, split partitions by
+    position (duplicate ids kept; a duplicate landing in one
+    piece is suffixed like import, since stored rows key on id),
+    split size floored/clamped 1..200 (NaN → 1). Sources are
+    replaced in one candidate-generation swap, so the pre-merge/
+    split library is the recovery generation; preserved
+    exam-grade questions and their card rows follow the same
+    merge/split rule into the result decks. Crawl coverage is
+    not feasible: the crawl runs the read-only demo profile,
+    where merge/split are correctly hidden; instrumentation
+    tests cover both dialogs instead.
   - #124 responsiveness/a11y — **backported:** Potato/reduced-
     motion stills imperative scrolling (More settings jump).
     Already equivalent: 48dp targets (chips both axes, switch,
     slider), 52dp answer rows, native dialog/sheet hardening.
     Web-only: keyboard crop, 24px target floor (Android floor
     is stricter), overlay focus/keyboard (#118).
-  - #117/#121/#123 primitives/polish/perf — mostly web-only
-    (bundle, Table/Segmented/Tooltip/Field web primitives;
-    Android has Paper equivalents). **Backported:** the #117
-    sparkline as a design-system primitive (`KnowlySparkline`,
-    hidden under 2 points, real series only) wired to Home's
-    real 7-day studyDays above the week bars (today coral,
-    squared Index bars).
+  - #117/#123 primitives/perf — mostly web-only (bundle,
+    Table/Segmented/Tooltip/Field web primitives; Android has
+    Paper equivalents). **Backported:** the #117 sparkline as a
+    design-system primitive (`KnowlySparkline`, hidden under 2
+    points, real series only) wired to Home's real 7-day
+    studyDays above the week bars (today coral, squared Index
+    bars).
+  - #121 Phases 4–6 polish — **audited surface by surface:**
+    Card Browser/Question Bank chips already carry toggleable
+    semantics at 48dp; **fixed** dead clear-search affordances
+    (Question Bank, Notebooks, reader cheat-sheet filter — the
+    X rendered but did nothing without a clear description),
+    filtered no-match empty states now offer Clear filters
+    instead of dead-ending, and Card Browser caches its derived
+    card list per library instead of re-deriving on every
+    flag/sort tap. Achievements **gained** the All/Unlocked/
+    Locked filter, a Locked chip (not fade-only), and an
+    empty-state Show-all recovery; its progressbar already
+    existed. Focus is sitting-integrated on Android (no
+    skip-block/block-length/chime/reset controls to fix; work
+    credit lands only on natural phase end). **Known gaps, not
+    faked:** web Bookmarks & Notes and Timetable pages have no
+    Android surface yet (bookmarks/notes live in deck detail
+    and card rows; there is no timetable).
   - #119/#120 Index Edition look — **backported in Android
     terms, inside Fred's spacious redesign + bottom bar:**
     graph-paper ruling in the cached paper background (Potato

@@ -3,6 +3,7 @@
     <string name="nb_title">Mga notebook</string>
     <string name="nb_subtitle">Sulat-kamay, tala at boses — naka-store sa device na ito.</string>
     <string name="nb_search">Maghanap ng notebook</string>
+    <string name="nb_clear_search">I-clear ang paghahanap</string>
     <string name="nb_new">Bagong notebook</string>
     <string name="nb_empty_title">Wala pang notebook</string>
     <string name="nb_empty_body">Gumawa ng notebook para magsulat, mag-drawing, mag-annotate ng PDF at mag-record ng voice note.</string>

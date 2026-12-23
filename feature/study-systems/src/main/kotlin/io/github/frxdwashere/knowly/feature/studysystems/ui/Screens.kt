@@ -55,6 +55,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlySearchField
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.domain.AnswerSubmission
 import io.github.frxdwashere.knowly.core.model.QuestionType
+import io.github.frxdwashere.knowly.feature.studysystems.AchievementFilter
 import io.github.frxdwashere.knowly.feature.studysystems.AchievementState
 import io.github.frxdwashere.knowly.feature.studysystems.CardFlag
 import io.github.frxdwashere.knowly.feature.studysystems.CardQuery
@@ -71,6 +72,7 @@ import io.github.frxdwashere.knowly.feature.studysystems.StudyLibrary
 import io.github.frxdwashere.knowly.feature.studysystems.StudyStrings
 import io.github.frxdwashere.knowly.feature.studysystems.buildCardSearchIndex
 import io.github.frxdwashere.knowly.feature.studysystems.collectLeeches
+import io.github.frxdwashere.knowly.feature.studysystems.filterAchievements
 import io.github.frxdwashere.knowly.feature.studysystems.isWeak
 import io.github.frxdwashere.knowly.feature.studysystems.libraryStats
 import io.github.frxdwashere.knowly.feature.studysystems.queryCards
@@ -270,6 +272,9 @@ private fun CardList(
     header: (@Composable () -> Unit)? = null,
     onToggleBookmark: ((StudyCard) -> Unit)? = null,
     onToggleSuspended: ((StudyCard) -> Unit)? = null,
+    // Web #121: a filtered no-match empty state is not a dead end —
+    // when the caller has filters to clear, the empty state offers it.
+    onClearFilters: (() -> Unit)? = null,
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -286,7 +291,13 @@ private fun CardList(
         }
         if (header != null) item(key = "list-controls", contentType = "header") { header() }
         if (cards.isEmpty()) {
-            item(contentType = "empty") { KnowlyEmptyState(title = strings.noCards, body = strings.noCardsBody) }
+            item(contentType = "empty") {
+                KnowlyEmptyState(
+                    title = strings.noCards, body = strings.noCardsBody,
+                    actionText = if (onClearFilters != null) strings.clearFilters else null,
+                    onAction = onClearFilters,
+                )
+            }
         }
         items(cards, key = { it.key }, contentType = { "study-card-row" }) { card ->
             StudyCardRow(card, strings, nowMs,
@@ -437,6 +448,9 @@ fun QuestionBankScreen(
                 KnowlySearchField(
                     value = text, onValueChange = { text = it },
                     label = strings.searchCards, modifier = Modifier.fillMaxWidth(),
+                    // Web #121: the clear affordance must actually clear
+                    // (it renders only with a description, and was dead).
+                    clearContentDescription = strings.clearSearch,
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
                     KnowlyChip(strings.cards.format(results.size), selected = type == null,
@@ -449,6 +463,11 @@ fun QuestionBankScreen(
             }
         },
         onToggleBookmark = onToggleBookmark, onToggleSuspended = onToggleSuspended,
+        onClearFilters = if (text.isNotEmpty() || type != null) {
+            { text = ""; type = null }
+        } else {
+            null
+        },
     )
 }
 
@@ -462,8 +481,12 @@ fun CardBrowserScreen(
 ) {
     var flag by remember { mutableStateOf(CardFlag.ANY) }
     var sort by remember { mutableStateOf(CardSort.WEAKEST) }
-    val results = remember(library, flag, sort, nowMs) {
-        queryCards(library.cards, CardQuery(flag = flag, sort = sort), nowMs)
+    // Perf: library.cards re-derives every StudyCard on each access;
+    // derive once per library (as QuestionBank does) instead of on
+    // every flag/sort tap.
+    val cards = remember(library) { library.cards }
+    val results = remember(cards, flag, sort, nowMs) {
+        queryCards(cards, CardQuery(flag = flag, sort = sort), nowMs)
     }
     CardList(
         strings.cardBrowser, strings.cardBrowserBody, results, strings, nowMs, modifier,
@@ -484,6 +507,11 @@ fun CardBrowserScreen(
             }
         },
         onToggleBookmark = onToggleBookmark, onToggleSuspended = onToggleSuspended,
+        onClearFilters = if (flag != CardFlag.ANY || sort != CardSort.WEAKEST) {
+            { flag = CardFlag.ANY; sort = CardSort.WEAKEST }
+        } else {
+            null
+        },
     )
 }
 
@@ -559,6 +587,12 @@ fun AchievementsScreen(
     achievements: List<AchievementState>, strings: StudyStrings,
     modifier: Modifier = Modifier,
 ) {
+    // Web #121: All / Unlocked / Locked filter with an empty-state
+    // recovery; locked cards say so instead of only fading.
+    var filter by remember { mutableStateOf(AchievementFilter.ALL) }
+    val visible = remember(achievements, filter) {
+        filterAchievements(achievements, filter)
+    }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -569,8 +603,37 @@ fun AchievementsScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
     ) {
-        item(contentType = "header") { KnowlyPageHeader(title = strings.achievements) }
-        items(achievements, key = { it.id }, contentType = { "achievement-row" }) { achievement ->
+        item(contentType = "header") {
+            Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+                KnowlyPageHeader(title = strings.achievements)
+                Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+                    KnowlyChip(
+                        strings.filterAll,
+                        selected = filter == AchievementFilter.ALL,
+                        onClick = { filter = AchievementFilter.ALL },
+                    )
+                    KnowlyChip(
+                        strings.filterUnlocked,
+                        selected = filter == AchievementFilter.UNLOCKED,
+                        onClick = { filter = AchievementFilter.UNLOCKED },
+                    )
+                    KnowlyChip(
+                        strings.filterLocked,
+                        selected = filter == AchievementFilter.LOCKED,
+                        onClick = { filter = AchievementFilter.LOCKED },
+                    )
+                }
+            }
+        }
+        if (visible.isEmpty()) item(contentType = "empty") {
+            KnowlyEmptyState(
+                title = strings.noAchievementsMatch,
+                body = strings.noAchievementsMatchBody,
+                actionText = strings.showAll,
+                onAction = { filter = AchievementFilter.ALL },
+            )
+        }
+        items(visible, key = { it.id }, contentType = { "achievement-row" }) { achievement ->
             KnowlyCard(
                 variant = KnowlyCardVariant.Flat,
                 contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
@@ -581,7 +644,7 @@ fun AchievementsScreen(
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.semantics { heading() },
                     )
-                    if (achievement.unlocked) KnowlyChip(strings.correct)
+                    KnowlyChip(if (achievement.unlocked) strings.correct else strings.locked)
                 }
                 Spacer(Modifier.height(KnowlySpacing.Xs))
                 KnowlyProgressIndicator(

@@ -3,6 +3,7 @@
     <string name="nb_title">Notebooks</string>
     <string name="nb_subtitle">Handwriting, notes and voice — stored on this device.</string>
     <string name="nb_search">Search notebooks</string>
+    <string name="nb_clear_search">Clear search</string>
     <string name="nb_new">New notebook</string>
     <string name="nb_empty_title">No notebooks yet</string>
     <string name="nb_empty_body">Create a notebook to write, sketch, annotate PDFs and record voice notes.</string>

@@ -116,6 +116,18 @@ fun evaluateAchievements(
     }
 }
 
+/** Web #121 achievements filter: All / Unlocked / Locked. */
+enum class AchievementFilter { ALL, UNLOCKED, LOCKED }
+
+fun filterAchievements(
+    achievements: List<AchievementState>,
+    filter: AchievementFilter,
+): List<AchievementState> = when (filter) {
+    AchievementFilter.ALL -> achievements
+    AchievementFilter.UNLOCKED -> achievements.filter { it.unlocked }
+    AchievementFilter.LOCKED -> achievements.filter { !it.unlocked }
+}
+
 /** Ids earned now but not yet recorded — safe to call repeatedly. */
 fun newlyUnlocked(
     progress: Progress,

@@ -1061,6 +1061,10 @@ fun CheatSheetScreen(
                                 placeholder = stringResource(
                                     R.string.reader_cheat_filter_placeholder,
                                 ),
+                                // Web #121: clear must actually clear.
+                                clearContentDescription = stringResource(
+                                    R.string.reader_clear_search,
+                                ),
                                 clearContentDescription = stringResource(
                                     R.string.reader_clear_search,
                                 ),

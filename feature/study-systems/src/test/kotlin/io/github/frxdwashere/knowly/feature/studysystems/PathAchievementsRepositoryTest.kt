@@ -70,6 +70,27 @@ class PathAchievementsRepositoryTest {
         assertTrue(newlyUnlocked(recorded, decks).isEmpty())
     }
 
+    @Test fun achievementFilterPartitionsUnlockedAndLocked() {
+        // Web #121: All / Unlocked / Locked, disjoint and complete.
+        val states = listOf(
+            AchievementState("a", 1, 1, unlocked = true),
+            AchievementState("b", 0, 1, unlocked = false),
+            AchievementState("c", 5, 5, unlocked = true),
+        )
+        assertEquals(states, filterAchievements(states, AchievementFilter.ALL))
+        assertEquals(
+            listOf("a", "c"),
+            filterAchievements(states, AchievementFilter.UNLOCKED).map { it.id },
+        )
+        assertEquals(
+            listOf("b"),
+            filterAchievements(states, AchievementFilter.LOCKED).map { it.id },
+        )
+        assertTrue(
+            filterAchievements(emptyList(), AchievementFilter.UNLOCKED).isEmpty(),
+        )
+    }
+
     @Test fun statsFromRealProgressAndCards() {
         val d = deck(
             questions = listOf(mc("a"), mc("b")),

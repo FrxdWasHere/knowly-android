@@ -7,6 +7,23 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Web #121 polish audit fixes: achievements All/Unlocked/Locked
+  filter with Locked chip and empty-state recovery; dead
+  clear-search X fixed in Question Bank, Notebooks and the
+  reader cheat-sheet filter; filtered Card Browser / Question
+  Bank empty states offer Clear filters. Perf: Card Browser
+  caches its derived card list per library. Bookmarks & Notes
+  and Timetable pages remain known gaps (no Android surface).
+- Deck merge/split (web deck-tools parity, closing the recorded
+  gap): merge two or more decks from Library multi-select, split
+  a deck by tag or size from deck detail. Questions dedupe
+  first-wins, SRS keeps the more advanced card, flags union,
+  notes merge first-wins, split partitions by position with
+  floored/clamped size (NaN → 1); preserved exam-grade questions
+  and card rows follow their cards. Sources are replaced in one
+  transactional swap with the pre-merge/split library kept as
+  the recovery generation. EN/FIL strings, unit + instrumentation
+  tests.
 - Web #117–#124 backport (web main `654b6e9`, no open PRs):
   fail-closed grading for empty structured exam questions,
   corrupt-state repair (progress/concept/SRS-ease clamps,
@@ -18,8 +35,8 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
   eyebrows, ink page-title rule, squared mono chips/KPI
   labels/skeletons, ruled empty states, A/B/C/D answer keys,
   and the #117 sparkline on Home's real 7-day series.
-  Deck-tools merge/split remains a known gap — see
-  `docs/WEB-PARITY.md`.
+  (Deck-tools merge/split, then a known gap, has since been
+  built — see above and `docs/WEB-PARITY.md`.)
 - Raw `performClick` sweep: last 41 androidTest sites outside a
   guarded `clickNode` helper routed through it (5s fail-fast on a
   missing node + semantics-action fallback for not-fully-visible
