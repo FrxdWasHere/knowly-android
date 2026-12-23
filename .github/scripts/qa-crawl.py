@@ -57,6 +57,11 @@ inventory = {"screens": [], "screenshots": [], "gated": [], "failures": []}
 shot_counter = [100]
 
 
+def fail(message):
+    print(f"::error::qa crawl: {message}")
+    inventory["failures"].append(message)
+
+
 def adb(*args):
     return subprocess.run(
         ["adb", *args], capture_output=True, text=True, timeout=60,
@@ -82,6 +87,7 @@ def dump_nodes():
         nodes.append({
             "text": node.get("text", ""),
             "desc": node.get("content-desc", ""),
+            "package": node.get("package", ""),
             "class": node.get("class", ""),
             "clickable": node.get("clickable") == "true",
             "enabled": node.get("enabled") == "true",
@@ -164,6 +170,80 @@ def bottom_bar_present(nodes=None):
     ) >= 3
 
 
+def at_tab_root(nodes=None):
+    # The bottom bar is visible exactly on the five roots, so bar
+    # items in the bottom strip (Home/Import/More at least) prove
+    # a root; pushed destinations and entry pages have no bar.
+    nodes = nodes if nodes is not None else dump_nodes()
+    return (find_tab(nodes, "Home") is not None
+            and find_tab(nodes, "Import") is not None
+            and find_tab(nodes, "More") is not None)
+
+
+def on_tab_root(nodes):
+    """Root proof for stop decisions: the strict trio, or any
+    three bar items (a badge/merge quirk on one item must not
+    make the crawl press Back on a root and exit the app)."""
+    return at_tab_root(nodes) or bottom_bar_present(nodes)
+
+
+# Windows that legitimately cover the app without the crawl
+# having left it: permission dialog, soft keyboard, system UI.
+_SYSTEM_PACKAGES = {
+    "android",
+    "com.android.systemui",
+    "com.android.permissioncontroller",
+    "com.google.android.permissioncontroller",
+}
+_SYSTEM_PREFIXES = (
+    "com.android.inputmethod",
+    "com.google.android.inputmethod",
+)
+
+
+def app_state(nodes):
+    """'app' / 'system' (overlay) / 'away' (launcher or another
+    app is foreground) / 'unknown' (empty dump), from the node
+    packages in a UIAutomator dump."""
+    if not nodes:
+        return "unknown"
+    packages = {n.get("package", "") for n in nodes if n.get("package")}
+    if not packages:
+        return "unknown"
+    if PACKAGE in packages:
+        return "app"
+    if all(p in _SYSTEM_PACKAGES or p.startswith(_SYSTEM_PREFIXES)
+           for p in packages):
+        return "system"
+    return "away"
+
+
+_away_reported = [False]
+
+
+def ensure_app_foreground(context):
+    """Relaunch guard: if the crawl has left the app (launcher or
+    another app foreground), record a strict failure and bring
+    Knowly back so the rest of the crawl still produces evidence.
+    The failure stands even though recovery succeeds. Returns
+    True when the app (or a system overlay over it) is up."""
+    nodes = dump_nodes()
+    if app_state(nodes) != "away":
+        return app_state(nodes) in ("app", "system")
+    packages = sorted({n.get("package", "") for n in nodes
+                       if n.get("package")})
+    if not _away_reported[0]:
+        fail(f"app exited to {packages} during {context}; "
+             "the crawl must never leave the app")
+        _away_reported[0] = True
+    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+    time.sleep(3)
+    if app_state(dump_nodes()) in ("app", "system"):
+        _away_reported[0] = False
+        return True
+    return False
+
+
 def swipe_up(height):
     # Original fast travel: the crawl's attempt budgets are tuned
     # to it; slow short swipes exhausted attempts before entries
@@ -194,6 +274,10 @@ def scroll_aligned(label, top=170, attempts=28):
     """
     for _ in range(attempts):
         nodes = dump_nodes()
+        if app_state(nodes) == "away":
+            # Never swipe/tap foreign UI (the launcher).
+            ensure_app_foreground(f"scroll to '{label}'")
+            return False
         bounds = find(nodes, label)
         height = screen_height(nodes) if nodes else 1920
         if bounds is None:
@@ -218,6 +302,14 @@ def scroll_aligned(label, top=170, attempts=28):
 def tap_label(label, attempts=14):
     for _ in range(attempts):
         nodes = dump_nodes()
+        if app_state(nodes) == "away":
+            # Never swipe/tap foreign UI (the launcher): recover
+            # and report the entry as not tappable instead.
+            ensure_app_foreground(f"tap '{label}'")
+            return False
+        if app_state(nodes) == "unknown":
+            time.sleep(1)
+            continue
         if label in TAB_LABELS:
             # Bottom-bar items hug the bottom edge: the generic
             # scroll-until-above-the-fold path below would swipe
@@ -253,6 +345,12 @@ def tap_label(label, attempts=14):
 def tap_containing(needle, attempts=14):
     for _ in range(attempts):
         nodes = dump_nodes()
+        if app_state(nodes) == "away":
+            ensure_app_foreground(f"tap '{needle}'")
+            return False
+        if app_state(nodes) == "unknown":
+            time.sleep(1)
+            continue
         bounds = find_containing(nodes, needle)
         if bounds is not None:
             height = screen_height(nodes)
@@ -269,6 +367,9 @@ def tap_containing(needle, attempts=14):
 def wait_for(needle, attempts=10):
     for _ in range(attempts):
         nodes = dump_nodes()
+        if app_state(nodes) == "away":
+            ensure_app_foreground(f"wait for '{needle}'")
+            return None
         if find_containing(nodes, needle) is not None:
             return nodes
         time.sleep(2)
@@ -276,85 +377,196 @@ def wait_for(needle, attempts=10):
 
 
 def back(times=1):
+    """System back, but never at a tab root (that exits the app
+    to the launcher) and never into foreign UI. A dialog or the
+    keyboard over a root replaces the root in the dump, so the
+    bar is absent then and the press still dismisses it."""
     for _ in range(times):
+        nodes = dump_nodes()
+        if app_state(nodes) == "away":
+            ensure_app_foreground("system back")
+            return
+        if on_tab_root(nodes):
+            print("qa crawl: refusing system back at a tab root "
+                  "(would exit the app)")
+            return
         adb("shell", "input", "keyevent", "4")
         time.sleep(2)
 
 
-def at_tab_root(nodes=None):
-    # The bottom bar is visible exactly on the five roots, so bar
-    # items in the bottom strip (Home/Import/More at least) prove
-    # a root; pushed destinations and entry pages have no bar.
-    nodes = nodes if nodes is not None else dump_nodes()
-    return (find_tab(nodes, "Home") is not None
-            and find_tab(nodes, "Import") is not None
-            and find_tab(nodes, "More") is not None)
-
-
-def leave_until(needle=None, tab_root=False, attempts=6, exact=False, also=None):
-    """Leave a destination: prefer the in-app Back bar (some roots
-    swallow system back), else keyevent, until the target shows.
-    A focused search field eats the first back, so retry."""
-    for _ in range(attempts):
-        nodes = dump_nodes()
-        if tab_root and at_tab_root(nodes):
-            return True
-        if needle and (find(nodes, needle) if exact
-                       else find_containing(nodes, needle)) is not None:
-            # Editor app bars repeat the hub entry title; require a
-            # second hub-only label before believing we are back.
-            if also is None or find(nodes, also) is not None:
-                return True
-        if at_tab_root(nodes):
-            # System back at a root exits the app to the launcher;
-            # every later tap then lands on launcher icons and the
-            # whole crawl cascades (3190f9c: study hub overshoot).
-            # A needle that is not on this root is simply not here.
-            return False
-        if find(nodes, "Back") is not None:
-            tap_label("Back", attempts=1)
-        else:
-            back(1)
-    nodes = dump_nodes()
-    if tab_root:
-        return at_tab_root(nodes)
+def _needle_present(nodes, needle, exact, also):
     if needle is None:
         return False
-    if also is not None and find(nodes, also) is None:
+    hit = find(nodes, needle) if exact else find_containing(nodes, needle)
+    if hit is None:
         return False
-    return (find(nodes, needle) if exact
-            else find_containing(nodes, needle)) is not None
+    # Editor app bars repeat the hub entry title; require a
+    # second hub-only label before believing we are back.
+    return also is None or find(nodes, also) is not None
+
+
+def _scroll_search(needle, exact, also, nodes):
+    """Scroll-search for a hub needle that may be offscreen.
+
+    Returning from a hub card preserves the hub scroll position,
+    and a LazyColumn disposes offscreen cards: after Cram, the
+    hub is scrolled down and 'Exam sitting' (above the fold) is
+    simply not in the dump. Backing again overshoots to the tab
+    root and strands the crawl there (3190f9c: every later study
+    surface 'not tappable'). Search toward the top first, then
+    downward, before any further back. Returns (nodes, result)
+    with result in found/root/away/absent."""
+    height = screen_height(nodes) if nodes else 1920
+    for direction in (swipe_down,) * 10 + (swipe_up,) * 6:
+        direction(height)
+        nodes = dump_nodes()
+        if app_state(nodes) == "away":
+            return nodes, "away"
+        if _needle_present(nodes, needle, exact, also):
+            return nodes, "found"
+        if on_tab_root(nodes):
+            return nodes, "root"
+    return nodes, "absent"
+
+
+def leave_until(needle=None, tab_root=False, attempts=6, exact=False,
+                also=None, context=None):
+    """Leave a destination: prefer the in-app Back bar (some roots
+    swallow system back), else keyevent, until the target shows.
+    A focused search field eats the first back, so retry.
+
+    Hard stops, so the crawl can never exit the app: at a tab
+    root it never presses back again (needle mode there is an
+    overshoot and a recorded failure, not a reason to keep
+    backing into the launcher), a hub needle is scroll-searched
+    before backing past the hub, and a foreground package other
+    than Knowly triggers the relaunch guard."""
+    where = context or (f"seeking '{needle}'" if needle
+                        else "seeking tab root")
+    searches = 0
+    backed = False
+    for _ in range(attempts):
+        nodes = dump_nodes()
+        state = app_state(nodes)
+        if state == "away":
+            ensure_app_foreground(f"leave_until {where}")
+            return False
+        if state == "unknown":
+            time.sleep(2)
+            continue
+        if _needle_present(nodes, needle, exact, also):
+            return True
+        if on_tab_root(nodes):
+            if tab_root:
+                return True
+            fail(f"leave_until overshot to a tab root {where}; "
+                 "stopping instead of backing out of the app")
+            return False
+        if needle and backed and searches < 3:
+            # We have left the destination at least once; the
+            # needle may just be offscreen on the hub. Scroll-
+            # search before backing again.
+            searches += 1
+            nodes, result = _scroll_search(needle, exact, also, nodes)
+            if result == "found":
+                return True
+            if result == "away":
+                ensure_app_foreground(f"leave_until {where}")
+                return False
+            if result == "root":
+                fail(f"leave_until overshot to a tab root {where}; "
+                     "stopping instead of backing out of the app")
+                return False
+            if on_tab_root(nodes):
+                fail(f"leave_until overshot to a tab root {where}; "
+                     "stopping instead of backing out of the app")
+                return False
+        back_bounds = find(nodes, "Back")
+        height = screen_height(nodes)
+        if back_bounds is not None and 0 <= back_bounds[1] \
+                and back_bounds[3] <= height:
+            adb("shell", "input", "tap",
+                str((back_bounds[0] + back_bounds[2]) // 2),
+                str((back_bounds[1] + back_bounds[3]) // 2))
+            time.sleep(2)
+        else:
+            back(1)
+        backed = True
+    nodes = dump_nodes()
+    if app_state(nodes) == "away":
+        ensure_app_foreground(f"leave_until {where}")
+        return False
+    if _needle_present(nodes, needle, exact, also):
+        return True
+    if tab_root and on_tab_root(nodes):
+        return True
+    fail(f"leave_until did not reach "
+         f"{'tab root' if tab_root else repr(needle)} {where} "
+         f"after {attempts} backs")
+    return False
 
 
 def hide_keyboard():
     """Hide the soft keyboard if smoke's search left it open, so
     crawl screenshots/navigation are not covered by it. The search
     field keeps focus, so the keyboard re-shows on returning to
-    More; call this after every go_more()."""
-    out = adb("shell", "dumpsys", "input_method").stdout
-    nodes = dump_nodes()
-    keyboard_keys = find(nodes, "q") is not None and find(nodes, "p") is not None
-    if keyboard_keys or "mInputShown=true" in out or "mShowRequested=true" in out:
-        adb("shell", "input", "keyevent", "4")
+    More; call this after every go_more().
+
+    Only press back once the keys are actually in the dump:
+    dumpsys mShowRequested=true means the IME was asked to show
+    but may not be up yet, and a back press that lands before it
+    shows goes to the app instead -- at the More root that exits
+    to the launcher (3190f9c: 113-more-light was the launcher).
+    If the keys never appear, the keyboard is not covering
+    anything and there is nothing to hide."""
+    for _ in range(4):
+        nodes = dump_nodes()
+        if app_state(nodes) == "away":
+            ensure_app_foreground("hide keyboard")
+            return
+        if find(nodes, "q") is not None and find(nodes, "p") is not None:
+            adb("shell", "input", "keyevent", "4")
+            time.sleep(1)
+            ensure_app_foreground("hide keyboard")
+            return
+        out = adb("shell", "dumpsys", "input_method").stdout
+        if "mInputShown=true" not in out \
+                and "mShowRequested=true" not in out:
+            return
+        # IME on its way up: wait for the keys, then hide it.
         time.sleep(1)
+
+
+def _go_tab(label):
+    """Reach a tab root, recovering once via the relaunch guard
+    if the crawl somehow left the app or is stranded deeper."""
+    leave_until(tab_root=True, context=f"going to {label}")
+    nodes = dump_nodes()
+    if not on_tab_root(nodes):
+        ensure_app_foreground(f"going to {label}")
+        leave_until(tab_root=True, context=f"going to {label} (retry)")
+    tap_label(label, attempts=3)
+
 
 def go_library():
     # Feature entries (Reader/Create/Study systems) live on Library.
-    leave_until(tab_root=True)
-    tap_label("Library", attempts=3)
+    _go_tab("Library")
     for _ in range(3):
         swipe_down(screen_height(dump_nodes()))
     time.sleep(1)
 
 
 def go_more():
-    leave_until(tab_root=True)
-    tap_label("More", attempts=3)
+    _go_tab("More")
     hide_keyboard()
     for _ in range(10):
-        if find(dump_nodes(), "Search quick access") is not None:
+        nodes = dump_nodes()
+        if app_state(nodes) == "away":
+            ensure_app_foreground("go_more")
             break
-        swipe_down(screen_height(dump_nodes()))
+        if find(nodes, "Search quick access") is not None:
+            break
+        swipe_down(screen_height(nodes))
     hide_keyboard()
     time.sleep(1)
 
@@ -370,6 +582,13 @@ def gated_reason(label):
 def record_screen(name):
     """Enumerate clickable controls on the current screen."""
     nodes = dump_nodes()
+    if app_state(nodes) == "away":
+        # Do not inventory launcher controls as an app screen
+        # (3190f9c recorded the launcher as 'more').
+        ensure_app_foreground(f"record screen '{name}'")
+        inventory["screens"].append({"name": name, "controls": []})
+        print(f"qa crawl: {name}: outside the app, no controls recorded")
+        return dump_nodes()
     controls = []
     for n in nodes:
         if not n["clickable"]:
@@ -427,6 +646,10 @@ def png_is_nonblank(data):
 
 
 def screenshot(name, required=True):
+    if app_state(dump_nodes()) == "away":
+        # A launcher frame is nonblank and would pass the PNG
+        # check; fail strictly, recover, then capture the app.
+        ensure_app_foreground(f"screenshot '{name}'")
     shot_counter[0] += 1
     filename = f"{shot_counter[0]}-{name}.png"
     os.makedirs(SHOTS_DIR, exist_ok=True)
@@ -449,11 +672,6 @@ def screenshot(name, required=True):
     return ok
 
 
-def fail(message):
-    print(f"::error::qa crawl: {message}")
-    inventory["failures"].append(message)
-
-
 def visit(entry, needle, shot, backs=1, containing=False):
     tapped = tap_containing(entry) if containing else tap_label(entry)
     for _ in range(2):
@@ -471,13 +689,12 @@ def visit(entry, needle, shot, backs=1, containing=False):
         return False
     record_screen(shot)
     screenshot(shot)
-    leave_until(tab_root=True)
+    leave_until(tab_root=True, context=f"leaving '{entry}'")
     return True
 
 
 def go_home():
-    leave_until(tab_root=True)
-    tap_label("Home", attempts=3)
+    _go_tab("Home")
     for _ in range(3):
         swipe_down(screen_height(dump_nodes()))
     time.sleep(1)
@@ -490,6 +707,10 @@ def more_search_visit(entry, dest, shot):
     grid unpredictably (Print/Account/Social failures); filtering
     leaves exactly one tile under the search field. Assumes the
     More top is showing (call go_more() first)."""
+    if app_state(dump_nodes()) == "away":
+        ensure_app_foreground(f"search visit '{entry}'")
+        fail(f"entry '{entry}' not found/tappable (outside the app)")
+        return False
     # Clear any stale query first: appended queries match no tiles.
     if find_containing(dump_nodes(), "Clear search") is not None:
         tap_containing("Clear search", attempts=2)
@@ -507,6 +728,10 @@ def more_search_visit(entry, dest, shot):
         time.sleep(2)
     # First word only: shell-special characters in full titles
     # (Account & sync, Import / export) break `input text`.
+    if app_state(dump_nodes()) == "away":
+        ensure_app_foreground(f"search visit '{entry}'")
+        fail(f"entry '{entry}' not found/tappable (outside the app)")
+        return False
     adb("shell", "input", "text", entry.split()[0])
     time.sleep(2)
     # Lowest exact-match node: the query text itself also matches.
@@ -542,38 +767,6 @@ def more_search_visit(entry, dest, shot):
         time.sleep(1)
     hide_keyboard()
     return True
-
-def leave_to_study_hub():
-    """Return from a study surface to the hub top.
-
-    The spacious hub is taller than one viewport: scrolled to a
-    lower surface card, neither the "Study systems" header nor
-    "Exam sitting" is composed, so a needle-based leave overshoots
-    hub -> Review root -> launcher. Scroll up and re-check for hub
-    markers before each back, and never back past a tab root."""
-    for _ in range(5):
-        nodes = dump_nodes()
-        if find(nodes, "Study systems") is not None or \
-                find_containing(nodes, "Exam sitting") is not None:
-            break
-        if at_tab_root(nodes):
-            break
-        # Maybe already on the hub, just scrolled deep.
-        swipe_down(screen_height(nodes))
-        swipe_down(screen_height(dump_nodes()))
-        nodes = dump_nodes()
-        if find(nodes, "Study systems") is not None or \
-                find_containing(nodes, "Exam sitting") is not None:
-            break
-        if at_tab_root(nodes):
-            break
-        if find(nodes, "Back") is not None:
-            tap_label("Back", attempts=1)
-        else:
-            back(1)
-    for _ in range(4):
-        swipe_down(screen_height(dump_nodes()))
-    time.sleep(1)
 
 def main():
     # --- Light tour: every destination + scripted dialogs/forms ---
@@ -657,7 +850,10 @@ def main():
                 record_screen(f"create-{entry.lower().replace(' ', '-')}")
                 if entry == "Prompt Forge":
                     screenshot("create-forge-light")
-                leave_until("New deck", exact=True, also="New module", attempts=8)
+                leave_until("New deck", exact=True, also="New module",
+                            attempts=8,
+                            context=f"returning from create "
+                                    f"entry '{entry}'")
             else:
                 fail(f"create entry '{entry}' not tappable")
         go_library()
@@ -682,7 +878,14 @@ def main():
                 if surface in ("Stats", "Question bank"):
                     screenshot(
                         f"study-{surface.lower().replace(' ', '-')}-light")
-                leave_to_study_hub()
+                # Exact needle, no 'also': at the hub top the
+                # Cram card below is not composed, so requiring
+                # both can never be satisfied there. leave_until
+                # scroll-searches the hub before backing again
+                # and hard-stops at the tab root.
+                leave_until("Exam sitting", exact=True, attempts=8,
+                            context=f"returning from study "
+                                    f"surface '{surface}'")
             else:
                 fail(f"study surface '{surface}' not tappable")
         go_home()
@@ -837,6 +1040,8 @@ def main():
         time.sleep(2)
 
     go_home()
+    if app_state(dump_nodes()) == "away":
+        ensure_app_foreground("end of crawl")
     pid = adb("shell", "pidof", PACKAGE).stdout.strip()
     if not pid:
         fail("app process died during qa crawl")
