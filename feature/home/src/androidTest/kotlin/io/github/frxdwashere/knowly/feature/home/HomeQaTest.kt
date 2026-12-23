@@ -20,6 +20,7 @@ import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -561,7 +562,9 @@ class HomeQaTest {
         rule.waitForIdle()
         rule.onAllNodes(hasClickAction(), useUnmergedTree = true)
             .filter(hasAnyDescendant(hasText("Mark favourite")))
-            .onFirst()
+            // Innermost clickable ancestor is the chip itself;
+            // outer containers also carry the text as a descendant.
+            .onLast()
             .performSemanticsAction(
                 androidx.compose.ui.semantics.SemanticsActions.OnClick,
             )
