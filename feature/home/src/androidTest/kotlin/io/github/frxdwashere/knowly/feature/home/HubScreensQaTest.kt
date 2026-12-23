@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.semantics.SemanticsActions
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
 import io.github.frxdwashere.knowly.core.model.Deck
@@ -110,9 +111,23 @@ class HubScreensQaTest {
         // text + click action like Save below.
         clickText("Add a class")
         // Default draft is today 09:00-10:00 with no title: saving
-        // must surface the title error, never persist.
+        // must surface the title error, never persist. The error
+        // lives outside the editor's bounded scroll column, beside
+        // Save — as the scroll column's last item it composed
+        // below the fold and assertIsDisplayed failed on CI
+        // 51361037546 even though the guard had fired.
         clickText("Save")
         rule.onNodeWithTag("hub-slot-error").assertIsDisplayed()
+        assertEquals(null, saved)
+        // Now the overlap guard proper: named, moved to Monday,
+        // still 09:00-10:00 — clashes with Math, must not persist.
+        rule.onNodeWithTag("hub-slot-title")
+            .performTextReplacement("Science")
+        clickText("Mon")
+        clickText("Save")
+        rule.onNodeWithTag("hub-slot-error").assertIsDisplayed()
+        rule.onNodeWithText("overlaps with", substring = true)
+            .assertIsDisplayed()
         assertEquals(null, saved)
         assertTrue(slots.size == 1)
     }

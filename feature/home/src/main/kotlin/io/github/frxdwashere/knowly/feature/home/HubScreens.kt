@@ -27,9 +27,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
@@ -756,20 +758,28 @@ private fun SlotEditorDialog(
                     }
                 }
             }
-            error?.let { message ->
-                Text(
-                    text = if (message == errTitle || message == errTime ||
-                        message == errEnd
-                    ) {
-                        message
-                    } else {
-                        stringResource(R.string.hub_err_overlap, message)
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = LocalKnowlyPalette.current.destructive,
-                    modifier = Modifier.testTag("hub-slot-error"),
-                )
-            }
+        }
+        // Outside the bounded scroll column: as its last item the
+        // error sat below the 480dp fold, so tapping Save appeared
+        // to do nothing (CI 51361037546: hub-slot-error composed
+        // but not displayed). Beside the actions it is always
+        // visible when Save is.
+        error?.let { message ->
+            Spacer(Modifier.height(KnowlySpacing.Sm))
+            Text(
+                text = if (message == errTitle || message == errTime ||
+                    message == errEnd
+                ) {
+                    message
+                } else {
+                    stringResource(R.string.hub_err_overlap, message)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = LocalKnowlyPalette.current.destructive,
+                modifier = Modifier
+                    .testTag("hub-slot-error")
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
         }
     }
 }
