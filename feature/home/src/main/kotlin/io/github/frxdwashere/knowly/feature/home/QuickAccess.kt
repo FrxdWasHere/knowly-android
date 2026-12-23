@@ -101,6 +101,7 @@ fun quickAccessGroups(
                 QuickTile(R.string.hub_bookmarks_title, R.string.hub_bookmarks_sub, KnowlyIcons.Star, FeatureRoute.BOOKMARKS),
                 QuickTile(R.string.hub_timetable_title, R.string.hub_timetable_sub, KnowlyIcons.Calendar, FeatureRoute.TIMETABLE),
                 QuickTile(R.string.labels_title, R.string.labels_sub, KnowlyIcons.Tag, FeatureRoute.LABELS),
+                QuickTile(R.string.papers_title, R.string.papers_sub, KnowlyIcons.Layers, FeatureRoute.PAPERS),
                 QuickTile(R.string.w2_print, R.string.qa_print_sub, KnowlyIcons.FileUp, FeatureRoute.PRINT),
             ),
         ),

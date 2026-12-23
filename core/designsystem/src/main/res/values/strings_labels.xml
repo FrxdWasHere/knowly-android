@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="labels_picker_title">Binder labels</string>
+    <string name="labels_picker_empty">No labels yet. Make your first label in the label manager.</string>
+    <string name="labels_tap_to_stick">tap to stick</string>
+    <string name="labels_manage">Manage labels</string>
+    <string name="labels_done">Done</string>
+    <string name="labels_cancel">Cancel</string>
+    <string name="labels_filter_all">All labels</string>
+</resources>

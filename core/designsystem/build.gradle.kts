@@ -27,6 +27,11 @@ kotlin {
 }
 
 dependencies {
+    // Binder-label UI is shared by home/reader/papers; the label
+    // model + toggle/filter logic live in core, so designsystem
+    // depends on them (acyclic: neither depends back).
+    implementation(project(":core:model"))
+    implementation(project(":core:domain"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)

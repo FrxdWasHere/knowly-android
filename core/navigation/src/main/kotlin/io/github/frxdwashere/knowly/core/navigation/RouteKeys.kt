@@ -89,6 +89,10 @@ data object TimetableKey : NavKey
 @Serializable
 data object LabelsKey : NavKey
 
+/** Past-paper shelf (web `/papers`). */
+@Serializable
+data object PapersKey : NavKey
+
 /** Proper Exams list (web `/exams`). */
 @Serializable
 data object ExamsKey : NavKey

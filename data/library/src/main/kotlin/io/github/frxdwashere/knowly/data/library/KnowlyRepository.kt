@@ -852,6 +852,51 @@ interface KnowlyRepository {
         deckId: String,
         labelIds: List<String>,
     ): Boolean = false
+
+    /**
+     * Set the labels stuck on one course (web course-edit label
+     * picker). Stored in `label_ids_json`, exported back as the
+     * course's `labelIds`. False for demo/missing course.
+     */
+    suspend fun setCourseLabelIds(
+        profile: AppProfile,
+        courseId: String,
+        labelIds: List<String>,
+    ): Boolean = false
+
+    /**
+     * Set the labels stuck on one standalone module (web modules
+     * index filter; Android picker on the module reader). Stored
+     * in `label_ids_json`, exported as `labelIds`. False for
+     * demo/missing module.
+     */
+    suspend fun setModuleLabelIds(
+        profile: AppProfile,
+        moduleId: String,
+        labelIds: List<String>,
+    ): Boolean = false
+
+    /**
+     * Past-paper shelf summaries (web `/papers`): projected from
+     * the opaque `state:papers` blob, newest first. The blob
+     * itself is never remodelled, so papers round-trip to web
+     * exactly; corrupt entries are skipped, never crash.
+     */
+    suspend fun paperSummaries(
+        profile: AppProfile,
+    ): List<PaperSummary> = emptyList()
+
+    /**
+     * Set the labels stuck on one past paper (web papers label
+     * picker), rewriting only that paper's `labelIds` in the
+     * `state:papers` blob. False for demo, a missing paper, or a
+     * corrupt (non-array) blob, which is left untouched.
+     */
+    suspend fun setPaperLabelIds(
+        profile: AppProfile,
+        paperId: String,
+        labelIds: List<String>,
+    ): Boolean = false
 }
 
 /** Which structured top-level kind an import/export carries. */
@@ -898,6 +943,22 @@ data class CheatSheetSummary(
     val sectionCount: Int = 0,
     val pointCount: Int = 0,
     val updatedAtMs: Long? = null,
+)
+
+/**
+ * One past paper on the shelf (web PaperRecord projection):
+ * display fields only — options/questions/sittings stay in the
+ * opaque blob so the paper reprints exactly as web saved it.
+ */
+data class PaperSummary(
+    val id: String,
+    val title: String,
+    val createdAtMs: Long = 0L,
+    val questionCount: Int = 0,
+    val sittingCount: Int = 0,
+    /** Best sitting percentage (web bestSitting), null if unsat. */
+    val bestPercentage: Double? = null,
+    val labelIds: List<String> = emptyList(),
 )
 
 data class StructuredLibraryState(

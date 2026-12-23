@@ -72,10 +72,17 @@
     stuck-on counts), Library row chips + label filter,
     deck-detail picker; `state:labels` blob persistence with
     web `normalizeLabel` repair, delete peels decks/courses/
-    modules/papers in one transaction. **Known label gaps, not
-    faked:** no picker/filter on course/module/paper surfaces
-    yet (their `labelIds` round-trip and peel on delete;
-    manager counts cover decks+courses+modules, not papers).
+    modules/papers in one transaction. Course/module/paper
+    picker+filter are now also **built**: reader-library label
+    filter + course/module chips, pickers on course detail and
+    the module reader, and a Past Papers shelf (web `/papers`)
+    projected from the opaque `state:papers` blob with label
+    filter + per-paper picker; manager counts include papers.
+    Shared chips/picker/filter live in core:designsystem.
+    **Known papers gap, not faked:** reprinting a paper and
+    recording a sitting natively (Print Studio does not save
+    papers yet) — shelf papers arrive via web/backup, and a
+    label toggle rewrites only that paper's `labelIds`.
   - #119/#120 Index Edition look — **backported in Android
     terms, inside Fred's spacious redesign + bottom bar:**
     graph-paper ruling in the cached paper background (Potato

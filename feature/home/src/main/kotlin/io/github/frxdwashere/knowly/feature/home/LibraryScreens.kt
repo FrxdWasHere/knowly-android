@@ -36,6 +36,9 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
+import io.github.frxdwashere.knowly.core.designsystem.LabelChipsRow
+import io.github.frxdwashere.knowly.core.designsystem.LabelFilterRow
+import io.github.frxdwashere.knowly.core.designsystem.LabelPickerDialog
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyConfirmDialog
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyDialog
@@ -339,46 +342,13 @@ fun LibraryScreen(
                     }
                     if (binderLabels.isNotEmpty()) {
                         item(contentType = "label-filter") {
-                            FlowRow(
-                                horizontalArrangement =
-                                    Arrangement.spacedBy(KnowlySpacing.Xs),
-                                verticalArrangement =
-                                    Arrangement.spacedBy(KnowlySpacing.Xs),
+                            LabelFilterRow(
+                                labels = binderLabels,
+                                filter = labelFilter,
+                                onFilter = { labelFilter = it },
                                 modifier = Modifier
-                                    .padding(bottom = KnowlySpacing.Sm)
-                                    .testTag("labels-filter-row"),
-                            ) {
-                                KnowlyChip(
-                                    text = stringResource(
-                                        R.string.labels_filter_all,
-                                    ),
-                                    icon = KnowlyIcons.Tag,
-                                    selected = labelFilter == "all",
-                                    onClick = { labelFilter = "all" },
-                                    modifier = Modifier.testTag(
-                                        "labels-filter-all",
-                                    ),
-                                )
-                                binderLabels.forEach { label ->
-                                    KnowlyChip(
-                                        text = label.emoji
-                                            ?.takeIf { it.isNotBlank() }
-                                            ?.let { "$it ${label.name}" }
-                                            ?: label.name,
-                                        swatchColor = binderLabelColor(
-                                            label.color,
-                                        ),
-                                        selected =
-                                            labelFilter == label.id,
-                                        onClick = {
-                                            labelFilter = label.id
-                                        },
-                                        modifier = Modifier.testTag(
-                                            "labels-filter-${label.id}",
-                                        ),
-                                    )
-                                }
-                            }
+                                    .padding(bottom = KnowlySpacing.Sm),
+                            )
                         }
                     }
                     if (filteredDecks.isEmpty() && labelFilter != "all") {
@@ -855,7 +825,9 @@ fun DeckDetailScreen(
                                 Spacer(Modifier.height(KnowlySpacing.Sm))
                                 KnowlyChip(
                                     text = stringResource(
-                                        R.string.labels_picker_title,
+                                        io.github.frxdwashere.knowly
+                                            .core.designsystem.R.string
+                                            .labels_picker_title,
                                     ),
                                     icon = KnowlyIcons.Tag,
                                     onClick = { showLabelPicker = true },
@@ -1211,6 +1183,9 @@ fun DeckDetailScreen(
         LabelPickerDialog(
             labels = binderLabels,
             labelIds = labelDeck.labelIds,
+            description = stringResource(
+                R.string.labels_picker_desc,
+            ),
             onChange = onSetDeckLabelIds,
             onManage = {
                 showLabelPicker = false

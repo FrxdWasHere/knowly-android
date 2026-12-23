@@ -19,6 +19,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.onRoot
@@ -35,6 +36,7 @@ import io.github.frxdwashere.knowly.core.domain.CommittedAnswer
 import io.github.frxdwashere.knowly.core.domain.SessionMode
 import io.github.frxdwashere.knowly.core.domain.SessionSummary
 import io.github.frxdwashere.knowly.core.model.Assessment
+import io.github.frxdwashere.knowly.core.model.BinderLabel
 import io.github.frxdwashere.knowly.core.model.AssessmentId
 import io.github.frxdwashere.knowly.core.model.BlockChoiceQuestion
 import io.github.frxdwashere.knowly.core.model.BlockId
@@ -130,6 +132,7 @@ class ReaderQaTest {
 
     private fun course() = Course(
         id = CourseId("course-1"), title = "Biology Course", subject = "Science",
+        labelIds = listOf("l1"),
         objectives = listOf("Name organelles"),
         modules = listOf(
             CourseModule(
@@ -225,6 +228,8 @@ class ReaderQaTest {
         var assessmentResults = 0
         var lastAssessmentScore = -1.0
         var lastAssessmentTotal = -1.0
+        var courseLabelIds: List<String>? = null
+        var moduleLabelIds: List<String>? = null
 
         override fun observeLibrary(profile: AppProfile): Flow<LibraryState> =
             flowOf(LibraryState(profile, isDemo = false))
@@ -282,7 +287,7 @@ class ReaderQaTest {
                     CourseSummary(
                         id = CourseId("course-1"), title = "Biology Course",
                         subject = "Science", lessonCount = 2,
-                        checkpointCount = 1,
+                        checkpointCount = 1, labelIds = listOf("l1"),
                     ),
                 ),
                 modules = listOf(
@@ -414,6 +419,26 @@ class ReaderQaTest {
         ): ExportPayload? = ExportPayload(
             fileName = "bio-cheat-sheet.json", jsonText = "{}", deckCount = 0, questionCount = 0,
         )
+        override suspend fun binderLabels(
+            profile: AppProfile,
+        ): List<BinderLabel> = listOf(
+            BinderLabel("l1", "Term 1", "blue"),
+            BinderLabel("l2", "Hard", "rose"),
+        )
+        override suspend fun setCourseLabelIds(
+            profile: AppProfile, courseId: String,
+            labelIds: List<String>,
+        ): Boolean {
+            courseLabelIds = labelIds
+            return true
+        }
+        override suspend fun setModuleLabelIds(
+            profile: AppProfile, moduleId: String,
+            labelIds: List<String>,
+        ): Boolean {
+            moduleLabelIds = labelIds
+            return true
+        }
         override suspend fun searchStructured(
             profile: AppProfile, query: String,
         ): List<StructuredSearchHit> =
@@ -1085,6 +1110,71 @@ class ReaderQaTest {
         click("Check answer")
         assertShown("Correct")
         click("Try again")
+    }
+
+
+    @Test
+    fun library_labelFilterNarrowsCoursesModulesAndSheets() {
+        setRoot()
+        waitShown("Biology Course")
+        waitShown("Acids Module")
+        // Course carries l1; module and cheat sheet do not.
+        rule.onNodeWithTag("reader-labels-filter-l1")
+            .performSemanticsAction(
+                androidx.compose.ui.semantics.SemanticsActions.OnClick,
+            )
+        rule.waitForIdle()
+        waitShown("Biology Course")
+        rule.onNodeWithText("Acids Module").assertDoesNotExist()
+        rule.onNodeWithText("Bio Cheat Sheet").assertDoesNotExist()
+        rule.onNodeWithTag("reader-labels-filter-all")
+            .performSemanticsAction(
+                androidx.compose.ui.semantics.SemanticsActions.OnClick,
+            )
+        rule.waitForIdle()
+        waitShown("Acids Module")
+    }
+
+    @Test
+    fun courseDetail_labelPickerToggles() {
+        val repo = setRoot(
+            initial = ReaderDestination.CourseDetail("course-1"),
+        )
+        waitShown("Cells unit")
+        rule.onNodeWithTag("course-labels-picker")
+            .performSemanticsAction(
+                androidx.compose.ui.semantics.SemanticsActions.OnClick,
+            )
+        rule.waitForIdle()
+        waitShown("Binder labels")
+        rule.onNodeWithTag("labels-pick-l2")
+            .performSemanticsAction(
+                androidx.compose.ui.semantics.SemanticsActions.OnClick,
+            )
+        rule.waitForIdle()
+        assertEquals(listOf("l1", "l2"), repo.courseLabelIds)
+        click("Done")
+    }
+
+    @Test
+    fun moduleReader_labelPickerToggles() {
+        val repo = setRoot(
+            initial = ReaderDestination.Module("module-1"),
+        )
+        waitShown("Acids donate protons.")
+        rule.onNodeWithTag("module-labels-picker")
+            .performSemanticsAction(
+                androidx.compose.ui.semantics.SemanticsActions.OnClick,
+            )
+        rule.waitForIdle()
+        waitShown("Binder labels")
+        rule.onNodeWithTag("labels-pick-l1")
+            .performSemanticsAction(
+                androidx.compose.ui.semantics.SemanticsActions.OnClick,
+            )
+        rule.waitForIdle()
+        assertEquals(listOf("l1"), repo.moduleLabelIds)
+        click("Done")
     }
 
     @Test

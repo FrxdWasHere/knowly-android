@@ -57,6 +57,9 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyEmptyState
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEyebrow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcon
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
+import io.github.frxdwashere.knowly.core.designsystem.LabelChipsRow
+import io.github.frxdwashere.knowly.core.designsystem.LabelFilterRow
+import io.github.frxdwashere.knowly.core.designsystem.LabelPickerDialog
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyMinTarget
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyRadius
@@ -67,10 +70,12 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlySegmented
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
+import io.github.frxdwashere.knowly.core.domain.BinderLabelLogic
 import io.github.frxdwashere.knowly.core.domain.bestPercentage
 import io.github.frxdwashere.knowly.core.domain.courseCompletion
 import io.github.frxdwashere.knowly.core.domain.lesson
 import io.github.frxdwashere.knowly.core.model.Assessment
+import io.github.frxdwashere.knowly.core.model.BinderLabel
 import io.github.frxdwashere.knowly.core.model.CheatSheetId
 import io.github.frxdwashere.knowly.core.model.CourseId
 import io.github.frxdwashere.knowly.core.model.ReadingStatus
@@ -101,15 +106,29 @@ fun ReaderLibraryScreen(
     )
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var showAllCourses by rememberSaveable { mutableStateOf(false) }
+    // Web courses/modules index label filter: "all" or one label
+    // id, applied over the All/Reading/Saved tab. Cheat sheets
+    // carry no labels, so a label filter hides them rather than
+    // pretending they match. A deleted label resets the filter.
+    var labelFilter by rememberSaveable { mutableStateOf("all") }
+    LaunchedEffect(viewModel.binderLabels) {
+        if (labelFilter != "all" &&
+            viewModel.binderLabels.none { it.id == labelFilter }
+        ) {
+            labelFilter = "all"
+        }
+    }
     val library = viewModel.library
     val isEmpty = library.courses.isEmpty() && library.modules.isEmpty() &&
         library.cheatSheets.isEmpty()
     // All / Reading / Saved filtering memoised here, not re-run inside
     // the LazyColumn DSL on every recomposition (search keystrokes
     // recompose this screen while the lists sit below).
-    val courses = remember(library.courses, tab) {
+    val courses = remember(library.courses, tab, labelFilter) {
         library.courses.filter { course ->
-            when (tab) {
+            BinderLabelLogic.matchesFilter(
+                course.labelIds, labelFilter,
+            ) && when (tab) {
                 1 -> course.completionFraction > 0.0 &&
                     course.completionFraction < 1.0
                 2 -> course.favorite
@@ -117,9 +136,11 @@ fun ReaderLibraryScreen(
             }
         }
     }
-    val modules = remember(library.modules, tab) {
+    val modules = remember(library.modules, tab, labelFilter) {
         library.modules.filter { module ->
-            when (tab) {
+            BinderLabelLogic.matchesFilter(
+                module.labelIds, labelFilter,
+            ) && when (tab) {
                 1 -> module.completionFraction > 0.0 &&
                     module.completionFraction < 1.0
                 2 -> module.favorite
@@ -127,7 +148,11 @@ fun ReaderLibraryScreen(
             }
         }
     }
-    val sheets = if (tab == 0) library.cheatSheets else emptyList()
+    val sheets = if (tab == 0 && labelFilter == "all") {
+        library.cheatSheets
+    } else {
+        emptyList()
+    }
     val inProgress = remember(courses) {
         courses.filter {
             it.completionFraction > 0.0 && it.completionFraction < 1.0
@@ -282,25 +307,62 @@ fun ReaderLibraryScreen(
                             onSelect = { tab = it },
                         )
                     }
+                    if (viewModel.binderLabels.isNotEmpty()) {
+                        item(
+                            key = "label-filter",
+                            contentType = "filter",
+                        ) {
+                            LabelFilterRow(
+                                labels = viewModel.binderLabels,
+                                filter = labelFilter,
+                                onFilter = { labelFilter = it },
+                                testTagPrefix = "reader-labels-filter",
+                            )
+                        }
+                    }
                     if (courses.isEmpty() && modules.isEmpty() && sheets.isEmpty()) {
                         item(key = "filter-empty", contentType = "empty") {
-                            KnowlyEmptyState(
-                                title = stringResource(
-                                    when (tab) {
-                                        1 -> R.string.reader_filter_reading
-                                        2 -> R.string.reader_filter_saved
-                                        else -> R.string.reader_tab_courses
-                                    },
-                                ),
-                                body = stringResource(
-                                    when (tab) {
-                                        1 -> R.string.reader_filter_empty_reading
-                                        2 -> R.string.reader_filter_empty_saved
-                                        else -> R.string.reader_empty_courses
-                                    },
-                                ),
-                                icon = KnowlyIcons.GraduationCap,
-                            )
+                            if (labelFilter != "all") {
+                                KnowlyEmptyState(
+                                    title = stringResource(
+                                        R.string.reader_labels,
+                                    ),
+                                    body = stringResource(
+                                        R.string
+                                            .reader_labels_filter_empty,
+                                    ),
+                                    icon = KnowlyIcons.Tag,
+                                    actionText = stringResource(
+                                        R.string
+                                            .reader_labels_clear_filter,
+                                    ),
+                                    onAction = { labelFilter = "all" },
+                                )
+                            } else {
+                                KnowlyEmptyState(
+                                    title = stringResource(
+                                        when (tab) {
+                                            1 -> R.string
+                                                .reader_filter_reading
+                                            2 -> R.string
+                                                .reader_filter_saved
+                                            else -> R.string
+                                                .reader_tab_courses
+                                        },
+                                    ),
+                                    body = stringResource(
+                                        when (tab) {
+                                            1 -> R.string
+                                                .reader_filter_empty_reading
+                                            2 -> R.string
+                                                .reader_filter_empty_saved
+                                            else -> R.string
+                                                .reader_empty_courses
+                                        },
+                                    ),
+                                    icon = KnowlyIcons.GraduationCap,
+                                )
+                            }
                         }
                     }
                     // Continue rail: in-progress first (All tab only,
@@ -325,6 +387,8 @@ fun ReaderLibraryScreen(
                                 ) { course ->
                                     CourseGridCard(
                                         course = course,
+                                        binderLabels =
+                                            viewModel.binderLabels,
                                         modifier = Modifier.width(248.dp),
                                         onClick = {
                                             callbacks.onNavigate(
@@ -389,6 +453,8 @@ fun ReaderLibraryScreen(
                                 row.forEach { course ->
                                     CourseGridCard(
                                         course = course,
+                                        binderLabels =
+                                            viewModel.binderLabels,
                                         modifier = Modifier.weight(1f),
                                         onClick = {
                                             callbacks.onNavigate(
@@ -428,6 +494,8 @@ fun ReaderLibraryScreen(
                                 favorite = module.favorite,
                                 archived = module.archived,
                                 progressFraction = module.completionFraction,
+                                binderLabels = viewModel.binderLabels,
+                                labelIds = module.labelIds,
                                 onClick = {
                                     callbacks.onNavigate(
                                         ReaderDestination.Module(module.id.value),
@@ -483,6 +551,7 @@ private fun CourseGridCard(
     course: io.github.frxdwashere.knowly.data.library.CourseSummary,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    binderLabels: List<BinderLabel> = emptyList(),
 ) {
     val palette = LocalKnowlyPalette.current
     val cover = parseHexColor(course.color)
@@ -565,6 +634,15 @@ private fun CourseGridCard(
                 style = KnowlyTextStyles.Description,
                 color = palette.mutedForeground,
             )
+            if (course.labelIds.isNotEmpty() &&
+                binderLabels.isNotEmpty()
+            ) {
+                Spacer(Modifier.height(KnowlySpacing.Sm))
+                LabelChipsRow(
+                    labels = binderLabels,
+                    labelIds = course.labelIds,
+                )
+            }
             if (course.completionFraction > 0.0) {
                 Spacer(Modifier.height(KnowlySpacing.Sm))
                 ReaderProgressRow(course.completionFraction)
@@ -595,6 +673,7 @@ fun CourseDetailScreen(
     LaunchedEffect(courseId) { viewModel.load() }
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
+    var showLabelPicker by remember { mutableStateOf(false) }
     val course = viewModel.course
 
     ReaderScaffold(
@@ -667,6 +746,13 @@ fun CourseDetailScreen(
                                 }
                             },
                             onDelete = { confirmDelete = true },
+                        )
+                        ReaderLabelActions(
+                            binderLabels = viewModel.binderLabels,
+                            labelIds = course.labelIds,
+                            readOnly = viewModel.isDemo,
+                            pickerTestTag = "course-labels-picker",
+                            onOpenPicker = { showLabelPicker = true },
                         )
                         if (!viewModel.isDemo) {
                             ReaderExamActions(
@@ -912,6 +998,21 @@ fun CourseDetailScreen(
                 item(contentType = "spacer") { Spacer(Modifier.height(KnowlySpacing.Xxl)) }
             }
         }
+    }
+    if (showLabelPicker && course != null && !viewModel.isDemo) {
+        LabelPickerDialog(
+            labels = viewModel.binderLabels,
+            labelIds = course.labelIds,
+            description = stringResource(
+                R.string.reader_labels_picker_course,
+            ),
+            onChange = viewModel::setLabelIds,
+            onManage = {
+                showLabelPicker = false
+                callbacks.onManageLabels()
+            },
+            onDismiss = { showLabelPicker = false },
+        )
     }
     if (confirmDelete && course != null) {
         KnowlyConfirmDialog(

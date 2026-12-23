@@ -95,6 +95,7 @@ import io.github.frxdwashere.knowly.core.model.SrsCard
 import io.github.frxdwashere.knowly.core.navigation.AccountKey
 import io.github.frxdwashere.knowly.core.navigation.BookmarksKey
 import io.github.frxdwashere.knowly.core.navigation.LabelsKey
+import io.github.frxdwashere.knowly.core.navigation.PapersKey
 import io.github.frxdwashere.knowly.core.navigation.TimetableKey
 import io.github.frxdwashere.knowly.core.navigation.CreateKey
 import io.github.frxdwashere.knowly.core.navigation.DeckDetailKey
@@ -665,6 +666,7 @@ private fun KnowlyShellContent(
                 FeatureRoute.BOOKMARKS -> BookmarksKey
                 FeatureRoute.TIMETABLE -> TimetableKey
                 FeatureRoute.LABELS -> LabelsKey
+                FeatureRoute.PAPERS -> PapersKey
                 else -> ReaderLibraryKey
             },
         )
@@ -2018,6 +2020,9 @@ private fun KnowlyShellContent(
                                     repository = repository,
                                     profile = profile,
                                     onExit = { goBack() },
+                                    onManageLabels = {
+                                        push(LabelsKey)
+                                    },
                                     onOpenDeck = { push(DeckDetailKey(it)) },
                                     onBuildExam = { kind, id, _, _ ->
                                         buildExamFrom(kind, id)
@@ -2199,6 +2204,17 @@ private fun KnowlyShellContent(
                                         .map { it.labelIds },
                                     isDemo = isDemo,
                                     onBack = { goBack() },
+                                )
+                            }
+                            entry<PapersKey> {
+                                PapersRoute(
+                                    repository = repository,
+                                    profile = profile,
+                                    isDemo = isDemo,
+                                    onBack = { goBack() },
+                                    onManageLabels = {
+                                        push(LabelsKey)
+                                    },
                                 )
                             }
                             entry<ExamsKey> {

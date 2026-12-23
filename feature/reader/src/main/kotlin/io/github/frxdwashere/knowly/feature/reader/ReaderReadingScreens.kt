@@ -46,6 +46,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyConfirmDialog
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEyebrow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
+import io.github.frxdwashere.knowly.core.designsystem.LabelPickerDialog
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
@@ -541,6 +542,7 @@ fun ModuleReaderScreen(
     )
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
+    var showLabelPicker by remember { mutableStateOf(false) }
     val module = viewModel.module
     val listState = rememberLazyListState()
     val headerItems = 2
@@ -662,6 +664,15 @@ fun ModuleReaderScreen(
                                     }
                                 },
                                 onDelete = { confirmDelete = true },
+                            )
+                            ReaderLabelActions(
+                                binderLabels = viewModel.binderLabels,
+                                labelIds = module.labelIds,
+                                readOnly = viewModel.isDemo,
+                                pickerTestTag = "module-labels-picker",
+                                onOpenPicker = {
+                                    showLabelPicker = true
+                                },
                             )
                             if (!viewModel.isDemo) {
                                 ReaderExamActions(
@@ -804,6 +815,21 @@ fun ModuleReaderScreen(
                 }
             }
         }
+    }
+    if (showLabelPicker && module != null && !viewModel.isDemo) {
+        LabelPickerDialog(
+            labels = viewModel.binderLabels,
+            labelIds = module.labelIds,
+            description = stringResource(
+                R.string.reader_labels_picker_module,
+            ),
+            onChange = viewModel::setLabelIds,
+            onManage = {
+                showLabelPicker = false
+                callbacks.onManageLabels()
+            },
+            onDismiss = { showLabelPicker = false },
+        )
     }
     if (confirmDelete && module != null) {
         KnowlyConfirmDialog(

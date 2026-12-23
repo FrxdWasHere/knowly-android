@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
@@ -29,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -47,6 +45,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyRadius
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
+import io.github.frxdwashere.knowly.core.designsystem.binderLabelColor
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextField
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.domain.BinderLabelLogic
@@ -54,52 +53,14 @@ import io.github.frxdwashere.knowly.core.model.BinderLabel
 import java.util.UUID
 
 /**
- * Binder Labels (web `/labels` + label picker): colour-coded tabs
- * stuck on decks/courses/modules/papers. Pure over loaded data;
- * the shell owns persistence (`state:labels` blob, delete peels
- * every carrier in the repository). Colour is never the only
- * signal — every chip carries the label name as text.
+ * Binder Labels manager (web `/labels`): colour-coded tabs stuck
+ * on decks/courses/modules/papers. Pure over loaded data; the
+ * shell owns persistence (`state:labels` blob, delete peels every
+ * carrier in the repository). The shared chips/picker/filter live
+ * in core:designsystem (BinderLabelUi) so every carrier surface
+ * behaves the same. Colour is never the only signal — every chip
+ * carries the label name as text.
  */
-
-/** Web label dot colours (`LABEL_STYLES` in src/lib/labels.ts). */
-fun binderLabelColor(color: String): Color = when (color) {
-    "green" -> Color(0xFF10B981)
-    "amber" -> Color(0xFFF59E0B)
-    "rose" -> Color(0xFFF43F5E)
-    "violet" -> Color(0xFF8B5CF6)
-    "cyan" -> Color(0xFF06B6D4)
-    else -> Color(0xFF3B82F6)
-}
-
-private fun labelDisplayText(label: BinderLabel): String =
-    label.emoji?.takeIf { it.isNotBlank() }
-        ?.let { "$it ${label.name}" } ?: label.name
-
-/** Web `LabelChips`: unknown ids render nothing. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun LabelChipsRow(
-    labels: List<BinderLabel>,
-    labelIds: List<String>,
-    modifier: Modifier = Modifier,
-) {
-    val stuck = labelIds.mapNotNull {
-        BinderLabelLogic.labelById(labels, it)
-    }
-    if (stuck.isEmpty()) return
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-        modifier = modifier,
-    ) {
-        stuck.forEach { label ->
-            KnowlyChip(
-                text = labelDisplayText(label),
-                swatchColor = binderLabelColor(label.color),
-            )
-        }
-    }
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -448,87 +409,6 @@ private fun LabelEditorDialog(
                     .testTag("labels-error")
                     .semantics { liveRegion = LiveRegionMode.Polite },
             )
-        }
-    }
-}
-
-/**
- * Web `LabelPickerDialog`: tick labels on/off (applies at once),
- * jump to the manager to create new ones. Done/Cancel both close
- * (toggles already applied); Manage labels is the extra action,
- * so back/X never navigates anywhere.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun LabelPickerDialog(
-    labels: List<BinderLabel>,
-    labelIds: List<String>,
-    onChange: (List<String>) -> Unit,
-    onManage: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val palette = LocalKnowlyPalette.current
-    KnowlyDialog(
-        title = stringResource(R.string.labels_picker_title),
-        confirmText = stringResource(R.string.labels_done),
-        dismissText = stringResource(R.string.hub_cancel),
-        onConfirm = onDismiss,
-        onDismiss = onDismiss,
-        extraText = stringResource(R.string.labels_manage),
-        onExtra = onManage,
-    ) {
-        Column(
-            Modifier.heightIn(max = 480.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
-        ) {
-            Text(
-                text = stringResource(R.string.labels_picker_desc),
-                style = MaterialTheme.typography.bodyMedium,
-                color = palette.mutedForeground,
-            )
-            if (labels.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.labels_picker_empty),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = palette.mutedForeground,
-                    modifier = Modifier.testTag("labels-picker-empty"),
-                )
-            } else {
-                labels.forEach { label ->
-                    val on = label.id in labelIds
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        KnowlyChip(
-                            text = labelDisplayText(label),
-                            swatchColor = binderLabelColor(label.color),
-                            selected = on,
-                            onClick = {
-                                onChange(
-                                    BinderLabelLogic.toggle(
-                                        labelIds, label.id,
-                                    ),
-                                )
-                            },
-                            modifier = Modifier.testTag(
-                                "labels-pick-${label.id}",
-                            ),
-                        )
-                        if (!on) {
-                            Spacer(Modifier.width(KnowlySpacing.Sm))
-                            Text(
-                                text = stringResource(
-                                    R.string.labels_tap_to_stick,
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.mutedForeground,
-                            )
-                        }
-                    }
-                }
-            }
         }
     }
 }

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="labels_picker_title">Mga binder label</string>
+    <string name="labels_picker_empty">Wala pang label. Gawin ang una mong label sa label manager.</string>
+    <string name="labels_tap_to_stick">i-tap para idikit</string>
+    <string name="labels_manage">Pamahalaan ang mga label</string>
+    <string name="labels_done">Tapos na</string>
+    <string name="labels_cancel">Kanselahin</string>
+    <string name="labels_filter_all">Lahat ng label</string>
+</resources>

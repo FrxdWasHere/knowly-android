@@ -33,6 +33,7 @@ fun ReaderRoot(
         { _, _, _, _ -> },
     onForgeExam: (String, String, String, String) -> Unit =
         { _, _, _, _ -> },
+    onManageLabels: () -> Unit = {},
     initialDestination: ReaderDestination = ReaderDestination.Library,
 ) {
     val stack = remember(profile) {
@@ -56,6 +57,7 @@ fun ReaderRoot(
         onShareExport = onShareExport,
         onBuildExam = onBuildExam,
         onForgeExam = onForgeExam,
+        onManageLabels = onManageLabels,
     )
     ReaderDestinationScreen(
         destination = stack.last(),

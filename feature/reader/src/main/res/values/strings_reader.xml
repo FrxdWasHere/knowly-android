@@ -237,4 +237,9 @@
     <string name="reader_show_less">Show less</string>
     <string name="reader_filter_empty_reading">Nothing in progress yet. Open a course or module and it will wait for you here.</string>
     <string name="reader_filter_empty_saved">No favourites yet. Star a course or module to keep it here.</string>
+    <string name="reader_labels">Binder labels</string>
+    <string name="reader_labels_picker_course">Stick colour-coded labels on this course to find it fast in the library.</string>
+    <string name="reader_labels_picker_module">Stick colour-coded labels on this module to find it fast in the library.</string>
+    <string name="reader_labels_filter_empty">No courses or modules carry this label yet.</string>
+    <string name="reader_labels_clear_filter">Show everything</string>
 </resources>

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.semantics.SemanticsActions
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
+import io.github.frxdwashere.knowly.core.designsystem.LabelPickerDialog
 import io.github.frxdwashere.knowly.core.model.BinderLabel
 import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.DeckId
@@ -20,6 +21,7 @@ import io.github.frxdwashere.knowly.core.model.TimetableSlot
 import io.github.frxdwashere.knowly.data.library.AppProfile
 import io.github.frxdwashere.knowly.data.library.DeckSummary
 import io.github.frxdwashere.knowly.data.library.LibraryState
+import io.github.frxdwashere.knowly.data.library.PaperSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -31,7 +33,9 @@ import org.junit.Test
  * starred vs noted, answer expands, week renders grouped by
  * day, the add-class editor rejects an overlapping slot, the
  * label editor rejects a blank name then saves, the picker
- * toggles, and the library label filter narrows the deck list.
+ * toggles, the library label filter narrows the deck list, and
+ * the past-paper shelf filters by label and sticks labels
+ * through its picker.
  */
 class HubScreensQaTest {
     @get:Rule val rule = createComposeRule()
@@ -200,6 +204,7 @@ class HubScreensQaTest {
                 LabelPickerDialog(
                     labels = labels,
                     labelIds = listOf("l1"),
+                    description = "Stick labels on this deck.",
                     onChange = { picked = it },
                     onManage = {},
                     onDismiss = {},
@@ -258,5 +263,58 @@ class HubScreensQaTest {
             .performSemanticsAction(SemanticsActions.OnClick)
         rule.waitForIdle()
         rule.onNodeWithText("Chemistry").assertIsDisplayed()
+    }
+
+    @Test fun papersShelfFilterAndPicker() {
+        var picked: Pair<String, List<String>>? = null
+        val labels = listOf(
+            BinderLabel("l1", "Term 1", "blue"),
+            BinderLabel("l2", "Hard", "rose"),
+        )
+        rule.setContent {
+            KnowlyTheme {
+                PapersScreen(
+                    papers = listOf(
+                        PaperSummary(
+                            id = "p1", title = "Bio Mock",
+                            createdAtMs = 1_700_000_000_000L,
+                            questionCount = 20, sittingCount = 2,
+                            bestPercentage = 80.5,
+                            labelIds = listOf("l1"),
+                        ),
+                        PaperSummary(
+                            id = "p2", title = "Chem Mock",
+                            createdAtMs = 1_700_100_000_000L,
+                            questionCount = 15, sittingCount = 0,
+                        ),
+                    ),
+                    binderLabels = labels,
+                    readOnly = false,
+                    onBack = {},
+                    onSetPaperLabelIds = { id, ids ->
+                        picked = id to ids
+                    },
+                    onManageLabels = {},
+                )
+            }
+        }
+        rule.onNodeWithText("Past Papers").assertIsDisplayed()
+        rule.onNodeWithText("Bio Mock").assertIsDisplayed()
+        rule.onNodeWithText("Chem Mock").assertIsDisplayed()
+        rule.onNodeWithTag("papers-labels-filter-l1")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        rule.onNodeWithText("Bio Mock").assertIsDisplayed()
+        rule.onNodeWithText("Chem Mock").assertDoesNotExist()
+        rule.onNodeWithTag("papers-labels-filter-all")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        rule.onNodeWithTag("paper-labels-picker-p2")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        rule.onNodeWithTag("labels-pick-l2")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertEquals("p2" to listOf("l2"), picked)
     }
 }

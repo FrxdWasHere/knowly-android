@@ -80,6 +80,7 @@ import io.github.frxdwashere.knowly.data.library.importing.computeImportImpact
 import io.github.frxdwashere.knowly.data.library.mapping.BackupExportInput
 import io.github.frxdwashere.knowly.data.library.mapping.BlobPromotionRegistry
 import io.github.frxdwashere.knowly.data.library.mapping.BinderLabelCodec
+import io.github.frxdwashere.knowly.data.library.mapping.PaperShelfCodec
 import io.github.frxdwashere.knowly.data.library.mapping.TimetableCodec
 import io.github.frxdwashere.knowly.data.library.mapping.cheatSheetDtoToStructuredImport
 import io.github.frxdwashere.knowly.data.library.mapping.cheatSheetToJson
@@ -3727,7 +3728,7 @@ questionCount = countExportedQuestions(json),
         val courses = database.structuredDao().courses(generationId)
         val modules = database.structuredDao().modules(generationId)
         val papersBlob = database.settingsDao()
-            .opaqueBlob(generationId, "state:papers")
+            .opaqueBlob(generationId, PaperShelfCodec.BLOB_KEY)
         val peeledPapers = papersBlob?.blobJson
             ?.let { peelLabelFromPapers(it, labelId) }
         val labelsJson = BinderLabelCodec.encode(
@@ -3749,7 +3750,7 @@ questionCount = countExportedQuestions(json),
             ) {
                 blobs += OpaqueBlobEntity(
                     generationId = generationId,
-                    blobKey = "state:papers",
+                    blobKey = PaperShelfCodec.BLOB_KEY,
                     blobJson = peeledPapers,
                     byteSize = peeledPapers.toByteArray(Charsets.UTF_8)
                         .size.toLong(),
@@ -3842,6 +3843,111 @@ questionCount = countExportedQuestions(json),
                 ),
             )
             database.profileDao().bumpLibraryVersion(profile.profileId, clock())
+        }
+        true
+    }
+
+    override suspend fun setCourseLabelIds(
+        profile: AppProfile,
+        courseId: String,
+        labelIds: List<String>,
+    ): Boolean = writeMutex.withLock {
+        if (profile == AppProfile.DEMO) return@withLock false
+        ensureProfileLocked(profile)
+        promoteLegacyStructuredLocked(profile)
+        val generationId = activeGenerationId(profile)
+            ?: return@withLock false
+        val existing = database.structuredDao()
+            .course(generationId, courseId) ?: return@withLock false
+        database.withTransaction {
+            database.structuredDao().upsertCourses(
+                listOf(
+                    existing.copy(
+                        labelIdsJson = jsonStringArray(
+                            labelIds.distinct(),
+                        ),
+                        updatedAtMs = clock(),
+                    ),
+                ),
+            )
+            database.profileDao()
+                .bumpLibraryVersion(profile.profileId, clock())
+        }
+        true
+    }
+
+    override suspend fun setModuleLabelIds(
+        profile: AppProfile,
+        moduleId: String,
+        labelIds: List<String>,
+    ): Boolean = writeMutex.withLock {
+        if (profile == AppProfile.DEMO) return@withLock false
+        ensureProfileLocked(profile)
+        promoteLegacyStructuredLocked(profile)
+        val generationId = activeGenerationId(profile)
+            ?: return@withLock false
+        val existing = database.structuredDao()
+            .module(generationId, moduleId) ?: return@withLock false
+        database.withTransaction {
+            database.structuredDao().upsertModules(
+                listOf(
+                    existing.copy(
+                        labelIdsJson = jsonStringArray(
+                            labelIds.distinct(),
+                        ),
+                        updatedAtMs = clock(),
+                    ),
+                ),
+            )
+            database.profileDao()
+                .bumpLibraryVersion(profile.profileId, clock())
+        }
+        true
+    }
+
+    override suspend fun paperSummaries(
+        profile: AppProfile,
+    ): List<PaperSummary> {
+        ensureProfileLocked(profile)
+        val generationId = activeGenerationId(profile)
+            ?: return emptyList()
+        val blob = database.settingsDao()
+            .opaqueBlob(generationId, PaperShelfCodec.BLOB_KEY)
+        return PaperShelfCodec.summaries(blob?.blobJson)
+    }
+
+    override suspend fun setPaperLabelIds(
+        profile: AppProfile,
+        paperId: String,
+        labelIds: List<String>,
+    ): Boolean = writeMutex.withLock {
+        if (profile == AppProfile.DEMO) return@withLock false
+        ensureProfileLocked(profile)
+        val generationId = activeGenerationId(profile)
+            ?: return@withLock false
+        val blob = database.settingsDao()
+            .opaqueBlob(generationId, PaperShelfCodec.BLOB_KEY)
+            ?: return@withLock false
+        // Null = missing paper or corrupt blob: write nothing,
+        // never destroy a damaged shelf over a label toggle.
+        val next = PaperShelfCodec.withLabelIds(
+            blob.blobJson, paperId, labelIds,
+        ) ?: return@withLock false
+        database.withTransaction {
+            database.settingsDao().upsertOpaqueBlobs(
+                listOf(
+                    OpaqueBlobEntity(
+                        generationId = generationId,
+                        blobKey = PaperShelfCodec.BLOB_KEY,
+                        blobJson = next,
+                        byteSize = next.toByteArray(Charsets.UTF_8)
+                            .size.toLong(),
+                        updatedAtMs = clock(),
+                    ),
+                ),
+            )
+            database.profileDao()
+                .bumpLibraryVersion(profile.profileId, clock())
         }
         true
     }

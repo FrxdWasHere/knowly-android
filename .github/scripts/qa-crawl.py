@@ -1155,6 +1155,12 @@ def main():
     more_search_visit("Binder Labels", "Binder Labels",
                       "labels-light")
     go_more()
+    # Past-paper shelf (web /papers): demo shelf is empty, so
+    # this proves the surface + empty state; instrumentation
+    # covers the label filter/picker over real paper rows.
+    more_search_visit("Past Papers", "Past Papers",
+                      "papers-light")
+    go_more()
     # Import is its own bottom-bar item: visit it from the bar,
     # prove the destination (bar still up there), then return via
     # the bar's More item.

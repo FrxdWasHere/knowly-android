@@ -7,6 +7,21 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Course/module/paper binder labels + Past Papers shelf (web
+  `/papers`): label filter and chips on the reader library
+  (courses + modules), label pickers on course detail and the
+  module reader, and a past-paper shelf projected from the
+  opaque `state:papers` blob (title, date, questions, sittings,
+  best score) with its own label filter and picker. Manager
+  stuck-on counts now include papers. The shared
+  chips/picker/filter moved to core:designsystem so decks,
+  courses, modules and papers behave identically. Papers are
+  never remodelled — a label toggle rewrites only that paper's
+  `labelIds`, preserving every other field for web round-trip;
+  reprinting a paper / recording a sitting natively is not
+  built yet and is not faked. EN/FIL, codec unit tests,
+  reader + shelf instrumentation, QA crawl visit. Web
+  re-check 2026-12-23: main still `654b6e9`, no open PRs.
 - Binder Labels (web `/labels`): manager with create/edit/remove
   (name, optional icon, six web colours, preview, stuck-on
   counts), label chips on Library deck rows, a Library label

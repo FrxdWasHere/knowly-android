@@ -13,6 +13,7 @@ import io.github.frxdwashere.knowly.core.domain.readTo
 import io.github.frxdwashere.knowly.core.domain.withBookmark
 import io.github.frxdwashere.knowly.core.domain.withLesson
 import io.github.frxdwashere.knowly.core.model.Assessment
+import io.github.frxdwashere.knowly.core.model.BinderLabel
 import io.github.frxdwashere.knowly.core.model.CheatSheet
 import io.github.frxdwashere.knowly.core.model.CheatSheetId
 import io.github.frxdwashere.knowly.core.model.Course
@@ -82,6 +83,18 @@ abstract class ReaderViewModel : ViewModel() {
         message = ReaderMessage.SAVE_FAILED
     }
 
+    /** Binder labels for chips/filter/picker; fail-soft to none. */
+    protected suspend fun loadBinderLabels(
+        repository: KnowlyRepository,
+        profile: AppProfile,
+    ): List<BinderLabel> = try {
+        repository.binderLabels(profile)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        emptyList()
+    }
+
     override fun onCleared() {
         scope.cancel()
     }
@@ -99,6 +112,8 @@ class ReaderLibraryViewModel(
         private set
     var library by mutableStateOf(StructuredLibraryState())
         private set
+    var binderLabels by mutableStateOf<List<BinderLabel>>(emptyList())
+        private set
     var query by mutableStateOf("")
         private set
     var hits by mutableStateOf<List<StructuredSearchHit>>(emptyList())
@@ -111,6 +126,9 @@ class ReaderLibraryViewModel(
     private var searchJob: Job? = null
 
     init {
+        scope.launch {
+            binderLabels = loadBinderLabels(repository, profile)
+        }
         scope.launch {
             try {
                 repository.observeStructuredLibrary(profile).collect { state ->
@@ -219,6 +237,8 @@ class CourseDetailViewModel(
     /** Preserved exam-grade question count per assessment id. */
     var assessmentExamCounts by mutableStateOf<Map<String, Int>>(emptyMap())
         private set
+    var binderLabels by mutableStateOf<List<BinderLabel>>(emptyList())
+        private set
 
     init {
         load()
@@ -233,6 +253,7 @@ class CourseDetailViewModel(
                 return@launch
             }
             course = loaded
+            binderLabels = loadBinderLabels(repository, profile)
             assessmentExamCounts = repository.preservedExamQuestions(
                 profile, container = "assessment",
             ).groupingBy { it.containerId }.eachCount()
@@ -261,6 +282,25 @@ class CourseDetailViewModel(
             if (ok) {
                 course = current.copy(favorite = !current.favorite)
             } else {
+                message = ReaderMessage.SAVE_FAILED
+            }
+        }
+    }
+
+    /** Label picker toggle: optimistic, rolled back on failure. */
+    fun setLabelIds(labelIds: List<String>) {
+        val current = course ?: return
+        if (isDemo) {
+            message = ReaderMessage.DEMO_NOT_SAVED
+            return
+        }
+        course = current.copy(labelIds = labelIds)
+        launch {
+            val ok = repository.setCourseLabelIds(
+                profile, courseId.value, labelIds,
+            )
+            if (!ok) {
+                course = current
                 message = ReaderMessage.SAVE_FAILED
             }
         }
@@ -520,6 +560,8 @@ class ModuleReaderViewModel(
         emptyMap(),
     )
         private set
+    var binderLabels by mutableStateOf<List<BinderLabel>>(emptyList())
+        private set
 
     private var readSaveJob: Job? = null
     private var lastSavedFraction: Double = 0.0
@@ -537,6 +579,7 @@ class ModuleReaderViewModel(
                 return@launch
             }
             module = loaded
+            binderLabels = loadBinderLabels(repository, profile)
             examQuestions = repository.preservedExamQuestions(
                 profile, container = "module",
                 containerId = moduleId.value,
@@ -679,6 +722,25 @@ class ModuleReaderViewModel(
             if (ok) {
                 module = current.copy(favorite = !current.favorite)
             } else {
+                message = ReaderMessage.SAVE_FAILED
+            }
+        }
+    }
+
+    /** Label picker toggle: optimistic, rolled back on failure. */
+    fun setLabelIds(labelIds: List<String>) {
+        val current = module ?: return
+        if (isDemo) {
+            message = ReaderMessage.DEMO_NOT_SAVED
+            return
+        }
+        module = current.copy(labelIds = labelIds)
+        launch {
+            val ok = repository.setModuleLabelIds(
+                profile, moduleId.value, labelIds,
+            )
+            if (!ok) {
+                module = current
                 message = ReaderMessage.SAVE_FAILED
             }
         }

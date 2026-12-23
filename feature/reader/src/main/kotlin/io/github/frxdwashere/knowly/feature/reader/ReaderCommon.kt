@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -41,6 +42,8 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyEyebrow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcon
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIconButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
+import io.github.frxdwashere.knowly.core.designsystem.LabelChipsRow
+import io.github.frxdwashere.knowly.core.designsystem.binderLabelDisplayText
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyLoadingSpinner
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyProgressIndicator
@@ -49,6 +52,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyStatus
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.designsystem.wash
+import io.github.frxdwashere.knowly.core.model.BinderLabel
 import kotlinx.coroutines.delay
 
 /** Shared reader chrome: header, message banner, load states, meta rows. */
@@ -295,14 +299,22 @@ fun ReaderRowCard(
     favorite: Boolean = false,
     archived: Boolean = false,
     progressFraction: Double? = null,
+    binderLabels: List<BinderLabel> = emptyList(),
+    labelIds: List<String> = emptyList(),
 ) {
     val palette = LocalKnowlyPalette.current
+    val stuckLabels = labelIds.mapNotNull { id ->
+        binderLabels.firstOrNull { it.id == id }
+    }
     val description = listOfNotNull(
         title,
         subtitle?.takeIf { it.isNotBlank() },
         meta,
         if (favorite) stringResource(R.string.reader_favorite) else null,
         if (archived) stringResource(R.string.reader_archived) else null,
+        stuckLabels.takeIf { it.isNotEmpty() }?.joinToString(", ") {
+            binderLabelDisplayText(it)
+        },
     ).joinToString(". ")
     KnowlyCard(
         modifier = modifier,
@@ -345,6 +357,13 @@ fun ReaderRowCard(
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.mutedForeground,
                 )
+                if (stuckLabels.isNotEmpty()) {
+                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                    LabelChipsRow(
+                        labels = binderLabels,
+                        labelIds = labelIds,
+                    )
+                }
                 if (progressFraction != null && progressFraction > 0.0) {
                     Spacer(Modifier.height(KnowlySpacing.Sm))
                     ReaderProgressRow(progressFraction)
@@ -484,6 +503,40 @@ fun ReaderExamActions(
                 Box(modifier = Modifier.weight(1f)) { BuildButton() }
                 Box(modifier = Modifier.weight(1f)) { ForgeButton() }
             }
+        }
+    }
+}
+
+/**
+ * Binder labels on a course/module detail header: stuck chips
+ * plus the picker entry (hidden read-only/demo, like deck
+ * detail). The picker dialog itself is the shared designsystem
+ * one; the caller owns showing it.
+ */
+@Composable
+fun ReaderLabelActions(
+    binderLabels: List<BinderLabel>,
+    labelIds: List<String>,
+    readOnly: Boolean,
+    pickerTestTag: String,
+    onOpenPicker: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (labelIds.isEmpty() && readOnly) return
+    Column(
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+        modifier = modifier,
+    ) {
+        if (labelIds.isNotEmpty() && binderLabels.isNotEmpty()) {
+            LabelChipsRow(labels = binderLabels, labelIds = labelIds)
+        }
+        if (!readOnly) {
+            KnowlyChip(
+                text = stringResource(R.string.reader_labels),
+                icon = KnowlyIcons.Tag,
+                onClick = onOpenPicker,
+                modifier = Modifier.testTag(pickerTestTag),
+            )
         }
     }
 }

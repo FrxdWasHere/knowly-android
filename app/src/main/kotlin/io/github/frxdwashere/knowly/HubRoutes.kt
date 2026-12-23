@@ -14,8 +14,10 @@ import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.TimetableSlot
 import io.github.frxdwashere.knowly.data.library.AppProfile
 import io.github.frxdwashere.knowly.data.library.KnowlyRepository
+import io.github.frxdwashere.knowly.data.library.PaperSummary
 import io.github.frxdwashere.knowly.feature.home.BookmarksNotesScreen
 import io.github.frxdwashere.knowly.feature.home.LabelsScreen
+import io.github.frxdwashere.knowly.feature.home.PapersScreen
 import io.github.frxdwashere.knowly.feature.home.TimetableScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -121,10 +123,9 @@ internal fun TimetableRoute(
 
 /**
  * Binder Labels manager host (web `/labels`). Counts cover decks
- * (summaries in hand) + courses + modules (structured library);
- * papers carry labels in their blob and are peeled on delete in
- * the repository, but Android has no paper shelf surface to count
- * from, so they are not counted here rather than guessed.
+ * (summaries in hand) + courses + modules (structured library) +
+ * past papers (shelf summaries) — every carrier the picker can
+ * stick a label on.
  */
 @Composable
 internal fun LabelsRoute(
@@ -155,7 +156,9 @@ internal fun LabelsRoute(
         structuredLabelIds = try {
             val structured = repository.structuredLibrary(profile)
             structured.courses.map { it.labelIds } +
-                structured.modules.map { it.labelIds }
+                structured.modules.map { it.labelIds } +
+                repository.paperSummaries(profile)
+                    .map { it.labelIds }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -188,5 +191,71 @@ internal fun LabelsRoute(
                 reloadTick++
             }
         },
+    )
+}
+
+/**
+ * Past-paper shelf host (web `/papers`). Papers and labels load
+ * fail-soft; a label toggle writes through the repository, then
+ * reloads so the shelf always shows persisted state.
+ */
+@Composable
+internal fun PapersRoute(
+    repository: KnowlyRepository,
+    profile: AppProfile,
+    isDemo: Boolean,
+    onBack: () -> Unit,
+    onManageLabels: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var papers by remember(profile) {
+        mutableStateOf<List<PaperSummary>>(emptyList())
+    }
+    var labels by remember(profile) {
+        mutableStateOf<List<BinderLabel>>(emptyList())
+    }
+    var reloadTick by remember(profile) { mutableIntStateOf(0) }
+    LaunchedEffect(profile, reloadTick) {
+        papers = try {
+            repository.paperSummaries(profile)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+        labels = try {
+            repository.binderLabels(profile)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+    PapersScreen(
+        papers = papers,
+        binderLabels = labels,
+        readOnly = isDemo,
+        onBack = onBack,
+        onSetPaperLabelIds = { paperId, labelIds ->
+            // Optimistic: picker toggles apply at once; the reload
+            // confirms persisted state (demo writes are refused
+            // and the picker is hidden there anyway).
+            papers = papers.map { paper ->
+                if (paper.id == paperId) {
+                    paper.copy(labelIds = labelIds)
+                } else {
+                    paper
+                }
+            }
+            scope.launch {
+                runCatching {
+                    repository.setPaperLabelIds(
+                        profile, paperId, labelIds,
+                    )
+                }
+                reloadTick++
+            }
+        },
+        onManageLabels = onManageLabels,
     )
 }

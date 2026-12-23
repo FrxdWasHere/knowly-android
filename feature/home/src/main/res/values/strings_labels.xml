@@ -2,17 +2,17 @@
 <resources>
     <string name="labels_title">Binder Labels</string>
     <string name="labels_eyebrow">Library</string>
-    <string name="labels_desc">Colour-code your library like sticky tabs in a binder — group decks, courses and papers your way.</string>
-    <string name="labels_sub">Colour-code decks, courses and papers</string>
+    <string name="labels_desc">Colour-code your library like sticky tabs in a binder — group decks, courses, modules and papers your way.</string>
+    <string name="labels_sub">Colour-code decks, courses, modules and papers</string>
     <string name="labels_new">New label</string>
     <string name="labels_create">Create a label</string>
     <string name="labels_empty_title">No labels yet</string>
-    <string name="labels_empty_body">Make a few — like “Term 1”, “Exam board”, or “Needs practice” — then stick them on any deck and filter your library by them.</string>
+    <string name="labels_empty_body">Make a few — like “Term 1”, “Exam board”, or “Needs practice” — then stick them on decks, courses, modules and papers and filter by them.</string>
     <plurals name="labels_stuck_on">
         <item quantity="one">stuck on %1$d item</item>
         <item quantity="other">stuck on %1$d items</item>
     </plurals>
-    <string name="labels_remove_note">Removing a label unsticks it from everything — your decks, courses and papers stay put.</string>
+    <string name="labels_remove_note">Removing a label unsticks it from everything — your decks, courses, modules and papers stay put.</string>
     <string name="labels_edit">Edit label</string>
     <string name="labels_edit_named">Edit %1$s</string>
     <string name="labels_remove_named">Remove %1$s</string>
@@ -31,16 +31,29 @@
     <string name="labels_save_changes">Save changes</string>
     <string name="labels_err_name">Give your label a name</string>
     <string name="labels_remove_title">Remove this label?</string>
-    <string name="labels_remove_body">%1$s comes off every deck, course and paper it\'s stuck on. The items themselves stay.</string>
+    <string name="labels_remove_body">%1$s comes off every deck, course, module and paper it\'s stuck on. The items themselves stay.</string>
     <string name="labels_keep">Keep it</string>
     <string name="labels_remove">Remove</string>
-    <string name="labels_picker_title">Binder labels</string>
     <string name="labels_picker_desc">Stick colour-coded labels on this deck to find it fast in the library.</string>
-    <string name="labels_picker_empty">No labels yet. Make your first label in the label manager.</string>
-    <string name="labels_tap_to_stick">tap to stick</string>
-    <string name="labels_manage">Manage labels</string>
-    <string name="labels_done">Done</string>
-    <string name="labels_filter_all">All labels</string>
     <string name="labels_filter_empty">No decks carry this label yet.</string>
     <string name="labels_clear_filter">Show all decks</string>
+    <string name="papers_title">Past Papers</string>
+    <string name="papers_eyebrow">Library</string>
+    <string name="papers_desc">Printed exam papers you saved, with every sitting and its score.</string>
+    <string name="papers_sub">Saved papers and sittings</string>
+    <string name="papers_empty_title">No past papers yet</string>
+    <string name="papers_empty_body">Papers saved on Knowly web — or restored from a backup — land on this shelf with their sittings.</string>
+    <plurals name="papers_questions">
+        <item quantity="one">%1$d question</item>
+        <item quantity="other">%1$d questions</item>
+    </plurals>
+    <plurals name="papers_sittings">
+        <item quantity="one">%1$d sitting</item>
+        <item quantity="other">%1$d sittings</item>
+    </plurals>
+    <string name="papers_best">best %1$d%%</string>
+    <string name="papers_picker_desc">Stick colour-coded labels on this paper to find it fast on the shelf.</string>
+    <string name="papers_filter_empty_title">Binder labels</string>
+    <string name="papers_filter_empty">No papers carry this label yet.</string>
+    <string name="papers_clear_filter">Show all papers</string>
 </resources>

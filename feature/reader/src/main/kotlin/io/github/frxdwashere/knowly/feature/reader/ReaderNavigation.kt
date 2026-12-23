@@ -89,6 +89,8 @@ data class ReaderCallbacks(
         title: String,
         subject: String,
     ) -> Unit = { _, _, _, _ -> },
+    /** Label picker "Manage labels" leaves for the manager. */
+    val onManageLabels: () -> Unit = {},
 )
 
 /** Default export sharing: system share sheet with the JSON payload. */

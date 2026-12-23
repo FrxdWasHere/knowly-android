@@ -237,4 +237,9 @@
     <string name="reader_show_less">Mas kaunti</string>
     <string name="reader_filter_empty_reading">Wala pang sinisimulan. Magbukas ng kurso o module at maghihintay ito rito.</string>
     <string name="reader_filter_empty_saved">Wala pang paborito. I-star ang kurso o module para manatili rito.</string>
+    <string name="reader_labels">Mga binder label</string>
+    <string name="reader_labels_picker_course">Magdikit ng mga kulay-kodigong label sa kursong ito para mabilis itong mahanap sa library.</string>
+    <string name="reader_labels_picker_module">Magdikit ng mga kulay-kodigong label sa module na ito para mabilis itong mahanap sa library.</string>
+    <string name="reader_labels_filter_empty">Wala pang kurso o module na may label na ito.</string>
+    <string name="reader_labels_clear_filter">Ipakita ang lahat</string>
 </resources>

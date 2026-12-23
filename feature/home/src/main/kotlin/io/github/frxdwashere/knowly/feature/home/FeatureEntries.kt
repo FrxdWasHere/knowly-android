@@ -55,9 +55,10 @@ object FeatureRoute {
     const val BOOKMARKS = "bookmarks"
     const val TIMETABLE = "timetable"
     const val LABELS = "labels"
+    const val PAPERS = "papers"
     val ALL = listOf(
         READER, CREATE, STUDY, NOTEBOOKS, PRINT, EXAMS, ACCOUNT, SOCIAL,
-        BOOKMARKS, TIMETABLE, LABELS,
+        BOOKMARKS, TIMETABLE, LABELS, PAPERS,
     )
 
     // Stable instances for FeatureEntriesCard: a fresh listOf at the
