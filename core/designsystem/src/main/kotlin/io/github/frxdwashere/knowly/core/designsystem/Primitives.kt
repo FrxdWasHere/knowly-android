@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ripple
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -219,16 +220,21 @@ fun KnowlyChip(
             // wide targets despite the 48dp height.
             .heightIn(min = KnowlyMinTarget)
             .widthIn(min = KnowlyMinTarget)
-            .clickable(
+            // Canonical toggle semantics: one merge root carrying
+            // OnClick + toggleableState + Role.Checkbox. The old
+            // clickable + separate semantics{toggleableState} pair
+            // left the merged (TalkBack / ui-test) node's OnClick a
+            // silent no-op — only the unmerged clickable node's
+            // action fired (deck-detail favourite/Suspend chips,
+            // CI 51316378486..51326203213).
+            .toggleable(
+                value = selected,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = ripple(color = palette.primary),
                 enabled = enabled,
                 role = Role.Checkbox,
-                onClick = onClick,
+                onValueChange = { onClick() },
             )
-            .semantics {
-                toggleableState = if (selected) ToggleableState.On else ToggleableState.Off
-            }
     }
     Row(
         modifier = chipModifier

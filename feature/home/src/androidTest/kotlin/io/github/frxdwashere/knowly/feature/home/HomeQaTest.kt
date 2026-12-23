@@ -27,7 +27,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
@@ -281,6 +280,29 @@ class HomeQaTest {
             node = rule.scrollToText(text)
         }
         clickNode(node)
+    }
+
+    /**
+     * KnowlyChip toggle: fire OnClick on the innermost clickable
+     * ancestor in the unmerged tree. Centre touch parks clipped
+     * under the fixed header / at the LazyColumn edge, and the
+     * merged node's OnClick was a silent no-op while the chip used
+     * clickable + separate toggleableState semantics (favourite
+     * passed only via this routing, CI 51326203213; Suspend then
+     * failed the same way via [click]). Chip now uses canonical
+     * toggleable semantics; this routing stays as the proven path.
+     */
+    private fun chipClick(text: String) {
+        rule.scrollToText(text)
+        rule.onNodeWithText(text).performScrollTo()
+        rule.waitForIdle()
+        rule.onAllNodes(hasClickAction(), useUnmergedTree = true)
+            .filter(hasAnyDescendant(hasText(text)))
+            .onLast()
+            .performSemanticsAction(
+                androidx.compose.ui.semantics.SemanticsActions.OnClick,
+            )
+        rule.waitForIdle()
     }
 
     private fun assertShown(text: String, substring: Boolean = false) {
@@ -551,32 +573,21 @@ class HomeQaTest {
                 )
             }
         }
-        // Favourite: scroll, settle, touch the label centre.
-        // Semantics OnClick on every ancestor form left favourite
-        // null (CI 51321076104..51326203213); dump the tree on
-        // failure so the next run shows the chip node as-is.
-        rule.onNodeWithText("Mark favourite").performScrollTo()
-        rule.waitForIdle()
-        rule.onNodeWithText("Mark favourite").performClick()
-        rule.waitForIdle()
-        if (favourite == null) {
-            throw AssertionError(
-                "favourite still null; semantics:\n" +
-                    rule.onRoot(useUnmergedTree = true).printToString(),
-            )
-        }
+        // Favourite chip via chipClick: this routing passed in
+        // CI 51326203213 (failure had moved to Suspend, line 578).
+        chipClick("Mark favourite")
         assertEquals(true, favourite)
         click("Study this deck")
         assertEquals("bio", studied)
         click("Print this deck")
         assertEquals("bio", printed)
-        click("Suspend")
+        chipClick("Suspend")
         assertEquals(true, suspended)
         // Note dialog: cancel, then save.
-        click("Add note")
+        chipClick("Add note")
         assertShown("Your note")
         click("Cancel")
-        click("Add note")
+        chipClick("Add note")
         // AlertDialog field has no scroll parent: performScrollTo
         // throws "no parent layout with a Scroll SemanticsAction".
         rule.onNode(hasSetTextAction()).performTextInput("Powerhouse")
