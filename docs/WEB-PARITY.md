@@ -51,7 +51,7 @@
   - #121 Phases 4–6 polish — **audited surface by surface:**
     Card Browser/Question Bank chips already carry toggleable
     semantics at 48dp; **fixed** dead clear-search affordances
-    (Question Bank, Notebooks, reader cheat-sheet filter — the
+    (Question Bank, Notebooks — the
     X rendered but did nothing without a clear description),
     filtered no-match empty states now offer Clear filters
     instead of dead-ending, and Card Browser caches its derived

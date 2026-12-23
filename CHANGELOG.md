@@ -9,8 +9,7 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ### Added
 - Web #121 polish audit fixes: achievements All/Unlocked/Locked
   filter with Locked chip and empty-state recovery; dead
-  clear-search X fixed in Question Bank, Notebooks and the
-  reader cheat-sheet filter; filtered Card Browser / Question
+  clear-search X fixed in Question Bank and Notebooks; filtered Card Browser / Question
   Bank empty states offer Clear filters. Perf: Card Browser
   caches its derived card list per library. Bookmarks & Notes
   and Timetable pages remain known gaps (no Android surface).

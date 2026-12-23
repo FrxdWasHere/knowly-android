@@ -142,8 +142,9 @@ class DeckToolsStagingTest {
         // Exam-grade pool dedupes first-wins into the merged deck;
         // other decks' entries stay put.
         val preserved = parsePreservedExamQuestions(plan.preservedBlobJson)
+        // Kept entries stay ahead of the re-homed ones in the blob.
         assertEquals(
-            listOf("merged-1" to "exam-1", "merged-1" to "exam-2", "other" to "exam-9"),
+            listOf("other" to "exam-9", "merged-1" to "exam-1", "merged-1" to "exam-2"),
             preserved.map { it.containerId to it.question.id },
         )
     }
@@ -167,6 +168,7 @@ class DeckToolsStagingTest {
         val original = Deck(
             id = DeckId("d"), title = "Bio", subject = "Biology",
             color = "var(--deck-2)", favorite = true,
+            labelIds = listOf("l1"),
             questions = listOf(q("q1", "cells"), q("q2", "plants"), q("q3")),
         )
         var nextId = 0
