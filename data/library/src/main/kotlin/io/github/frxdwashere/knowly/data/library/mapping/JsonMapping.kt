@@ -400,8 +400,13 @@ val progressColumnKeys: Set<String> = setOf(
 fun studyDaysFromProgressJson(obj: JsonObject?): Map<String, Int> {
     val days = obj?.get("studyDays") as? JsonObject ?: return emptyMap()
     return days.entries.mapNotNull { (day, value) ->
-        val count = (value as? JsonPrimitive)?.doubleOrNull?.toInt() ?: return@mapNotNull null
-        day to count
+        // Corrupt-state repair (web #122): "__"-prefixed keys are flags
+        // (see progressFromJson), never days; counts clamp at 0 and a
+        // non-finite count drops instead of persisting as garbage.
+        if (day.startsWith("__")) return@mapNotNull null
+        val raw = (value as? JsonPrimitive)?.doubleOrNull ?: return@mapNotNull null
+        if (!raw.isFinite()) return@mapNotNull null
+        day to raw.toInt().coerceAtLeast(0)
     }.toMap()
 }
 
@@ -409,9 +414,14 @@ fun conceptStatsFromProgressJson(obj: JsonObject?): Map<String, ConceptStat> {
     val stats = obj?.get("conceptStats") as? JsonObject ?: return emptyMap()
     return stats.entries.mapNotNull { (concept, value) ->
         val entry = value as? JsonObject ?: return@mapNotNull null
+        // Corrupt-state repair (web #122): totals clamp at 0 and
+        // correct can never exceed total (>100% concept accuracy).
+        val total = (entry.longOrNull("total") ?: 0L)
+            .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
         concept to ConceptStat(
-            correct = entry.longOrNull("correct")?.toInt() ?: 0,
-            total = entry.longOrNull("total")?.toInt() ?: 0,
+            correct = (entry.longOrNull("correct") ?: 0L)
+                .coerceIn(0L, total.toLong()).toInt(),
+            total = total,
         )
     }.toMap()
 }
@@ -464,6 +474,13 @@ fun progressToJson(progress: Progress, payload: JsonObject?): JsonObject {
     return JsonObject(fields)
 }
 
+private fun studyDayFlag(obj: JsonObject, key: String): Boolean {
+    val days = obj["studyDays"] as? JsonObject ?: return false
+    val value = days[key] as? JsonPrimitive ?: return false
+    return value.doubleOrNull?.let { it.isFinite() && it != 0.0 }
+        ?: (value.contentOrNull == "true")
+}
+
 /** Tolerant Progress read from a web progress object (backup restore). */
 fun progressFromJson(obj: JsonObject?): Progress {
     if (obj == null) return Progress()
@@ -483,13 +500,15 @@ fun progressFromJson(obj: JsonObject?): Progress {
         longestStreak = int("longestStreak"),
         lastStudyDay = obj.stringOrNull("lastStudyDay"),
         studyDays = studyDaysFromProgressJson(obj),
-        nightOwl = bool("nightOwl"),
-        earlyBird = bool("earlyBird"),
+        // Legacy web encoded these as "__nightowl"/"__earlybird"
+        // studyDays flags; honour either spelling (web #122).
+        nightOwl = bool("nightOwl") || studyDayFlag(obj, "__nightowl"),
+        earlyBird = bool("earlyBird") || studyDayFlag(obj, "__earlybird"),
         unlockedAchievements = unlockedAchievementsFromProgressJson(obj),
         perfectQuizzes = int("perfectQuizzes"),
         quizzesCompleted = int("quizzesCompleted"),
         bestAccuracy = obj.doubleOrNull("bestAccuracy")
-            ?.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0,
+            ?.takeIf { it.isFinite() }?.coerceIn(0.0, 100.0) ?: 0.0,
         bestCombo = int("bestCombo"),
         conceptStats = conceptStatsFromProgressJson(obj),
         appliedSessionIds = (obj.stringList("appliedSessionIds") ?: emptyList())

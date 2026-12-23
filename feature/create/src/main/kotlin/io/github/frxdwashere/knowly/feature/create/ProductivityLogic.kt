@@ -105,7 +105,10 @@ data class LevelInfo(
 fun levelFromXp(xp: Long): LevelInfo {
     var level = 1
     var required = 100L
-    var remaining = xp.coerceAtLeast(0L)
+    // Saturate like core-domain levelFromXp (web #122): imported XP is
+    // untrusted and an absurd finite value must not turn this loop
+    // into a hang on the UI thread.
+    var remaining = xp.coerceIn(0L, 1_000_000_000_000_000L)
     while (remaining >= required) {
         remaining -= required
         level++

@@ -335,4 +335,24 @@ class ExamGradingTest {
             ),
         )
     }
+
+    @Test
+    fun `empty structured questions never auto-pass (web 122)`() {
+        // Grid with no correct cells: "[]" is not a pass.
+        val grid = q(ExamQuestionType.GRID_SELECTION)
+        assertFalse(checkExamAnswer(grid, "[]"))
+        assertEquals(0.0, fraction(grid, "[]"), 0.0)
+        // Practical task with no checklist is not vacuously complete.
+        val practical = q(ExamQuestionType.PRACTICAL_TASK)
+        assertFalse(checkExamAnswer(practical, "[]"))
+        assertEquals(0.0, fraction(practical, "[]"), 0.0)
+        // Empty choice against an empty (malformed) answer earns nothing.
+        val odd = q(ExamQuestionType.ODD_ONE_OUT, answer = "")
+        assertFalse(checkExamAnswer(odd, " | because"))
+        assertEquals(0.0, fraction(odd, " | because"), 0.0)
+        val confidence = q(ExamQuestionType.CONFIDENCE_MC, answer = "")
+        assertFalse(checkExamAnswer(confidence, " | 3"))
+        val twoTier = q(ExamQuestionType.TWO_TIER, answer = "")
+        assertFalse(checkExamAnswer(twoTier, " | because"))
+    }
 }

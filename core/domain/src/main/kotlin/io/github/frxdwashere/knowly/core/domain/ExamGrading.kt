@@ -334,20 +334,30 @@ fun checkExamAnswer(question: ExamQuestion, given: String): Boolean {
                 ?: return false
             val expected = (question.grid?.correct ?: emptyList())
                 .map(::normInteractive).sorted()
+            // Fail closed (web #122): no correct cells is a malformed
+            // question; "[]" must not auto-pass it.
+            if (expected.isEmpty()) return false
             return got == expected
         }
         ExamQuestionType.PRACTICAL_TASK -> {
             val checked = parseJsonArray(given)
                 ?.mapNotNull { (it as? Double)?.toInt() } ?: return false
+            // Fail closed (web #122): an empty checklist is malformed,
+            // not vacuously complete.
+            if (question.checklist.isEmpty()) return false
             return question.checklist.indices.all { it in checked }
         }
-        ExamQuestionType.CONFIDENCE_MC, ExamQuestionType.ODD_ONE_OUT ->
-            return normInteractive(decodeCompoundAnswer(given).firstOrNull() ?: "") ==
-                normInteractive(question.answer)
+        ExamQuestionType.CONFIDENCE_MC, ExamQuestionType.ODD_ONE_OUT -> {
+            val choice = normInteractive(decodeCompoundAnswer(given).firstOrNull() ?: "")
+            // Fail closed (web #122): an empty choice against an empty
+            // (malformed) answer is not a hit.
+            return choice.isNotEmpty() && choice == normInteractive(question.answer)
+        }
         ExamQuestionType.TWO_TIER -> {
             val parts = decodeCompoundAnswer(given)
             val tier2 = question.tier2
-            return normInteractive(parts.getOrNull(0) ?: "") == normInteractive(question.answer) &&
+            val first = normInteractive(parts.getOrNull(0) ?: "")
+            return first.isNotEmpty() && first == normInteractive(question.answer) &&
                 (tier2 == null ||
                     normInteractive(parts.getOrNull(1) ?: "") ==
                     normInteractive(tier2.answer))
@@ -528,8 +538,11 @@ fun gradeExamQuestionFraction(
         }
         ExamQuestionType.ODD_ONE_OUT -> {
             val parts = decodeCompoundAnswer(given)
-            val picked = (parts.getOrNull(0) ?: "").trim().lowercase() ==
-                question.answer.trim().lowercase()
+            val choice = (parts.getOrNull(0) ?: "").trim()
+            // Fail closed (web #122): empty choice + empty answer earns 0,
+            // not the 0.7 choice share.
+            val picked = choice.isNotEmpty() &&
+                choice.lowercase() == question.answer.trim().lowercase()
             if (!picked) return 0.0
             if (selfMarkFraction != null) {
                 return 0.7 + 0.3 * min(1.0, max(0.0, selfMarkFraction))

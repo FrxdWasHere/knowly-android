@@ -699,6 +699,12 @@ class ProductivityLogicTest {
         assertEquals(0L, level2.intoLevelXp)
         // Level 2 needs round(100 * 2^1.35) = 255.
         assertEquals(255L, level2.neededXp)
+        // Web #122: absurd imported XP saturates, never hangs.
+        assertEquals(1, levelFromXp(-100).level)
+        assertEquals(
+            levelFromXp(1_000_000_000_000_000L).level,
+            levelFromXp(Long.MAX_VALUE).level,
+        )
     }
 
     @Test

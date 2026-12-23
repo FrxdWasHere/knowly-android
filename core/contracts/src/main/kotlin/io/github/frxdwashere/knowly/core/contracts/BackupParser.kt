@@ -155,8 +155,15 @@ object BackupParser {
             )
             return BackupParseResult(null, bag.report())
         }
-        if (version < 1) {
-            bag.err(ContractCodes.MISSING_VERSION, "$.version", "Backup version $version is not readable.")
+        if (version != SUPPORTED_VERSION) {
+            // Web #122: a knowly-backup envelope at any version other
+            // than the one this build writes (2) is not a shape it can
+            // preview honestly — v1 backups are raw state, handled by
+            // the legacy route above, never an envelope.
+            bag.err(
+                ContractCodes.MISSING_VERSION, "$.version",
+                "That backup file's version isn't supported — it may be damaged.",
+            )
             return BackupParseResult(null, bag.report())
         }
         val stateRaw = obj["state"] as? JsonObject
@@ -187,7 +194,7 @@ object BackupParser {
             )
         }
         return buildBackup(
-            version = version, legacy = version < SUPPORTED_VERSION,
+            version = version, legacy = false,
             manifest = obj["manifest"] as? JsonObject,
             stateRaw = stateRaw, notesRaw = notesRaw,
             localRaw = obj["localContent"] as? JsonObject,

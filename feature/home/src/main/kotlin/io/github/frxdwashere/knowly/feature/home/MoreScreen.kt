@@ -48,6 +48,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlySheet
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySwitch
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
+import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyMotion
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.data.library.DeviceSettings
 
@@ -99,6 +100,7 @@ fun MoreScreen(
     var query by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val motion = LocalKnowlyMotion.current
     val dueBadge = if (dueCount > 0) {
         stringResource(R.string.qa_due_badge, dueCount)
     } else {
@@ -237,7 +239,14 @@ fun MoreScreen(
                                     when (tile.route) {
                                         "import-export" -> onImportExport()
                                         "settings" -> scope.launch {
-                                            listState.animateScrollToItem(settingsIndex)
+                                            // Web #124: Potato/reduced-motion
+                                            // stills imperative scrolling too,
+                                            // not just CSS-style animation.
+                                            if (motion.still) {
+                                                listState.scrollToItem(settingsIndex)
+                                            } else {
+                                                listState.animateScrollToItem(settingsIndex)
+                                            }
                                         }
                                         else -> onOpenFeature(tile.route)
                                     }

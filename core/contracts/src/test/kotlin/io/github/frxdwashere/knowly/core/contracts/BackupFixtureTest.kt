@@ -238,4 +238,16 @@ class BackupFixtureTest {
         assertNotNull(result.backup.state["futureStateField"])
         assertEquals("Ana", result.backup.preview.owner)
     }
+
+    @Test fun unsupportedEnvelopeVersionRefusedRawLegacyStillRoutes() {
+        // Web #122: knowly-backup envelope v1/1.5/0 is damaged, not a
+        // legacy backup (legacy v1 is raw state, no envelope).
+        for (version in listOf("1", "1.5", "0")) {
+            val result = BackupParser.parse(
+                """{"kind":"knowly-backup","version":$version,""" +
+                    """"state":{"decks":[]},"notes":{"notebooks":[],"pages":[]}}""",
+            )
+            assertFalse("version=$version", result.isValid)
+        }
+    }
 }

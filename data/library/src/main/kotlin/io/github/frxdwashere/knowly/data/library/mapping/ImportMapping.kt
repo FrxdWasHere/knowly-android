@@ -357,8 +357,11 @@ fun backupDeckSrsCards(
         StagedSrsCard(
             deckId = deckId,
             questionId = questionId,
+            // Corrupt-state repair (web #122): ease clamps to the
+            // scheduler's [1.3, 3.0] band; an ease of 100 (or 0.1)
+            // would poison every later interval computation.
             ease = card?.doubleOrNull("ease")
-                ?.takeIf { it.isFinite() && it > 0.0 } ?: 2.5,
+                ?.takeIf { it.isFinite() }?.coerceIn(1.3, 3.0) ?: 2.5,
             intervalDays = card?.doubleOrNull("interval")
                 ?.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0,
             dueAtMs = (card?.longOrNull("due") ?: 0L).coerceAtLeast(0L),

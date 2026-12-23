@@ -6,15 +6,41 @@
 
 ## Current pin (re-checked 2026-12-23)
 
-- Web main: `1278dce`, merged through PR #116; #117 (Phase 3
-  modern primitives, head `5cf6b28`) and #118 (a11y overlay
-  focus/keyboard, head `7ddcb42`) open on watchlist, not ported
-  until merged. Re-checked 2026-12-23 (later): main unchanged,
-  #117/#118 still open and mergeable/clean, and #119–#124 have
-  joined the watchlist (top visual defects, Index Edition look,
-  Phases 4–6 polish, Phase 7 bug sweep, Phase 9 perf/primitives,
-  Phase 8 responsiveness/a11y) — all open, none ported until
-  merged. Delta `58874a7`→`1278dce` audited 2026-12-23 —
+- Web main: `654b6e9`, merged through PR #124, no open PRs
+  (delta `1278dce`→`654b6e9`, 133 files, audited 2026-12-23).
+  - #122 Phase 7 bug sweep — **backported (correctness first):**
+    fail-closed grading for empty grid/practical/confidence/
+    odd-one-out/two-tier questions (`ExamGrading.kt`); corrupt-
+    state repair (progress/studyDays/conceptStats/bestAccuracy
+    clamp, legacy `__nightowl` flags honoured, SRS ease clamped
+    to [1.3, 3.0], Room progress read clamped); backup envelope
+    versions other than 2 refused (raw-state legacy v1 still
+    routes; preview counts/byteSize were already recomputed,
+    never manifest-trusted); duplicate `levelFromXp` in
+    feature/create now saturates like core. Already equivalent:
+    deck grading fail-closed, exam import points/tolerance/
+    rubric/checklist strictness, import/Keep-both merges carry
+    notes, tags/notes/id-list repair. **Known gap:** web deck-
+    tools merge/split has no Android surface yet (pre-existing,
+    not introduced by #117–#124); when built it must carry notes
+    first-wins, partition split by position (duplicate ids kept),
+    and floor split size (NaN → 1) per #122.
+  - #124 responsiveness/a11y — **backported:** Potato/reduced-
+    motion stills imperative scrolling (More settings jump).
+    Already equivalent: 48dp targets (chips both axes, switch,
+    slider), 52dp answer rows, native dialog/sheet hardening.
+    Web-only: keyboard crop, 24px target floor (Android floor
+    is stricter), overlay focus/keyboard (#118).
+  - #117/#121/#123 primitives/polish/perf — mostly web-only
+    (bundle, Table/Segmented/Tooltip/Field web primitives;
+    Android has Paper equivalents). Sparkline/week-bars: Home
+    already shows real recent-day data; no fake series added.
+  - #119/#120 Index Edition look — **not ported wholesale:**
+    its denser/sharper composition fights Fred's 2026-12-23
+    spacious redesign + bottom bar (Home/Review/Library/Import/
+    More) + Paper & Ink rulings, which win. Paper-ink/print
+    fixes in #119 are web CSS; Android papers already render
+    light with document ink. Delta `58874a7`→`1278dce` audited 2026-12-23 —
   three direct commits, no new merged PRs:
   - `0a3c628` "More commits" + merge `c3dced5` — dashboard tile
     heights/Metro spans + exam-readiness dashboard tile, proper

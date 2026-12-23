@@ -3554,25 +3554,33 @@ private fun QuestionEntity.toModel() = questionPayloadToModel(
 
 private fun ProgressEntity.toModel(): Progress {
     val payload = parseJsonObjectOrNull(payloadJson)
+    // Corrupt-state repair on read (web #122): a damaged row must not
+    // surface negative totals or >100% accuracy to the UI/graders.
+    fun count(value: Long): Int =
+        value.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
     return Progress(
-        xp = xp,
-        lifetimeXp = lifetimeXp,
-        totalAnswered = totalAnswered.toInt(),
-        totalCorrect = totalCorrect.toInt(),
-        totalIncorrect = totalIncorrect.toInt(),
-        totalSkipped = totalSkipped.toInt(),
-        studyTimeMs = studyTimeMs,
-        streak = streak,
-        longestStreak = longestStreak,
+        xp = xp.coerceAtLeast(0L),
+        lifetimeXp = lifetimeXp.coerceAtLeast(0L),
+        totalAnswered = count(totalAnswered),
+        totalCorrect = count(totalCorrect),
+        totalIncorrect = count(totalIncorrect),
+        totalSkipped = count(totalSkipped),
+        studyTimeMs = studyTimeMs.coerceAtLeast(0L),
+        streak = streak.coerceAtLeast(0),
+        longestStreak = longestStreak.coerceAtLeast(0),
         lastStudyDay = lastStudyDay,
         studyDays = studyDaysFromProgressJson(payload),
         nightOwl = nightOwl,
         earlyBird = earlyBird,
         unlockedAchievements = unlockedAchievementsFromProgressJson(payload),
-        perfectQuizzes = perfectQuizzes,
-        quizzesCompleted = quizzesCompleted,
-        bestAccuracy = bestAccuracy,
-        bestCombo = bestCombo,
+        perfectQuizzes = perfectQuizzes.coerceAtLeast(0),
+        quizzesCompleted = quizzesCompleted.coerceAtLeast(0),
+        bestAccuracy = if (bestAccuracy.isFinite()) {
+            bestAccuracy.coerceIn(0.0, 100.0)
+        } else {
+            0.0
+        },
+        bestCombo = bestCombo.coerceAtLeast(0),
         conceptStats = conceptStatsFromProgressJson(payload),
         appliedSessionIds = (payload?.stringList("appliedSessionIds") ?: emptyList())
             .filter { it.isNotBlank() }.distinct().takeLast(512),

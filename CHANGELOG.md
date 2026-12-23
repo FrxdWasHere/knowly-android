@@ -7,6 +7,15 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Web #117–#124 backport (web main `654b6e9`, no open PRs):
+  fail-closed grading for empty structured exam questions,
+  corrupt-state repair (progress/concept/SRS-ease clamps,
+  legacy night-owl flags), unsupported backup envelope
+  versions refused, XP level saturation in Create, and
+  Potato/reduced-motion stilling imperative scroll. Index
+  Edition density not ported (conflicts with the spacious
+  redesign); deck-tools merge/split remains a known gap —
+  see `docs/WEB-PARITY.md`.
 - Raw `performClick` sweep: last 41 androidTest sites outside a
   guarded `clickNode` helper routed through it (5s fail-fast on a
   missing node + semantics-action fallback for not-fully-visible
