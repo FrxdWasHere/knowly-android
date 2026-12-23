@@ -18,6 +18,7 @@ import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNode
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -552,8 +553,12 @@ class HomeQaTest {
         // clipped under the fixed header, so centre touch silently
         // misses (CI 51316378486/51318756140/51319945658). The
         // merged chip node carries OnClick + toggleable state.
-        rule.onNodeWithText("Mark favourite")
+        // Target the clickable node itself (text + click action),
+        // scroll, settle, then fire OnClick on a fresh fetch.
+        rule.onNode(hasText("Mark favourite") and hasClickAction())
             .performScrollTo()
+        rule.waitForIdle()
+        rule.onNode(hasText("Mark favourite") and hasClickAction())
             .performSemanticsAction(
                 androidx.compose.ui.semantics.SemanticsActions.OnClick,
             )
