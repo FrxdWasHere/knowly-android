@@ -7,6 +7,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -64,12 +66,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -1156,26 +1154,45 @@ fun KnowlyOptionRow(
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .onFocusChanged { focused = it.isFocused }
-            .semantics(mergeDescendants = true) {
+            // Canonical state semantics (KnowlyChip/Switch fix):
+            // checkbox rows are toggleable, radio rows selectable —
+            // one merge root carrying OnClick + state + role,
+            // instead of clickable plus a hand-rolled semantics
+            // block whose merged OnClick could go silent. The
+            // optional state description merges into that root.
+            .then(
                 if (checkbox) {
-                    toggleableState = if (selected) {
-                        ToggleableState.On
-                    } else {
-                        ToggleableState.Off
+                    Modifier.toggleable(
+                        value = selected,
+                        interactionSource = remember {
+                            MutableInteractionSource()
+                        },
+                        indication = ripple(color = palette.primary),
+                        enabled = enabled,
+                        role = Role.Checkbox,
+                        onValueChange = { onClick() },
+                    )
+                } else {
+                    Modifier.selectable(
+                        selected = selected,
+                        interactionSource = remember {
+                            MutableInteractionSource()
+                        },
+                        indication = ripple(color = palette.primary),
+                        enabled = enabled,
+                        role = Role.RadioButton,
+                        onClick = onClick,
+                    )
+                },
+            )
+            .then(
+                if (stateDescription != null) {
+                    Modifier.semantics {
+                        this.stateDescription = stateDescription
                     }
                 } else {
-                    this.selected = selected
-                }
-                role = if (checkbox) Role.Checkbox else Role.RadioButton
-                if (stateDescription != null) {
-                    this.stateDescription = stateDescription
-                }
-            }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = ripple(color = palette.primary),
-                enabled = enabled,
-                onClick = onClick,
+                    Modifier
+                },
             ),
         shape = RoundedCornerShape(KnowlyRadius.Card),
         color = fill,

@@ -1,7 +1,6 @@
 package io.github.frxdwashere.knowly.core.designsystem
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -33,8 +33,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -150,15 +148,19 @@ private fun BottomBarItem(
             .clip(shape)
             .background(if (selected) palette.primary else Color.Transparent)
             .then(focus.modifier(shape, palette.ring))
-            .clickable(
+            // Canonical tab semantics: selectable is the one merge
+            // root carrying OnClick + selected + Role.Tab (the old
+            // clickable + hand-rolled semantics pair is the pattern
+            // that broke merged OnClick on KnowlyChip). The label /
+            // badge description merges into that root.
+            .selectable(
+                selected = selected,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = ripple(color = palette.primary),
                 role = Role.Tab,
                 onClick = onClick,
             )
-            .semantics(mergeDescendants = true) {
-                this.selected = selected
-                role = Role.Tab
+            .semantics {
                 contentDescription = listOfNotNull(
                     item.label,
                     item.badgeContentDescription,

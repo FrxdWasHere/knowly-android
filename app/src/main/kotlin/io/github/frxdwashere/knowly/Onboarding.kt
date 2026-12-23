@@ -8,7 +8,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -624,7 +626,10 @@ private fun OptionRows(
     onToggle: (String) -> Unit,
 ) {
     val palette = LocalKnowlyPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
+    Column(
+        modifier = if (multi) Modifier else Modifier.selectableGroup(),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+    ) {
         options.forEach { (value, label) ->
             key(value) {
                 val isSelected = value in selected
@@ -639,13 +644,39 @@ private fun OptionRows(
                             if (isSelected) palette.foreground else palette.border,
                             RoundedCornerShape(percent = 50),
                         )
-                        .clickable(
-                            interactionSource = remember {
-                                MutableInteractionSource()
+                        // Canonical state semantics: multi rows are
+                        // toggleable checkboxes, single rows
+                        // selectable radios — one merge root with
+                        // OnClick + state + role. The old clickable
+                        // announced the role but never the chosen
+                        // state (check-icon-only).
+                        .then(
+                            if (multi) {
+                                Modifier.toggleable(
+                                    value = isSelected,
+                                    interactionSource = remember {
+                                        MutableInteractionSource()
+                                    },
+                                    indication = ripple(
+                                        color = palette.primary,
+                                    ),
+                                    role = Role.Checkbox,
+                                    onValueChange = { onToggle(value) },
+                                )
+                            } else {
+                                Modifier.selectable(
+                                    selected = isSelected,
+                                    interactionSource = remember {
+                                        MutableInteractionSource()
+                                    },
+                                    indication = ripple(
+                                        color = palette.primary,
+                                    ),
+                                    role = Role.RadioButton,
+                                    onClick = { onToggle(value) },
+                                )
                             },
-                            indication = ripple(color = palette.primary),
-                            role = if (multi) Role.Checkbox else Role.RadioButton,
-                        ) { onToggle(value) }
+                        )
                         .semantics { contentDescription = label }
                         .padding(
                             horizontal = KnowlySpacing.Lg,

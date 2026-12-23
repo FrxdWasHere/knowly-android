@@ -37,7 +37,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyBanner
@@ -265,7 +264,6 @@ internal fun TypeChoiceGrid(
                                         role = Role.RadioButton,
                                         onClick = { onSelect(value) },
                                     )
-                                    .semantics { this.selected = isSelected }
                                     .padding(KnowlySpacing.Md),
                             ) {
                                 KnowlyIconTile(icon = icon, size = 40.dp)

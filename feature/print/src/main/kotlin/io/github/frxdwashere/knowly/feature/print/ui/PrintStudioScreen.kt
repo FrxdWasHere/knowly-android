@@ -3,7 +3,7 @@ package io.github.frxdwashere.knowly.feature.print.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,11 +49,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
@@ -1253,19 +1251,19 @@ private fun SwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean
             .heightIn(min = KnowlyMinTarget)
             .clip(RoundedCornerShape(KnowlyRadius.Md))
             .then(focus.modifier(RoundedCornerShape(KnowlyRadius.Md), palette.ring))
-            .clickable(
+            // Canonical toggle semantics (KnowlySwitch fix):
+            // toggleable is the one merge root carrying OnClick +
+            // toggleableState + Role.Switch; the label semantics
+            // merge into it.
+            .toggleable(
+                value = checked,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = ripple(color = palette.primary),
                 role = Role.Switch,
-                onClick = { onCheckedChange(!checked) },
+                onValueChange = onCheckedChange,
             )
             .semantics {
                 contentDescription = label
-                toggleableState = if (checked) {
-                    ToggleableState.On
-                } else {
-                    ToggleableState.Off
-                }
             }
             .padding(vertical = KnowlySpacing.Xxs),
         verticalAlignment = Alignment.CenterVertically,

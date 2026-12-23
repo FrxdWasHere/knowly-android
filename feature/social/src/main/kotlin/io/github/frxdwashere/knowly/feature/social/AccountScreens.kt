@@ -8,7 +8,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,8 +60,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -575,6 +574,7 @@ fun LoginScreen(
                         RoundedCornerShape(percent = 50),
                     )
                     .padding(4.dp)
+                    .selectableGroup()
                     .testTag("login_mode_toggle"),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -947,19 +947,19 @@ private fun LoginModePill(
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(percent = 50))
             .background(if (selected) palette.foreground else Color.Transparent)
-            .clickable(
+            // Canonical tab semantics: selectable is the one merge
+            // root carrying OnClick + selected + Role.Tab, so the
+            // label is spoken once and which of existing/new
+            // account is active is announced (the old clickable +
+            // hand-rolled semantics pair is the pattern that broke
+            // merged OnClick on KnowlyChip).
+            .selectable(
+                selected = selected,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = ripple(color = palette.primary),
                 role = Role.Tab,
                 onClick = onClick,
             )
-            // Merge so the label is spoken once (contentDescription
-            // duplicated the child Text), and expose the tab's
-            // selected state — Role.Tab alone never announced
-            // which of existing/new account was active.
-            .semantics(mergeDescendants = true) {
-                this.selected = selected
-            }
             .padding(horizontal = KnowlySpacing.Sm, vertical = KnowlySpacing.Sm),
         contentAlignment = Alignment.Center,
     ) {

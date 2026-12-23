@@ -7,7 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -426,7 +426,12 @@ private fun ColorSwatch(
         modifier = Modifier
             .size(KnowlyMinTarget)
             .clip(CircleShape)
-            .clickable(
+            // Canonical radio semantics: selectable carries
+            // OnClick + selected + Role.RadioButton on one merge
+            // root — the old clickable announced the role but
+            // never which colour was chosen (border-only state).
+            .selectable(
+                selected = selected,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = ripple(color = palette.primary),
                 role = Role.RadioButton,

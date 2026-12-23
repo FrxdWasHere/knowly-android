@@ -59,12 +59,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.text
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -631,7 +628,15 @@ fun KnowlySwitch(
                                 palette.ring,
                             ),
                         )
-                        .clickable(
+                        // Canonical toggle semantics (same fix as
+                        // KnowlyChip): toggleable is the one merge
+                        // root carrying OnClick + toggleableState +
+                        // Role.Switch; the old clickable + separate
+                        // semantics{toggleableState} pair left the
+                        // merged node's OnClick a silent no-op.
+                        // The label semantics merge into that root.
+                        .toggleable(
+                            value = checked,
                             interactionSource = remember {
                                 MutableInteractionSource()
                             },
@@ -641,15 +646,10 @@ fun KnowlySwitch(
                             ),
                             enabled = enabled,
                             role = Role.Switch,
-                            onClick = { onCheckedChange(!checked) },
+                            onValueChange = onCheckedChange,
                         )
                         .semantics {
                             this.contentDescription = contentDescription
-                            toggleableState = if (checked) {
-                                ToggleableState.On
-                            } else {
-                                ToggleableState.Off
-                            }
                         }
                 } else {
                     Modifier.clearAndSetSemantics { }
@@ -812,7 +812,6 @@ fun KnowlySegmented(
                         role = Role.RadioButton,
                         onClick = { onSelect(index) },
                     )
-                    .semantics { this.selected = selected }
                     .padding(horizontal = KnowlySpacing.Sm, vertical = KnowlySpacing.Xs),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
