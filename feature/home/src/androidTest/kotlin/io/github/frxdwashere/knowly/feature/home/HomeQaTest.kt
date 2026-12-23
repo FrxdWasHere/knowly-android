@@ -547,10 +547,13 @@ class HomeQaTest {
                 )
             }
         }
-        click("Study this deck")
-        assertEquals("bio", studied)
+        // Favourite first, at rest: after scrolling to Study the
+        // chip sits clipped at the summary card's top edge and a
+        // centre touch silently misses (CI 51316378486/51318756140).
         click("Mark favourite")
         assertEquals(true, favourite)
+        click("Study this deck")
+        assertEquals("bio", studied)
         click("Print this deck")
         assertEquals("bio", printed)
         click("Suspend")
