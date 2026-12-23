@@ -153,14 +153,21 @@ class NotebooksQaTest {
         val rootBounds = runCatching {
             rule.onRoot().fetchSemanticsNode().boundsInRoot
         }.getOrNull()
-        val centreOutside = bounds != null && rootBounds != null &&
-            (bounds.center.x < rootBounds.left ||
-                bounds.center.x > rootBounds.right ||
-                bounds.center.y < rootBounds.top ||
-                bounds.center.y > rootBounds.bottom)
+        // Not just centre-outside: a node clipped by the viewport
+        // edge (dialog sheet scrolled to its end, chip half under
+        // the sheet edge) can have its centre inside the root while
+        // the touch point still lands on the dialog scrim, which
+        // dismisses the dialog and makes the next target vanish
+        // (49ba0f0 CI: Cancel gone after template/colour clicks).
+        // Fire the semantics action for anything not fully visible.
+        val notFullyVisible = bounds != null && rootBounds != null &&
+            (bounds.left < rootBounds.left - 1f ||
+                bounds.right > rootBounds.right + 1f ||
+                bounds.top < rootBounds.top - 1f ||
+                bounds.bottom > rootBounds.bottom + 1f)
         try {
-            if (centreOutside) {
-                throw AssertionError("centre outside viewport: $bounds")
+            if (notFullyVisible) {
+                throw AssertionError("not fully visible: $bounds")
             }
             node.performClick()
         } catch (e: AssertionError) {
@@ -271,8 +278,13 @@ class NotebooksQaTest {
             rule.onAllNodesWithContentDescription("Colour", substring = true)
                 .fetchSemanticsNodes().isNotEmpty(),
         )
-        rule.onAllNodesWithContentDescription("Colour", substring = true)
-            .onFirst().performClick()
+        // Through clickNode, not raw performClick: the swatch row
+        // sits at the dialog sheet's scroll edge and a raw touch
+        // can land on the scrim and dismiss the dialog.
+        clickNode(
+            rule.onAllNodesWithContentDescription("Colour", substring = true)
+                .onFirst(),
+        )
         click("Cancel")
         assertShown("No notebooks yet")
     }
