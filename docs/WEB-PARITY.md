@@ -6,7 +6,11 @@
 
 ## Current pin (re-checked 2026-12-23)
 
-- Web main: `58874a7`, merged through PR #116, no open PRs.
+- Web main: `c3dced5`, merged through PR #116; #117 (Phase 3
+  modern primitives) open on watchlist, not ported until merged.
+  Two direct commits since `58874a7` ("More commits", print
+  improvements merge) — print-area, tracked for the next print
+  backport pass; no new merged PR features.
   #114–#116 merged since the `7c39406` pin and are backported
   Android-side (commit `db4d8a1`):
   - #114 — two columns across flowing Print Studio
@@ -149,7 +153,7 @@
 
 ## Android state against this pin
 
-Implemented (local/offline): sidebar shell with Import item,
+Implemented (local/offline): bottom-bar shell with Import item (Fred 2026-12-23, replacing the sidebar),
 login-first entry (login → onboarding for new/local, straight to
 dashboard for existing), Proper Exams (29-type model/grading/import/
 sitting, fingerprint-bound attempts, best-score revision rule,
@@ -162,8 +166,7 @@ verbatim on backup round-trip AND sit-able: reader checkpoints
 render them inline with immediate grading, deck detail opens an
 ephemeral exam-grade practice paper. Library multi-select +
 selection-export import, Prompt Forge shared brief + source
-picker, print base settings, 6.0 compact density tokens (sidebar
-248/72, gutters 16/20/24, card 16/20, PageHeader 32/28),
+picker, print base settings, 6.0 compact density tokens (gutters 16/20/24, card 16/20, PageHeader 32/28),
 notebooks/media/print (incl. flashcard subset/type/selection
 #113, vector-PDF transliteration/cancellation #112, two-column
 flow / flattened printer-safe PDF / typable cards-per-page with
@@ -228,7 +231,7 @@ Not implemented / not proven — never faked:
 
 The 2026-12-22 estimate table is **superseded and removed**:
 it predates the #114–#116 print backport, print image/SVG embedding, the exam
-paper editor, and the shell/sidebar instrumentation wave
+paper editor, and the shell instrumentation wave
 (184 androidTest `@Test`s across 8 modules, verified by
 `scripts/qa/check_instrumentation_coverage.py`), and its
 remainder list named N-up duplex imposition, which has since

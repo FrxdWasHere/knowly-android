@@ -9,11 +9,11 @@ is off; Paper & Ink Bound Edition tokens own the identity.
 
 | Module | Kind | Purpose |
 |---|---|---|
-| `:app` | Android app | Composition root: Application, single Activity, sidebar shell + NavDisplay wiring, login-first entry |
+| `:app` | Android app | Composition root: Application, single Activity, bottom-bar shell + NavDisplay wiring, login-first entry |
 | `:core:model` | Pure Kotlin | Domain types/IDs/enums incl. the 9-type deck `QuestionType`, the 29-type `ExamQuestionType` (9 native + 20 exam-grade), and the 17-type course/module `BlockType` (7 core + 10 structured); stdlib only, zero Android |
 | `:core:contracts` | Pure Kotlin | Wire schemas + validation reports; zero Android |
 | `:core:domain` | Pure Kotlin | Grading/shuffle/SRS/session rules; zero Android |
-| `:core:designsystem` | Android library | Paper & Ink tokens, theme, paper surface, `KnowlySidebar` |
+| `:core:designsystem` | Android library | Paper & Ink tokens, theme, paper surface, `KnowlyBottomBar` |
 | `:core:navigation` | Android library | Typed route keys (Navigation 3) |
 | `:core:identity` | Android library | Cloud gating, PKCE, encrypted session store, auth transport (fail-closed) |
 | `:core:sync` | Android library | Chunked CAS sync codec + engine (gated; no live proof) |
@@ -26,8 +26,10 @@ is off; Paper & Ink Bound Edition tokens own the identity.
 | `:feature:notebooks` | Android library | Notebooks/media |
 | `:feature:print` | Android library | Print studio, PDF/DOCX/flattened export, image/SVG embedding |
 
-There is no bottom bar: navigation is the sidebar (rail or
-expanded sheet) with Import as its own item (`ShellLogic.kt`).
+Navigation is a Paper & Ink bottom bar on the five tab roots
+(Home/Review/Library/Import/More, Import its own item;
+`ShellLogic.kt`). Fred ruled 2026-12-23 to go back to the bottom
+bar — the sidebar did not play nice.
 A module is created by the PR that first needs it — no empty
 architecture. The old S-02 plan (separate `:core:database`,
 `:feature:library`, `:benchmark`, … modules, and no

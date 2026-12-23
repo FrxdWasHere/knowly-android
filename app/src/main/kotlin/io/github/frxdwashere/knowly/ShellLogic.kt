@@ -27,22 +27,23 @@ import io.github.frxdwashere.knowly.feature.reader.ReaderModuleKey
 
 /**
  * Pure shell navigation decisions (Wave 4 H10/H13, M14), unit-tested in
- * app/src/test. The sidebar exists only on the five tab roots: on
- * Study/DeckDetail a sidebar tap could otherwise destroy a session
+ * app/src/test. The bottom bar exists only on the five tab roots: on
+ * Study/DeckDetail a tab tap could otherwise destroy a session
  * with no confirmation. Import is a root of its own (Fred's ruling:
- * its own sidebar item, never buried in Library/More), so the sidebar
- * stays visible there with Import selected; leaving Import by sidebar
+ * its own bottom-bar item, never buried in Library/More), so the bar
+ * stays visible there with Import selected; leaving Import by tab
  * tap is an explicit navigation that discards any staged import
- * preview, exactly like its back affordance.
+ * preview, exactly like its back affordance. (Fred 2026-12-23: back
+ * to a bottom bar — the sidebar did not play nice.)
  */
 internal fun isTabRoot(key: NavKey?): Boolean = when (key) {
     HomeKey, ReviewKey, LibraryKey, ImportExportKey, MoreKey -> true
     else -> false
 }
 
-internal fun sidebarVisible(key: NavKey?): Boolean = isTabRoot(key)
+internal fun bottomBarVisible(key: NavKey?): Boolean = isTabRoot(key)
 
-/** Which sidebar item is highlighted for a pushed destination. */
+/** Which bottom-bar item is highlighted for a pushed destination. */
 internal fun selectedTabFor(key: NavKey?): NavKey = when (key) {
     is DeckDetailKey -> LibraryKey
     is StudyKey, is StudySystemsKey -> ReviewKey
@@ -55,47 +56,6 @@ internal fun selectedTabFor(key: NavKey?): NavKey = when (key) {
     MoreKey, AccountKey, SocialKey -> MoreKey
     else -> HomeKey
 }
-
-/** Sidebar form: icon rail, or the expanded labelled sheet. */
-internal enum class SidebarMode { RAIL, EXPANDED }
-
-/** At/above this window width the sidebar defaults to expanded. */
-internal const val SIDEBAR_EXPANDED_MIN_WIDTH_DP = 840
-
-/**
- * Below this width an expanded sidebar overlays content with a scrim.
- * Same breakpoint as the expanded default: wherever the rail is the
- * resting form, expanding it opens a sheet over the content instead
- * of pushing the content into the remaining strip; only wide
- * windows (where expanded is the default) take layout space.
- */
-internal const val SIDEBAR_OVERLAY_MAX_WIDTH_DP = SIDEBAR_EXPANDED_MIN_WIDTH_DP
-
-/**
- * Adaptive sidebar mode for a window [widthDp] wide. Wide windows get
- * the expanded sheet, phones/medium windows the icon rail; the user's
- * toggle ([userExpanded], null = no choice yet) wins over the width
- * default at any size, so a collapsed wide window and an expanded
- * phone both stay as the user left them across rotation/recreation.
- */
-internal fun sidebarMode(widthDp: Int, userExpanded: Boolean?): SidebarMode =
-    when (userExpanded) {
-        true -> SidebarMode.EXPANDED
-        false -> SidebarMode.RAIL
-        null -> if (widthDp >= SIDEBAR_EXPANDED_MIN_WIDTH_DP) {
-            SidebarMode.EXPANDED
-        } else {
-            SidebarMode.RAIL
-        }
-    }
-
-/**
- * An expanded sidebar below the wide breakpoint floats over the
- * content (scrim + dismiss on select) instead of crushing it into
- * the remaining strip; on wide windows it takes layout space.
- */
-internal fun sidebarOverlaysContent(widthDp: Int, mode: SidebarMode): Boolean =
-    mode == SidebarMode.EXPANDED && widthDp < SIDEBAR_OVERLAY_MAX_WIDTH_DP
 
 /** Tapping the current tab root is a no-op, never a stack reset. */
 internal fun tabTapIsNoOp(current: NavKey?, tapped: NavKey): Boolean =

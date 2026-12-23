@@ -17,17 +17,18 @@ import org.junit.Test
 /** Wave 4 H10/H13/M14 shell navigation regressions. */
 class ShellLogicTest {
 
-    @Test fun sidebarOnlyOnTabRoots() {
-        assertTrue(sidebarVisible(HomeKey))
-        assertTrue(sidebarVisible(ReviewKey))
-        assertTrue(sidebarVisible(LibraryKey))
-        // Import is its own sidebar root, never buried in Library/More.
-        assertTrue(sidebarVisible(ImportExportKey))
-        assertTrue(sidebarVisible(MoreKey))
-        // A sidebar tap here could destroy a session (M14).
-        assertFalse(sidebarVisible(StudyKey("deck", "study")))
-        assertFalse(sidebarVisible(DeckDetailKey("deck")))
-        assertFalse(sidebarVisible(null))
+    @Test fun bottomBarOnlyOnTabRoots() {
+        assertTrue(bottomBarVisible(HomeKey))
+        assertTrue(bottomBarVisible(ReviewKey))
+        assertTrue(bottomBarVisible(LibraryKey))
+        // Import is its own bottom-bar root, never buried in
+        // Library/More.
+        assertTrue(bottomBarVisible(ImportExportKey))
+        assertTrue(bottomBarVisible(MoreKey))
+        // A bottom-bar tap here could destroy a session (M14).
+        assertFalse(bottomBarVisible(StudyKey("deck", "study")))
+        assertFalse(bottomBarVisible(DeckDetailKey("deck")))
+        assertFalse(bottomBarVisible(null))
     }
 
     @Test fun selectedTabFollowsPushedDestination() {
@@ -39,31 +40,54 @@ class ShellLogicTest {
         assertEquals(HomeKey, selectedTabFor(null))
     }
 
-    @Test fun sidebarModeAdaptsToWidthAndUserToggle() {
-        // Defaults: rail on phones/medium, expanded on wide windows.
-        assertEquals(SidebarMode.RAIL, sidebarMode(360, null))
-        assertEquals(SidebarMode.RAIL, sidebarMode(599, null))
-        assertEquals(SidebarMode.RAIL, sidebarMode(839, null))
-        assertEquals(SidebarMode.EXPANDED, sidebarMode(840, null))
-        assertEquals(SidebarMode.EXPANDED, sidebarMode(1280, null))
-        // The user's toggle wins over the width default at any size.
-        assertEquals(SidebarMode.EXPANDED, sidebarMode(360, true))
-        assertEquals(SidebarMode.RAIL, sidebarMode(1280, false))
+    @Test fun bottomBarHiddenOnPushedDestinations() {
+        // Pushed destinations keep their owning tab for the
+        // highlight, but the bar itself never shows on them.
+        for (pushed in listOf<NavKey>(
+            StudyKey("deck", "study"),
+            StudyKey("mixed", "review"),
+            DeckDetailKey("deck"),
+            AccountKey,
+        )) {
+            assertFalse("no bottom bar on $pushed", bottomBarVisible(pushed))
+            assertTrue(
+                "owning tab of $pushed is a root",
+                isTabRoot(selectedTabFor(pushed)),
+            )
+        }
+        assertFalse(bottomBarVisible(null))
     }
 
-    @Test fun expandedRailOverlaysBelowWideBreakpoint() {
-        // Wherever the rail is the resting form, expanding it opens a
-        // sheet over the content — phones and medium windows alike.
-        assertTrue(sidebarOverlaysContent(360, SidebarMode.EXPANDED))
-        assertTrue(sidebarOverlaysContent(599, SidebarMode.EXPANDED))
-        assertTrue(sidebarOverlaysContent(600, SidebarMode.EXPANDED))
-        assertTrue(sidebarOverlaysContent(839, SidebarMode.EXPANDED))
-        // Wide windows: expanded is the default and takes layout space.
-        assertFalse(sidebarOverlaysContent(840, SidebarMode.EXPANDED))
-        assertFalse(sidebarOverlaysContent(1280, SidebarMode.EXPANDED))
-        // The rail itself never overlays.
-        assertFalse(sidebarOverlaysContent(360, SidebarMode.RAIL))
-        assertFalse(sidebarOverlaysContent(1280, SidebarMode.RAIL))
+    @Test fun bottomBarGateAlsoNeedsDashboardEntry() {
+        // The shell shows the bar only when bottomBarVisible(current)
+        // AND the entry destination is the dashboard: login and
+        // onboarding own the window even though the back stack sits
+        // on HomeKey underneath them.
+        assertTrue(bottomBarVisible(HomeKey))
+        assertEquals(
+            EntryDestination.LOGIN,
+            entryDestination(
+                EntryChoice.NONE,
+                onboardingDone = false,
+                editingPlan = false,
+            ),
+        )
+        assertEquals(
+            EntryDestination.ONBOARDING,
+            entryDestination(
+                EntryChoice.LOCAL,
+                onboardingDone = false,
+                editingPlan = false,
+            ),
+        )
+        assertEquals(
+            EntryDestination.DASHBOARD,
+            entryDestination(
+                EntryChoice.LOCAL,
+                onboardingDone = true,
+                editingPlan = false,
+            ),
+        )
     }
 
     @Test fun retappingCurrentTabIsNoOp() {

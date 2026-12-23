@@ -36,7 +36,7 @@ at 50% opacity, which WCAG exempts for inactive components.
 
 Keyboard / D-pad input focus shows a 2dp ring in the palette `ring`
 colour (`core/designsystem/FocusRing.kt`, `rememberKnowlyFocus`):
-buttons, icon buttons, chips, switches, segmented control, sidebar
+buttons, icon buttons, chips, switches, segmented control, bottom bar
 rail/sheet items (there is no bottom bar), cards, option rows, and
 text fields. This is input focus
 only (`onFocusChanged`); touch and TalkBack accessibility focus do

@@ -1,18 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="bottom_navigation">Nabigasyon</string>
     <string name="app_name">Knowly</string>
     <string name="tab_home">Panimula</string>
     <string name="tab_review">Balik-aral</string>
     <string name="tab_library">Aklatan</string>
     <string name="tab_import">Mag-import</string>
-    <string name="sidebar_expand">Palawakin ang sidebar</string>
-    <string name="sidebar_collapse">Paliitin ang sidebar</string>
-    <string name="sidebar_navigation">Nabigasyon</string>
-    <string name="sidebar_search">Maghanap ng destinasyon</string>
-    <string name="sidebar_clear_search">I-clear ang paghahanap</string>
-    <string name="sidebar_no_results">Walang destinasyong tumutugma sa iyong paghahanap.</string>
-    <string name="sidebar_group_study">Pag-aaral</string>
-    <string name="sidebar_group_manage">Pamamahala</string>
     <string name="tab_more">Higit pa</string>
     <string name="study_mixed_title">Daily Review</string>
     <string name="shell_loading">Naglo-load…</string>

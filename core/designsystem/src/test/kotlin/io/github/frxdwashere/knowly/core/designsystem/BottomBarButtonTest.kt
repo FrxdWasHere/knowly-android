@@ -7,103 +7,28 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Sidebar sheet search/grouping and button hard-shadow rules:
- * filtering keeps original indices, groups keep first-seen order,
+ * Bottom-bar tags/geometry and button hard-shadow rules: stable QA
+ * tags per item index, bar height clears the 48dp minimum target,
  * solid/sheet buttons carry the ink offset, Potato reduces it, and
  * reserved layout space never depends on state or theme.
  */
-class SidebarButtonTest {
+class BottomBarButtonTest {
 
-    private val items = listOf(
-        KnowlyNavItem(
-            "Home", KnowlyIcons.Home,
-            group = "Study", keywords = "dashboard today",
-        ),
-        KnowlyNavItem(
-            "Review", KnowlyIcons.RotateCcw,
-            group = "Study", keywords = "due cards",
-        ),
-        KnowlyNavItem(
-            "Library", KnowlyIcons.Library,
-            group = "Study", keywords = "decks courses",
-        ),
-        KnowlyNavItem(
-            "Import", KnowlyIcons.Download,
-            group = "Manage", keywords = "upload json",
-        ),
-        KnowlyNavItem(
-            "More", KnowlyIcons.Ellipsis,
-            group = "Manage", keywords = "settings account",
-        ),
-    )
-
-    @Test fun blankSearchShowsEverythingInOrder() {
-        assertEquals(listOf(0, 1, 2, 3, 4), knowlyNavVisibleIndices(items, ""))
-        assertEquals(
-            listOf(0, 1, 2, 3, 4),
-            knowlyNavVisibleIndices(items, "   "),
-        )
+    @Test fun bottomBarTagsAreStablePerIndex() {
+        assertEquals("knowly_bottom_bar", KnowlyBottomBarTags.ROOT)
+        assertEquals("bottom_bar_item_0", KnowlyBottomBarTags.item(0))
+        assertEquals("bottom_bar_item_3", KnowlyBottomBarTags.item(3))
     }
 
-    @Test fun searchMatchesLabelGroupAndKeywordsCaseInsensitively() {
-        assertEquals(listOf(3), knowlyNavVisibleIndices(items, "import"))
-        assertEquals(listOf(3), knowlyNavVisibleIndices(items, "JSON"))
-        assertEquals(listOf(2), knowlyNavVisibleIndices(items, "decks"))
-        // Group name matches every member of the group.
-        assertEquals(
-            listOf(0, 1, 2),
-            knowlyNavVisibleIndices(items, "study"),
-        )
-        assertEquals(listOf(3, 4), knowlyNavVisibleIndices(items, "manage"))
-    }
-
-    @Test fun searchRequiresEveryToken() {
-        assertEquals(
-            listOf(1),
-            knowlyNavVisibleIndices(items, "study due"),
-        )
-        assertEquals(
-            emptyList<Int>(),
-            knowlyNavVisibleIndices(items, "study json"),
-        )
-        assertEquals(
-            emptyList<Int>(),
-            knowlyNavVisibleIndices(items, "nonexistent"),
-        )
-    }
-
-    @Test fun groupsKeepFirstSeenOrderAndDropFilteredOut() {
-        assertEquals(
-            listOf("Study" to listOf(0, 1, 2), "Manage" to listOf(3, 4)),
-            knowlyNavGroups(items, listOf(0, 1, 2, 3, 4)),
-        )
-        // Search hit in one group only: the other heading is gone.
-        assertEquals(
-            listOf("Manage" to listOf(3)),
-            knowlyNavGroups(items, knowlyNavVisibleIndices(items, "json")),
-        )
-        assertEquals(
-            emptyList<Pair<String?, List<Int>>>(),
-            knowlyNavGroups(items, emptyList()),
-        )
-    }
-
-    @Test fun ungroupedItemsBucketTogether() {
-        val mixed = listOf(
-            KnowlyNavItem("A", KnowlyIcons.Home),
-            KnowlyNavItem("B", KnowlyIcons.Home, group = "G"),
-            KnowlyNavItem("C", KnowlyIcons.Home),
-        )
-        assertEquals(
-            listOf(null to listOf(0, 2), "G" to listOf(1)),
-            knowlyNavGroups(mixed, listOf(0, 1, 2)),
-        )
-    }
-
-    @Test fun sidebarWidthsAndMinTarget() {
-        assertEquals(72.dp, KnowlySidebarWidths.Rail)
-        assertEquals(248.dp, KnowlySidebarWidths.Expanded)
+    @Test fun bottomBarHeightClearsMinTarget() {
+        assertTrue(KnowlyBottomBarHeight >= 48.dp)
         assertTrue(KnowlyMinTarget >= 48.dp)
+    }
+
+    @Test fun navItemDefaultsHaveNoBadge() {
+        val item = KnowlyNavItem("Import", KnowlyIcons.Download)
+        assertEquals(0, item.badgeCount)
+        assertEquals(null, item.badgeContentDescription)
     }
 
     @Test fun solidButtonsCarryFullInkOffset() {

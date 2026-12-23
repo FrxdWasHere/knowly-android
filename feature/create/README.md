@@ -10,8 +10,8 @@ Edition design system, EN + FIL strings (`cr_` prefix), a11y
 
 Wired: `:feature:create` is in `settings.gradle.kts`, `:app`
 depends on it, and the shell routes `CreateKey` to
-`CreateRoute(...)`. There is no bottom nav; navigation is the
-sidebar (Import is its own sidebar item). The original
+`CreateRoute(...)`. Navigation is the bottom bar
+(Import is its own bottom-bar item). The original
 integration checklist is retained below as history.
 
 ## Integration needed (not done here by design)
@@ -20,7 +20,7 @@ integration checklist is retained below as history.
 2. `:app` dependencies: `implementation(project(":feature:create"))`.
 3. Navigation: add a route key (e.g. `CreateKey` in
    `:core:navigation`) and an entry in the shell that calls
-   `CreateRoute(...)`. (Resolved: sidebar shell, no bottom nav.)
+   `CreateRoute(...)`. (Resolved: bottom-bar shell.)
 4. Composition root supplies app-private stores:
 
    ```kotlin

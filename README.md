@@ -5,10 +5,10 @@ measurable progress — offline first, no account required to study (the
 login page comes first; local/demo choices there need no account), no AI
 inside the app, no ads, no analytics, no subscriptions.
 
-> Status: **pre-release development** (web parity pin `58874a7`,
-> merged through PR #116, no open PRs; see `docs/WEB-PARITY.md`).
+> Status: **pre-release development** (web parity pin `c3dced5`,
+> merged through PR #116, #117 open on watchlist; see `docs/WEB-PARITY.md`).
 > The offline study loop (import → library → study → Review/SRS →
-> export), sidebar shell with its own Import item, login-first entry
+> export), bottom-bar shell with its own Import item, login-first entry
 > (new/local/demo → onboarding, existing account → dashboard),
 > reader, create/Forge, study systems, notebooks, Proper Exams with
 > all 29 question types (exam paper editor included), and print

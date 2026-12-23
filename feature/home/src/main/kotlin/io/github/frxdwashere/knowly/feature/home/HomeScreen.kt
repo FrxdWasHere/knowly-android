@@ -215,9 +215,8 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                // No logo/wordmark here: the sidebar rail already
-                // carries it a thumb-width away, and repeating it
-                // pushed the greeting + primary action down-screen.
+                // No logo/wordmark here: repeating it pushed the
+                // greeting + primary action down-screen.
                 if (displayStreak > 0) {
                     KnowlyChip(
                         text = stringResource(

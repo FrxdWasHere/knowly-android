@@ -11,7 +11,7 @@ keep the two in sync when status changes.
 ## Counts (updated 2026-12-23)
 
 - Tracked rows: **92** (83 control IDs + 9 study question types) —
-  this inventory predates the sidebar/login-first shell, the
+  this inventory predates the bottom-bar/login-first shell, the
   29-type exam surfaces, and the exam paper editor, and has not
   been recounted for them; treat it as a floor, not the current
   control total.
@@ -23,8 +23,8 @@ keep the two in sync when status changes.
   home/reader/create/study-systems/notebooks/print/social),
   counted by `scripts/qa/check_instrumentation_coverage.py`,
   which also gates that every androidTest module is compiled
-  and run in CI. Includes shell/sidebar navigation
-  (`ShellNavigationTest`, `SidebarTest`), login-first entry,
+  and run in CI. Includes shell/bottom-bar navigation
+  (`ShellNavigationTest`, `BottomBarTest`), login-first entry,
   Check-answer for the nine deck question types on three
   surfaces, and exam-paper sitting; the 20 exam-grade types are
   covered through exam/checkpoint/practice surfaces, not the
@@ -42,15 +42,15 @@ keep the two in sync when status changes.
   These are source counts; a green CI run for the commit in
   question is the tested proof, and device proof stays
   separate (see blockers below).
-- testTags: 89 `.testTag(` call sites in 9 main-source files
-  (recounted 2026-12-23) — 82 distinct static tags (69 literal
-  tags at call sites, 6 `fieldTestTag` literals for
-  login/password-reset/Forge fields, 5 `KnowlySidebarTags`
-  constants, and the 2 conditional sync-card tags) plus 9
-  dynamic tag patterns (7 literal templates, sidebar
-  `item(index)` / `group(firstIndex)`). Coverage is
+- testTags: 84 `.testTag(` call sites in 9 main-source files
+  (recounted 2026-12-23 after the bottom-bar revert) — 78 distinct
+  static tags (69 literal tags at call sites, 6 `fieldTestTag`
+  literals for login/password-reset/Forge fields, 1
+  `KnowlyBottomBarTags` constant, and the 2 conditional sync-card
+  tags) plus 8 dynamic tag patterns (7 literal templates, bottom
+  bar `item(index)`). Coverage is
   concentrated in `:feature:social` account/social/moderation
-  screens, onboarding, and the sidebar; most other suites
+  screens, onboarding, and the bottom bar; most other suites
   still select by semantics.
 
 ## What proof exists today
@@ -72,11 +72,11 @@ keep the two in sync when status changes.
 1. Robolectric/UIAutomator still absent (Compose ui-test-junit4 +
    AndroidX Test are in and run on the CI emulator).
 2. `KnowlyShell` is still `private` in `MainActivity.kt`; shell
-   coverage comes from `ShellNavigationTest`/`SidebarTest`
+   coverage comes from `ShellNavigationTest`/`BottomBarTest`
    compositions and the real-app crawl, not from composing the
    shell itself.
 3. testTags exist mainly in Social/account, onboarding, the
-   sidebar, and login/reset/Forge fields (exact count above);
+   bottom bar, and login/reset/Forge fields (exact count above);
    most suites still select by semantics.
    Repeated labels (Back, Dismiss, Check, dynamic rows) are handled
    by nth-clickable/scroll helpers. Catalog proposal is ready.

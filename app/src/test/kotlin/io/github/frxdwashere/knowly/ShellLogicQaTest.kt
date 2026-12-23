@@ -31,9 +31,10 @@ import org.junit.Test
 
 /**
  * QA control proof (CONTROL-QA-MATRIX §2, SH-01..SH-04): exhaustive
- * destination table for the shell decisions behind the sidebar.
- * Complements ShellLogicTest's spot checks with every key × decision.
- * The sidebar's rendering/tapping itself is still UI-untested.
+ * destination table for the shell decisions behind the bottom
+ * bar. Complements ShellLogicTest's spot checks with every key ×
+ * decision; the bar's rendering/tapping is covered by
+ * BottomBarTest / ShellNavigationTest.
  */
 class ShellLogicQaTest {
 
@@ -41,7 +42,7 @@ class ShellLogicQaTest {
         listOf(HomeKey, ReviewKey, LibraryKey, ImportExportKey, MoreKey)
     // Every non-root NavKey in the repo (core:navigation +
     // feature:reader). A new destination must be added here: the
-    // sidebar must stay hidden on all of them (a sidebar tap could
+    // bottom bar must stay hidden on all of them (a bar tap could
     // destroy an in-progress session/sitting), and selectedTabFor
     // must map each to its owning root.
     private val pushed: List<NavKey> = listOf(
@@ -66,14 +67,20 @@ class ShellLogicQaTest {
         ReaderAssessmentKey("course-1", "assessment-1"),
     )
 
-    @Test fun sidebarVisibleExactlyOnTheFiveRoots() {
-        roots.forEach { assertTrue("sidebar on $it", sidebarVisible(it)) }
-        pushed.forEach { assertFalse("no sidebar on $it", sidebarVisible(it)) }
-        assertFalse(sidebarVisible(null))
-        // sidebarVisible is defined as isTabRoot; pin that they agree
-        // for every destination so the two can never drift apart.
+    @Test fun bottomBarVisibleExactlyOnTheFiveRoots() {
+        roots.forEach {
+            assertTrue("bottom bar on $it", bottomBarVisible(it))
+        }
+        pushed.forEach {
+            assertFalse("no bottom bar on $it", bottomBarVisible(it))
+        }
+        assertFalse(bottomBarVisible(null))
+        // bottomBarVisible is defined as isTabRoot; pin that they
+        // agree for every destination so the two can never drift.
         (roots + pushed + listOf(null)).forEach {
-            assertEquals("agree on $it", isTabRoot(it), sidebarVisible(it))
+            assertEquals(
+                "agree on $it", isTabRoot(it), bottomBarVisible(it),
+            )
         }
     }
 
@@ -96,12 +103,24 @@ class ShellLogicQaTest {
         assertEquals(LibraryKey, selectedTabFor(ExamPaperKey("any")))
         assertEquals(MoreKey, selectedTabFor(AccountKey))
         assertEquals(MoreKey, selectedTabFor(SocialKey))
-        // KNOWN GAP (latent, no visible effect while the sidebar is
-        // root-only): ExamPracticeKey and the six Reader*Key types
-        // have no selectedTabFor branch and fall back to HomeKey
-        // instead of LibraryKey. Pinning HomeKey here would entrench
-        // that; fix ShellLogic.selectedTabFor, then assert LibraryKey
-        // for ExamPracticeKey + every Reader*Key above.
+        assertEquals(
+            LibraryKey,
+            selectedTabFor(
+                ExamPracticeKey(container = "deck", containerId = "d"),
+            ),
+        )
+        // Every Reader destination is Library-owned.
+        for (reader in listOf<NavKey>(
+            ReaderLibraryKey,
+            ReaderCourseKey("any"),
+            ReaderLessonKey("any", "any"),
+            ReaderModuleKey("any"),
+            ReaderCheatSheetKey("any"),
+            ReaderAssessmentKey("any", "any"),
+        )) {
+            assertEquals("owning tab of $reader", LibraryKey,
+                selectedTabFor(reader))
+        }
         // Unknown/empty stack falls back to Home, never crashes.
         assertEquals(HomeKey, selectedTabFor(null))
     }
@@ -122,7 +141,7 @@ class ShellLogicQaTest {
                 )
             }
         }
-        // From a pushed screen a tab tap is never a no-op (the sidebar is
+        // From a pushed screen a tab tap is never a no-op (the bar is
         // hidden there, but the decision must stay safe if reached).
         for (current in pushed) {
             for (tapped in roots) {

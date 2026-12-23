@@ -16,7 +16,7 @@ fails if .github/workflows/ci.yml does not name both
 Adding androidTest sources to a new module therefore fails CI until
 the workflow is extended, instead of passing unnoticed.
 
-Tightened after the login/sidebar/import coverage audit: a task name
+Tightened after the login/bottom-bar/import coverage audit: a task name
 mentioned only in a ci.yml comment, or as a prefix of a longer task
 name, no longer counts as wiring; Java androidTest sources count
 exactly like Kotlin ones; and a module whose androidTest sources

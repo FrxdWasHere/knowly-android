@@ -14,11 +14,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -46,7 +43,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -60,7 +56,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -76,11 +71,12 @@ import androidx.navigation3.ui.NavDisplay
 import androidx.savedstate.compose.LocalSavedStateRegistryOwner
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyBanner
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyBottomBar
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyBottomBarHeight
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyLoadingSpinner
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyLogo
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyNavItem
-import io.github.frxdwashere.knowly.core.designsystem.KnowlySidebar
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPrimaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySkeletonCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
@@ -171,10 +167,10 @@ import kotlinx.coroutines.withContext
 
 /**
  * 0.1 shell (Wave 3, Wave 4 H9/H10/H13; Bound Edition reskin): an
- * adaptive sidebar instead of a bottom bar — icon rail on phones,
- * expanded labelled sheet on wide windows, overlay sheet when a phone
- * user expands it (solid coral active pill, due badge, floating sheet
- * toast instead of the stock Snackbar)
+ * Paper & Ink bottom bar on the five tab roots (Fred 2026-12-23:
+ * back from the sidebar, which did not play nice; solid coral active
+ * pill, due badge, floating sheet toast instead of the stock
+ * Snackbar)
  * over the Room repository. Local and demo profiles are isolated
  * generations; device settings (theme/language/Potato/active profile)
  * persist in DataStore. No network anywhere in this graph.
@@ -184,7 +180,7 @@ import kotlinx.coroutines.withContext
  * the library have actually loaded, and every load/write failure is
  * surfaced with a retry instead of a crash, infinite spinner, or wrong
  * profile/theme/language flash. All user-facing strings resolve inside
- * the locale provider. The sidebar exists only on the five tab roots
+ * the locale provider. The bottom bar exists only on the five tab roots
  * (Home/Review/Library/Import/More), so it cannot destroy a study
  * session (M14).
  */
@@ -1116,27 +1112,17 @@ private fun KnowlyShellContent(
         onboardingDone = settings.onboardingDone,
         editingPlan = editingPlan,
     )
-    val navVisible = sidebarVisible(current) && loadedLibrary != null &&
+    val navVisible = bottomBarVisible(current) && loadedLibrary != null &&
         destination == EntryDestination.DASHBOARD && !passwordResetPending
-    // Sidebar expand/collapse choice: -1 = follow window width,
-    // 0 = rail, 1 = expanded. Saveable so rotation/process death keep
-    // the user's form; the width default re-applies only if untouched.
-    var sidebarOverride by rememberSaveable { mutableIntStateOf(-1) }
     val dueCount = loadedLibrary?.dueCount?.coerceAtLeast(0) ?: 0
     val tabKeys = listOf(
         HomeKey, ReviewKey, LibraryKey, ImportExportKey, MoreKey,
     )
-    // Expanded-sheet grouping: Study destinations first, then Manage
-    // (Import keeps its own item there, never buried in More).
-    // Keywords are search synonyms only, never shown.
-    val studyGroup = stringResource(R.string.sidebar_group_study)
-    val manageGroup = stringResource(R.string.sidebar_group_manage)
+    // Import keeps its own bottom-bar item, never buried in More.
     val navItems = listOf(
         KnowlyNavItem(
             label = stringResource(R.string.tab_home),
             icon = KnowlyIcons.Home,
-            group = studyGroup,
-            keywords = "dashboard start today",
         ),
         KnowlyNavItem(
             label = stringResource(R.string.tab_review),
@@ -1147,34 +1133,22 @@ private fun KnowlyShellContent(
             } else {
                 null
             },
-            group = studyGroup,
-            keywords = "due cards srs study",
         ),
         KnowlyNavItem(
             label = stringResource(R.string.tab_library),
             icon = KnowlyIcons.Library,
-            group = studyGroup,
-            keywords = "decks courses notebooks exams",
         ),
         KnowlyNavItem(
             label = stringResource(R.string.tab_import),
             icon = KnowlyIcons.Download,
-            group = manageGroup,
-            keywords = "upload json file export",
         ),
         KnowlyNavItem(
             label = stringResource(R.string.tab_more),
             icon = KnowlyIcons.Ellipsis,
-            group = manageGroup,
-            keywords = "settings account profile social",
         ),
     )
     val selectedIndex = tabKeys.indexOf(selectedTab).coerceAtLeast(0)
-    val sidebarNavigationLabel = stringResource(R.string.sidebar_navigation)
-    val sidebarSearchLabel = stringResource(R.string.sidebar_search)
-    val sidebarClearSearchLabel =
-        stringResource(R.string.sidebar_clear_search)
-    val sidebarNoResultsLabel = stringResource(R.string.sidebar_no_results)
+    val bottomNavigationLabel = stringResource(R.string.bottom_navigation)
     // Login and onboarding own the whole window (full-bleed panel
     // color, their own inset-safe content): the shell must not wrap
     // them in the paper pattern, status-bar padding, demo strip, or
@@ -1189,94 +1163,32 @@ private fun KnowlyShellContent(
     )
     val bottomInset = WindowInsets.navigationBars.asPaddingValues()
         .calculateBottomPadding()
-    val topInset = WindowInsets.statusBars
-        .union(WindowInsets.displayCutout)
-        .asPaddingValues()
-        .calculateTopPadding()
-    BoxWithConstraints(
+    Box(
         modifier = Modifier.fillMaxSize().background(palette.background)
             .then(if (entryActive) Modifier else Modifier.knowlyPaperBackground()),
     ) {
-        // Adaptive sidebar: expanded sheet on wide windows, icon rail
-        // below that; the user's toggle overrides the width default.
-        // Expanding the rail below the wide breakpoint overlays the
-        // content as a sheet with a scrim instead of taking layout
-        // space and crushing the destination beside it.
-        val sidebarForm = sidebarMode(
-            widthDp = maxWidth.value.toInt(),
-            userExpanded = when (sidebarOverride) {
-                1 -> true
-                0 -> false
-                else -> null
-            },
-        )
-        val sidebarExpanded = sidebarForm == SidebarMode.EXPANDED
-        val sidebarOverlay = sidebarOverlaysContent(
-            widthDp = maxWidth.value.toInt(),
-            mode = sidebarForm,
-        )
-        // Back closes an overlay sidebar before it navigates.
-        BackHandler(enabled = navVisible && sidebarOverlay) {
-            sidebarOverride = 0
-        }
         // Edge-to-edge shell insets (Fred's Infinix punch-hole): the
-        // background and the sidebar sheet bleed under the status
-        // bar/cutout, but every destination's text and controls start
-        // below/beside them. The Row takes only the horizontal cutout
-        // inset; the top inset is applied to the sidebar's content
-        // and the content column separately so the sheet itself can
-        // run to the top edge, and the bottom is owned by the spacer
-        // below the content. windowInsetsPadding consumes these
-        // insets so destinations must not re-apply them.
-        Row(
+        // background bleeds under the status bar/cutout, but every
+        // destination's text and controls start below/beside them.
+        // The column takes the top + horizontal cutout insets; the
+        // bottom is owned by the bottom bar (or the spacer on pushed
+        // destinations) below the content. windowInsetsPadding
+        // consumes these insets so destinations must not re-apply them.
+        Column(
             modifier = Modifier.fillMaxSize().then(
                 if (entryActive) {
                     Modifier
                 } else {
                     Modifier.windowInsetsPadding(
                         WindowInsets.statusBars.union(WindowInsets.displayCutout)
-                            .only(WindowInsetsSides.Horizontal),
+                            .only(
+                                WindowInsetsSides.Top +
+                                    WindowInsetsSides.Horizontal,
+                            ),
                     )
                 },
             ),
         ) {
-            if (navVisible && !sidebarOverlay) {
-                KnowlySidebar(
-                    items = navItems,
-                    selectedIndex = selectedIndex,
-                    onSelect = { goToTab(tabKeys[it]) },
-                    expanded = sidebarExpanded,
-                    onToggleExpanded = {
-                        sidebarOverride = if (sidebarExpanded) 0 else 1
-                    },
-                    brandLabel = stringResource(R.string.w5_brand),
-                    expandLabel = stringResource(R.string.sidebar_expand),
-                    collapseLabel = stringResource(R.string.sidebar_collapse),
-                    navigationLabel = sidebarNavigationLabel,
-                    searchLabel = sidebarSearchLabel,
-                    clearSearchLabel = sidebarClearSearchLabel,
-                    noResultsLabel = sidebarNoResultsLabel,
-                    // The sheet bleeds to the top/bottom edges; only
-                    // its content is inset from status bar/gesture bar.
-                    contentPadding = PaddingValues(
-                        top = topInset,
-                        bottom = bottomInset,
-                    ),
-                )
-            }
-            Column(
-                modifier = Modifier.weight(1f).fillMaxSize().then(
-                    if (entryActive) {
-                        Modifier
-                    } else {
-                        Modifier.windowInsetsPadding(
-                            WindowInsets.statusBars
-                                .union(WindowInsets.displayCutout)
-                                .only(WindowInsetsSides.Top),
-                        )
-                    },
-                ),
-            ) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when {
                 // Password entry after a reset link owns the window
@@ -1614,7 +1526,7 @@ private fun KnowlyShellContent(
                                     repository = repository,
                                     profile = profile,
                                     isDemo = isDemo,
-                                    // Import is a sidebar root: pushed
+                                    // Import is a bottom-bar root: pushed
                                     // entries pop back to their pusher,
                                     // the root itself returns Home
                                     // instead of dead-ending.
@@ -2205,77 +2117,34 @@ private fun KnowlyShellContent(
                             .semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
-                if (!entryActive) {
-                    // No bottom bar: the spacer alone keeps content
-                    // above the gesture bar. Login/onboarding inset
-                    // their own footers; a shell spacer would
+                if (navVisible) {
+                    // Bottom bar on the five tab roots. The sheet
+                    // bleeds to the bottom/side edges; only its items
+                    // are inset from the gesture bar.
+                    KnowlyBottomBar(
+                        items = navItems,
+                        selectedIndex = selectedIndex,
+                        onSelect = { goToTab(tabKeys[it]) },
+                        navigationLabel = bottomNavigationLabel,
+                        contentPadding = PaddingValues(bottom = bottomInset),
+                    )
+                } else if (!entryActive) {
+                    // Pushed destinations: the spacer alone keeps
+                    // content above the gesture bar. Login/onboarding
+                    // inset their own footers; a shell spacer would
                     // double-pad them and break the full-bleed panel.
                     Spacer(Modifier.height(bottomInset))
                 }
-            }
-        }
-        // Expanded rail below the wide breakpoint: overlay sheet +
-        // scrim over the content. Selecting, the toggle, the scrim,
-        // or Back all return to the rail. The sheet bleeds to the
-        // start/top/bottom edges; its content is inset from status
-        // bar, cutout, gesture bar, and the search keyboard (IME)
-        // here, since the Row's insets do not reach it.
-        if (navVisible && sidebarOverlay) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(palette.scrim)
-                    .clickable(
-                        interactionSource = remember {
-                            MutableInteractionSource()
-                        },
-                        indication = null,
-                        onClick = { sidebarOverride = 0 },
-                    )
-                    // Touch dismiss only: as a semantics node the
-                    // full-screen scrim was a TalkBack stop duplicating
-                    // the sheet's collapse toggle. Back, the toggle,
-                    // and selecting all dismiss for assistive tech.
-                    .clearAndSetSemantics {},
-            )
-            KnowlySidebar(
-                items = navItems,
-                selectedIndex = selectedIndex,
-                onSelect = {
-                    sidebarOverride = 0
-                    goToTab(tabKeys[it])
-                },
-                expanded = true,
-                onToggleExpanded = { sidebarOverride = 0 },
-                brandLabel = stringResource(R.string.w5_brand),
-                expandLabel = stringResource(R.string.sidebar_expand),
-                collapseLabel = stringResource(R.string.sidebar_collapse),
-                navigationLabel = sidebarNavigationLabel,
-                searchLabel = sidebarSearchLabel,
-                clearSearchLabel = sidebarClearSearchLabel,
-                noResultsLabel = sidebarNoResultsLabel,
-                overlay = true,
-                modifier = Modifier.align(Alignment.CenterStart),
-                contentPadding = WindowInsets.statusBars
-                    .union(WindowInsets.displayCutout)
-                    .union(WindowInsets.navigationBars)
-                    .union(WindowInsets.ime)
-                    .only(
-                        WindowInsetsSides.Top +
-                            WindowInsetsSides.Bottom +
-                            WindowInsetsSides.Start,
-                    )
-                    .asPaddingValues(),
-            )
         }
         KnowlyToastHost(
-            // Toast lives outside the inset-padded Row; keep it clear
+            // Toast lives outside the inset-padded column; keep it clear
             // of a landscape punch-hole on either side.
             modifier = Modifier.windowInsetsPadding(
                 WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal),
             ),
             toast = toast,
-            bottomPadding = bottomInset + KnowlySpacing.Xl,
+            bottomPadding = bottomInset + KnowlySpacing.Xl +
+                if (navVisible) KnowlyBottomBarHeight else 0.dp,
             closeContentDescription = stringResource(R.string.w5_close),
             onDismiss = { pendingMessage = null },
         )

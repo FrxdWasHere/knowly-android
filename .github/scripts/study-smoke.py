@@ -86,8 +86,8 @@ def screen_height(nodes):
 
 def find(nodes, label):
     # Smallest-area match: skip zero-area merged semantics and
-    # full-screen scrims carrying the same label (login demo CTA,
-    # Collapse sidebar); tapping either misses the real control.
+    # full-screen surfaces carrying the same label (login demo
+    # CTA); tapping either misses the real control.
     matches = [
         bounds for text, desc, bounds in nodes
         if (text == label or desc == label)
@@ -104,6 +104,40 @@ def find_containing(nodes, needle):
                 bounds[2] > bounds[0] and bounds[3] > bounds[1]:
             return bounds
     return None
+
+
+# Bottom-bar tab labels (the smoke drives the English shell).
+TAB_LABELS = ("Home", "Review", "Library", "Import", "More")
+
+
+def find_tab(nodes, label):
+    """Bounds of bottom-bar item `label`, or None.
+
+    Bar items live in the bottom strip and merge label + badge
+    into their content-desc ("Review. 3 due"), while destination
+    headings repeat the same words ("Library") higher up: only a
+    bottom-strip match is the bar item."""
+    height = screen_height(nodes)
+    matches = [
+        bounds for text, desc, bounds in nodes
+        if (text == label or desc == label
+            or desc.startswith(label + ". "))
+        and bounds[2] > bounds[0]
+        and bounds[1] >= height * 0.80
+        and bounds[3] <= height
+    ]
+    if not matches:
+        return None
+    return min(matches, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+
+
+def bottom_bar_present(nodes=None):
+    """Bar up = at least three tab items in the bottom strip
+    (Review's badge description can hide its exact label)."""
+    nodes = nodes if nodes is not None else dump_nodes()
+    return sum(
+        1 for label in TAB_LABELS if find_tab(nodes, label) is not None
+    ) >= 3
 
 
 _swipe_count = [0]
@@ -134,6 +168,20 @@ def tap_label(label, attempts=16):
     """
     for _ in range(attempts):
         nodes = dump_nodes()
+        if label in TAB_LABELS:
+            # Bottom-bar items hug the bottom edge: the generic
+            # scroll-until-above-the-fold path below would swipe
+            # forever instead of tapping them.
+            tab = find_tab(nodes, label)
+            if tab is not None:
+                print(f"study smoke: tap tab {label!r} at "
+                      f"{(tab[0] + tab[2]) // 2},{(tab[1] + tab[3]) // 2} "
+                      f"bounds={tab}")
+                adb("shell", "input", "tap",
+                    str((tab[0] + tab[2]) // 2),
+                    str((tab[1] + tab[3]) // 2))
+                time.sleep(2)
+                return True
         bounds = find(nodes, label)
         height = screen_height(nodes) if nodes else 1920
         if bounds is not None:
@@ -201,6 +249,8 @@ def main():
     # First run is login-first: screenshot the login page, explore
     # the demo, then onboarding intro + questionnaire + summary.
     if wait_for("Keep the flame going", attempts=5) is not None:
+        if bottom_bar_present():
+            fail("bottom bar visible on the login page", dump_nodes())
         screenshot("00-login")
         for _ in range(3):
             if not tap_label("Explore the demo"):
@@ -212,6 +262,8 @@ def main():
         else:
             fail("login demo CTA tap did not leave login", dump_nodes())
     if wait_for("Study anything", attempts=5) is not None:
+        if bottom_bar_present():
+            fail("bottom bar visible on onboarding", dump_nodes())
         screenshot("00-onboarding-intro")
         for _ in range(3):
             if not tap_label("Next"):
@@ -238,6 +290,8 @@ def main():
             fail("onboarding Start not tappable", dump_nodes())
         time.sleep(2)
     screenshot("01-home")
+    if not bottom_bar_present():
+        fail("bottom bar missing on the Home root", dump_nodes())
     # Home (demo profile) -> Daily Review over the demo decks.
     if not tap_label("Start Daily Review"):
         fail("'Start Daily Review' not found/tappable on home screen",
@@ -247,6 +301,8 @@ def main():
     if nodes is None:
         fail("study session did not compose 'Question 1 of'", dump_nodes())
     print("study smoke: demo review session composed")
+    if bottom_bar_present(nodes):
+        fail("bottom bar visible in the pushed study session", nodes)
     screenshot("06-study-question")
 
     # One type-agnostic path to feedback: flashcards reveal + grade,
@@ -449,10 +505,13 @@ def main():
             time.sleep(2)
             screenshot("05-deck-detail")
             back(1)
-    # Import is its own sidebar item, reachable from any root.
+    # Import is its own bottom-bar item, reachable from any root,
+    # and the bar stays up on the Import root itself.
     if tap_label("Import"):
         wait_for("Import and export", attempts=4)
-        screenshot("06-import-sidebar")
+        if not bottom_bar_present():
+            fail("bottom bar missing on the Import root", dump_nodes())
+        screenshot("06-import-bottom-bar")
     if tap_label("Home"):
         time.sleep(2)
         screenshot("01-home-final")

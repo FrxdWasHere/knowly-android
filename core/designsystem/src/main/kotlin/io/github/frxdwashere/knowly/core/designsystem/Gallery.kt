@@ -174,40 +174,16 @@ fun KnowlyDesignSystemGallery(modifier: Modifier = Modifier) {
             onAction = {},
         )
         KnowlySkeletonCard()
-        // Adaptive sidebar in both modes: icon rail + expanded sheet.
-        // Bounded height: the sidebar fills its container vertically.
-        val sidebarItems = listOf(
+        // Bottom bar: five labelled destinations, Import its own item.
+        val navItems = listOf(
             KnowlyNavItem("Home", KnowlyIcons.Home),
             KnowlyNavItem("Review", KnowlyIcons.RotateCcw, badgeCount = 24, badgeContentDescription = "24 due"),
             KnowlyNavItem("Library", KnowlyIcons.Library),
             KnowlyNavItem("Import", KnowlyIcons.Download),
             KnowlyNavItem("More", KnowlyIcons.Ellipsis),
         )
-        Box(modifier = Modifier.height(480.dp)) {
-            Row {
-                KnowlySidebar(
-                    items = sidebarItems,
-                    selectedIndex = 0,
-                    onSelect = {},
-                    expanded = false,
-                    onToggleExpanded = {},
-                    brandLabel = "Knowly",
-                    expandLabel = "Expand sidebar",
-                    collapseLabel = "Collapse sidebar",
-                )
-                Spacer(Modifier.width(KnowlySpacing.Md))
-                KnowlySidebar(
-                    items = sidebarItems,
-                    selectedIndex = 3,
-                    onSelect = {},
-                    expanded = true,
-                    onToggleExpanded = {},
-                    brandLabel = "Knowly",
-                    expandLabel = "Expand sidebar",
-                    collapseLabel = "Collapse sidebar",
-                )
-            }
-        }
+        KnowlyBottomBar(items = navItems, selectedIndex = 0, onSelect = {})
+        KnowlyBottomBar(items = navItems, selectedIndex = 3, onSelect = {})
         PaperSurface(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(KnowlySpacing.Lg)) {
                 Text(text = "Paper sheet", style = KnowlyTextStyles.CardTitle)

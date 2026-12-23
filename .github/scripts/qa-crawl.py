@@ -107,9 +107,9 @@ def screen_height(nodes):
 
 
 def find(nodes, label):
-    # Smallest-area match: a full-screen scrim can carry the same
-    # description as the real toggle (Collapse sidebar), and
-    # zero-area merged semantics carry labels too; both miss.
+    # Smallest-area match: a full-screen surface can carry the same
+    # description as the real control, and zero-area merged
+    # semantics carry labels too; both miss.
     matches = [
         n["bounds"] for n in nodes
         if (n["text"] == label or n["desc"] == label)
@@ -128,6 +128,40 @@ def find_containing(nodes, needle):
                 b[2] > b[0] and b[3] > b[1]:
             return b
     return None
+
+
+# Bottom-bar tab labels (English; the crawl drives EN except for
+# the Filipino screenshot variant, which never taps tabs).
+TAB_LABELS = ("Home", "Review", "Library", "Import", "More")
+
+
+def find_tab(nodes, label):
+    """Bounds of bottom-bar item `label`, or None.
+
+    Bar items live in the bottom strip and merge label + badge
+    into their content-desc ("Review. 3 due"), while destination
+    headings repeat the same words ("Library") higher up: only a
+    bottom-strip match is the bar item. The strip threshold also
+    holds at 200% font scale, where the bar grows taller."""
+    height = screen_height(nodes)
+    matches = [
+        n["bounds"] for n in nodes
+        if (n["text"] == label or n["desc"] == label
+            or n["desc"].startswith(label + ". "))
+        and n["bounds"][2] > n["bounds"][0]
+        and n["bounds"][1] >= height * 0.80
+        and n["bounds"][3] <= height
+    ]
+    if not matches:
+        return None
+    return min(matches, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+
+
+def bottom_bar_present(nodes=None):
+    nodes = nodes if nodes is not None else dump_nodes()
+    return sum(
+        1 for label in TAB_LABELS if find_tab(nodes, label) is not None
+    ) >= 3
 
 
 def swipe_up(height):
@@ -184,6 +218,17 @@ def scroll_aligned(label, top=170, attempts=28):
 def tap_label(label, attempts=14):
     for _ in range(attempts):
         nodes = dump_nodes()
+        if label in TAB_LABELS:
+            # Bottom-bar items hug the bottom edge: the generic
+            # scroll-until-above-the-fold path below would swipe
+            # forever instead of tapping them.
+            tab = find_tab(nodes, label)
+            if tab is not None:
+                adb("shell", "input", "tap",
+                    str((tab[0] + tab[2]) // 2),
+                    str((tab[1] + tab[3]) // 2))
+                time.sleep(2)
+                return True
         bounds = find(nodes, label)
         if bounds is not None:
             height = screen_height(nodes)
@@ -237,13 +282,13 @@ def back(times=1):
 
 
 def at_tab_root(nodes=None):
-    # The adaptive sidebar is visible exactly on the five roots; on
-    # the phone emulator it is an icon rail whose items carry their
-    # labels as content-desc (Home/Review/Library/Import/More).
+    # The bottom bar is visible exactly on the five roots, so bar
+    # items in the bottom strip (Home/Import/More at least) prove
+    # a root; pushed destinations and entry pages have no bar.
     nodes = nodes if nodes is not None else dump_nodes()
-    return (find(nodes, "Home") is not None
-            and find(nodes, "Import") is not None
-            and find(nodes, "More") is not None)
+    return (find_tab(nodes, "Home") is not None
+            and find_tab(nodes, "Import") is not None
+            and find_tab(nodes, "More") is not None)
 
 
 def leave_until(needle=None, tab_root=False, attempts=6, exact=False, also=None):
@@ -499,22 +544,23 @@ def main():
     record_screen("home")
     screenshot("home-light")
 
-    # Sidebar expand/collapse: rail -> expanded overlay -> rail.
-    if tap_label("Expand sidebar", attempts=3):
-        time.sleep(1)
-        record_screen("sidebar-expanded")
-        screenshot("sidebar-expanded-light")
-        if not tap_label("Collapse sidebar", attempts=3):
-            fail("expanded sidebar has no collapse toggle")
-            back(1)
-    else:
-        fail("sidebar expand toggle not tappable on Home")
+    # Bottom bar on Home: all five labelled items in the bottom
+    # strip, Import included as its own item.
+    nodes = dump_nodes()
+    missing = [label for label in TAB_LABELS
+               if find_tab(nodes, label) is None]
+    if missing:
+        fail(f"bottom bar items missing on Home: {missing}")
+    record_screen("bottom-bar")
+    screenshot("bottom-bar-light")
 
     visit("Review", "Daily Review", "review-light", backs=0)
     visit("Library", "Library", "library-light", backs=0)
     # Deck detail via the first demo deck row.
     if tap_containing("Demo:"):
         if wait_for("Study this deck") is not None:
+            if bottom_bar_present():
+                fail("bottom bar visible on pushed deck detail")
             record_screen("deck-detail")
             screenshot("deck-detail-light")
         else:
@@ -641,10 +687,13 @@ def main():
     # Search-driven tile visits: scroll-hunting overshoots.
     more_search_visit("Print studio", "Print studio", "print-light")
     go_more()
-    # Import is its own sidebar item: visit it from the rail, prove
-    # the destination, then return via the sidebar's More item.
+    # Import is its own bottom-bar item: visit it from the bar,
+    # prove the destination (bar still up there), then return via
+    # the bar's More item.
     visit("Import", "Import and export", "import-export-demo-gate",
           backs=0)
+    if not bottom_bar_present():
+        fail("bottom bar missing on the Import root")
     go_more()
     more_search_visit("Account & sync", "Keep the flame going",
                       "account-gated-light")

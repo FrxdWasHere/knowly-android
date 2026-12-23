@@ -8,8 +8,8 @@ import kotlinx.coroutines.async
 
 /**
  * Reader image-block memory budget. A lesson image renders at most
- * the content column wide (well under 1,600 px on a phone beside the
- * sidebar rail), so decoding a camera-sized original only buys jank:
+ * the content column wide (well under 1,600 px on a phone), so
+ * decoding a camera-sized original only buys jank:
  * a 4000x3000 bitmap is ~48 MB and re-decoding it on every scroll-back
  * (LazyColumn disposes the block) stalls the frame and, for remote
  * images, re-downloads it. The helpers here are pure so the budget

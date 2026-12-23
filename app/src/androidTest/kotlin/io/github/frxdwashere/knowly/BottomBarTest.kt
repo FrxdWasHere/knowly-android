@@ -1,0 +1,206 @@
+package io.github.frxdwashere.knowly
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyBottomBar
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyBottomBarTags
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyNavItem
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * Bottom-bar coverage: the shell's only navigation chrome (five
+ * tab roots, Import included, every item labelled) lives in
+ * :core:designsystem, which has no androidTest source set, so it
+ * is driven here from :app, whose shell owns the item list and
+ * the selected index. The item list mirrors MainActivity's
+ * navItems (labels are the shipped tab strings; the badge
+ * description is a fixture). Shell-side visibility/routing
+ * decisions stay unit-tested in ShellLogicTest and are driven
+ * through a shell harness in ShellNavigationTest.
+ */
+class BottomBarTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val items = listOf(
+        KnowlyNavItem(label = "Home", icon = KnowlyIcons.Home),
+        KnowlyNavItem(
+            label = "Review",
+            icon = KnowlyIcons.RotateCcw,
+            badgeCount = 3,
+            badgeContentDescription = "3 due",
+        ),
+        KnowlyNavItem(label = "Library", icon = KnowlyIcons.Library),
+        KnowlyNavItem(label = "Import", icon = KnowlyIcons.Download),
+        KnowlyNavItem(label = "More", icon = KnowlyIcons.Ellipsis),
+    )
+
+    private fun clickTag(tag: String) {
+        rule.onAllNodes(
+            hasClickAction() and
+                (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))),
+        ).onFirst().performClick()
+        rule.waitForIdle()
+    }
+
+    private fun setBottomBar(
+        initiallySelected: Int,
+        onSelect: (Int) -> Unit,
+    ) {
+        rule.setContent {
+            KnowlyTheme {
+                var selected by remember {
+                    mutableIntStateOf(initiallySelected)
+                }
+                // The shell's shape: destination fills the window,
+                // the bar sits below it on the bottom edge.
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.weight(1f))
+                    KnowlyBottomBar(
+                        items = items,
+                        selectedIndex = selected,
+                        onSelect = {
+                            selected = it
+                            onSelect(it)
+                        },
+                        navigationLabel = "Navigation",
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun everyItemSelectsIncludingImport_selectedMoves() {
+        val selected = mutableListOf<Int>()
+        setBottomBar(
+            initiallySelected = 0,
+            onSelect = { selected += it },
+        )
+        rule.onNodeWithTag(KnowlyBottomBarTags.ROOT).assertExists()
+        // Merged semantics carry label + badge description.
+        rule.onNodeWithContentDescription("Review. 3 due")
+            .assertExists()
+        rule.onNodeWithTag(KnowlyBottomBarTags.item(0))
+            .assertIsSelected()
+        rule.onNodeWithTag(KnowlyBottomBarTags.item(3))
+            .assertIsNotSelected()
+        // Every destination, Import (index 3) included, fires once
+        // and takes the selected state; only it is selected.
+        for (index in items.indices) {
+            clickTag(KnowlyBottomBarTags.item(index))
+            rule.onNodeWithTag(KnowlyBottomBarTags.item(index))
+                .assertIsSelected()
+            for (other in items.indices) {
+                if (other != index) {
+                    rule.onNodeWithTag(
+                        KnowlyBottomBarTags.item(other),
+                    ).assertIsNotSelected()
+                }
+            }
+        }
+        assertEquals(items.indices.toList(), selected)
+    }
+
+    @Test
+    fun importPreselected_tabRoleAndPaneLabel_stillSelects() {
+        val selected = mutableListOf<Int>()
+        setBottomBar(
+            initiallySelected = 3,
+            onSelect = { selected += it },
+        )
+        // Import is a root of its own: preselected, not More.
+        rule.onNodeWithTag(KnowlyBottomBarTags.item(3))
+            .assertIsSelected()
+        rule.onNodeWithTag(KnowlyBottomBarTags.item(4))
+            .assertIsNotSelected()
+        rule.onNodeWithContentDescription("Import").assertExists()
+        // Items announce as tabs; the bar is a named pane.
+        for (index in items.indices) {
+            val role = rule.onNodeWithTag(
+                KnowlyBottomBarTags.item(index),
+            ).fetchSemanticsNode().config
+                .getOrNull(SemanticsProperties.Role)
+            assertEquals("role of item $index", Role.Tab, role)
+        }
+        val paneTitle = rule.onNodeWithTag(KnowlyBottomBarTags.ROOT)
+            .fetchSemanticsNode().config
+            .getOrNull(SemanticsProperties.PaneTitle)
+        assertEquals("Navigation", paneTitle)
+        clickTag(KnowlyBottomBarTags.item(1))
+        assertEquals(listOf(1), selected)
+        rule.onNodeWithTag(KnowlyBottomBarTags.item(1))
+            .assertIsSelected()
+        rule.onNodeWithTag(KnowlyBottomBarTags.item(3))
+            .assertIsNotSelected()
+    }
+
+    @Test
+    fun labelsVisible_itemsOrderedEqualWidth_barOnBottomEdge() {
+        setBottomBar(initiallySelected = 0, onSelect = {})
+        // Every label is real visible text, not icon-only chrome
+        // (unmerged tree: the merged node carries the description).
+        for (item in items) {
+            rule.onNodeWithText(item.label, useUnmergedTree = true)
+                .assertIsDisplayed()
+        }
+        val bounds = items.indices.map { index ->
+            rule.onNodeWithTag(KnowlyBottomBarTags.item(index))
+                .fetchSemanticsNode().boundsInRoot
+        }
+        // Home/Review/Library/Import/More, left to right, equal
+        // widths: five items share the bar, none is squeezed out.
+        for (index in 1 until bounds.size) {
+            assertTrue(
+                "item $index starts right of item ${index - 1}",
+                bounds[index].left > bounds[index - 1].left,
+            )
+        }
+        val widths = bounds.map { it.width }
+        assertTrue(
+            "item widths $widths should be equal",
+            widths.max() - widths.min() <= 2f,
+        )
+        // The bar hugs the bottom edge of the window.
+        val bar = rule.onNodeWithTag(KnowlyBottomBarTags.ROOT)
+            .fetchSemanticsNode().boundsInRoot
+        val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "bar bottom ${bar.bottom} vs window ${root.bottom}",
+            root.bottom - bar.bottom <= 2f,
+        )
+        assertTrue(
+            "bar should be wider than tall: $bar",
+            bar.width > bar.height,
+        )
+    }
+}
