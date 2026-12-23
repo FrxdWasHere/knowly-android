@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
@@ -81,9 +82,7 @@ fun KnowlyEyebrow(
 ) {
     val palette = LocalKnowlyPalette.current
     Row(
-        modifier = modifier.semantics(mergeDescendants = true) {
-            contentDescription = text
-        },
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -97,6 +96,10 @@ fun KnowlyEyebrow(
             text = text.uppercase(java.util.Locale.ROOT),
             style = KnowlyTextStyles.Eyebrow,
             color = color,
+            // Visual uppercase only: semantics text stays original.
+            modifier = Modifier.semantics {
+                this.text = androidx.compose.ui.text.AnnotatedString(text)
+            },
         )
     }
 }
@@ -129,6 +132,9 @@ fun KnowlyKpi(
             text = label.uppercase(java.util.Locale.ROOT),
             style = KnowlyTextStyles.KpiLabel,
             color = palette.mutedForeground,
+            modifier = Modifier.semantics {
+                this.text = androidx.compose.ui.text.AnnotatedString(label)
+            },
         )
     }
 }
@@ -220,7 +226,7 @@ fun KnowlyChip(
                 role = Role.Checkbox,
                 onClick = onClick,
             )
-            .semantics {
+            .semantics(mergeDescendants = true) {
                 toggleableState = if (selected) ToggleableState.On else ToggleableState.Off
             }
     }
