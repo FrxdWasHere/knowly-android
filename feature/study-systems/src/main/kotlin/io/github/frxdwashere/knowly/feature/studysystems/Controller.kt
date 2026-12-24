@@ -280,6 +280,11 @@ class StudySystemsController(
             _sitting.value?.let { publish(it.resumeFromBreak(nowMs)) }
         }
 
+    suspend fun skipFocusPhase(nowMs: Long): SittingState? =
+        transitionMutex.withLock {
+            _sitting.value?.let { publish(it.skipFocusPhase(nowMs)) }
+        }
+
     /**
      * Commit the completed sitting once in this process (and
      * idempotently in the data layer across processes), then record
@@ -371,6 +376,14 @@ class StudySystemsController(
     ): DrillSittingState? = transitionMutex.withLock {
         _drill.value?.let {
             publishDrill(it.resumeDrillFromBreak(nowMs))
+        }
+    }
+
+    suspend fun skipDrillFocusPhase(
+        nowMs: Long,
+    ): DrillSittingState? = transitionMutex.withLock {
+        _drill.value?.let {
+            publishDrill(it.skipDrillFocusPhase(nowMs))
         }
     }
 

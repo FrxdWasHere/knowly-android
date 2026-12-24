@@ -59,9 +59,15 @@
     flag/sort tap. Achievements **gained** the All/Unlocked/
     Locked filter, a Locked chip (not fade-only), and an
     empty-state Show-all recovery; its progressbar already
-    existed. Focus is sitting-integrated on Android (no
-    skip-block/block-length/chime/reset controls to fix; work
-    credit lands only on natural phase end). Bookmarks & Notes
+    existed. Focus is sitting-integrated on Android; its web
+    controls are now built in sitting terms — block-length
+    steppers on the preview (web bounds/defaults), Skip phase
+    with web credit rules (skip work = short break, no round or
+    work-time credit, no long break earned, same round retries),
+    round chip, and the session chime toggle (660 Hz web beep,
+    natural rollover only). No standalone timer/reset surface:
+    the sitting is the timer, Finish early is the reset. Work
+    credit still lands only on natural phase end. Bookmarks & Notes
     and Timetable, then known gaps, have since been **built**
     (web `/bookmarks`, `/timetable`): starred/notes hub with
     undo, and a week timetable with add/edit/delete, overlap

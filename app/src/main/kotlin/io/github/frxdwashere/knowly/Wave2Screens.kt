@@ -85,12 +85,14 @@ import io.github.frxdwashere.knowly.feature.social.LoginScreen
 import io.github.frxdwashere.knowly.feature.social.PasswordResetScreen
 import io.github.frxdwashere.knowly.feature.social.SocialScreen
 import io.github.frxdwashere.knowly.feature.social.SocialUiState
+import io.github.frxdwashere.knowly.feature.studysystems.DrillPhase
 import io.github.frxdwashere.knowly.feature.studysystems.ExamAttemptRecord
 import io.github.frxdwashere.knowly.feature.studysystems.KnowlyStudySystemsRepository
 import io.github.frxdwashere.knowly.feature.studysystems.LearningPath
 import io.github.frxdwashere.knowly.feature.studysystems.PathNode
 import io.github.frxdwashere.knowly.feature.studysystems.PathNodeState
 import io.github.frxdwashere.knowly.feature.studysystems.SittingMode
+import io.github.frxdwashere.knowly.feature.studysystems.SittingPhase
 import io.github.frxdwashere.knowly.feature.studysystems.StudyStrings
 import io.github.frxdwashere.knowly.feature.studysystems.StudySystemsController
 import io.github.frxdwashere.knowly.feature.studysystems.StudySystemsStore
@@ -100,6 +102,7 @@ import io.github.frxdwashere.knowly.feature.studysystems.evaluateAchievements
 import io.github.frxdwashere.knowly.feature.studysystems.libraryStats
 import io.github.frxdwashere.knowly.feature.studysystems.questionBankEntries
 import io.github.frxdwashere.knowly.feature.studysystems.repairPoolLearningPath
+import io.github.frxdwashere.knowly.feature.studysystems.shouldChimeFocusPhaseChange
 import io.github.frxdwashere.knowly.feature.studysystems.tagDrillEntries
 import io.github.frxdwashere.knowly.feature.studysystems.ui.AchievementsScreen
 import io.github.frxdwashere.knowly.feature.studysystems.ui.ArenaQueueScreen
@@ -120,6 +123,7 @@ import io.github.frxdwashere.knowly.feature.studysystems.ui.StudySurface
 import io.github.frxdwashere.knowly.feature.studysystems.ui.StudySystemsHub
 import io.github.frxdwashere.knowly.feature.studysystems.ui.TagExplorerScreen
 import io.github.frxdwashere.knowly.feature.studysystems.ui.WeakSpotsScreen
+import io.github.frxdwashere.knowly.feature.studysystems.ui.playFocusChime
 import java.io.File
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
@@ -329,6 +333,9 @@ internal fun StudySystemsRoute(
     val nowMsState = remember { mutableLongStateOf(System.currentTimeMillis()) }
     val nowMsProvider = remember(nowMsState) { { nowMsState.longValue } }
     var unlocks by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    // Focus chime toggle: session state, default on (web focus.tsx
+    // keeps it in page state, not a persisted setting).
+    var focusChimeOn by remember { mutableStateOf(true) }
 
     LaunchedEffect(controller) {
         try {
@@ -367,7 +374,32 @@ internal fun StudySystemsRoute(
         while (true) {
             delay(1_000)
             nowMsState.longValue = System.currentTimeMillis()
+            val drillWasBreak = controller.drill.value
+                ?.takeIf { it.mode == SittingMode.FOCUS }
+                ?.let { it.phase == DrillPhase.BREAK }
+            val sittingWasBreak = controller.sitting.value
+                ?.takeIf { it.config.mode == SittingMode.FOCUS }
+                ?.let { it.phase == SittingPhase.BREAK }
             controller.tick(nowMsState.longValue)
+            // Web beeps only when the timer rolls a phase over;
+            // manual Skip phase / Resume never reach this path.
+            val drillIsBreak = controller.drill.value
+                ?.takeIf { it.mode == SittingMode.FOCUS }
+                ?.let { it.phase == DrillPhase.BREAK }
+            val sittingIsBreak = controller.sitting.value
+                ?.takeIf { it.config.mode == SittingMode.FOCUS }
+                ?.let { it.phase == SittingPhase.BREAK }
+            if ((drillWasBreak != null && drillIsBreak != null &&
+                    shouldChimeFocusPhaseChange(
+                        drillWasBreak, drillIsBreak, focusChimeOn,
+                    )) ||
+                (sittingWasBreak != null && sittingIsBreak != null &&
+                    shouldChimeFocusPhaseChange(
+                        sittingWasBreak, sittingIsBreak, focusChimeOn,
+                    ))
+            ) {
+                playFocusChime()
+            }
             if (controller.sitting.value?.isComplete == true ||
                 controller.drill.value?.isComplete == true
             ) break
@@ -526,6 +558,15 @@ internal fun StudySystemsRoute(
                         )
                     }
                 },
+                onSkipPhase = {
+                    scope.launch {
+                        controller.skipDrillFocusPhase(
+                            System.currentTimeMillis(),
+                        )
+                    }
+                },
+                chimeOn = focusChimeOn,
+                onToggleChime = { focusChimeOn = !focusChimeOn },
                 nowMsProvider = nowMsProvider,
                 onDone = {
                     sittingVisible = false
@@ -558,6 +599,15 @@ internal fun StudySystemsRoute(
                 onResume = {
                     scope.launch { controller.resumeBreak(System.currentTimeMillis()) }
                 },
+                onSkipPhase = {
+                    scope.launch {
+                        controller.skipFocusPhase(
+                            System.currentTimeMillis(),
+                        )
+                    }
+                },
+                chimeOn = focusChimeOn,
+                onToggleChime = { focusChimeOn = !focusChimeOn },
                 onDone = {
                     sittingVisible = false
                     surface = null
@@ -647,11 +697,12 @@ internal fun StudySystemsRoute(
                     FocusQueueScreen(
                         library = lib, strings = strings,
                         nowMs = nowMsState.longValue,
-                        onStart = { entries ->
+                        onStart = { entries, config ->
                             startSitting {
                                 controller.startModeEntries(
                                     SittingMode.FOCUS, entries, seed,
                                     nowMs = System.currentTimeMillis(),
+                                    config = config.copy(seed = seed),
                                 )
                             }
                         },

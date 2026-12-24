@@ -99,6 +99,8 @@ data class SittingState(
     val completedAtMs: Long? = null,
     val submitted: Boolean = false,
     val focusRound: Int = 1,
+    /** Work blocks finished naturally; a skipped block earns none. */
+    val focusRoundsCompleted: Int = 0,
     val focusPhaseEndsAtMs: Long? = null,
     val focusWorkMsTotal: Long = 0L,
     /** Presentations per card key (Cram re-queue bound). */
@@ -380,14 +382,18 @@ fun SittingState.tick(nowMs: Long): SittingState {
         if (nowMs < endsAt) return this
         return if (phase == SittingPhase.BREAK) {
             copy(
-                phase = SittingPhase.ANSWERING, focusRound = focusRound + 1,
+                phase = SittingPhase.ANSWERING,
+                focusRound = focusRoundsCompleted + 1,
                 focusPhaseEndsAtMs = nowMs + config.focusWorkMs.coerceAtLeast(1L),
                 questionStartedAtMs = nowMs,
             )
         } else {
-            val longBreak = focusRound % config.focusRoundsBeforeLongBreak.coerceAtLeast(1) == 0
+            val completed = focusRoundsCompleted + 1
+            val longBreak = completed %
+                config.focusRoundsBeforeLongBreak.coerceAtLeast(1) == 0
             copy(
                 phase = SittingPhase.BREAK,
+                focusRoundsCompleted = completed,
                 focusWorkMsTotal = focusWorkMsTotal + config.focusWorkMs.coerceAtLeast(0L),
                 focusPhaseEndsAtMs = nowMs +
                     (if (longBreak) config.focusLongBreakMs else config.focusBreakMs)
@@ -407,11 +413,27 @@ fun SittingState.resumeFromBreak(nowMs: Long): SittingState =
         this
     } else {
         copy(
-            phase = SittingPhase.ANSWERING, focusRound = focusRound + 1,
+            phase = SittingPhase.ANSWERING,
+            focusRound = focusRoundsCompleted + 1,
             focusPhaseEndsAtMs = nowMs + config.focusWorkMs.coerceAtLeast(1L),
             questionStartedAtMs = nowMs,
         )
     }
+
+/**
+ * Skip the current Focus phase (web `advance(false)`): skipping a
+ * work block goes to a short break with no round credit and no
+ * long break earned; skipping a break starts the next work block.
+ */
+fun SittingState.skipFocusPhase(nowMs: Long): SittingState = when {
+    config.mode != SittingMode.FOCUS || isComplete -> this
+    phase == SittingPhase.BREAK -> resumeFromBreak(nowMs)
+    else -> copy(
+        phase = SittingPhase.BREAK,
+        focusPhaseEndsAtMs = nowMs +
+            config.focusBreakMs.coerceAtLeast(1L),
+    )
+}
 
 /** End a Focus/Cram/Repair sitting early; committed attempts stand. */
 fun SittingState.finishEarly(nowMs: Long): SittingState = when {
@@ -512,6 +534,11 @@ fun SittingState.encodeSnapshot(): String {
     lines += "qStarted=" + questionStartedAtMs
     lines += "submitted=" + if (submitted) "1" else "0"
     lines += "focusRound=" + focusRound
+    lines += "focusCompleted=" + focusRoundsCompleted
+    lines += "focusWorkCfg=" + config.focusWorkMs
+    lines += "focusBreakCfg=" + config.focusBreakMs
+    lines += "focusLongCfg=" + config.focusLongBreakMs
+    lines += "focusRoundsCfg=" + config.focusRoundsBeforeLongBreak
     lines += "focusEnds=" + (focusPhaseEndsAtMs?.toString() ?: "")
     lines += "focusWork=" + focusWorkMsTotal
     for (card in queue) lines += "card=" + esc(card.key)
@@ -576,6 +603,14 @@ fun decodeSnapshot(encoded: String, library: List<StudyCard>): SittingState? {
         timeLimitMs = fields["limit"]?.toLongOrNull(),
         perQuestionMs = fields["perQ"]?.toLongOrNull() ?: 30_000L,
         lives = fields["livesCfg"]?.toIntOrNull() ?: 3,
+        focusWorkMs = fields["focusWorkCfg"]?.toLongOrNull()
+            ?: 25 * 60_000L,
+        focusBreakMs = fields["focusBreakCfg"]?.toLongOrNull()
+            ?: 5 * 60_000L,
+        focusLongBreakMs = fields["focusLongCfg"]?.toLongOrNull()
+            ?: 15 * 60_000L,
+        focusRoundsBeforeLongBreak =
+            fields["focusRoundsCfg"]?.toIntOrNull() ?: 4,
     )
     val phase = SittingPhase.entries.firstOrNull { it.name == fields["phase"] }
         ?: SittingPhase.ANSWERING
@@ -598,6 +633,11 @@ fun decodeSnapshot(encoded: String, library: List<StudyCard>): SittingState? {
         questionStartedAtMs = fields["qStarted"]?.toLongOrNull() ?: 0L,
         submitted = fields["submitted"] == "1",
         focusRound = fields["focusRound"]?.toIntOrNull() ?: 1,
+        focusRoundsCompleted = fields["focusCompleted"]?.toIntOrNull()
+            ?.coerceAtLeast(0)
+            ?: ((fields["focusRound"]?.toIntOrNull() ?: 1) - 1 +
+                if (phase == SittingPhase.BREAK) 1 else 0)
+                .coerceAtLeast(0),
         focusPhaseEndsAtMs = fields["focusEnds"]?.toLongOrNull(),
         focusWorkMsTotal = fields["focusWork"]?.toLongOrNull() ?: 0L,
         presentations = presentations.filterKeys { it in validKeys },

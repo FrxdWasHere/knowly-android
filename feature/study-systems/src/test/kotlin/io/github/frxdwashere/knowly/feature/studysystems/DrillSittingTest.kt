@@ -422,4 +422,51 @@ class DrillSittingTest {
         assertTrue(state.isComplete)
         assertEquals(1, state.correctCount)
     }
+
+    @Test fun focusSkipWork_noCreditNoLongBreak() {
+        // Web advance(false): skipping a focus block is not
+        // completing it — short break even on the long-break
+        // round, no round credit, no work-time credit, and the
+        // same round is retried after the break.
+        var state = startDrillSitting(
+            "focus-skip", seed = 7, queue = listOf(entry("eq-essay")),
+            nowMs = 0, mode = SittingMode.FOCUS,
+            config = SittingConfig(
+                SittingMode.FOCUS, seed = 7,
+                focusWorkMs = 10_000, focusBreakMs = 5_000,
+                focusLongBreakMs = 30_000,
+                focusRoundsBeforeLongBreak = 1,
+            ),
+        )
+        state = state.skipDrillFocusPhase(nowMs = 4_000)
+        assertEquals(DrillPhase.BREAK, state.phase)
+        assertEquals(9_000L, state.focusPhaseEndsAtMs)
+        assertEquals(0, state.focusRoundsCompleted)
+        assertEquals(0L, state.focusWorkMsTotal)
+        // Skipping the break starts work again, same round.
+        state = state.skipDrillFocusPhase(nowMs = 6_000)
+        assertEquals(DrillPhase.ANSWERING, state.phase)
+        assertEquals(1, state.focusRound)
+        assertEquals(16_000L, state.focusPhaseEndsAtMs)
+        // Finishing that round naturally earns the long break.
+        state = state.tickDrill(nowMs = 16_000)
+        assertEquals(DrillPhase.BREAK, state.phase)
+        assertEquals(1, state.focusRoundsCompleted)
+        assertEquals(46_000L, state.focusPhaseEndsAtMs)
+        assertEquals(10_000L, state.focusWorkMsTotal)
+        // Snapshot carries the completed count and lengths.
+        val restored = decodeDrillSnapshot(
+            state.encodeDrillSnapshot(), listOf(entry("eq-essay")),
+        )!!
+        assertEquals(1, restored.focusRoundsCompleted)
+        assertEquals(30_000L, restored.focusLongBreakMs)
+    }
+
+    @Test fun focusSkip_nonFocusIsNoOp() {
+        val state = startDrillSitting(
+            "cram-1", seed = 7, queue = listOf(entry("eq-essay")),
+            nowMs = 0, mode = SittingMode.CRAM,
+        )
+        assertSame(state, state.skipDrillFocusPhase(nowMs = 1_000))
+    }
 }

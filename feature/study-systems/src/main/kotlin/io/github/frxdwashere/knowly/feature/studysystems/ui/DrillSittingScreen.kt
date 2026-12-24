@@ -94,6 +94,9 @@ fun DrillSittingScreen(
     onGoTo: (Int) -> Unit = {},
     onSubmitExam: () -> Unit = {},
     onResume: () -> Unit = {},
+    onSkipPhase: () -> Unit = {},
+    chimeOn: Boolean = true,
+    onToggleChime: () -> Unit = {},
     nowMsProvider: () -> Long = { System.currentTimeMillis() },
     examStrings: ExamPaperStrings = ExamPaperStrings.English,
     practiceStrings: ExamPracticeStrings = ExamPracticeStrings.English,
@@ -168,6 +171,20 @@ fun DrillSittingScreen(
                 }
                 Spacer(Modifier.height(KnowlySpacing.Sm))
                 DrillCountdownText(state, strings, nowMsProvider)
+                if (state.mode == SittingMode.FOCUS &&
+                    !state.isComplete
+                ) {
+                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                    FocusPhaseControls(
+                        strings = strings,
+                        round = state.focusRound,
+                        roundsBeforeLongBreak =
+                            state.focusRoundsBeforeLongBreak,
+                        chimeOn = chimeOn,
+                        onToggleChime = onToggleChime,
+                        onSkipPhase = onSkipPhase,
+                    )
+                }
                 if (state.mode == SittingMode.ARENA &&
                     !state.isComplete
                 ) {

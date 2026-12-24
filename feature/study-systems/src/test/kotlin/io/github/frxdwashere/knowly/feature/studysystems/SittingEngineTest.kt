@@ -132,6 +132,33 @@ class SittingEngineTest {
         assertEquals(120_000L, state.focusWorkMsTotal)
     }
 
+    @Test fun focusSkipWork_noCreditAndLengthsSurviveSnapshot() {
+        val config = SittingConfig(SittingMode.FOCUS, seed = 3,
+            focusWorkMs = 60_000, focusBreakMs = 10_000,
+            focusLongBreakMs = 30_000, focusRoundsBeforeLongBreak = 1)
+        var state = startSitting("focus-skip", config, cards, nowMs = 0)
+        state = state.skipFocusPhase(20_000)
+        assertEquals(SittingPhase.BREAK, state.phase)
+        // Short break despite roundsBeforeLongBreak = 1.
+        assertEquals(30_000L, state.focusPhaseEndsAtMs)
+        assertEquals(0, state.focusRoundsCompleted)
+        assertEquals(0L, state.focusWorkMsTotal)
+        // Custom lengths + completed count survive a snapshot
+        // (lengths previously reverted to 25/5/15/4 on restore).
+        val restored = decodeSnapshot(state.encodeSnapshot(), cards)!!
+        assertEquals(60_000L, restored.config.focusWorkMs)
+        assertEquals(10_000L, restored.config.focusBreakMs)
+        assertEquals(30_000L, restored.config.focusLongBreakMs)
+        assertEquals(1, restored.config.focusRoundsBeforeLongBreak)
+        assertEquals(0, restored.focusRoundsCompleted)
+        state = state.skipFocusPhase(25_000)
+        assertEquals(SittingPhase.ANSWERING, state.phase)
+        assertEquals(1, state.focusRound)
+        state = state.tick(85_000)
+        assertEquals(1, state.focusRoundsCompleted)
+        assertEquals(115_000L, state.focusPhaseEndsAtMs)
+    }
+
     @Test fun snapshotRestoreRoundTripsAndDropsDeletedCards() {
         var state = startSitting("exam-3", SittingConfig(SittingMode.EXAM, seed = 9,
             timeLimitMs = 120_000), cards, nowMs = 1_000)

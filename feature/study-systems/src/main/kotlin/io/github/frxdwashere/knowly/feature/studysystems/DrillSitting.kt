@@ -93,6 +93,8 @@ data class DrillSittingState(
     val perQuestionMs: Long = 30_000L,
     val cramMaxPresentations: Int = 3,
     val focusRound: Int = 1,
+    /** Work blocks finished naturally; a skipped block earns none. */
+    val focusRoundsCompleted: Int = 0,
     val focusPhaseEndsAtMs: Long? = null,
     val focusWorkMsTotal: Long = 0L,
     val focusWorkMs: Long = 25 * 60_000L,
@@ -518,17 +520,19 @@ fun DrillSittingState.tickDrill(nowMs: Long): DrillSittingState {
         return if (phase == DrillPhase.BREAK) {
             copy(
                 phase = DrillPhase.ANSWERING,
-                focusRound = focusRound + 1,
+                focusRound = focusRoundsCompleted + 1,
                 focusPhaseEndsAtMs = nowMs + focusWorkMs.coerceAtLeast(1L),
                 questionStartedAtMs = nowMs,
             )
         } else if (phase == DrillPhase.ANSWERING ||
             phase == DrillPhase.FEEDBACK || phase == DrillPhase.SELF_MARK
         ) {
-            val longBreak = focusRound %
+            val completed = focusRoundsCompleted + 1
+            val longBreak = completed %
                 focusRoundsBeforeLongBreak.coerceAtLeast(1) == 0
             copy(
                 phase = DrillPhase.BREAK,
+                focusRoundsCompleted = completed,
                 focusWorkMsTotal = focusWorkMsTotal +
                     focusWorkMs.coerceAtLeast(0L),
                 focusPhaseEndsAtMs = nowMs + (if (longBreak) {
@@ -557,11 +561,32 @@ fun DrillSittingState.resumeDrillFromBreak(
         this
     } else {
         copy(
-            phase = DrillPhase.ANSWERING, focusRound = focusRound + 1,
+            phase = DrillPhase.ANSWERING,
+            focusRound = focusRoundsCompleted + 1,
             focusPhaseEndsAtMs = nowMs + focusWorkMs.coerceAtLeast(1L),
             questionStartedAtMs = nowMs,
         )
     }
+
+/**
+ * Skip the current Focus phase (web `advance(false)`): skipping a
+ * work block goes to a short break with no round credit and no
+ * long break earned, however late in the cycle; skipping a break
+ * starts the next work block. No chime — the UI chimes only on a
+ * natural tick rollover, like web.
+ */
+fun DrillSittingState.skipDrillFocusPhase(
+    nowMs: Long,
+): DrillSittingState = when {
+    mode != SittingMode.FOCUS || isComplete -> this
+    phase == DrillPhase.BREAK -> resumeDrillFromBreak(nowMs)
+    phase == DrillPhase.ANSWERING || phase == DrillPhase.FEEDBACK ||
+        phase == DrillPhase.SELF_MARK -> copy(
+        phase = DrillPhase.BREAK,
+        focusPhaseEndsAtMs = nowMs + focusBreakMs.coerceAtLeast(1L),
+    )
+    else -> this
+}
 
 /**
  * Advance from FEEDBACK. Cram re-queues misses (bounded, repeats
@@ -739,6 +764,7 @@ fun DrillSittingState.encodeDrillSnapshot(): String {
     lines += "perQ=$perQuestionMs"
     lines += "cramMax=$cramMaxPresentations"
     lines += "focusRound=$focusRound"
+    lines += "focusCompleted=$focusRoundsCompleted"
     lines += "focusEnds=" + (focusPhaseEndsAtMs?.toString() ?: "")
     lines += "focusWorkTotal=$focusWorkMsTotal"
     lines += "focusWork=$focusWorkMs"
@@ -877,6 +903,13 @@ fun decodeDrillSnapshot(
         perQuestionMs = fields["perQ"]?.toLongOrNull() ?: 30_000L,
         cramMaxPresentations = fields["cramMax"]?.toIntOrNull() ?: 3,
         focusRound = fields["focusRound"]?.toIntOrNull() ?: 1,
+        // Pre-skip snapshots carry no count: derive it from the
+        // round (a break after round N means N blocks finished).
+        focusRoundsCompleted = fields["focusCompleted"]?.toIntOrNull()
+            ?.coerceAtLeast(0)
+            ?: ((fields["focusRound"]?.toIntOrNull() ?: 1) - 1 +
+                if (phase == DrillPhase.BREAK) 1 else 0)
+                .coerceAtLeast(0),
         focusPhaseEndsAtMs = fields["focusEnds"]?.toLongOrNull(),
         focusWorkMsTotal = fields["focusWorkTotal"]?.toLongOrNull() ?: 0L,
         focusWorkMs = fields["focusWork"]?.toLongOrNull()

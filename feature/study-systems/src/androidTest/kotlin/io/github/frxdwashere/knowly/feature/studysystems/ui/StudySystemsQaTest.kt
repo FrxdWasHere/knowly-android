@@ -761,7 +761,7 @@ class StudySystemsQaTest {
                     )
                     "focus" -> FocusQueueScreen(
                         withExam, en, now,
-                        onStart = { started = it.size },
+                        onStart = { entries, _ -> started = entries.size },
                     )
                     else -> CramQueueScreen(
                         withExam, en, now, seed = 42,

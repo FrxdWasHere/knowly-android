@@ -6,6 +6,22 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 
 ## [Unreleased]
 
+### Added
+- Focus gets the web timer controls (focus.tsx): block-length
+  steppers on the Focus preview (focus 5–120, short break 1–30,
+  long break 5–60, rounds to long break 2–8; defaults 25/5/15/4),
+  Skip phase in the sitting, a round chip, and the chime toggle
+  (session state, default on, like web). Skipping a work block
+  goes to a short break with no round or work-time credit and no
+  long break earned — the same round retries after the break;
+  skipping a break starts work. The chime is the web beep (660 Hz
+  sine, 0.18 peak, 0.7 s decay) and sounds only when the timer
+  itself rolls a phase over, never on Skip/Resume/restore.
+  Completed-round count and chosen lengths now survive snapshots
+  in both engines (native snapshot lengths previously reverted
+  to 25/5/15/4 on restore). EN/FIL. Web re-check 2026-12-24:
+  main still `654b6e9`, no open PRs.
+
 ### Fixed
 - Identity reads are bounded and fail closed: the session file
   (64 KiB cap), pending-auth file (16 KiB cap) and every cloud

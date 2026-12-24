@@ -65,6 +65,7 @@ import io.github.frxdwashere.knowly.feature.studysystems.LibraryStats
 import io.github.frxdwashere.knowly.feature.studysystems.PathNode
 import io.github.frxdwashere.knowly.feature.studysystems.PathNodeState
 import io.github.frxdwashere.knowly.feature.studysystems.QuestionBankEntry
+import io.github.frxdwashere.knowly.feature.studysystems.SittingConfig
 import io.github.frxdwashere.knowly.feature.studysystems.SittingMode
 import io.github.frxdwashere.knowly.feature.studysystems.SittingPhase
 import io.github.frxdwashere.knowly.feature.studysystems.SittingState
@@ -679,10 +680,12 @@ private fun ModeQueueScreen(
     strings: StudyStrings, nowMs: Long,
     onStart: (List<QuestionBankEntry>) -> Unit,
     modifier: Modifier = Modifier,
+    extraHeader: (@Composable () -> Unit)? = null,
 ) {
     EntryList(
         title, body, queue, strings, nowMs, modifier,
         header = {
+            extraHeader?.invoke()
             if (queue.isNotEmpty()) KnowlyButton(
                 text = strings.start,
                 onClick = { onStart(queue) },
@@ -754,7 +757,8 @@ fun ArenaQueueScreen(
 @Composable
 fun FocusQueueScreen(
     library: StudyLibrary, strings: StudyStrings, nowMs: Long,
-    onStart: (List<QuestionBankEntry>) -> Unit, modifier: Modifier = Modifier,
+    onStart: (List<QuestionBankEntry>, SittingConfig) -> Unit,
+    modifier: Modifier = Modifier,
     count: Int = 50,
 ) {
     val queue = remember(library, nowMs, count) {
@@ -763,9 +767,54 @@ fun FocusQueueScreen(
             nowMs, count,
         )
     }
+    // Web block lengths (focus.tsx): focus 5–120, short 1–30,
+    // long 5–60, rounds 2–8; defaults 25/5/15/4. Session state,
+    // like web — chosen lengths ride the sitting config (and its
+    // snapshot), they are not a persisted setting.
+    var focusMin by remember { mutableStateOf(25) }
+    var shortMin by remember { mutableStateOf(5) }
+    var longMin by remember { mutableStateOf(15) }
+    var rounds by remember { mutableStateOf(4) }
     ModeQueueScreen(
         strings.focus, strings.focusBody, queue, strings, nowMs,
-        onStart = onStart, modifier = modifier,
+        onStart = { entries ->
+            onStart(
+                entries,
+                SittingConfig(
+                    SittingMode.FOCUS,
+                    focusWorkMs = focusMin * 60_000L,
+                    focusBreakMs = shortMin * 60_000L,
+                    focusLongBreakMs = longMin * 60_000L,
+                    focusRoundsBeforeLongBreak = rounds,
+                ),
+            )
+        },
+        modifier = modifier,
+        extraHeader = {
+            Text(
+                strings.blockLengths,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() },
+            )
+            Spacer(Modifier.height(KnowlySpacing.Sm))
+            FocusLengthRow(
+                strings, strings.focusMinutes, focusMin, "min",
+                min = 5, max = 120, onChange = { focusMin = it },
+            )
+            FocusLengthRow(
+                strings, strings.shortBreakMinutes, shortMin, "min",
+                min = 1, max = 30, onChange = { shortMin = it },
+            )
+            FocusLengthRow(
+                strings, strings.longBreakMinutes, longMin, "min",
+                min = 5, max = 60, onChange = { longMin = it },
+            )
+            FocusLengthRow(
+                strings, strings.roundsToLongBreak, rounds, "x",
+                min = 2, max = 8, onChange = { rounds = it },
+            )
+            Spacer(Modifier.height(KnowlySpacing.Md))
+        },
     )
 }
 
@@ -1034,6 +1083,9 @@ fun SittingScreen(
     onResume: () -> Unit = {},
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
+    onSkipPhase: () -> Unit = {},
+    chimeOn: Boolean = true,
+    onToggleChime: () -> Unit = {},
 ) {
     var pending by remember(state.index, state.phase) {
         mutableStateOf<AnswerSubmission?>(null)
@@ -1108,6 +1160,20 @@ fun SittingScreen(
             }
             Spacer(Modifier.height(KnowlySpacing.Sm))
             SittingCountdownText(state, strings, nowMsProvider)
+            if (state.config.mode == SittingMode.FOCUS &&
+                !state.isComplete
+            ) {
+                Spacer(Modifier.height(KnowlySpacing.Sm))
+                FocusPhaseControls(
+                    strings = strings,
+                    round = state.focusRound,
+                    roundsBeforeLongBreak =
+                        state.config.focusRoundsBeforeLongBreak,
+                    chimeOn = chimeOn,
+                    onToggleChime = onToggleChime,
+                    onSkipPhase = onSkipPhase,
+                )
+            }
             if (state.config.mode == SittingMode.ARENA && !state.isComplete) {
                 Spacer(Modifier.height(KnowlySpacing.Sm))
                 FlowRow(
