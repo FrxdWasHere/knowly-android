@@ -33,6 +33,7 @@ class SampleExamsTest {
                 question = "Which are prime?",
                 answer = "",
                 options = listOf("2", "3", "4"),
+                answer = "[\"2\",\"3\"]",
                 correctOptions = listOf("2", "3"),
             ),
             Question(
@@ -46,6 +47,7 @@ class SampleExamsTest {
                 type = QuestionType.MATCHING,
                 question = "Match the unit.",
                 answer = "",
+                answer = "Force => newton",
                 pairs = listOf(MatchPair("Force", "newton")),
             ),
             Question(
@@ -53,6 +55,7 @@ class SampleExamsTest {
                 type = QuestionType.ORDERING,
                 question = "Order by size.",
                 answer = "",
+                answer = "Atom | Cell",
                 items = listOf("Atom", "Cell"),
             ),
             Question(
