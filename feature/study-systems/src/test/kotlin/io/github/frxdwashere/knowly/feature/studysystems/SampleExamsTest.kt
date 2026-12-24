@@ -31,6 +31,7 @@ class SampleExamsTest {
                 id = QuestionId("$id-q2"),
                 type = QuestionType.MULTIPLE_SELECT,
                 question = "Which are prime?",
+                answer = "",
                 options = listOf("2", "3", "4"),
                 correctOptions = listOf("2", "3"),
             ),
@@ -44,12 +45,14 @@ class SampleExamsTest {
                 id = QuestionId("$id-q4"),
                 type = QuestionType.MATCHING,
                 question = "Match the unit.",
+                answer = "",
                 pairs = listOf(MatchPair("Force", "newton")),
             ),
             Question(
                 id = QuestionId("$id-q5"),
                 type = QuestionType.ORDERING,
                 question = "Order by size.",
+                answer = "",
                 items = listOf("Atom", "Cell"),
             ),
             Question(
