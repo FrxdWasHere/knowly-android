@@ -27,4 +27,10 @@
     <string name="w6_readiness_dragging">Dragging: %1$s</string>
     <string name="w6_review_no_decks_body">Add or import a deck first, and Knowly will schedule your daily reviews automatically.</string>
     <string name="w6_review_open_create">Open Create &amp; Forge</string>
+    <string name="dashboard_today">Today</string>
+    <string name="dashboard_today_body">Your next session and daily targets</string>
+    <string name="dashboard_progress">Progress</string>
+    <string name="dashboard_progress_body">Your study habits and learning insights</string>
+    <string name="dashboard_tools">Tools</string>
+    <string name="dashboard_tools_body">Shortcuts to your study tools</string>
 </resources>

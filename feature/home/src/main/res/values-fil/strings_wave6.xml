@@ -27,4 +27,10 @@
     <string name="w6_readiness_dragging">Humihila pababa: %1$s</string>
     <string name="w6_review_no_decks_body">Magdagdag o mag-import muna ng deck, at awtomatikong iiskedyul ng Knowly ang araw-araw mong review.</string>
     <string name="w6_review_open_create">Buksan ang Create &amp; Forge</string>
+    <string name="dashboard_today">Ngayon</string>
+    <string name="dashboard_today_body">Ang susunod mong session at mga target ngayong araw</string>
+    <string name="dashboard_progress">Progreso</string>
+    <string name="dashboard_progress_body">Ang mga gawi mo sa pag-aaral at mga insight</string>
+    <string name="dashboard_tools">Mga tool</string>
+    <string name="dashboard_tools_body">Mga shortcut sa mga tool mo sa pag-aaral</string>
 </resources>

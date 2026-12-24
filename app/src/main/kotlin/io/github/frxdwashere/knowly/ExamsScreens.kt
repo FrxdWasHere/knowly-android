@@ -45,6 +45,8 @@ import io.github.frxdwashere.knowly.feature.studysystems.buildExamFromCourse
 import io.github.frxdwashere.knowly.feature.studysystems.buildExamFromDeck
 import io.github.frxdwashere.knowly.feature.studysystems.buildExamFromModule
 import io.github.frxdwashere.knowly.feature.studysystems.buildSampleExam
+import io.github.frxdwashere.knowly.feature.studysystems.buildSampleExamAttempts
+import io.github.frxdwashere.knowly.feature.studysystems.buildSampleExams
 import io.github.frxdwashere.knowly.feature.studysystems.ui.ExamPaperScreen
 import io.github.frxdwashere.knowly.feature.studysystems.ui.ExamPaperStrings
 import java.util.UUID
@@ -58,8 +60,10 @@ import kotlinx.coroutines.launch
  * Proper Exams shell surface (web PR #94/#95): the Library → Exams
  * list and the sitting host. Papers and attempts persist through
  * [KnowlyRepository] (Room v6, profile-scoped); the demo profile is
- * seeded with the sample paper exactly once and can sit it, but
- * never imports, exports, or deletes.
+ * seeded exactly once with the sample paper plus one practice
+ * exam per demo deck (web `1f31f7c` seeded sample exams, in
+ * Android terms) and a few completed sittings, and can sit them,
+ * but never imports, exports, or deletes.
  */
 
 private data class ExamRow(
@@ -102,13 +106,25 @@ internal fun ExamsListScreen(
     LaunchedEffect(profile, reload) {
         try {
             var exams = repository.exams(profile)
-            if (isDemo && exams.isEmpty()) {
-                // Seed the sample paper once; attempts then bind to it
-                // like any stored paper.
-                repository.saveExam(
-                    profile,
-                    buildSampleExam(System.currentTimeMillis()),
-                )
+            if (isDemo && exams.none { it.id.startsWith("demo-exam-") }) {
+                // Seed once: the sample paper (exam-grade types)
+                // plus one practice exam per demo deck with a few
+                // completed sittings (web seeded sample exams).
+                // Existing demo installs with only the sample paper
+                // gain the practice exams on next visit; attempts
+                // bind by fingerprint like any stored paper.
+                val now = System.currentTimeMillis()
+                if (exams.isEmpty()) {
+                    repository.saveExam(profile, buildSampleExam(now))
+                }
+                val demoDecks = repository.observeLibrary(profile)
+                    .first().decks
+                    .mapNotNull { repository.deck(profile, it.id.value) }
+                val seeded = buildSampleExams(demoDecks, now)
+                seeded.forEach { repository.saveExam(profile, it) }
+                buildSampleExamAttempts(seeded, now).forEach {
+                    repository.recordExamAttempt(profile, it)
+                }
                 exams = repository.exams(profile)
             }
             // One attempts query for the whole list (was N+1).

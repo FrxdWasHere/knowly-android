@@ -1,0 +1,46 @@
+package io.github.frxdwashere.knowly.feature.home
+
+/**
+ * Dashboard section grouping (web `1f31f7c`
+ * `dashboard-sections.tsx`, backported in Android terms).
+ *
+ * Web groups its default (non-custom) dashboard into Today /
+ * Progress / Library / Planning / Tools / Community and features
+ * the due tile first in Today when anything is due, otherwise
+ * Continue studying. Android Home is a single-column phone layout
+ * with no custom tile layout, so the grouping is a reading order
+ * over the tiles Home actually has: Today (due hero + continue
+ * grid), Progress (summary strip + 7-day activity), Tools (quick
+ * actions). Library/Planning/Community have no Home tile on
+ * Android — schedule, SRS forecast and exam readiness live in
+ * Review, social is gated — so those sections are omitted rather
+ * than faked, exactly as web omits a section with no widgets.
+ */
+enum class DashboardSection { TODAY, PROGRESS, TOOLS }
+
+/** Tiles inside the Today section, in web order. */
+enum class TodayTile { DUE, CONTINUE }
+
+/**
+ * Today order: due featured first when anything is due (web
+ * `featuredId = dueNow > 0 ? "due" : "continue"`), otherwise
+ * Continue studying leads and the due hero follows.
+ */
+fun todayTileOrder(dueCount: Int): List<TodayTile> =
+    if (dueCount > 0) {
+        listOf(TodayTile.DUE, TodayTile.CONTINUE)
+    } else {
+        listOf(TodayTile.CONTINUE, TodayTile.DUE)
+    }
+
+/** Sections Home renders, in reading order. Today needs decks. */
+fun dashboardSections(hasDecks: Boolean): List<DashboardSection> =
+    if (hasDecks) {
+        listOf(
+            DashboardSection.TODAY,
+            DashboardSection.PROGRESS,
+            DashboardSection.TOOLS,
+        )
+    } else {
+        listOf(DashboardSection.PROGRESS, DashboardSection.TOOLS)
+    }

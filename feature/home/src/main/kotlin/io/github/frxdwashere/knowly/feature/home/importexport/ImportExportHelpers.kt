@@ -81,6 +81,27 @@ fun formatIssueLine(code: String, path: String, message: String): String {
     return if (head.isEmpty()) message else "$head — $message"
 }
 
+/**
+ * Every import issue as one copyable block (web `1f31f7c`
+ * ProblemList Copy-all): `ERRORS (n)` / `WARNINGS (n)` headings
+ * with `- ` lines, blank line between blocks, empty block omitted.
+ * Lines are [formatIssueLine] output, so the clipboard text matches
+ * what is on screen. Empty when there are no issues.
+ */
+fun formatImportIssues(
+    errorLines: List<String>,
+    warningLines: List<String>,
+): String = listOf(
+    errorLines.takeIf { it.isNotEmpty() }?.let { lines ->
+        "ERRORS (${lines.size})\n" +
+            lines.joinToString("\n") { "- $it" }
+    },
+    warningLines.takeIf { it.isNotEmpty() }?.let { lines ->
+        "WARNINGS (${lines.size})\n" +
+            lines.joinToString("\n") { "- $it" }
+    },
+).filterNotNull().joinToString("\n\n")
+
 /** Repair categories in display order; labels live in string resources. */
 enum class RepairKind {
     DROPPED_DECKS,

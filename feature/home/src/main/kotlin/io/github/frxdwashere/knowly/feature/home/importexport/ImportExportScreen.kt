@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -54,6 +55,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.frxdwashere.knowly.core.contracts.ValidationError
@@ -1182,6 +1184,69 @@ fun ImportExportScreen(
                     }
                 }
 
+                // Copy-all (web 1f31f7c): every error and warning
+                // is already listed below with no truncation; this
+                // puts the whole list on the clipboard in one tap.
+                if (staged.report.errors.isNotEmpty() ||
+                    staged.report.warnings.isNotEmpty()
+                ) {
+                    item(contentType = "copy-all-issues") {
+                        val clipboard = LocalClipboardManager.current
+                        var copied by remember(staged.id) {
+                            mutableStateOf(false)
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement =
+                                Arrangement.spacedBy(KnowlySpacing.Sm),
+                        ) {
+                            KnowlySecondaryButton(
+                                text = stringResource(
+                                    R.string.w3i_copy_all_issues,
+                                ),
+                                onClick = {
+                                    clipboard.setText(
+                                        AnnotatedString(
+                                            formatImportIssues(
+                                                staged.report.errors.map {
+                                                    formatIssueLine(
+                                                        it.code,
+                                                        it.path,
+                                                        it.message,
+                                                    )
+                                                },
+                                                staged.report.warnings.map {
+                                                    formatIssueLine(
+                                                        it.code,
+                                                        it.path,
+                                                        it.message,
+                                                    )
+                                                },
+                                            ),
+                                        ),
+                                    )
+                                    copied = true
+                                },
+                                fillWidth = false,
+                            )
+                            if (copied) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.w3i_copy_all_issues_done,
+                                    ),
+                                    style =
+                                        MaterialTheme.typography.bodyMedium,
+                                    color = LocalKnowlyPalette.current
+                                        .mutedForeground,
+                                    modifier = Modifier.semantics {
+                                        liveRegion =
+                                            LiveRegionMode.Polite
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
                 item(contentType = "header") {
                     KnowlySectionHeader(
                         stringResource(R.string.w3i_errors_title, summary.errorCount),

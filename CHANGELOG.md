@@ -7,6 +7,20 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Dashboard sections, import Copy-all, seeded demo exams (web
+  `1f31f7c` queued items; web re-check 2026-12-24: main still
+  `1f31f7c`, no open PRs): Home groups into Today / Progress /
+  Tools with due featured first in Today (Continue leads when
+  nothing is due; empty Library/Planning/Community omitted, no
+  faked tiles); import preview gains Copy all — every error and
+  warning on the clipboard as web's ERRORS/WARNINGS block with a
+  polite confirmation; demo profile seeds one practice exam per
+  demo deck (3 decks, sectioned A/B/C with web points/themes)
+  plus completed sittings, upgrading existing demo installs that
+  only had the sample paper. EN/FIL. Unit tests cover section
+  order, the copy block, and seeded papers/attempts.
+
+### Added
 - Bounded fail-closed reads for the last unbounded local files:
   create drafts (128 MiB) and productivity/journal (64 MiB) in
   feature/create Stores, the productivity backup export (same

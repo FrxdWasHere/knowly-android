@@ -184,6 +184,7 @@ internal fun CalmSectionHeader(
     text: String,
     modifier: Modifier = Modifier,
     eyebrow: String? = null,
+    description: String? = null,
 ) {
     Column(modifier = modifier) {
         if (eyebrow != null) {
@@ -196,6 +197,14 @@ internal fun CalmSectionHeader(
             style = MaterialTheme.typography.headlineSmall,
             color = LocalKnowlyPalette.current.foreground,
         )
+        if (description != null) {
+            Spacer(Modifier.height(KnowlySpacing.Xxs))
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = LocalKnowlyPalette.current.mutedForeground,
+            )
+        }
     }
 }
 
@@ -368,8 +377,10 @@ private fun summarySpoken(item: SummaryItem): String =
  * inside it, explanation under the button), then a continue-studying
  * grid, ONE summary strip (streak/accuracy/level — no competing stat
  * tiles, no XP/streak chips duplicating it above the greeting), a
- * 7-day activity card, quick actions, and the profile strip. Sections
- * breathe at [SectionGap]; Paper & Ink only, no copied inspo assets.
+ * 7-day activity card, quick actions, and the profile strip, grouped
+ * into web dashboard sections (Today / Progress / Tools; due featured
+ * first in Today, see [todayTileOrder]). Sections breathe at
+ * [SectionGap]; Paper & Ink only, no copied inspo assets.
  */
 @Composable
 fun HomeScreen(
@@ -437,6 +448,20 @@ fun HomeScreen(
                     }
                 }
             } else {
+                // Today section (web dashboard-sections): due
+                // featured first when anything is due, otherwise
+                // Continue studying leads.
+                item(key = "section-today", contentType = "section") {
+                    CalmSectionHeader(
+                        stringResource(R.string.dashboard_today),
+                        description = stringResource(
+                            R.string.dashboard_today_body,
+                        ),
+                    )
+                }
+                todayTileOrder(summary.due).forEach { tile ->
+                    when (tile) {
+                        TodayTile.DUE -> {
                 // Progress today + Daily Review + today's plan.
                 item(key = "today", contentType = "today") {
                     KnowlyCard(contentPadding = PaddingValues(CardPaddingRoomy)) {
@@ -535,6 +560,8 @@ fun HomeScreen(
                         }
                     }
                 }
+                        }
+                        TodayTile.CONTINUE -> {
                 // Continue studying: adaptive deck grid (2 across on
                 // phone, 3 on wide, 1 at 200% text) — every deck
                 // visible, nothing cut off at a rail edge.
@@ -583,9 +610,21 @@ fun HomeScreen(
                         }
                     }
                 }
+                        }
+                    }
+                }
             }
-            // One calm summary strip (streak/accuracy/level) instead
-            // of three competing stat tiles.
+            // Progress section: one calm summary strip
+            // (streak/accuracy/level) instead of three competing
+            // stat tiles, then the 7-day activity card.
+            item(key = "section-progress", contentType = "section") {
+                CalmSectionHeader(
+                    stringResource(R.string.dashboard_progress),
+                    description = stringResource(
+                        R.string.dashboard_progress_body,
+                    ),
+                )
+            }
             item(key = "summary", contentType = "summary") {
                 SummaryStrip(
                     items = listOf(
@@ -641,7 +680,12 @@ fun HomeScreen(
             // Quick actions into the feature surfaces.
             item(key = "quick", contentType = "quick") {
                 Column {
-                    CalmSectionHeader(stringResource(R.string.w6_quick_actions))
+                    CalmSectionHeader(
+                        stringResource(R.string.dashboard_tools),
+                        description = stringResource(
+                            R.string.dashboard_tools_body,
+                        ),
+                    )
                     Spacer(Modifier.height(KnowlySpacing.Md))
                     // Three airy tiles across; at large text they
                     // stack as full-width rows instead of squeezing.

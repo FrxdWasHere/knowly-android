@@ -14,10 +14,19 @@
     when they apply, final count/field audit) in every Forge
     prompt. Already equivalent: classic print accent is the
     Knowly brand ink `#c1282e` and papers always render light;
-    import error detail is selectable text. **Queued:** dashboard
-    section grouping (Today/Progress/Library/Planning/Tools, due
-    featured first — the tile-layout gap), 25 seeded sample
-    exams in demo data, import-issues Copy-all button, classic
+    import error detail is selectable text. **Backported
+    (2026-12-24 wave):** dashboard section grouping in Android
+    terms — Today (due featured first, else Continue leads) /
+    Progress / Tools reading order over Home's tiles, empty
+    Library/Planning/Community omitted like web (no Home tile;
+    schedule/SRS/readiness live in Review, social gated), no
+    custom tile layout on phone; seeded sample exams — one
+    practice paper per demo deck (Android demo is 3 decks × 20,
+    not web's 25 × 60; sections/points/themes/favourites per web,
+    flashcards out, duplicate prompts deduped) plus completed
+    sittings graded with the real grader; import-issues Copy-all
+    (web ERRORS/WARNINGS block, every issue, no truncation —
+    Android already listed all issues). **Still queued:** classic
     paper pure-white/no-pattern in paper mode, chat all-authors
     left-aligned (social still gated).
   - #122 Phase 7 bug sweep — **backported (correctness first):**

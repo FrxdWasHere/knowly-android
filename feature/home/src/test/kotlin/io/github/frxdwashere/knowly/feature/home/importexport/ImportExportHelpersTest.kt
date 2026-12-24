@@ -73,6 +73,18 @@ class ImportExportHelpersTest {
         )
     }
 
+    @Test fun formatImportIssuesCopiesEveryIssueWebStyle() {
+        assertEquals(
+            "ERRORS (2)\n- a\n- b\n\nWARNINGS (1)\n- c",
+            formatImportIssues(listOf("a", "b"), listOf("c")),
+        )
+        assertEquals(
+            "WARNINGS (1)\n- c",
+            formatImportIssues(emptyList(), listOf("c")),
+        )
+        assertEquals("", formatImportIssues(emptyList(), emptyList()))
+    }
+
     @Test fun repairLinesKeepNonZeroInStableOrder() {
         val lines = repairLines(
             RepairSummary(

@@ -95,4 +95,6 @@
     <string name="w3i_dismiss">Dismiss</string>
     <string name="w3i_share_chooser_title">Share Knowly backup</string>
     <string name="w3i_info_title">Note</string>
+    <string name="w3i_copy_all_issues">Copy all</string>
+    <string name="w3i_copy_all_issues_done">All import issues copied</string>
 </resources>
