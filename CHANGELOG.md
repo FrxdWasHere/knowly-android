@@ -6,6 +6,17 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 
 ## [Unreleased]
 
+### Fixed
+- Forge preview type breakdown labels span the preserved pool:
+  the counts already summed native + exam-grade questions, but
+  every exam-grade type rendered as the generic "Question"
+  label, so a mixed deck previewed as e.g. "Multiple choice 1 ·
+  Question 1" with the exam-grade types indistinguishable.
+  Exam-grade wires now take their registry EN/FIL labels
+  (Computation / Pagkukuwenta, Diagram Labelling, …); native
+  resource labels and the unknown-wire fallback are unchanged.
+  Web re-check 2026-12-24: main still `1f31f7c`, no open PRs.
+
 ### Added
 - Gated chat thread view, all authors left-aligned (web
   `1f31f7c`): Android had a thread list but no message surface,

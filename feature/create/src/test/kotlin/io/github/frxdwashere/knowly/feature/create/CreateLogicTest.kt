@@ -4,6 +4,7 @@ import io.github.frxdwashere.knowly.core.contracts.LenientImportParser
 import io.github.frxdwashere.knowly.core.contracts.StrictImportParser
 import io.github.frxdwashere.knowly.core.model.ConceptStat
 import io.github.frxdwashere.knowly.core.model.Progress
+import io.github.frxdwashere.knowly.feature.create.ui.examGradeTypeLabel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -605,6 +606,21 @@ class ForgeReturnTest {
         assertEquals(
             mapOf("computation" to 3), course.preview?.questionTypes,
         )
+        // The breakdown labels span the preserved pool too: every
+        // exam-grade wire gets its registry label (EN/FIL), native
+        // and unknown wires keep the resource-label path.
+        assertEquals(
+            "Computation", examGradeTypeLabel("computation", false),
+        )
+        assertEquals(
+            "Pagkukuwenta", examGradeTypeLabel("computation", true),
+        )
+        assertEquals(
+            "Diagram Labelling",
+            examGradeTypeLabel("diagram-labelling", false),
+        )
+        assertNull(examGradeTypeLabel("multiple-choice", false))
+        assertNull(examGradeTypeLabel("hologram", false))
     }
 
     @Test

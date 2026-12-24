@@ -46,21 +46,37 @@ internal val QUESTION_TYPE_WIRES: List<String> = listOf(
     "short-answer", "flashcard", "matching", "ordering", "word-bank",
 )
 
+/**
+ * Registry label for an exam-grade wire, or null for a native or
+ * unknown wire. The Forge preview breakdown spans the preserved
+ * pool, so its labels must too: a native-only map collapsed every
+ * exam-grade type to the generic "Question" line.
+ */
+internal fun examGradeTypeLabel(wire: String, filipino: Boolean): String? =
+    QuestionTypeRegistry.fromWireName(wire)
+        ?.takeIf { it.examGrade }
+        ?.label(filipino)
+
 @Composable
-internal fun questionTypeLabel(wire: String): String = stringResource(
-    when (wire) {
-        "multiple-choice" -> R.string.cr_type_multiple_choice
-        "multiple-select" -> R.string.cr_type_multiple_select
-        "true-false" -> R.string.cr_type_true_false
-        "fill-blank" -> R.string.cr_type_fill_blank
-        "short-answer" -> R.string.cr_type_short_answer
-        "flashcard" -> R.string.cr_type_flashcard
-        "matching" -> R.string.cr_type_matching
-        "ordering" -> R.string.cr_type_ordering
-        "word-bank" -> R.string.cr_type_word_bank
-        else -> R.string.cr_type_unknown
-    },
-)
+internal fun questionTypeLabel(wire: String): String {
+    val language = LocalConfiguration.current.locales[0].language
+    val filipino = language.startsWith("fil") || language.startsWith("tl")
+    examGradeTypeLabel(wire, filipino)?.let { return it }
+    return stringResource(
+        when (wire) {
+            "multiple-choice" -> R.string.cr_type_multiple_choice
+            "multiple-select" -> R.string.cr_type_multiple_select
+            "true-false" -> R.string.cr_type_true_false
+            "fill-blank" -> R.string.cr_type_fill_blank
+            "short-answer" -> R.string.cr_type_short_answer
+            "flashcard" -> R.string.cr_type_flashcard
+            "matching" -> R.string.cr_type_matching
+            "ordering" -> R.string.cr_type_ordering
+            "word-bank" -> R.string.cr_type_word_bank
+            else -> R.string.cr_type_unknown
+        },
+    )
+}
 
 @Composable
 internal fun blockTypeLabel(wire: String): String = stringResource(

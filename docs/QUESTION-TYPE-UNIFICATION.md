@@ -71,9 +71,17 @@ labels). Web re-check 2026-12-24: main still `654b6e9`
 ## Migration path (when unification is worth it)
 
 1. Point label/metadata lookups at the registry (StudyStrings,
-   QuestionEditor, Forge) — behaviour-preserving. (StudyStrings,
-   QuestionEditor, ExamPaperScreen, and now Print Studio chips
-   delegate; Forge preview counts remain native-pool only.)
+   QuestionEditor, Forge) — behaviour-preserving. (Done:
+   StudyStrings, QuestionEditor, ExamPaperScreen, and Print
+   Studio chips delegate. Forge preview counts already spanned
+   the preserved pool for deck/module/course — question count
+   and per-type breakdown sum native + preserved, staged import
+   preview likewise — but the breakdown labels were native-only,
+   collapsing every exam-grade type to the generic "Question"
+   line; `questionTypeLabel` now delegates exam-grade wires to
+   the registry EN/FIL labels, native resource labels and the
+   unknown-wire fallback unchanged. Web re-check 2026-12-24:
+   main still `1f31f7c`, no open PRs.)
 2. Introduce rendering/grading capability flags per surface in the
    registry (study, SRS, print, editor) instead of exhaustive `when`s.
 3. Only then widen `QuestionType`, converting `when`s surface by
