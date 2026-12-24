@@ -6,6 +6,17 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 
 ## [Unreleased]
 
+### Fixed
+- Classic print paper is pure white (web `1f31f7c`
+  documentThemeStyle paper mode: paperPage `#ffffff`, pattern
+  none; warm `#fcf9f3` is screen-only). Android print is always
+  paper mode and draws no page pattern, so the classic doc
+  theme's sheet is now `#ffffff` in preview/PDF/DOCX/flattened
+  alike, ink/accent unchanged; the app background keeps the
+  warm Paper & Ink tone. Unit tests pin the white sheet and
+  the PDF page fill. Web re-check 2026-12-24: main still
+  `1f31f7c`, no open PRs.
+
 ### Added
 - Dashboard sections, import Copy-all, seeded demo exams (web
   `1f31f7c` queued items; web re-check 2026-12-24: main still

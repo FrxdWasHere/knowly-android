@@ -42,6 +42,29 @@ class PrintDocThemeTest {
         assertEquals("classic", PrintDocThemes.byId("no-such-theme").id)
     }
 
+    @Test
+    fun `classic print paper is pure white, warm stays on screen`() {
+        // Web 1f31f7c: classic paper mode is #ffffff with no
+        // pattern; #fcf9f3 is screen-only. Android print is
+        // always paper mode and draws no page pattern, so the
+        // classic sheet (and the unknown-theme fallback to it)
+        // must be pure white in preview/PDF/DOCX alike.
+        val classic = PrintDocThemes.byId("classic")
+        assertEquals("#ffffff", classic.paperHex)
+        assertEquals("#1b1610", classic.inkHex)
+        assertEquals("#c1282e", classic.accentHex)
+        val doc = PrintDocumentBuilders.properExam(
+            paper(null),
+            PrintOptions(includeCover = false),
+        )
+        val pages = PrintPaginator.paginate(
+            doc,
+            PrintOptions(includeCover = false),
+        )
+        assertTrue(pages.isNotEmpty())
+        assertTrue(pages.all { it.paperHex == "#ffffff" })
+    }
+
     private fun paper(theme: String?) = Exam(
         id = "exam-theme",
         title = "Themed Paper",

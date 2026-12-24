@@ -26,9 +26,12 @@
     flashcards out, duplicate prompts deduped) plus completed
     sittings graded with the real grader; import-issues Copy-all
     (web ERRORS/WARNINGS block, every issue, no truncation —
-    Android already listed all issues). **Still queued:** classic
-    paper pure-white/no-pattern in paper mode, chat all-authors
-    left-aligned (social still gated).
+    Android already listed all issues); classic paper
+    pure-white/no-pattern in paper mode (classic sheet
+    `#ffffff` in preview/PDF/DOCX; Android print draws no page
+    pattern and the warm `#fcf9f3` stays screen/app only).
+    **Still queued:** chat all-authors left-aligned (social
+    still gated).
   - #122 Phase 7 bug sweep — **backported (correctness first):**
     fail-closed grading for empty grid/practical/confidence/
     odd-one-out/two-tier questions (`ExamGrading.kt`); corrupt-

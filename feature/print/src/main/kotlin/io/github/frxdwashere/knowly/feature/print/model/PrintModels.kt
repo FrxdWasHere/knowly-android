@@ -510,8 +510,14 @@ data class PrintDocTheme(
 
 object PrintDocThemes {
     val all: List<PrintDocTheme> = listOf(
-        // Classic = Paper & Ink: warm paper, espresso, coral + grape.
-        PrintDocTheme("classic", "Classic", "#fcf9f3", "#1b1610", "#6b5d4f", "#c1282e", "#8a4ada", "#f3ead9", "#cbbfa8", PaperTypeface.SERIF),
+        // Classic = Paper & Ink: espresso, coral + grape. Print
+        // paper is pure white with no pattern (web 1f31f7c
+        // documentThemeStyle paper mode: paperPage #ffffff,
+        // pattern none); the warm #fcf9f3 stays the app/screen
+        // background, never the printed sheet. Android print
+        // draws no page pattern for any theme, so white paper
+        // is the whole port.
+        PrintDocTheme("classic", "Classic", "#ffffff", "#1b1610", "#6b5d4f", "#c1282e", "#8a4ada", "#f3ead9", "#cbbfa8", PaperTypeface.SERIF),
         PrintDocTheme("module", "Module", "#ffffff", "#1f2937", "#5b6472", "#1d4e89", "#35735b", "#eef1f5", "#9ca3af"),
         PrintDocTheme("field-notes", "Field Notes", "#fdf6e3", "#3d3225", "#7a6a52", "#b45309", "#35735b", "#f7ecd2", "#d8c49a", PaperTypeface.SERIF),
         PrintDocTheme("lab-report", "Lab Report", "#fbfdff", "#17293d", "#54677c", "#0e7490", "#2563eb", "#e6f2f7", "#a8c3d4", PaperTypeface.MONO),

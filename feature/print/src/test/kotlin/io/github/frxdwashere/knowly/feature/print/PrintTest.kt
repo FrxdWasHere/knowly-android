@@ -269,14 +269,15 @@ class PrintTest {
         assertTrue(text.contains("/Type /Catalog"))
         assertTrue(text.contains("/MediaBox [0 0 595.28 841.89]"))
         assertTrue(text.contains("Cell Biology"))
-        // Always-light paper is painted on every page (classic
-        // doc theme paper #fcf9f3 as an rg fill).
+        // Classic print paper is pure white (web 1f31f7c paper
+        // mode), painted on every page as a "1 1 1 rg" fill; the
+        // warm screen paper #fcf9f3 never reaches the sheet.
         val pageCount = KnowlyPrintAdapter.countPdfPages(pdf)
         assertEquals(PrintPaginator.paginate(document, options).size, pageCount)
-        assertEquals(
-            pageCount,
-            Regex("""0\.99 0\.98 0\.95 rg""").findAll(text).count(),
+        assertTrue(
+            Regex("""(?m)^1 1 1 rg$""").findAll(text).count() >= pageCount,
         )
+        assertTrue(!text.contains("0.99 0.98 0.95 rg"))
         // Xref offsets point at real objects.
         val xrefStart = text.lastIndexOf("startxref")
         val offset = text.substring(xrefStart).lines()[1].trim().toInt()
