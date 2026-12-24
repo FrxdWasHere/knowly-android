@@ -73,7 +73,8 @@ class RealTreeTest(unittest.TestCase):
         self.assertEqual(undeclared, [])
         self.assertEqual(
             sorted(texts),
-            ["DM Sans", "JetBrains Mono", "Lucide", "Space Grotesk"])
+            ["DM Sans", "JetBrains Mono", "Lucide", "Noto Sans Math",
+             "Space Grotesk"])
 
 
 class GeneratedOutputTest(unittest.TestCase):
