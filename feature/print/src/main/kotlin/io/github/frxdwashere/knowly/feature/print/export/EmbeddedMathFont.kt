@@ -52,6 +52,9 @@ class EmbeddedMathFont private constructor(
 
         private const val RESOURCE = "/fonts/noto_sans_math_subset.ttf"
 
+        /** Hard cap on the bundled subset size (~29 KB shipped). */
+        private const val MAX_FONT_BYTES: Int = 512 * 1024
+
         @Volatile
         private var cached: EmbeddedMathFont? = null
 
@@ -66,7 +69,26 @@ class EmbeddedMathFont private constructor(
                         cached = try {
                             EmbeddedMathFont::class.java
                                 .getResourceAsStream(RESOURCE)
-                                ?.use { parse(it.readBytes()) }
+                                ?.use { input ->
+                                    // Capped read: the subset is
+                                    // ~29 KB; anything past the cap
+                                    // is not our font, never OOM.
+                                    val buffer = ByteArray(MAX_FONT_BYTES)
+                                    var total = 0
+                                    while (total < buffer.size) {
+                                        val read = input.read(
+                                            buffer, total,
+                                            buffer.size - total,
+                                        )
+                                        if (read < 0) break
+                                        total += read
+                                    }
+                                    if (input.read() >= 0) {
+                                        null
+                                    } else {
+                                        parse(buffer.copyOf(total))
+                                    }
+                                }
                         } catch (_: Exception) {
                             null
                         }
