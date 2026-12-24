@@ -2,12 +2,14 @@ package io.github.frxdwashere.knowly.feature.print.export
 
 import io.github.frxdwashere.knowly.feature.print.layout.ApproxTextMeasurer
 import io.github.frxdwashere.knowly.feature.print.layout.PlacedAlign
+import io.github.frxdwashere.knowly.feature.print.layout.PlacedText
 import io.github.frxdwashere.knowly.feature.print.layout.PrintPage
 import io.github.frxdwashere.knowly.feature.print.layout.PrintPaginator
 import io.github.frxdwashere.knowly.feature.print.model.PaperTypeface
 import io.github.frxdwashere.knowly.feature.print.model.PreparedPrintImage
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
 import io.github.frxdwashere.knowly.feature.print.model.PrintImageFormat
+import io.github.frxdwashere.knowly.feature.print.model.PrintImageRaster
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
 import java.io.ByteArrayOutputStream
 import java.util.Locale
@@ -20,8 +22,10 @@ import java.util.Locale
  * and never silently garbles or drops text. Characters outside
  * WinAnsi are transliterated where a readable equivalent exists
  * (Greek letter names, math symbols, peso, LaTeX commands); anything
- * else (CJK, emoji, other scripts — web rasterizes those faces with
- * device fonts, which this pure-JVM generator cannot) becomes a
+ * else (CJK, emoji, other scripts) is rasterized with device fonts
+ * by the Android layer and embedded as a transparent image XObject
+ * per placed line ([RasterTextRun], web #112 device-font faces);
+ * only a caller that supplies no raster for such a line gets the
  * visible `?` placeholder, never silent corruption. Long content
  * flows across pages in pagination instead of clipping, so there is
  * no clipped-content banner to show (#111).
@@ -30,6 +34,31 @@ import java.util.Locale
  * printed output is always a light sheet, whatever the app theme.
  */
 object PdfGenerator {
+
+    /**
+     * One placed text line rasterized with device fonts because the
+     * WinAnsi core fonts cannot carry it (CJK, emoji, other scripts).
+     * [raster] is transparent (alpha plane) so the line sits on any
+     * paper/callout fill; [widthPt]/[heightPt] are its printed size,
+     * [baselineFromTopPt] the distance from the bitmap top to the
+     * text baseline, and [xOffsetPt] shifts the bitmap so the glyph
+     * origin (not the padded bitmap edge) aligns with the placed x.
+     */
+    data class RasterTextRun(
+        val raster: PrintImageRaster,
+        val widthPt: Double,
+        val heightPt: Double,
+        val baselineFromTopPt: Double,
+        val xOffsetPt: Double = 0.0,
+    )
+
+    /**
+     * True when [text] still has characters with no WinAnsi
+     * equivalent after transliteration — those lines must be
+     * device-rasterized or they print as `?`.
+     */
+    fun needsDeviceRaster(text: String): Boolean =
+        transliterateForPdf(text).second > 0
 
     fun generate(
         document: PrintDocument,
@@ -53,6 +82,7 @@ object PdfGenerator {
         documentThemeId: String? = null,
         images: Map<String, PreparedPrintImage> = emptyMap(),
         shouldContinue: () -> Boolean = { true },
+        rasterText: Map<PlacedText, RasterTextRun> = emptyMap(),
     ): ByteArray {
         require(pages.isNotEmpty()) { "Nothing to print" }
         // Invalid geometry fails loudly instead of emitting a
@@ -102,6 +132,7 @@ object PdfGenerator {
                 addImageObject(image, ::addObject)
             }
 
+        val runObjectIds = linkedMapOf<PlacedText, Int>()
         val pageIds = mutableListOf<Int>()
         for (page in pages) {
             // Huge decks: cancellable per sheet (#112).
@@ -123,18 +154,34 @@ object PdfGenerator {
                 imageObjectId(image)
                 image.source to "Im$index"
             }.toMap()
-            val content = contentStream(page, serif, mono, imageNames)
+            // Device-rasterized non-WinAnsi lines on this sheet,
+            // deduped by placed line; object ids dedupe document-wide.
+            val pageRuns = page.texts.distinct()
+                .mapNotNull { text -> rasterText[text]?.let { text to it } }
+            val runNames = pageRuns.mapIndexed { index, (text, run) ->
+                runObjectIds.getOrPut(text) {
+                    addRasterObject(run.raster, ::addObject)
+                }
+                text to "Tx$index"
+            }.toMap()
+            val content = contentStream(
+                page, serif, mono, imageNames, rasterText, runNames,
+            )
             val contentId = addObject(
                 "<< /Length ${content.size} >>\nstream\n".toByteArray(Charsets.ISO_8859_1) +
                     content + "\nendstream".toByteArray(Charsets.ISO_8859_1),
             )
-            val xObjects = if (pageImages.isEmpty()) {
+            val xObjectEntries = pageImages.map { image ->
+                "/${imageNames.getValue(image.source)} " +
+                    "${imageObjectIds.getValue(image.source)} 0 R"
+            } + pageRuns.map { (text, _) ->
+                "/${runNames.getValue(text)} " +
+                    "${runObjectIds.getValue(text)} 0 R"
+            }
+            val xObjects = if (xObjectEntries.isEmpty()) {
                 ""
             } else {
-                "/XObject << " + pageImages.joinToString(" ") { image ->
-                    "/${imageNames.getValue(image.source)} " +
-                        "${imageObjectIds.getValue(image.source)} 0 R"
-                } + " >> "
+                "/XObject << " + xObjectEntries.joinToString(" ") + " >> "
             }
             val pageId = addTextObject(
                 "<< /Type /Page /Parent $pagesId 0 R " +
@@ -352,11 +399,42 @@ object PdfGenerator {
         }
     }
 
+    /** One transparent raster XObject (DeviceRGB + /SMask alpha). */
+    private fun addRasterObject(
+        raster: PrintImageRaster,
+        addObject: (ByteArray) -> Int,
+    ): Int {
+        fun streamObject(dict: String, data: ByteArray): Int = addObject(
+            ("<< $dict /Length ${data.size} >>\nstream\n")
+                .toByteArray(Charsets.ISO_8859_1) + data +
+                "\nendstream".toByteArray(Charsets.ISO_8859_1),
+        )
+        val smask = raster.alphaFlate?.let { alpha ->
+            " /SMask " + streamObject(
+                "/Type /XObject /Subtype /Image " +
+                    "/Width ${raster.widthPx} " +
+                    "/Height ${raster.heightPx} " +
+                    "/ColorSpace /DeviceGray " +
+                    "/BitsPerComponent 8 /Filter /FlateDecode",
+                alpha,
+            ) + " 0 R"
+        } ?: ""
+        return streamObject(
+            "/Type /XObject /Subtype /Image " +
+                "/Width ${raster.widthPx} /Height ${raster.heightPx} " +
+                "/ColorSpace /DeviceRGB /BitsPerComponent 8 " +
+                "/Filter /FlateDecode$smask",
+            raster.rgbFlate,
+        )
+    }
+
     private fun contentStream(
         page: PrintPage,
         serif: Boolean,
         mono: Boolean,
         imageNames: Map<String, String> = emptyMap(),
+        rasterText: Map<PlacedText, RasterTextRun> = emptyMap(),
+        runNames: Map<PlacedText, String> = emptyMap(),
     ): ByteArray {
         val height = page.geometry.heightPt
         val sb = StringBuilder()
@@ -405,6 +483,27 @@ object PdfGenerator {
         }
         for (text in page.texts) {
             if (text.text.isEmpty()) continue
+            val run = rasterText[text]
+            val runName = runNames[text]
+            if (run != null && runName != null) {
+                // Device-rasterized line: same alignment/baseline
+                // rules as vector text, drawn as an image XObject.
+                val x = when (text.align) {
+                    PlacedAlign.LEFT -> text.xPt
+                    PlacedAlign.CENTER ->
+                        text.xPt + (text.widthPt - run.widthPt) / 2
+                    PlacedAlign.RIGHT ->
+                        text.xPt + text.widthPt - run.widthPt
+                } + run.xOffsetPt
+                val topPt = text.yPt + text.fontSizePt * 0.85 -
+                    run.baselineFromTopPt
+                val y = height - topPt - run.heightPt
+                sb.append(
+                    "q ${fmt(run.widthPt)} 0 0 ${fmt(run.heightPt)} " +
+                        "${fmt(x)} ${fmt(y)} cm /$runName Do Q\n",
+                )
+                continue
+            }
             val font = when {
                 text.bold && text.italic -> "F4"
                 text.bold -> "F2"

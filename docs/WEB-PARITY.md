@@ -220,9 +220,12 @@
   `PrintTiffTest`), and option/answer figures embedded in
   pagination/PDF/DOCX (`PrintOptionAnswerImageTest`; a labelled
   placeholder remains only for an unprepared figure), and
-  duplex/N-up imposition landed with #116 above. Not ported: embedded KaTeX fonts and
-  device-font raster faces for scripts with no WinAnsi
-  equivalent (those still print as the visible counted `?`).
+  duplex/N-up imposition landed with #116 above. Device-font raster faces for scripts with no WinAnsi
+  equivalent are now **built** (2026-12-24): vector PDF lines
+  still substituted after transliteration rasterize with device
+  fonts at 300 DPI (`PrintTextRasterizer`) and embed as
+  transparent XObjects; other lines stay selectable vector text.
+  Not ported: embedded KaTeX fonts.
 - #113 `7c39406` — flashcard selection: random N or cards N..N.
   **Backported:** deck print gains a Flashcards subdivision
   (picker entry + studio mode chips); subset (all/due/missed/

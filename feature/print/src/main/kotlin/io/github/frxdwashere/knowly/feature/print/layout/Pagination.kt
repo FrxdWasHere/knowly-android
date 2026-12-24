@@ -52,6 +52,14 @@ object ApproxTextMeasurer : PrintTextMeasurer {
         ch.isDigit() -> 0.56
         ch == '—' || ch == '–' -> 0.56
         ch == '→' -> 0.72
+        // Wide scripts (CJK, kana, hangul, fullwidth) advance a
+        // full em in device fonts; measuring them at the Latin
+        // default wrapped lines that then overflowed the column
+        // in preview, flattened, and device-raster PDF alike.
+        ch.code in 0x1100..0x11FF || ch.code in 0x2E80..0x9FFF ||
+            ch.code in 0xA000..0xA4CF || ch.code in 0xAC00..0xD7A3 ||
+            ch.code in 0xF900..0xFAFF || ch.code in 0xFE30..0xFE6F ||
+            ch.code in 0xFF00..0xFF60 -> 1.0
         else -> 0.52
     }
 

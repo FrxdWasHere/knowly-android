@@ -197,12 +197,13 @@ fun generateExport(
     images: Map<String, PreparedPrintImage> = emptyMap(),
 ): ByteArray = when (format) {
     // Flattened (#115) rasterizes each sheet to one JPEG page,
-    // figures baked in; vector keeps selectable text and embeds
-    // each figure as an image XObject.
+    // figures baked in; vector keeps selectable text, embeds each
+    // figure as an image XObject, and device-rasterizes only the
+    // lines the WinAnsi core fonts cannot carry (#112).
     PrintExportFormat.PDF -> if (options.pdfMode == PdfExportMode.FLATTENED) {
         FlattenedPdf.generate(document, options, images)
     } else {
-        PdfGenerator.generate(document, options, images)
+        PrintTextRasterizer.generateVectorPdf(document, options, images)
     }
     PrintExportFormat.DOCX -> DocxGenerator.generate(document, options, images)
 }

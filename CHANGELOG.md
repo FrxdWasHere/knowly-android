@@ -7,6 +7,14 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Print device-font raster faces (web #112): vector PDF lines the
+  WinAnsi core fonts cannot carry (CJK, emoji, other scripts) are
+  now rasterized with device fonts at 300 DPI and embedded as
+  transparent image XObjects, instead of printing as `?`. Only
+  flagged lines rasterize; everything else stays selectable vector
+  text, and transliterated Greek/math/peso lines are untouched.
+  Flattened mode already rasterized whole sheets. Web re-check
+  2026-12-24: main still `1f31f7c`, no open PRs.
 - Live account login enabled in CI checkpoint APKs: the public
   Supabase Actions variables are set, so builds compile the config
   in and the sign-in form is live (sync/social stay gated).
