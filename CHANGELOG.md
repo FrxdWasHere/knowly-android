@@ -7,6 +7,18 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Fixed
+- QA crawl print-preview visit retries and reports evidence:
+  CI 51486886385 failed both light and dark visits with "print
+  preview paper never composed" and no visible-text evidence to
+  tell a missed deck tap from a studio load failure (build, unit
+  tests, lint and all eight instrumentation jobs were green).
+  The visit now re-taps once while the picker body is still
+  composed, allows a longer compose budget for document build +
+  pagination on API 26, and on final failure records the visible
+  texts plus an unverified frame. Fake-device tests cover the
+  missed-first-tap recovery and the evidence-carrying failure
+  (29 crawl tests). Web re-check 2026-12-24: main still
+  `654b6e9`, no open PRs.
 - Notebook bundle and image imports cap their picker streams
   while reading: both did `readBytes()` whole-file first, so the
   `BundleLimits` caps (64 MB bundle / 25 MB media) only ran after

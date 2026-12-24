@@ -69,6 +69,25 @@ SCREENS = {
     # 51328360427): 'New notebook' centre (287, 1051) is under
     # the IME suggestion strip, whose tap opened the API 26
     # permission dialog in com.android.packageinstaller.
+    # Print picker -> studio (CI 51486886385: deck tap reported
+    # success, paper never composed, no visible evidence).
+    "print_picker": [
+        node("Back", bounds=(0, 0, 120, 100)),
+        node("Print studio", bounds=(53, 300, 600, 420)),
+        node("Choose a deck, exam, course, module, or cheat sheet "
+             "to preview, print, save as PDF or DOCX, or share.",
+             bounds=(53, 450, 1000, 600)),
+        node("Demo: Science 10 Essentials",
+             bounds=(53, 750, 1027, 900)),
+        node("", bounds=(0, 1800, 1080, 1920))],
+    "print_studio": [
+        node("Back", bounds=(0, 0, 120, 100)),
+        node("", desc="Print preview, page 1 of 2. "
+                      "Light paper with dark ink.",
+             bounds=(53, 300, 1027, 1400)),
+        node("Page 1 of 2", bounds=(400, 1450, 680, 1550)),
+        node("Print", bounds=(53, 1600, 500, 1720)),
+        node("", bounds=(0, 1800, 1080, 1920))],
     "notebooks_keyboard": [
         node("", bounds=(0, 0, 1080, 1920)),
         node("Back", bounds=(32, 84, 196, 210)),
@@ -82,7 +101,9 @@ SCREENS = {
 BACK_TO = {"cram": "hub_scrolled", "hub_scrolled": "hub_scrolled",
            "hub_top": "root", "root": "launcher",
            "more_root": "launcher", "keyboard": "more_root",
-           "launcher": "launcher"}
+           "launcher": "launcher",
+           "print_picker": "more_root",
+           "print_studio": "print_picker"}
 
 
 class FakeDevice:
@@ -101,6 +122,9 @@ class FakeDevice:
         # drag is eaten by the control under it, off-centre drags
         # move two steps. None = not in deep-list mode.
         self.deep_steps = None
+        # Print deck-row taps that miss before one lands
+        # (CI 51486886385 model).
+        self.print_missed_taps = 0
 
     def go(self, screen):
         self.screen = screen
@@ -148,6 +172,12 @@ class FakeDevice:
             # In-app Back bar sits at the top-left in the fixtures.
             if int(args[4]) < 150 and self.screen in BACK_TO:
                 self.go(BACK_TO[self.screen])
+            elif self.screen == "print_picker" and \
+                    750 <= int(args[4]) <= 900:
+                if self.print_missed_taps > 0:
+                    self.print_missed_taps -= 1
+                else:
+                    self.go("print_studio")
         elif args[:3] == ("shell", "input", "swipe"):
             if self.deep_steps is not None:
                 # Finger down toward the top; centre column eaten.
@@ -475,6 +505,30 @@ class QaCrawlVerifiedScreenshotTest(unittest.TestCase):
         self.assertFalse(any(c[:3] == ("shell", "input", "swipe")
                              for c in device.commands))
         self.assertTrue(qa.inventory["failures"])
+
+    def test_print_preview_retaps_when_still_on_picker(self):
+        # CI 51486886385: first deck tap missed (picker still
+        # composed); the visit must re-tap once, then prove the
+        # paper and return to the picker.
+        device = self.install("print_picker")
+        device.print_missed_taps = 1
+        self.assertTrue(
+            qa.print_preview_visit("print-preview-light"))
+        self.assertEqual(device.screen, "print_picker")
+        self.assertEqual(
+            self.shots, [("print-preview-light", True)])
+        self.assertEqual(qa.inventory["failures"], [])
+
+    def test_print_preview_failure_reports_visible_texts(self):
+        device = self.install("print_picker")
+        device.print_missed_taps = 99
+        self.assertFalse(
+            qa.print_preview_visit("print-preview-light"))
+        self.assertTrue(any(
+            "Choose a deck" in f
+            for f in qa.inventory["failures"]))
+        self.assertEqual(
+            self.shots, [("print-preview-light-unverified", False)])
 
     def test_keyboard_open_blocks_variant_frame(self):
         device = self.install("library_root")

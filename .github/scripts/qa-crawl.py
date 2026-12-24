@@ -958,13 +958,37 @@ def print_preview_visit(shot):
     carries the 'Print preview, page 1 of N. Light paper with dark
     ink.' description; require it plus the page counter before
     capturing, inventory the studio (Print/Share/Save record as
-    gated, never tapped), then back to the picker."""
-    if not tap_label("Demo: Science 10 Essentials", attempts=6):
-        fail("print picker demo deck row not tappable")
-        return False
-    if wait_for("Print preview, page 1 of") is None or \
-            wait_for("Page 1 of", attempts=3) is None:
-        fail("print preview paper never composed")
+    gated, never tapped), then back to the picker.
+
+    CI 51486886385: the deck tap reported success in both light
+    and dark visits yet the paper never composed, and the failure
+    carried no visible-text evidence to tell a missed tap (still
+    on the picker) from a studio load failure. So: one re-tap
+    while the picker body is still composed, a longer compose
+    budget (document build + pagination on API 26), and on final
+    failure the visible list plus an unverified frame."""
+    composed = False
+    for attempt in range(2):
+        if not tap_label("Demo: Science 10 Essentials", attempts=6):
+            fail("print picker demo deck row not tappable")
+            return False
+        if wait_for("Print preview, page 1 of", attempts=15) \
+                is not None:
+            composed = True
+            break
+        nodes = dump_nodes()
+        if find_containing(
+                nodes, "Choose a deck, exam, course, module") is None:
+            break  # Navigated somewhere else; do not tap blind.
+        print("qa crawl: print preview still on picker after tap "
+              f"{attempt + 1}; re-tapping", flush=True)
+    if not composed or wait_for("Page 1 of", attempts=3) is None:
+        nodes = dump_nodes()
+        visible = [n["text"] or n["desc"] for n in nodes
+                   if n["text"] or n["desc"]]
+        fail("print preview paper never composed; "
+             f"visible: {visible[:30]}")
+        screenshot(f"{shot}-unverified", required=False)
         back(1)
         return False
     record_screen("print-studio-preview")
