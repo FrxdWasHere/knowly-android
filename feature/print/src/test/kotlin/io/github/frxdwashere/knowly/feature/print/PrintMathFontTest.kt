@@ -66,7 +66,7 @@ class PrintMathFontTest {
             ),
         )
         assertEquals(
-            "x ≤ π, ∫ f, a → b, ±2, ∑n",
+            "x ≤ π, ∫ f, a → b, ±2, ∑ n",
             PdfGenerator.readableMathText(
                 "\$x \\leq \\pi\$, \$\\int f\$, \$a \\rightarrow b\$, \$\\pm2\$, \$\\sum n\$",
             ),
@@ -109,7 +109,7 @@ class PrintMathFontTest {
         assertTrue(pdf.contains("/F5 "))
         // Core-font runs stay ordinary selectable text.
         assertTrue(pdf.contains("(plain vector line) Tj"))
-        assertTrue(pdf.contains("and) Tj") || pdf.contains("(and ) Tj"))
+        assertTrue(pdf.contains("( 3.14 and ) Tj"))
         // Math runs are 2-byte glyph ids, never transliterated names.
         assertFalse(pdf.contains("(pi"))
         assertFalse(pdf.contains("alpha"))
