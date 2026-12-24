@@ -339,9 +339,9 @@ class SocialQaTest {
         rule.onNodeWithTag("chat_send").assertIsNotEnabled()
         rule.onNodeWithTag("chat_composer").performScrollTo()
             .performTextInput("  See you there  ")
-        rule.onNodeWithTag("chat_send").performScrollTo().performClick()
+        clickNode(rule.onNodeWithTag("chat_send"))
         assertEquals("t1" to "See you there", sent)
-        rule.onNodeWithTag("chat_back").performScrollTo().performClick()
+        clickNode(rule.onNodeWithTag("chat_back"))
         assertTrue(closed)
     }
 
