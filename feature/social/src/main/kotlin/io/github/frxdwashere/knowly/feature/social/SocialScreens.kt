@@ -183,7 +183,7 @@ fun SocialScreen(
                     value = roomCode,
                     onValueChange = { roomCode = it },
                     label = stringResource(R.string.social_room_join_label),
-                    modifier = Modifier.testTag("room_code_field"),
+                    fieldTestTag = "room_code_field",
                 )
                 KnowlyButton(
                     text = stringResource(R.string.social_room_join),
@@ -435,7 +435,8 @@ private fun ChatThreadView(
             placeholder = stringResource(R.string.social_chat_message_placeholder),
             singleLine = false,
             maxLines = 4,
-            modifier = Modifier.fillMaxWidth().testTag("chat_composer"),
+            modifier = Modifier.fillMaxWidth(),
+            fieldTestTag = "chat_composer",
         )
         KnowlyButton(
             text = stringResource(R.string.social_chat_send),

@@ -390,8 +390,8 @@ fun OnboardingScreen(
                                 onValueChange = { examDate = it },
                                 label = stringResource(R.string.ob_exam_date),
                                 placeholder = stringResource(R.string.ob_exam_date_hint),
-                                modifier = Modifier.fillMaxWidth()
-                                    .testTag("ob_exam_date"),
+                                modifier = Modifier.fillMaxWidth(),
+                                fieldTestTag = "ob_exam_date",
                             )
                         }
                         7 -> Question(

@@ -210,20 +210,12 @@ class SocialScreensTest {
         rule.onNodeWithTag("deletion_confirm_button")
             .assertIsNotEnabled()
         clickNode(rule.onNodeWithTag("deletion_export_switch"))
+        // fieldTestTag puts the tag on the editable node itself, so
+        // text input targets it directly (no ancestor search).
         rule.onNodeWithTag("deletion_password_field").performScrollTo()
-        rule.onAllNodes(
-            androidx.compose.ui.test.hasSetTextAction() and
-                androidx.compose.ui.test.hasAnyAncestor(
-                    androidx.compose.ui.test.hasTestTag("deletion_password_field"),
-                ),
-        ).onFirst().performTextInput("password-123")
+            .performTextInput("password-123")
         rule.onNodeWithTag("deletion_phrase_field").performScrollTo()
-        rule.onAllNodes(
-            androidx.compose.ui.test.hasSetTextAction() and
-                androidx.compose.ui.test.hasAnyAncestor(
-                    androidx.compose.ui.test.hasTestTag("deletion_phrase_field"),
-                ),
-        ).onFirst().performTextInput("DELETE")
+            .performTextInput("DELETE")
         rule.onNodeWithTag("deletion_confirm_button")
             .performScrollTo().assertIsEnabled()
         clickNode(rule.onNodeWithTag("deletion_confirm_button"))

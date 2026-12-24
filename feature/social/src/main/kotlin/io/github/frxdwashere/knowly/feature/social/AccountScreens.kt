@@ -320,14 +320,14 @@ fun AccountDeletionSection(
             label = stringResource(R.string.account_delete_password_label),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             visualTransformation = PasswordVisualTransformation(),
-            modifier = Modifier.testTag("deletion_password_field"),
+            fieldTestTag = "deletion_password_field",
         )
         Spacer(Modifier.height(KnowlySpacing.Sm))
         KnowlyTextField(
             value = phrase,
             onValueChange = { phrase = it },
             label = stringResource(R.string.account_delete_phrase_label),
-            modifier = Modifier.testTag("deletion_phrase_field"),
+            fieldTestTag = "deletion_phrase_field",
         )
         Spacer(Modifier.height(KnowlySpacing.Md))
         KnowlyButton(
