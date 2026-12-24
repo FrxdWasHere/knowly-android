@@ -85,7 +85,8 @@ SCREENS = {
         node("", desc="Print preview, page 1 of 2. "
                       "Light paper with dark ink.",
              bounds=(53, 300, 1027, 1400)),
-        node("Page 1 of 2", bounds=(400, 1450, 680, 1550)),
+        # No 'Page 1 of 2' counter node: it sits below the tall
+        # preview, absent from the real dump (CI 51493540601).
         node("Print", bounds=(53, 1600, 500, 1720)),
         node("", bounds=(0, 1800, 1080, 1920))],
     "notebooks_keyboard": [

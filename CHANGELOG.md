@@ -7,6 +7,20 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Fixed
+- Print preview text renders at its placed size: the preview
+  Canvas passed `fontSizePt * scale` as sp, which Compose
+  multiplies by density × fontScale, so preview text rendered
+  roughly density× too large and re-wrapped over following lines
+  (cover title over its rule/subtitle in the CI 51493540601
+  print-preview frames, light and dark). Font size now divides
+  density and fontScale back out — rendered px equals placed pt
+  × scale, matching pagination/PDF, and paper no longer grows
+  with system font scale. Unit tests pin the conversion across
+  densities/font scales. The crawl's print-preview proof also
+  drops its below-fold page-counter requirement: the preview
+  description ("Print preview, page 1 of 4…") already carries
+  the count and composed in both visits. Web re-check
+  2026-12-24: main still `654b6e9`, no open PRs.
 - QA crawl print-preview visit retries and reports evidence:
   CI 51486886385 failed both light and dark visits with "print
   preview paper never composed" and no visible-text evidence to

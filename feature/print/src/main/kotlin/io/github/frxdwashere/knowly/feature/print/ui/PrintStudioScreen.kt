@@ -1437,7 +1437,20 @@ fun PrintPagePreview(
                 if (text.text.isEmpty()) continue
                 val style = TextStyle(
                     color = parsePrintColor(text.colorHex),
-                    fontSize = (text.fontSizePt * scale).toFloat().sp,
+                    // Canvas coordinates are px; TextStyle fontSize
+                    // is sp, which Compose multiplies by density *
+                    // fontScale. Passing pt*scale as sp rendered
+                    // preview text ~density x too large, re-wrapping
+                    // placed lines over the lines below (cover title
+                    // over its rule/subtitle, CI 51493540601 frames).
+                    // Paper also must not grow with system font
+                    // scale, so divide both back out.
+                    fontSize = previewFontSizeSp(
+                        fontSizePt = text.fontSizePt,
+                        scalePxPerPt = scale.toDouble(),
+                        density = density,
+                        fontScale = fontScale,
+                    ).sp,
                     fontWeight = if (text.bold) FontWeight.Bold else FontWeight.Normal,
                     fontStyle = if (text.italic) FontStyle.Italic else FontStyle.Normal,
                     fontFamily = when {
@@ -1471,6 +1484,25 @@ fun PrintPagePreview(
             }
         }
     }
+}
+
+/**
+ * Preview font size in sp for a placed [fontSizePt] at
+ * [scalePxPerPt] canvas px per point. Compose converts sp to px
+ * by multiplying by [density] * [fontScale], so both divide back
+ * out: the rendered px size is exactly fontSizePt * scalePxPerPt,
+ * matching pagination/PDF and independent of system font scale
+ * (paper is paper). Degenerate density/fontScale fall back to 1.
+ */
+internal fun previewFontSizeSp(
+    fontSizePt: Double,
+    scalePxPerPt: Double,
+    density: Float,
+    fontScale: Float,
+): Float {
+    val divisor = density.toDouble() * fontScale.toDouble()
+    val px = fontSizePt * scalePxPerPt
+    return (if (divisor > 0.0) px / divisor else px).toFloat()
 }
 
 fun parsePrintColor(hex: String): Color {
