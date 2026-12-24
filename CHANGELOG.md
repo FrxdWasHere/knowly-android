@@ -7,6 +7,23 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Fixed
+- Print word-wrap is linear and can no longer hang on a narrow
+  column: `wrapText` re-measured the whole candidate line for
+  every word and shrinking prefixes for every hard-split
+  character (quadratic in paragraph and long-word length, paid
+  on every print-preview re-pagination), and its hard-split
+  loop never terminated when a single glyph was wider than the
+  bound — reachable from a narrow table cell. For
+  `ApproxTextMeasurer` (the only shipped measurer, exactly
+  additive per character) the running width now accumulates
+  character by character in the same order the candidate was
+  summed, so every line break is identical; a reference-
+  implementation test pins that equivalence across widths,
+  sizes, bold/serif, tabs/control whitespace, NBSP, unicode and
+  long words, and the single-glyph-wider-than-bound case now
+  emits one glyph per line. Custom measurers keep the measured
+  algorithm. Web re-check 2026-12-24: main still `1f31f7c`, no
+  open PRs.
 - Forge source material spans the preserved pool: picking a
   deck/module/course as a Prompt Forge source extracted only
   native questions, so exam-grade questions never grounded the

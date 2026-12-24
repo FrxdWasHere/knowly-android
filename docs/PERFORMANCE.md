@@ -120,6 +120,18 @@ exists, and what still needs the physical device.
   Comparison-table inline parsing and the Home continue-rail sort
   are likewise `remember`-keyed instead of per-recomposition.
 
+- **Print word-wrap is linear**: `wrapText` re-measured the whole
+  candidate line per word and shrinking prefixes per hard-split
+  character — quadratic in paragraph/long-word length, paid on
+  every preview re-pagination (option slider ticks). For
+  `ApproxTextMeasurer` the running em width now accumulates
+  character by character in the same summation order, so line
+  breaks are bit-identical (pinned by a reference-implementation
+  equivalence test); the whitespace regex compile per paragraph
+  is gone too. The old hard-split also looped forever when one
+  glyph exceeded the bound (narrow table cell) — now one glyph
+  per line. Custom measurers keep the measured algorithm.
+
 ## Evidence
 
 - CI emulator job resets `gfxinfo` before the QA crawl and dumps
