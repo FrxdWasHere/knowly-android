@@ -33,7 +33,7 @@ class AllTypesDeckRoundTripTest {
         """{"id":"n-short-answer","type":"short-answer","question":"Name the powerhouse of the cell.","answer":"mitochondrion"}""",
         """{"id":"n-ordering","type":"ordering","question":"Order the water cycle.","items":["Evaporation","Condensation","Precipitation"]}""",
         """{"id":"n-matching","type":"matching","question":"Match each symbol.","pairs":[{"left":"H","right":"Hydrogen"},{"left":"O","right":"Oxygen"}]}""",
-        """{"id":"n-word-bank","type":"word-bank","question":"The ___ orbits the ___.","blanks":["Earth","Sun"],"wordBank":["Earth","Sun","Moon"]}""",
+        """{"id":"n-word-bank","type":"word-bank","question":"The ___ orbits the ___.","blanks":["Earth","Sun"],"wordBank":["Earth","Sun","Moon","Star"]}""",
     )
 
     /** One valid question per exam-grade type, web wire shape. */
