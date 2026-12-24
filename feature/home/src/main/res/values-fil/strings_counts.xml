@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Count fragments composed into multi-count sentences. Filipino nouns do not inflect for number, so one/other share a form. -->
+<resources>
+    <plurals name="home_count_cards">
+        <item quantity="one">%1$d card</item>
+        <item quantity="other">%1$d card</item>
+    </plurals>
+    <plurals name="home_count_decks">
+        <item quantity="one">%1$d deck</item>
+        <item quantity="other">%1$d deck</item>
+    </plurals>
+    <plurals name="home_count_questions">
+        <item quantity="one">%1$d tanong</item>
+        <item quantity="other">%1$d tanong</item>
+    </plurals>
+    <plurals name="home_count_bookmarks">
+        <item quantity="one">%1$d bookmark</item>
+        <item quantity="other">%1$d bookmark</item>
+    </plurals>
+    <plurals name="home_count_notes">
+        <item quantity="one">%1$d note</item>
+        <item quantity="other">%1$d note</item>
+    </plurals>
+    <plurals name="home_count_quizzes_done">
+        <item quantity="one">%1$d quiz na tapos</item>
+        <item quantity="other">%1$d quiz na tapos</item>
+    </plurals>
+    <plurals name="home_count_decks_with_work">
+        <item quantity="one">%1$d deck na may gawain</item>
+        <item quantity="other">%1$d deck na may gawain</item>
+    </plurals>
+    <plurals name="home_count_new_cards">
+        <item quantity="one">%1$d bagong card</item>
+        <item quantity="other">%1$d bagong card</item>
+    </plurals>
+    <plurals name="home_count_days_left">
+        <item quantity="one">%1$d araw na lang</item>
+        <item quantity="other">%1$d araw na lang</item>
+    </plurals>
+</resources>

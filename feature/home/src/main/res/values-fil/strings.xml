@@ -6,10 +6,8 @@
     <string name="demo_banner_title">Demo profile</string>
     <string name="demo_banner_body">Demo ang ginagamit mo ngayon. Mananatili ang mga demo deck sa device na ito at hindi kailanman isi-sync o ie-export bilang data mo.</string>
     <string name="home_due_title">Kailangang balikan ngayon</string>
-    <string name="home_due_body">%1$d card sa %2$d deck ang handa nang balikan.</string>
     <string name="home_start_review">Simulan ang Daily Review</string>
     <string name="home_continue">Ipagpatuloy ang pag-aaral</string>
-    <string name="deck_meta">%1$s · %2$d tanong</string>
     <string name="library_title">Aklatan</string>
     <string name="library_search_label">Maghanap ng deck at card</string>
     <plurals name="library_results">
@@ -22,7 +20,6 @@
     <string name="library_no_results_body">Subukan ang ibang salitang hahanapin.</string>
     <string name="review_title">Balik-aral</string>
     <string name="review_body">Pinaghahalo ng Daily Review ang mga kailangang balikan at bagong card mula sa lahat ng deck. Hindi nililimitahan ang mga kailangang balikan; may limit ang mga bagong card bawat araw.</string>
-    <string name="review_due">%1$d card ang kailangang balikan ngayon</string>
     <string name="review_by_deck">Balikan ang isang deck</string>
     <string name="detail_back">Bumalik</string>
     <string name="detail_study">Aralin ang deck na ito</string>

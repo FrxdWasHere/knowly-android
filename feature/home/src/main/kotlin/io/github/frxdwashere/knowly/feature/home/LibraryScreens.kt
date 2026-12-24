@@ -916,7 +916,10 @@ fun DeckDetailScreen(
                             BodyText(
                                 stringResource(
                                     R.string.w3l_detail_counts,
-                                    counts.total,
+                                    pluralStringResource(
+                                        R.plurals.home_count_cards,
+                                        counts.total, counts.total,
+                                    ),
                                     counts.bookmarked,
                                     counts.suspended,
                                     counts.mastered,
@@ -1166,7 +1169,11 @@ fun DeckDetailScreen(
             body = stringResource(
                 R.string.w4_detail_export_review_body,
                 exportDeck.title,
-                detailCounts?.total ?: exportDeck.questions.size,
+                pluralStringResource(
+                    R.plurals.home_count_cards,
+                    detailCounts?.total ?: exportDeck.questions.size,
+                    detailCounts?.total ?: exportDeck.questions.size,
+                ),
             ),
             confirmText = stringResource(R.string.w4_export_choose_place),
             dismissText = stringResource(R.string.w4_cancel),

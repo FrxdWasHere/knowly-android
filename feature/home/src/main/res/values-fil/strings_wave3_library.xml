@@ -8,8 +8,6 @@
     <string name="w3l_profile_demo_exit">Lumabas sa demo</string>
     <string name="w3l_profile_demo_reenter">Bumalik sa demo</string>
     <string name="w3l_due_new_body">%1$d kailangang balikan · %2$d bago</string>
-    <string name="w3l_due_only_body">%1$d card ang kailangang balikan.</string>
-    <string name="w3l_new_only_body">Walang kailangang balikan. %1$d bagong card ang handa nang makilala.</string>
     <string name="w3l_nothing_due_title">Tapos na lahat</string>
     <string name="w3l_nothing_due_body">Walang kailangang balikan sa ngayon. Lalabas dito ang mga bagong card habang nagdadagdag ka ng deck.</string>
     <string name="w3l_progress_title">Ang progreso mo</string>
@@ -19,8 +17,7 @@
     <string name="w3l_streak_none">Wala pang streak — mag-aral ngayon para makapagsimula.</string>
     <string name="w3l_import_cta">Mag-import ng deck o backup</string>
     <string name="w3l_import_export">Import / export</string>
-    <string name="w3l_deck_meta">%1$s · %2$d card · %3$d kailangang balikan · %4$d bago</string>
-    <string name="w3l_deck_meta_favorite">%1$s · %2$d card · %3$d kailangang balikan · %4$d bago · Paborito</string>
+    <string name="w3l_deck_meta">%1$s · %2$s · %3$d kailangang balikan · %4$d bago</string>
     <string name="w3l_library_loading">Nilo-load ang aklatan mo…</string>
     <string name="w3l_searching">Naghahanap…</string>
     <string name="w3l_clear_search">I-clear ang paghahanap</string>
@@ -34,7 +31,7 @@
     <string name="w3l_library_empty_local_body">Mag-import ng deck o backup para makapagsimulang mag-aral. Mananatili ang lahat sa device na ito.</string>
     <string name="w3l_library_empty_demo_body">Walang laman ang demo aklatan sa ngayon. Naka-off ang import sa demo; lumabas sa demo para gamitin ang sarili mong aklatan.</string>
     <string name="w3l_detail_loading">Nilo-load ang deck…</string>
-    <string name="w3l_detail_counts">%1$d card · %2$d naka-bookmark · %3$d naka-suspend · %4$d mastered na</string>
+    <string name="w3l_detail_counts">%1$s · %2$d naka-bookmark · %3$d naka-suspend · %4$d mastered na</string>
     <string name="w3l_detail_favorite">Paboritong deck</string>
     <string name="w3l_detail_export">I-export ang deck na ito</string>
     <string name="w3l_detail_no_active">Naka-suspend ang lahat ng card sa deck na ito, kaya walang aaralin. I-unsuspend ang isang card sa ibaba para makapag-aral ulit.</string>
@@ -49,7 +46,7 @@
         <item quantity="one">%1$d card na kailangang balikan — hindi kailanman nililimitahan ang mga ito, kaya kasama silang lahat.</item>
         <item quantity="other">%1$d card na kailangang balikan — hindi kailanman nililimitahan ang mga ito, kaya kasama silang lahat.</item>
     </plurals>
-    <string name="w3l_review_new_capped">%1$d sa %2$d bagong card — nililimitahan ang mga bagong card sa %3$d bawat araw para hindi bumigat ang balik-aral. Maghihintay ang iba sa ibang araw.</string>
+    <string name="w3l_review_new_capped">%1$d sa %2$s — nililimitahan ang mga bagong card sa %3$d bawat araw para hindi bumigat ang balik-aral. Maghihintay ang iba sa ibang araw.</string>
     <plurals name="w3l_review_new_all">
         <item quantity="one">%1$d bagong card (limit bawat araw: %2$d).</item>
         <item quantity="other">%1$d bagong card (limit bawat araw: %2$d).</item>

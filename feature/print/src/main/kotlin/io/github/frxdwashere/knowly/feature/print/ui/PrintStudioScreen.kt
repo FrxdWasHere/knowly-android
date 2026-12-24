@@ -48,6 +48,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -1077,7 +1078,13 @@ private fun FlashcardControls(
         text = if (pool == 0) {
             stringResource(R.string.pr_no_cards)
         } else {
-            stringResource(R.string.pr_printing_cards, printing, pool)
+            stringResource(
+                R.string.pr_printing_cards,
+                printing,
+                pluralStringResource(
+                    R.plurals.pr_count_cards, pool, pool,
+                ),
+            )
         },
         style = MaterialTheme.typography.bodyMedium,
         color = LocalKnowlyPalette.current.mutedForeground,

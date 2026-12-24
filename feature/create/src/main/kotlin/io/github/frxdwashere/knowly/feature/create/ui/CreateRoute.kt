@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -683,7 +684,10 @@ private fun CreateHub(
                             subtitle = stringResource(
                                 R.string.cr_existing_deck_meta,
                                 deck.subject,
-                                deck.cardCount,
+                                pluralStringResource(
+                                    R.plurals.cr_count_questions,
+                                    deck.cardCount, deck.cardCount,
+                                ),
                             ),
                             enabled = !opening,
                             onClick = {
@@ -697,8 +701,15 @@ private fun CreateHub(
                             subtitle = stringResource(
                                 R.string.cr_existing_module_meta,
                                 module.subject,
-                                module.blockCount,
-                                module.checkpointCount,
+                                pluralStringResource(
+                                    R.plurals.cr_count_blocks,
+                                    module.blockCount, module.blockCount,
+                                ),
+                                pluralStringResource(
+                                    R.plurals.cr_count_checkpoints,
+                                    module.checkpointCount,
+                                    module.checkpointCount,
+                                ),
                             ),
                             enabled = !opening,
                             onClick = {
@@ -712,8 +723,15 @@ private fun CreateHub(
                             subtitle = stringResource(
                                 R.string.cr_existing_course_meta,
                                 course.subject,
-                                course.lessonCount,
-                                course.checkpointCount,
+                                pluralStringResource(
+                                    R.plurals.cr_count_lessons,
+                                    course.lessonCount, course.lessonCount,
+                                ),
+                                pluralStringResource(
+                                    R.plurals.cr_count_checkpoints,
+                                    course.checkpointCount,
+                                    course.checkpointCount,
+                                ),
                             ),
                             enabled = !opening,
                             onClick = {
@@ -727,8 +745,15 @@ private fun CreateHub(
                             subtitle = stringResource(
                                 R.string.cr_existing_exam_meta,
                                 exam.subject,
-                                exam.questions.size,
-                                examNumberText(exam.totalPoints),
+                                pluralStringResource(
+                                    R.plurals.cr_count_questions,
+                                    exam.questions.size, exam.questions.size,
+                                ),
+                                pluralStringResource(
+                                    R.plurals.cr_count_marks,
+                                    if (exam.totalPoints == 1.0) 1 else 2,
+                                    examNumberText(exam.totalPoints),
+                                ),
                             ),
                             enabled = !opening,
                             onClick = {
@@ -742,8 +767,14 @@ private fun CreateHub(
                             subtitle = stringResource(
                                 R.string.cr_existing_cheat_meta,
                                 sheet.subject,
-                                sheet.sectionCount,
-                                sheet.pointCount,
+                                pluralStringResource(
+                                    R.plurals.cr_count_sections,
+                                    sheet.sectionCount, sheet.sectionCount,
+                                ),
+                                pluralStringResource(
+                                    R.plurals.cr_count_points,
+                                    sheet.pointCount, sheet.pointCount,
+                                ),
                             ),
                             enabled = !opening,
                             onClick = {

@@ -31,6 +31,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -93,7 +94,9 @@ internal fun DeckSummaryRow(
         meta = stringResource(
             if (deck.favorite) R.string.w5_deck_meta_favorite else R.string.w3l_deck_meta,
             deck.subject.ifBlank { "—" },
-            deck.cardCount,
+            pluralStringResource(
+                R.plurals.home_count_cards, deck.cardCount, deck.cardCount,
+            ),
             deck.dueCount,
             deck.newCount,
         ),

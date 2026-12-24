@@ -100,7 +100,7 @@
     <string name="cr_chart_unit">Unit (opsyonal)</string>
     <string name="cr_chart_value">Value</string>
     <string name="cr_chart_value_supporting">Numero, hal. 12 o 2.5. Hindi maaaring negatibo ang pie values.</string>
-    <string name="cr_cheat_caps">%1$d sa 20 section · %2$d point lahat (max 15 bawat section)</string>
+    <string name="cr_cheat_caps">%1$d sa 20 section · %2$s lahat (max 15 bawat section)</string>
     <string name="cr_cheat_editor_description">Siksik na revision section. Isang fact bawat point.</string>
     <string name="cr_checkpoint_no_pool_body">Magdagdag muna ng tanong sa checkpoint sa ibaba, tapos ituro ang block na ito roon.</string>
     <string name="cr_checkpoint_no_pool_title">Wala pang mga tanong sa checkpoint</string>
@@ -193,10 +193,10 @@
     <string name="cr_event_detail">Detalye (opsyonal)</string>
     <string name="cr_event_label">Label ng event</string>
     <string name="cr_event_number">Event %1$d</string>
-    <string name="cr_existing_cheat_meta">%1$s · %2$d section · %3$d point</string>
-    <string name="cr_existing_course_meta">%1$s · %2$d lesson · %3$d checkpoint</string>
-    <string name="cr_existing_deck_meta">%1$s · %2$d tanong</string>
-    <string name="cr_existing_module_meta">%1$s · %2$d block · %3$d checkpoint</string>
+    <string name="cr_existing_cheat_meta">%1$s · %2$s · %3$s</string>
+    <string name="cr_existing_course_meta">%1$s · %2$s · %3$s</string>
+    <string name="cr_existing_deck_meta">%1$s · %2$s</string>
+    <string name="cr_existing_module_meta">%1$s · %2$s · %3$s</string>
     <string name="cr_explanation">Paliwanag</string>
     <string name="cr_false">Mali</string>
     <string name="cr_final_exam">Final exam</string>
@@ -229,10 +229,10 @@
     <string name="cr_forge_error_title">May nangyaring mali</string>
     <string name="cr_forge_extracted_note">Kinuha ang JSON mula sa fences o nakapaligid na text.</string>
     <string name="cr_forge_file_read_failed">Hindi mabasa ang file na iyon.</string>
-    <string name="cr_forge_file_summary">%1$s · %2$d linya · %3$d character</string>
+    <string name="cr_forge_file_summary">%1$s · %2$s · %3$s</string>
     <string name="cr_forge_file_too_large">Masyadong malaki ang file na iyon para i-import (64 MB cap).</string>
     <string name="cr_forge_grade_level">Baitang / audience</string>
-    <string name="cr_forge_impact_replace">Papalitan ang umiiral na deck. Mapapanatili ang %1$d study card, %2$d bookmark at %3$d note.</string>
+    <string name="cr_forge_impact_replace">Papalitan ang umiiral na deck. Mapapanatili ang %1$s, %2$s at %3$s.</string>
     <string name="cr_forge_instructions">Karagdagang tagubilin (opsyonal)</string>
     <string name="cr_forge_invalid_body">Ayusin ang mga error sa ibaba, o i-paste ang mga error pabalik sa LLM mo at ipakiusap na ayusin ang JSON.</string>
     <string name="cr_forge_invalid_title">Hindi pa mai-import</string>
@@ -275,7 +275,7 @@
     <string name="cr_forge_source_picker">Gamitin ang aklatan ko bilang source (opsyonal)</string>
     <string name="cr_forge_source_picker_body">Kokopyahin ang piniling content sa prompt na i-share mo sa LLM mo. Walang ipinapadala ang Knowly mismo.</string>
     <string name="cr_forge_source_search">Maghanap ng source</string>
-    <string name="cr_forge_source_selected">%1$d sa %2$d source ang pinili</string>
+    <string name="cr_forge_source_selected">%1$d sa %2$s ang pinili</string>
     <string name="cr_forge_source_showing">Ipinapakita ang %1$d sa %2$d — maghanap para paliitin ang listahan.</string>
     <string name="cr_forge_source_supporting">I-paste ang lesson o note na pagbabasehan ng artifact.</string>
     <string name="cr_forge_staged_title">Handa nang i-import: %1$s</string>
@@ -409,7 +409,7 @@
     <string name="cr_level">Antas</string>
     <string name="cr_level_progress">%1$d / %2$d XP patungo sa level %3$d</string>
     <string name="cr_level_progress_description">%1$d sa %2$d XP patungo sa susunod na level</string>
-    <string name="cr_library_counts">Aklatan: %1$d deck · %2$d course · %3$d module · %4$d cheat sheet</string>
+    <string name="cr_library_counts">Aklatan: %1$s · %2$s · %3$s · %4$s</string>
     <string name="cr_line_end">Huling linya (opsyonal)</string>
     <string name="cr_line_offset">Line offset (opsyonal)</string>
     <string name="cr_line_offset_supporting">Mga linyang nauna sa bahaging ito ng passage kapag karugtong ito ng nakaraang pahina.</string>
@@ -565,7 +565,7 @@
     <string name="cr_new_exam_body">Isang Proper Exam: mga section, instructions, marks at lahat ng 29 na uri ng tanong.</string>
     <string name="cr_edit_exam">I-edit ang exam paper</string>
     <string name="cr_exam_editor_description">Mga section, instructions at marks, at editable ang bawat question payload.</string>
-    <string name="cr_existing_exam_meta">%1$s · %2$d tanong · %3$s marks</string>
+    <string name="cr_existing_exam_meta">%1$s · %2$s · %3$s</string>
     <string name="cr_exam_instructions">Instructions ng paper</string>
     <string name="cr_exam_passing_score">Passing score (%)</string>
     <string name="cr_exam_time_limit">Time limit (minuto)</string>
@@ -575,8 +575,8 @@
     <string name="cr_exam_favorite">Paborito</string>
     <string name="cr_exam_archived">Naka-archive</string>
     <string name="cr_exam_source">Pinagmulan: %1$s</string>
-    <string name="cr_exam_total_marks">Kabuuan: %1$s marks · %2$d tanong</string>
-    <string name="cr_exam_section_marks">%1$s marks · %2$d tanong</string>
+    <string name="cr_exam_total_marks">Kabuuan: %1$s · %2$s</string>
+    <string name="cr_exam_section_marks">%1$s · %2$s</string>
     <string name="cr_exam_attempts_note_title">Pag-edit ng nasagutan nang paper</string>
     <string name="cr_exam_attempts_note_body">Ang pagbabago ng tanong, sagot o marks ay gagawa ng bagong revision ng paper: mananatiling naka-save ang dating attempts pero hindi na sila bibilangin sa best score.</string>
     <string name="cr_exam_section_instructions">Instructions ng section (opsyonal)</string>
@@ -631,4 +631,36 @@
     <string name="cr_exam_move_to_section">Ilipat sa section</string>
     <string name="cr_exam_move_to_section_supporting">Mapupunta sa dulo ng section na iyon. Mananatili ang marks, sagot at payload.</string>
     <string name="cr_exam_move_to_section_single">Magdagdag ng isa pang section para mailipat doon ang tanong na ito.</string>
+    <plurals name="cr_count_checkpoints">
+        <item quantity="one">%1$d checkpoint</item>
+        <item quantity="other">%1$d checkpoint</item>
+    </plurals>
+    <plurals name="cr_count_lines">
+        <item quantity="one">%1$d linya</item>
+        <item quantity="other">%1$d linya</item>
+    </plurals>
+    <plurals name="cr_count_characters">
+        <item quantity="one">%1$d character</item>
+        <item quantity="other">%1$d character</item>
+    </plurals>
+    <plurals name="cr_count_study_cards">
+        <item quantity="one">%1$d study card</item>
+        <item quantity="other">%1$d study card</item>
+    </plurals>
+    <plurals name="cr_count_bookmarks">
+        <item quantity="one">%1$d bookmark</item>
+        <item quantity="other">%1$d bookmark</item>
+    </plurals>
+    <plurals name="cr_count_notes">
+        <item quantity="one">%1$d note</item>
+        <item quantity="other">%1$d note</item>
+    </plurals>
+    <plurals name="cr_count_sources">
+        <item quantity="one">%1$d source</item>
+        <item quantity="other">%1$d source</item>
+    </plurals>
+    <plurals name="cr_count_marks">
+        <item quantity="one">%1$s marks</item>
+        <item quantity="other">%1$s marks</item>
+    </plurals>
 </resources>

@@ -57,7 +57,7 @@
         <item quantity="one">%1$d block</item>
         <item quantity="other">%1$d block</item>
     </plurals>
-    <string name="reader_sections_points">%1$d seksyon · %2$d punto</string>
+    <string name="reader_sections_points">%1$s · %2$s</string>
     <string name="reader_minutes">mga %1$d min</string>
     <string name="reader_objectives">Mga layunin</string>
     <string name="reader_modules_heading">Mga module</string>
@@ -66,7 +66,7 @@
     <string name="reader_status_completed">Tapos na</string>
     <string name="reader_quiz">Quiz ng module</string>
     <string name="reader_final_exam">Panghuling pagsusulit</string>
-    <string name="reader_assessment_meta">%1$d tanong · pumasa sa %2$d%%</string>
+    <string name="reader_assessment_meta">%1$s · pumasa sa %2$d%%</string>
     <string name="reader_assessment_time_limit">%1$d min na limitasyon</string>
     <string name="reader_best_score">Pinakamataas na iskor %1$d%%</string>
     <string name="reader_not_taken">Hindi pa kinukuha</string>
@@ -91,7 +91,7 @@
     <string name="reader_difficulty_foundation">Foundation</string>
     <string name="reader_difficulty_core">Core</string>
     <string name="reader_difficulty_advanced">Advanced</string>
-    <string name="reader_checkpoint_stats">%1$d sa %2$d checkpoint na sagot ang tama</string>
+    <string name="reader_checkpoint_stats">%1$d sa %2$s ang tama</string>
 
     <!-- Checkpoint / question answering -->
     <string name="reader_checkpoint_heading">Checkpoint</string>
@@ -154,7 +154,7 @@
     <string name="reader_chart_line">Line chart</string>
     <string name="reader_chart_pie">Pie chart</string>
     <string name="reader_chart_value">%1$s: %2$s</string>
-    <string name="reader_chart_summary">%1$s na may %2$d halaga. Nakalista ang mga halaga bilang teksto sa ibaba ng chart.</string>
+    <string name="reader_chart_summary">%1$s na may %2$s. Nakalista ang mga halaga bilang teksto sa ibaba ng chart.</string>
     <string name="reader_reading_passage_heading">Babasahing teksto</string>
     <string name="reader_passage_lines">Linya %1$d–%2$d</string>
     <string name="reader_vocabulary_heading">Bokabularyo</string>
@@ -180,7 +180,7 @@
     <string name="reader_previous">Nakaraan</string>
     <string name="reader_submit">Isumite</string>
     <string name="reader_submit_confirm_title">Isumite ang iyong mga sagot?</string>
-    <string name="reader_submit_confirm_body">%1$d sa %2$d tanong ang hindi nasagutan at mamarkahang mali. Hindi mo na mababago ang mga sagot pagkatapos isumite.</string>
+    <string name="reader_submit_confirm_body">%1$d sa %2$s ang hindi nasagutan at mamarkahang mali. Hindi mo na mababago ang mga sagot pagkatapos isumite.</string>
     <string name="reader_time_remaining">%1$s ang natitira</string>
     <string name="reader_time_up">Tapos na ang oras — naisumite ang iyong mga sagot.</string>
     <string name="reader_score_result">Nakakuha ka ng %1$d sa %2$d (%3$d%%).</string>
@@ -203,7 +203,7 @@
         <item quantity="other">%1$d tanong. Kailangang iskor %2$d%%. Sinusuri ang mga sagot kapag isinumite mo, hindi habang sumasagot ka.</item>
     </plurals>
 
-    <string name="reader_score_marks">Nakakuha ka ng %1$s sa %2$s marka (%3$d%%).</string>
+    <string name="reader_score_marks">Nakakuha ka ng %1$s sa %2$s (%3$d%%).</string>
     <string name="reader_partly_correct">Bahagyang tama</string>
     <string name="reader_marks_earned">%1$s sa %2$s marka</string>
     <string name="reader_self_mark_title">Markahan ang mga isinulat mong sagot</string>
@@ -245,4 +245,28 @@
     <string name="reader_labels_picker_module">Magdikit ng mga kulay-kodigong label sa module na ito para mabilis itong mahanap sa library.</string>
     <string name="reader_labels_filter_empty">Wala pang kurso o module na may label na ito.</string>
     <string name="reader_labels_clear_filter">Ipakita ang lahat</string>
+    <plurals name="reader_count_sections">
+        <item quantity="one">%1$d seksyon</item>
+        <item quantity="other">%1$d seksyon</item>
+    </plurals>
+    <plurals name="reader_count_points">
+        <item quantity="one">%1$d punto</item>
+        <item quantity="other">%1$d punto</item>
+    </plurals>
+    <plurals name="reader_count_questions">
+        <item quantity="one">%1$d tanong</item>
+        <item quantity="other">%1$d tanong</item>
+    </plurals>
+    <plurals name="reader_count_values">
+        <item quantity="one">%1$d halaga</item>
+        <item quantity="other">%1$d halaga</item>
+    </plurals>
+    <plurals name="reader_count_checkpoint_answers">
+        <item quantity="one">%1$d checkpoint na sagot</item>
+        <item quantity="other">%1$d checkpoint na sagot</item>
+    </plurals>
+    <plurals name="reader_count_marks">
+        <item quantity="one">%1$s marka</item>
+        <item quantity="other">%1$s marka</item>
+    </plurals>
 </resources>

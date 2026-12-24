@@ -113,7 +113,7 @@
     <string name="pr_redrawn">New random draw. The preview shows the cards that will print.</string>
     <string name="pr_range_from">From</string>
     <string name="pr_range_to">To</string>
-    <string name="pr_printing_cards">Printing %1$d of %2$d cards</string>
+    <string name="pr_printing_cards">Printing %1$d of %2$s</string>
     <string name="pr_no_cards">No cards match these filters, so there is nothing to draw from.</string>
     <string name="pr_preparing">Preparing file…</string>
     <string name="pr_cancel_export">Cancel</string>
@@ -130,4 +130,8 @@
     <string name="pr_save_shelf">Save to paper shelf</string>
     <string name="pr_saved_shelf">Added to your paper shelf — reprint it any time or log a sitting\'s score.</string>
     <string name="pr_save_shelf_failed">Could not save to the paper shelf.</string>
+    <plurals name="pr_count_cards">
+        <item quantity="one">%1$d card</item>
+        <item quantity="other">%1$d cards</item>
+    </plurals>
 </resources>

@@ -7,6 +7,24 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Fixed
+- Multi-count sentences pluralise every count: sentences like
+  "%1$d cards across %2$d decks" were plain strings, so a count
+  of one read "1 cards" / "1 decks" / "1 marks". Each count now
+  renders through its own `<plurals>` fragment (module-prefixed
+  `home_count_*` / `cr_count_*` / `reader_count_*` /
+  `exams_count_*` / `pr_count_cards`, EN one/other, FIL shared
+  form) and the template takes fragments as `%s` — deck meta,
+  library counts, import/export/backup dialogs, Forge impact
+  and source lines, exam meta/marks, reader sections/points/
+  assessment/chart/submit/score lines, readiness workload,
+  print "Printing N of M cards", and the capped-new-cards line
+  in Home and Review. Import acknowledgement warnings/repairs
+  and answer-history events became real plurals with verb
+  agreement; study-systems' hardcoded catalogue gained
+  one-forms for its card/lives counts; six dead count strings
+  with no call site were deleted. Recounted: 2,023 strings + 68 plurals = 2,091
+  entries per locale, EN/FIL key+type parity exact. Web
+  re-check 2026-12-24: main still `1f31f7c`, no open PRs.
 - Classic print paper is pure white (web `1f31f7c`
   documentThemeStyle paper mode: paperPage `#ffffff`, pattern
   none; warm `#fcf9f3` is screen-only). Android print is always

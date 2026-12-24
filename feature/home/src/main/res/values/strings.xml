@@ -6,10 +6,8 @@
     <string name="demo_banner_title">Demo profile</string>
     <string name="demo_banner_body">You are exploring the demo. Demo decks stay on this device and are never synced or exported as your data.</string>
     <string name="home_due_title">Due today</string>
-    <string name="home_due_body">%1$d cards across %2$d decks are ready to review.</string>
     <string name="home_start_review">Start Daily Review</string>
     <string name="home_continue">Continue studying</string>
-    <string name="deck_meta">%1$s · %2$d questions</string>
     <string name="library_title">Library</string>
     <string name="library_search_label">Search decks and cards</string>
     <plurals name="library_results">
@@ -22,7 +20,6 @@
     <string name="library_no_results_body">Try a different search word.</string>
     <string name="review_title">Review</string>
     <string name="review_body">Daily Review mixes due and new cards from every deck. Due cards are never capped; new cards are capped each day.</string>
-    <string name="review_due">%1$d cards due today</string>
     <string name="review_by_deck">Review one deck</string>
     <string name="detail_back">Back</string>
     <string name="detail_study">Study this deck</string>

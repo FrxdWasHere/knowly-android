@@ -377,7 +377,11 @@ fun LessonReaderScreen(
                                 Text(
                                     text = stringResource(
                                         R.string.reader_checkpoint_stats,
-                                        correctCount, attempts,
+                                        correctCount,
+                                        pluralStringResource(
+                                            R.plurals.reader_count_checkpoint_answers,
+                                            attempts, attempts,
+                                        ),
                                     ),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = LocalKnowlyPalette.current
@@ -761,7 +765,11 @@ fun ModuleReaderScreen(
                                 Text(
                                     text = stringResource(
                                         R.string.reader_checkpoint_stats,
-                                        correctCount, attempts,
+                                        correctCount,
+                                        pluralStringResource(
+                                            R.plurals.reader_count_checkpoint_answers,
+                                            attempts, attempts,
+                                        ),
                                     ),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = LocalKnowlyPalette.current
@@ -1364,8 +1372,19 @@ fun AssessmentScreen(
                                             formatAssessmentMarks(
                                                 outcome.earnedMarks,
                                             ),
-                                            formatAssessmentMarks(
-                                                outcome.possibleMarks,
+                                            pluralStringResource(
+                                                R.plurals.reader_count_marks,
+                                                if (
+                                                    outcome.possibleMarks ==
+                                                    1.0
+                                                ) {
+                                                    1
+                                                } else {
+                                                    2
+                                                },
+                                                formatAssessmentMarks(
+                                                    outcome.possibleMarks,
+                                                ),
                                             ),
                                             outcome.percentage.roundToInt(),
                                         )
@@ -1617,7 +1636,10 @@ fun AssessmentScreen(
                     assessment, viewModel.drafts,
                     viewModel.examQuestions, viewModel.examAnswers,
                 ),
-                viewModel.totalCount,
+                pluralStringResource(
+                    R.plurals.reader_count_questions,
+                    viewModel.totalCount, viewModel.totalCount,
+                ),
             ),
             confirmText = stringResource(R.string.reader_submit),
             dismissText = stringResource(R.string.reader_cancel),

@@ -540,7 +540,15 @@ fun HomeScreen(
                                 R.string.w6_plan_body,
                                 summary.due,
                                 summary.newAvailable,
-                                state.decks.count { it.dueCount + it.newCount > 0 },
+                                pluralStringResource(
+                                    R.plurals.home_count_decks_with_work,
+                                    state.decks.count {
+                                        it.dueCount + it.newCount > 0
+                                    },
+                                    state.decks.count {
+                                        it.dueCount + it.newCount > 0
+                                    },
+                                ),
                             ),
                         )
                         // Strip "New" is today's capped queue while the
@@ -553,7 +561,11 @@ fun HomeScreen(
                                 stringResource(
                                     R.string.w3l_review_new_capped,
                                     summary.newIncluded,
-                                    summary.newAvailable,
+                                    pluralStringResource(
+                                        R.plurals.home_count_new_cards,
+                                        summary.newAvailable,
+                                        summary.newAvailable,
+                                    ),
                                     summary.newCap,
                                 ),
                             )
@@ -669,10 +681,20 @@ fun HomeScreen(
                     BodyText(
                         stringResource(
                             R.string.w6_library_counts,
-                            state.decks.size,
-                            state.totalQuestions,
+                            pluralStringResource(
+                                R.plurals.home_count_decks,
+                                state.decks.size, state.decks.size,
+                            ),
+                            pluralStringResource(
+                                R.plurals.home_count_cards,
+                                state.totalQuestions, state.totalQuestions,
+                            ),
                             progress.totalAnswered,
-                            progress.quizzesCompleted,
+                            pluralStringResource(
+                                R.plurals.home_count_quizzes_done,
+                                progress.quizzesCompleted,
+                                progress.quizzesCompleted,
+                            ),
                         ),
                     )
                 }
@@ -916,7 +938,10 @@ private fun DeckGridCard(
                 text = stringResource(
                     R.string.w3l_deck_meta,
                     deck.subject.ifBlank { "—" },
-                    deck.cardCount,
+                    pluralStringResource(
+                        R.plurals.home_count_cards,
+                        deck.cardCount, deck.cardCount,
+                    ),
                     deck.dueCount,
                     deck.newCount,
                 ),

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Count fragments composed into multi-count sentences, so a count of one never reads "1 cards". -->
+<resources>
+    <plurals name="home_count_cards">
+        <item quantity="one">%1$d card</item>
+        <item quantity="other">%1$d cards</item>
+    </plurals>
+    <plurals name="home_count_decks">
+        <item quantity="one">%1$d deck</item>
+        <item quantity="other">%1$d decks</item>
+    </plurals>
+    <plurals name="home_count_questions">
+        <item quantity="one">%1$d question</item>
+        <item quantity="other">%1$d questions</item>
+    </plurals>
+    <plurals name="home_count_bookmarks">
+        <item quantity="one">%1$d bookmark</item>
+        <item quantity="other">%1$d bookmarks</item>
+    </plurals>
+    <plurals name="home_count_notes">
+        <item quantity="one">%1$d note</item>
+        <item quantity="other">%1$d notes</item>
+    </plurals>
+    <plurals name="home_count_quizzes_done">
+        <item quantity="one">%1$d quiz done</item>
+        <item quantity="other">%1$d quizzes done</item>
+    </plurals>
+    <plurals name="home_count_decks_with_work">
+        <item quantity="one">%1$d deck with work</item>
+        <item quantity="other">%1$d decks with work</item>
+    </plurals>
+    <plurals name="home_count_new_cards">
+        <item quantity="one">%1$d new card</item>
+        <item quantity="other">%1$d new cards</item>
+    </plurals>
+    <plurals name="home_count_days_left">
+        <item quantity="one">%1$d day left</item>
+        <item quantity="other">%1$d days left</item>
+    </plurals>
+</resources>

@@ -169,7 +169,11 @@ fun ReviewScreen(
                                 stringResource(
                                     R.string.w3l_review_new_capped,
                                     summary.newIncluded,
-                                    summary.newAvailable,
+                                    pluralStringResource(
+                                        R.plurals.home_count_new_cards,
+                                        summary.newAvailable,
+                                        summary.newAvailable,
+                                    ),
                                     summary.newCap,
                                 )
                             } else {
@@ -386,7 +390,14 @@ internal fun ExamReadinessPlanner(
                         plan.cardsPerDay, plan.cardsPerDay,
                     ) + " · " + stringResource(
                         R.string.w6_readiness_workload,
-                        plan.workload, plan.daysLeft,
+                        pluralStringResource(
+                            R.plurals.home_count_cards,
+                            plan.workload, plan.workload,
+                        ),
+                        pluralStringResource(
+                            R.plurals.home_count_days_left,
+                            plan.daysLeft, plan.daysLeft,
+                        ),
                     ),
                     modifier = Modifier.semantics {
                         liveRegion = LiveRegionMode.Polite

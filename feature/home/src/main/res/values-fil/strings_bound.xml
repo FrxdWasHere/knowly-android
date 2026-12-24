@@ -18,7 +18,7 @@
     <string name="w5_bookmarked_label">Naka-bookmark</string>
     <string name="w5_suspended_label">Naka-suspend</string>
     <string name="w5_mastered_label">Kabisado na</string>
-    <string name="w5_deck_meta_favorite">%1$s · %2$d card · %3$d due · %4$d bago · Paborito</string>
+    <string name="w5_deck_meta_favorite">%1$s · %2$s · %3$d due · %4$d bago · Paborito</string>
     <string name="w5_favorite_deck">Paboritong deck</string>
     <string name="w5_your_note">Ang iyong tala</string>
     <string name="w5_about_open">Tungkol sa Knowly</string>
@@ -31,7 +31,7 @@
     <string name="w5_best_combo_label">Pinakamahusay na combo</string>
     <string name="w6_progress_today">Ang progreso mo ngayon</string>
     <string name="w6_today_plan">Plano ngayon</string>
-    <string name="w6_plan_body">%1$d due · %2$d bago · %3$d deck na may gawain</string>
+    <string name="w6_plan_body">%1$d due · %2$d bago · %3$s</string>
     <string name="w6_activity_title">Huling 7 araw</string>
     <plurals name="w6_activity_body">
         <item quantity="one">%1$d sagot ngayong linggo</item>
@@ -45,7 +45,7 @@
     <string name="w6_minutes">%1$d min</string>
     <string name="w6_hours_minutes">%1$dh %2$dm</string>
     <string name="w6_quick_actions">Balikan agad</string>
-    <string name="w6_library_counts">%1$d deck · %2$d card · %3$d nasagutan · %4$d quiz na tapos</string>
+    <string name="w6_library_counts">%1$s · %2$s · %3$d nasagutan · %4$s</string>
     <string name="w6_accuracy_of">%1$d sa %2$d ang tama</string>
     <string name="w6_no_answers_yet">—</string>
 </resources>

@@ -100,7 +100,7 @@
     <string name="cr_chart_unit">Unit (optional)</string>
     <string name="cr_chart_value">Value</string>
     <string name="cr_chart_value_supporting">A number, e.g. 12 or 2.5. Pie values cannot be negative.</string>
-    <string name="cr_cheat_caps">%1$d of 20 sections · %2$d points total (max 15 per section)</string>
+    <string name="cr_cheat_caps">%1$d of 20 sections · %2$s total (max 15 per section)</string>
     <string name="cr_cheat_editor_description">Dense revision sections. One fact per point.</string>
     <string name="cr_checkpoint_no_pool_body">Add a checkpoint question below first, then point this block at it.</string>
     <string name="cr_checkpoint_no_pool_title">No checkpoint questions yet</string>
@@ -193,10 +193,10 @@
     <string name="cr_event_detail">Detail (optional)</string>
     <string name="cr_event_label">Event label</string>
     <string name="cr_event_number">Event %1$d</string>
-    <string name="cr_existing_cheat_meta">%1$s · %2$d sections · %3$d points</string>
-    <string name="cr_existing_course_meta">%1$s · %2$d lessons · %3$d checkpoints</string>
-    <string name="cr_existing_deck_meta">%1$s · %2$d questions</string>
-    <string name="cr_existing_module_meta">%1$s · %2$d blocks · %3$d checkpoints</string>
+    <string name="cr_existing_cheat_meta">%1$s · %2$s · %3$s</string>
+    <string name="cr_existing_course_meta">%1$s · %2$s · %3$s</string>
+    <string name="cr_existing_deck_meta">%1$s · %2$s</string>
+    <string name="cr_existing_module_meta">%1$s · %2$s · %3$s</string>
     <string name="cr_explanation">Explanation</string>
     <string name="cr_false">False</string>
     <string name="cr_final_exam">Final exam</string>
@@ -229,10 +229,10 @@
     <string name="cr_forge_error_title">Something went wrong</string>
     <string name="cr_forge_extracted_note">JSON was extracted from fences or surrounding text.</string>
     <string name="cr_forge_file_read_failed">Could not read that file.</string>
-    <string name="cr_forge_file_summary">%1$s · %2$d lines · %3$d characters</string>
+    <string name="cr_forge_file_summary">%1$s · %2$s · %3$s</string>
     <string name="cr_forge_file_too_large">That file is too large to import (64 MB cap).</string>
     <string name="cr_forge_grade_level">Grade / audience</string>
-    <string name="cr_forge_impact_replace">Replaces an existing deck. Preserves %1$d study cards, %2$d bookmarks and %3$d notes.</string>
+    <string name="cr_forge_impact_replace">Replaces an existing deck. Preserves %1$s, %2$s and %3$s.</string>
     <string name="cr_forge_instructions">Extra instructions (optional)</string>
     <string name="cr_forge_invalid_body">Fix the errors below, or paste the errors back to your LLM and ask it to repair the JSON.</string>
     <string name="cr_forge_invalid_title">Not importable yet</string>
@@ -275,7 +275,7 @@
     <string name="cr_forge_source_picker">Use my library as source (optional)</string>
     <string name="cr_forge_source_picker_body">Picked content is copied into the prompt you share with your LLM. Nothing is sent by Knowly itself.</string>
     <string name="cr_forge_source_search">Search sources</string>
-    <string name="cr_forge_source_selected">%1$d of %2$d sources selected</string>
+    <string name="cr_forge_source_selected">%1$d of %2$s selected</string>
     <string name="cr_forge_source_showing">Showing %1$d of %2$d — search to narrow the list.</string>
     <string name="cr_forge_source_supporting">Paste the lesson or notes the artifact must be built from.</string>
     <string name="cr_forge_staged_title">Ready to import: %1$s</string>
@@ -409,7 +409,7 @@
     <string name="cr_level">Level</string>
     <string name="cr_level_progress">%1$d / %2$d XP to level %3$d</string>
     <string name="cr_level_progress_description">%1$d of %2$d XP toward the next level</string>
-    <string name="cr_library_counts">Library: %1$d decks · %2$d courses · %3$d modules · %4$d cheat sheets</string>
+    <string name="cr_library_counts">Library: %1$s · %2$s · %3$s · %4$s</string>
     <string name="cr_line_end">Line end (optional)</string>
     <string name="cr_line_offset">Line offset (optional)</string>
     <string name="cr_line_offset_supporting">Lines before this passage chunk when it continues from a previous page.</string>
@@ -565,7 +565,7 @@
     <string name="cr_new_exam_body">A Proper Exam: sections, instructions, marks and all 29 question types.</string>
     <string name="cr_edit_exam">Edit exam paper</string>
     <string name="cr_exam_editor_description">Sections, instructions and marks, with every question payload editable.</string>
-    <string name="cr_existing_exam_meta">%1$s · %2$d questions · %3$s marks</string>
+    <string name="cr_existing_exam_meta">%1$s · %2$s · %3$s</string>
     <string name="cr_exam_instructions">Paper instructions</string>
     <string name="cr_exam_passing_score">Passing score (%)</string>
     <string name="cr_exam_time_limit">Time limit (minutes)</string>
@@ -575,8 +575,8 @@
     <string name="cr_exam_favorite">Favourite</string>
     <string name="cr_exam_archived">Archived</string>
     <string name="cr_exam_source">Source: %1$s</string>
-    <string name="cr_exam_total_marks">Total: %1$s marks · %2$d questions</string>
-    <string name="cr_exam_section_marks">%1$s marks · %2$d questions</string>
+    <string name="cr_exam_total_marks">Total: %1$s · %2$s</string>
+    <string name="cr_exam_section_marks">%1$s · %2$s</string>
     <string name="cr_exam_attempts_note_title">Editing a sat paper</string>
     <string name="cr_exam_attempts_note_body">Changing questions, answers or marks starts a new paper revision: earlier attempts stay saved but no longer count toward the best score.</string>
     <string name="cr_exam_section_instructions">Section instructions (optional)</string>
@@ -631,4 +631,36 @@
     <string name="cr_exam_move_to_section">Move to section</string>
     <string name="cr_exam_move_to_section_supporting">Goes to the end of that section. Marks, answer and payload stay unchanged.</string>
     <string name="cr_exam_move_to_section_single">Add another section to move this question there.</string>
+    <plurals name="cr_count_checkpoints">
+        <item quantity="one">%1$d checkpoint</item>
+        <item quantity="other">%1$d checkpoints</item>
+    </plurals>
+    <plurals name="cr_count_lines">
+        <item quantity="one">%1$d line</item>
+        <item quantity="other">%1$d lines</item>
+    </plurals>
+    <plurals name="cr_count_characters">
+        <item quantity="one">%1$d character</item>
+        <item quantity="other">%1$d characters</item>
+    </plurals>
+    <plurals name="cr_count_study_cards">
+        <item quantity="one">%1$d study card</item>
+        <item quantity="other">%1$d study cards</item>
+    </plurals>
+    <plurals name="cr_count_bookmarks">
+        <item quantity="one">%1$d bookmark</item>
+        <item quantity="other">%1$d bookmarks</item>
+    </plurals>
+    <plurals name="cr_count_notes">
+        <item quantity="one">%1$d note</item>
+        <item quantity="other">%1$d notes</item>
+    </plurals>
+    <plurals name="cr_count_sources">
+        <item quantity="one">%1$d source</item>
+        <item quantity="other">%1$d sources</item>
+    </plurals>
+    <plurals name="cr_count_marks">
+        <item quantity="one">%1$s mark</item>
+        <item quantity="other">%1$s marks</item>
+    </plurals>
 </resources>

@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
@@ -1616,7 +1617,11 @@ internal fun CheatSheetEditor(
                     text = stringResource(
                         R.string.cr_cheat_caps,
                         draft.sections.size,
-                        draft.sections.sumOf { it.points.size },
+                        pluralStringResource(
+                            R.plurals.cr_count_points,
+                            draft.sections.sumOf { it.points.size },
+                            draft.sections.sumOf { it.points.size },
+                        ),
                     ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = LocalKnowlyPalette.current.mutedForeground,

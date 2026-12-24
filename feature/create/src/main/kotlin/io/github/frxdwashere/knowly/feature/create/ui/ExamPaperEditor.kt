@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
@@ -184,8 +185,16 @@ internal fun ExamPaperEditor(
                 Text(
                     text = stringResource(
                         R.string.cr_exam_total_marks,
-                        examNumberText(draft.totalMarks),
-                        draft.sections.sumOf { it.questions.size },
+                        pluralStringResource(
+                            R.plurals.cr_count_marks,
+                            if (draft.totalMarks == 1.0) 1 else 2,
+                            examNumberText(draft.totalMarks),
+                        ),
+                        pluralStringResource(
+                            R.plurals.cr_count_questions,
+                            draft.sections.sumOf { it.questions.size },
+                            draft.sections.sumOf { it.questions.size },
+                        ),
                     ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = LocalKnowlyPalette.current.mutedForeground,
@@ -281,17 +290,27 @@ internal fun ExamPaperEditor(
                             singleLine = false,
                         )
                         Text(
-                            text = stringResource(
-                                R.string.cr_exam_section_marks,
-                                examNumberText(
+                            text = run {
+                                val sectionMarks =
                                     section.questions.sumOf { question ->
                                         question.points
                                             .parsedExamNumber()
                                             ?.takeIf { it > 0 } ?: 0.0
-                                    },
-                                ),
-                                section.questions.size,
-                            ),
+                                    }
+                                stringResource(
+                                    R.string.cr_exam_section_marks,
+                                    pluralStringResource(
+                                        R.plurals.cr_count_marks,
+                                        if (sectionMarks == 1.0) 1 else 2,
+                                        examNumberText(sectionMarks),
+                                    ),
+                                    pluralStringResource(
+                                        R.plurals.cr_count_questions,
+                                        section.questions.size,
+                                        section.questions.size,
+                                    ),
+                                )
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = LocalKnowlyPalette.current
                                 .mutedForeground,

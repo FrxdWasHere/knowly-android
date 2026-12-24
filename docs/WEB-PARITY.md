@@ -128,10 +128,12 @@
     PaperRecord snapshotting the deck/exam pool (exam-grade
     raw JSON at authored positions, deckIds kept) for decks
     and reprints alike. Web binary spacing maps to Android
-    percent (compact 60 / roomy 105, save threshold 85);
-    palette/headerText have no Android print control and are
-    preserved verbatim on re-save via the base config, not
-    rendered. The papers gap is closed.
+    percent (compact 60 / roomy 105, save threshold 85).
+    Palette/headerText have since gained Android print controls
+    and render in preview/PDF/DOCX (all 15 web palettes layered
+    over the doc theme where web allows them; header text as
+    cover masthead + running header), round-tripping through
+    saved-paper reprint/save. The papers gap is closed.
   - #119/#120 Index Edition look — **backported in Android
     terms, inside Fred's spacious redesign + bottom bar:**
     graph-paper ruling in the cached paper background (Potato

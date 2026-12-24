@@ -738,8 +738,14 @@ private fun PickedContentCard(
                 text = stringResource(
                     R.string.cr_forge_file_summary,
                     formatByteSize(picked.sizeBytes),
-                    picked.lineCount,
-                    picked.charCount,
+                    pluralStringResource(
+                        R.plurals.cr_count_lines,
+                        picked.lineCount, picked.lineCount,
+                    ),
+                    pluralStringResource(
+                        R.plurals.cr_count_characters,
+                        picked.charCount, picked.charCount,
+                    ),
                 ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = LocalKnowlyPalette.current.mutedForeground,
@@ -1033,9 +1039,21 @@ private fun StagedImportCard(
             Text(
                 text = stringResource(
                     R.string.cr_forge_impact_replace,
-                    impact.preservedCardCount,
-                    impact.preservedBookmarkCount,
-                    impact.preservedNoteCount,
+                    pluralStringResource(
+                        R.plurals.cr_count_study_cards,
+                        impact.preservedCardCount,
+                        impact.preservedCardCount,
+                    ),
+                    pluralStringResource(
+                        R.plurals.cr_count_bookmarks,
+                        impact.preservedBookmarkCount,
+                        impact.preservedBookmarkCount,
+                    ),
+                    pluralStringResource(
+                        R.plurals.cr_count_notes,
+                        impact.preservedNoteCount,
+                        impact.preservedNoteCount,
+                    ),
                 ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = LocalKnowlyPalette.current.mutedForeground,
@@ -1195,7 +1213,11 @@ private fun ForgeSourcePicker(
                 text = stringResource(
                     R.string.cr_forge_source_selected,
                     selectedKeys.size,
-                    ForgeSourceLimits.MAX_SELECTED,
+                    pluralStringResource(
+                        R.plurals.cr_count_sources,
+                        ForgeSourceLimits.MAX_SELECTED,
+                        ForgeSourceLimits.MAX_SELECTED,
+                    ),
                 ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = LocalKnowlyPalette.current.mutedForeground,

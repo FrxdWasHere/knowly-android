@@ -8,8 +8,6 @@
     <string name="w3l_profile_demo_exit">Exit demo</string>
     <string name="w3l_profile_demo_reenter">Re-enter demo</string>
     <string name="w3l_due_new_body">%1$d due · %2$d new</string>
-    <string name="w3l_due_only_body">%1$d cards are due for review.</string>
-    <string name="w3l_new_only_body">No cards are due. %1$d new cards are ready to meet.</string>
     <string name="w3l_nothing_due_title">All caught up</string>
     <string name="w3l_nothing_due_body">Nothing is due right now. New cards will appear here as you add decks.</string>
     <string name="w3l_progress_title">Your progress</string>
@@ -19,8 +17,7 @@
     <string name="w3l_streak_none">No streak yet — study today to start one.</string>
     <string name="w3l_import_cta">Import a deck or backup</string>
     <string name="w3l_import_export">Import / export</string>
-    <string name="w3l_deck_meta">%1$s · %2$d cards · %3$d due · %4$d new</string>
-    <string name="w3l_deck_meta_favorite">%1$s · %2$d cards · %3$d due · %4$d new · Favorite</string>
+    <string name="w3l_deck_meta">%1$s · %2$s · %3$d due · %4$d new</string>
     <string name="w3l_library_loading">Loading your library…</string>
     <string name="w3l_searching">Searching…</string>
     <string name="w3l_clear_search">Clear search</string>
@@ -34,7 +31,7 @@
     <string name="w3l_library_empty_local_body">Import a deck or a backup to start studying. Everything stays on this device.</string>
     <string name="w3l_library_empty_demo_body">The demo library is empty right now. Import is off in the demo; exit the demo to use your own library.</string>
     <string name="w3l_detail_loading">Loading deck…</string>
-    <string name="w3l_detail_counts">%1$d cards · %2$d bookmarked · %3$d suspended · %4$d mastered</string>
+    <string name="w3l_detail_counts">%1$s · %2$d bookmarked · %3$d suspended · %4$d mastered</string>
     <string name="w3l_detail_favorite">Favorite deck</string>
     <string name="w3l_detail_export">Export this deck</string>
     <string name="w3l_detail_no_active">Every card in this deck is suspended, so there is nothing to study. Unsuspend a card below to study again.</string>
@@ -49,7 +46,7 @@
         <item quantity="one">%1$d due card — due cards are never capped, so it is in.</item>
         <item quantity="other">%1$d due cards — due cards are never capped, so all of them are in.</item>
     </plurals>
-    <string name="w3l_review_new_capped">%1$d of %2$d new cards — new cards are capped at %3$d a day so reviews stay manageable. The rest wait for another day.</string>
+    <string name="w3l_review_new_capped">%1$d of %2$s — new cards are capped at %3$d a day so reviews stay manageable. The rest wait for another day.</string>
     <plurals name="w3l_review_new_all">
         <item quantity="one">%1$d new card (daily cap: %2$d).</item>
         <item quantity="other">%1$d new cards (daily cap: %2$d).</item>

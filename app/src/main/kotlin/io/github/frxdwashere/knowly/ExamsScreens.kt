@@ -303,8 +303,14 @@ internal fun ExamsListScreen(
                             stringResource(
                                 R.string.exams_meta,
                                 exam.subject,
-                                exam.questions.size,
-                                exam.sections.size,
+                                pluralStringResource(
+                                    R.plurals.exams_count_questions,
+                                    exam.questions.size, exam.questions.size,
+                                ),
+                                pluralStringResource(
+                                    R.plurals.exams_count_sections,
+                                    exam.sections.size, exam.sections.size,
+                                ),
                             ),
                             style = MaterialTheme.typography.bodySmall,
                         )

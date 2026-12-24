@@ -15,7 +15,7 @@
     <string name="w4_detail_demo_export_off">Naka-off ang export sa demo. Lumabas sa demo para i-export ang sarili mong mga deck.</string>
     <string name="w4_detail_demo_flags_off">Naka-off ang bookmark at suspend sa demo para manatiling buo ang mga sample deck. Lumabas sa demo para gamitin ang mga ito sa sarili mong mga deck.</string>
     <string name="w4_detail_export_review_title">I-export ang deck na ito?</string>
-    <string name="w4_detail_export_review_body">Ise-save ang “%1$s” (%2$d card) bilang JSON file sa lugar na pipiliin mo. Naglalaman ang file ng mga tanong at sagot ng deck, kaya itago ito sa pribadong lugar.</string>
+    <string name="w4_detail_export_review_body">Ise-save ang “%1$s” (%2$s) bilang JSON file sa lugar na pipiliin mo. Naglalaman ang file ng mga tanong at sagot ng deck, kaya itago ito sa pribadong lugar.</string>
     <string name="w4_export_choose_place">Piliin kung saan ise-save</string>
     <string name="w4_cancel">Kanselahin</string>
     <string name="w4_more_language_system">Wika ng system</string>
@@ -26,8 +26,14 @@
     <string name="w4_profile_local">Aklatan mo (device na ito)</string>
     <string name="w4_profile_demo">Demo profile</string>
     <string name="w4i_target_profile">I-import ito sa: %1$s</string>
-    <string name="w4i_ack_warnings">Naiintindihan kong may %1$d babala at gusto kong magpatuloy.</string>
-    <string name="w4i_ack_repairs">Naiintindihan kong %1$d entry ang inayos o tinanggal habang binabasa ang backup na ito.</string>
+    <plurals name="w4i_ack_warnings">
+        <item quantity="one">Naiintindihan kong may %1$d babala at gusto kong magpatuloy.</item>
+        <item quantity="other">Naiintindihan kong may %1$d babala at gusto kong magpatuloy.</item>
+    </plurals>
+    <plurals name="w4i_ack_repairs">
+        <item quantity="one">Naiintindihan kong %1$d entry ang inayos o tinanggal habang binabasa ang backup na ito.</item>
+        <item quantity="other">Naiintindihan kong %1$d entry ang inayos o tinanggal habang binabasa ang backup na ito.</item>
+    </plurals>
     <string name="w4i_ack_replace">Naiintindihan kong papalitan nito ang buong aklatan ko, kasama ang mga deck at progress na wala sa backup na ito.</string>
     <string name="w4i_backup_first_title">Mag-backup muna?</string>
     <string name="w4i_backup_first_body">Bago palitan ang aklatan mo, mag-save ng backup ng meron ka ngayon para makabalik ka rito mamaya.</string>
@@ -35,16 +41,16 @@
     <string name="w4i_backup_first_done">Handa na ang backup ng kasalukuyang aklatan mo sa Export section sa ibaba. I-save o i-share ito bago mo palitan ang aklatan mo.</string>
     <string name="w4i_confirm_replace_review">I-review ang pagpapalit ng aklatan</string>
     <string name="w4i_replace_dialog_title">Palitan ang buong aklatan mo?</string>
-    <string name="w4i_replace_dialog_body">Papalitan ng backup na ito (%1$d deck, %2$d tanong) ang lahat sa %3$s. Tatanggalin ang mga deck at progress na wala sa backup. Hindi ito mababawi sa loob ng Knowly.</string>
+    <string name="w4i_replace_dialog_body">Papalitan ng backup na ito (%1$s, %2$s) ang lahat sa %3$s. Tatanggalin ang mga deck at progress na wala sa backup. Hindi ito mababawi sa loob ng Knowly.</string>
     <string name="w4i_replace_confirm">Palitan ang aklatan ko</string>
     <string name="w4i_keep_library">Panatilihin ang aklatan ko</string>
     <string name="w4i_duplicate_named">%1$s (deck ID: %2$s)</string>
     <string name="w4i_duplicate_unknown">Deck ID: %1$s</string>
     <string name="w4i_export_review_title">I-review ang backup mo bago i-save</string>
-    <string name="w4i_export_review_body">Naglalaman ang %1$s ng buong aklatan mo: %2$d deck at %3$d tanong mula sa %4$s. Mababasa ng sinumang may file na ito ang mga deck at progress mo.</string>
+    <string name="w4i_export_review_body">Naglalaman ang %1$s ng buong aklatan mo: %2$s at %3$s mula sa %4$s. Mababasa ng sinumang may file na ito ang mga deck at progress mo.</string>
     <string name="w4i_export_prepare">Ihanda ang backup para i-review</string>
     <string name="w4i_share_dialog_title">I-share ang buong aklatan mo bilang text?</string>
-    <string name="w4i_share_dialog_body">Ipinapadala nito ang %1$s (%2$d deck, %3$d tanong) bilang plain text sa app na pipiliin mo. Mababasa ng sinumang makatanggap nito ang mga deck at progress mo. Mas ligtas ang pag-save sa file.</string>
+    <string name="w4i_share_dialog_body">Ipinapadala nito ang %1$s (%2$s, %3$s) bilang plain text sa app na pipiliin mo. Mababasa ng sinumang makatanggap nito ang mga deck at progress mo. Mas ligtas ang pag-save sa file.</string>
     <string name="w4i_share_confirm">I-share ang backup</string>
     <string name="w4i_outcome_next">Pumunta sa aklatan ko</string>
     <string name="w4i_outcome_stay">Manatili rito</string>
@@ -76,14 +82,17 @@
     <string name="w4s_move_up_short">Pataas</string>
     <string name="w4s_move_down_short">Pababa</string>
     <string name="w4i_impact_new">Bagong deck ito. Walang papalitan sa aklatan mo.</string>
-    <string name="w4i_impact_replace_preserving">Papalitan nito ang laman ng deck, at mananatili ang study state mo para sa mga tugmang card: %1$d card, %2$d bookmark, %3$d note.</string>
+    <string name="w4i_impact_replace_preserving">Papalitan nito ang laman ng deck, at mananatili ang study state mo para sa mga tugmang card: %1$s, %2$s, %3$s.</string>
     <string name="w4i_impact_keep_both">May deck nang may parehong pamagat. Panatilihin ng pag-confirm ang parehong deck; hindi gagalawin ang umiiral na.</string>
     <string name="w4i_impact_replace_library">Papalitan ng backup na ito ang aklatan mo. Itatabi ang kasalukuyang aklatan mo bilang recovery point bago ang pagpapalit.</string>
     <plurals name="w4i_impact_orphans">
         <item quantity="one">Itatabi ang %1$d card para sa mga tanong na tinanggal sa bersyong ito ng deck, kaya babalik ang study state nila kung bumalik ang mga tanong.</item>
         <item quantity="other">Itatabi ang %1$d card para sa mga tanong na tinanggal sa bersyong ito ng deck, kaya babalik ang study state nila kung bumalik ang mga tanong.</item>
     </plurals>
-    <string name="w4i_impact_history">May dalang %1$d answer-history events ang import na ito.</string>
+    <plurals name="w4i_impact_history">
+        <item quantity="one">May dalang %1$d answer-history event ang import na ito.</item>
+        <item quantity="other">May dalang %1$d answer-history event ang import na ito.</item>
+    </plurals>
     <string name="w4i_impact_empty_replace">Babala: walang laman ang backup na ito at papalitan nito ang aklatan na may mga deck.</string>
     <string name="w4i_replace_same_title">Palitan ang umiiral na deck na may parehong pamagat sa halip na panatilihin ang pareho</string>
     <string name="w4i_outcome_preserved">Study card na napanatili: %1$d</string>

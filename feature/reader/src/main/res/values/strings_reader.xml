@@ -57,7 +57,7 @@
         <item quantity="one">%1$d block</item>
         <item quantity="other">%1$d blocks</item>
     </plurals>
-    <string name="reader_sections_points">%1$d sections · %2$d points</string>
+    <string name="reader_sections_points">%1$s · %2$s</string>
     <string name="reader_minutes">about %1$d min</string>
     <string name="reader_objectives">Objectives</string>
     <string name="reader_modules_heading">Modules</string>
@@ -66,7 +66,7 @@
     <string name="reader_status_completed">Completed</string>
     <string name="reader_quiz">Module quiz</string>
     <string name="reader_final_exam">Final exam</string>
-    <string name="reader_assessment_meta">%1$d questions · pass at %2$d%%</string>
+    <string name="reader_assessment_meta">%1$s · pass at %2$d%%</string>
     <string name="reader_assessment_time_limit">%1$d min limit</string>
     <string name="reader_best_score">Best score %1$d%%</string>
     <string name="reader_not_taken">Not taken yet</string>
@@ -91,7 +91,7 @@
     <string name="reader_difficulty_foundation">Foundation</string>
     <string name="reader_difficulty_core">Core</string>
     <string name="reader_difficulty_advanced">Advanced</string>
-    <string name="reader_checkpoint_stats">%1$d of %2$d checkpoint answers correct</string>
+    <string name="reader_checkpoint_stats">%1$d of %2$s correct</string>
 
     <!-- Checkpoint / question answering -->
     <string name="reader_checkpoint_heading">Checkpoint</string>
@@ -154,7 +154,7 @@
     <string name="reader_chart_line">Line chart</string>
     <string name="reader_chart_pie">Pie chart</string>
     <string name="reader_chart_value">%1$s: %2$s</string>
-    <string name="reader_chart_summary">%1$s with %2$d values. Values are listed as text below the chart.</string>
+    <string name="reader_chart_summary">%1$s with %2$s. Values are listed as text below the chart.</string>
     <string name="reader_reading_passage_heading">Reading passage</string>
     <string name="reader_passage_lines">Lines %1$d–%2$d</string>
     <string name="reader_vocabulary_heading">Vocabulary</string>
@@ -180,7 +180,7 @@
     <string name="reader_previous">Previous</string>
     <string name="reader_submit">Submit</string>
     <string name="reader_submit_confirm_title">Submit your answers?</string>
-    <string name="reader_submit_confirm_body">%1$d of %2$d questions are unanswered and will be marked wrong. You cannot change answers after submitting.</string>
+    <string name="reader_submit_confirm_body">%1$d of %2$s unanswered and will be marked wrong. You cannot change answers after submitting.</string>
     <string name="reader_time_remaining">%1$s remaining</string>
     <string name="reader_time_up">Time is up — your answers were submitted.</string>
     <string name="reader_score_result">You scored %1$d of %2$d (%3$d%%).</string>
@@ -203,7 +203,7 @@
         <item quantity="other">%1$d questions. Passing score %2$d%%. Answers are checked when you submit, not as you go.</item>
     </plurals>
 
-    <string name="reader_score_marks">You scored %1$s of %2$s marks (%3$d%%).</string>
+    <string name="reader_score_marks">You scored %1$s of %2$s (%3$d%%).</string>
     <string name="reader_partly_correct">Partly correct</string>
     <string name="reader_marks_earned">%1$s of %2$s marks</string>
     <string name="reader_self_mark_title">Mark your written answers</string>
@@ -245,4 +245,28 @@
     <string name="reader_labels_picker_module">Stick colour-coded labels on this module to find it fast in the library.</string>
     <string name="reader_labels_filter_empty">No courses or modules carry this label yet.</string>
     <string name="reader_labels_clear_filter">Show everything</string>
+    <plurals name="reader_count_sections">
+        <item quantity="one">%1$d section</item>
+        <item quantity="other">%1$d sections</item>
+    </plurals>
+    <plurals name="reader_count_points">
+        <item quantity="one">%1$d point</item>
+        <item quantity="other">%1$d points</item>
+    </plurals>
+    <plurals name="reader_count_questions">
+        <item quantity="one">%1$d question</item>
+        <item quantity="other">%1$d questions</item>
+    </plurals>
+    <plurals name="reader_count_values">
+        <item quantity="one">%1$d value</item>
+        <item quantity="other">%1$d values</item>
+    </plurals>
+    <plurals name="reader_count_checkpoint_answers">
+        <item quantity="one">%1$d checkpoint answer</item>
+        <item quantity="other">%1$d checkpoint answers</item>
+    </plurals>
+    <plurals name="reader_count_marks">
+        <item quantity="one">%1$s mark</item>
+        <item quantity="other">%1$s marks</item>
+    </plurals>
 </resources>

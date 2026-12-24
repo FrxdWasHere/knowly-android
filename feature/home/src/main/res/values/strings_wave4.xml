@@ -15,7 +15,7 @@
     <string name="w4_detail_demo_export_off">Export is off in the demo. Exit the demo to export your own decks.</string>
     <string name="w4_detail_demo_flags_off">Bookmarks and suspend are off in the demo so the sample decks stay exactly as they are. Exit the demo to use them on your own decks.</string>
     <string name="w4_detail_export_review_title">Export this deck?</string>
-    <string name="w4_detail_export_review_body">“%1$s” (%2$d cards) will be saved as a JSON file in the place you choose next. The file contains the deck questions and answers, so keep it somewhere private.</string>
+    <string name="w4_detail_export_review_body">“%1$s” (%2$s) will be saved as a JSON file in the place you choose next. The file contains the deck questions and answers, so keep it somewhere private.</string>
     <string name="w4_export_choose_place">Choose where to save</string>
     <string name="w4_cancel">Cancel</string>
     <string name="w4_more_language_system">System language</string>
@@ -26,8 +26,14 @@
     <string name="w4_profile_local">Your library (this device)</string>
     <string name="w4_profile_demo">Demo profile</string>
     <string name="w4i_target_profile">This will import into: %1$s</string>
-    <string name="w4i_ack_warnings">I understand there are %1$d warnings and I want to continue.</string>
-    <string name="w4i_ack_repairs">I understand %1$d entries were repaired or dropped while reading this backup.</string>
+    <plurals name="w4i_ack_warnings">
+        <item quantity="one">I understand there is %1$d warning and I want to continue.</item>
+        <item quantity="other">I understand there are %1$d warnings and I want to continue.</item>
+    </plurals>
+    <plurals name="w4i_ack_repairs">
+        <item quantity="one">I understand %1$d entry was repaired or dropped while reading this backup.</item>
+        <item quantity="other">I understand %1$d entries were repaired or dropped while reading this backup.</item>
+    </plurals>
     <string name="w4i_ack_replace">I understand this replaces my whole library, including decks and progress that are not in this backup.</string>
     <string name="w4i_backup_first_title">Back up first?</string>
     <string name="w4i_backup_first_body">Before replacing your library, save a backup of what you have now so you can return to it later.</string>
@@ -35,16 +41,16 @@
     <string name="w4i_backup_first_done">Your current-library backup is ready in the Export section below. Save or share it before you replace your library.</string>
     <string name="w4i_confirm_replace_review">Review library replacement</string>
     <string name="w4i_replace_dialog_title">Replace your whole library?</string>
-    <string name="w4i_replace_dialog_body">This backup (%1$d decks, %2$d questions) will replace everything in %3$s. Decks and progress that are not in the backup will be removed. This cannot be undone from inside Knowly.</string>
+    <string name="w4i_replace_dialog_body">This backup (%1$s, %2$s) will replace everything in %3$s. Decks and progress that are not in the backup will be removed. This cannot be undone from inside Knowly.</string>
     <string name="w4i_replace_confirm">Replace my library</string>
     <string name="w4i_keep_library">Keep my library</string>
     <string name="w4i_duplicate_named">%1$s (deck ID: %2$s)</string>
     <string name="w4i_duplicate_unknown">Deck ID: %1$s</string>
     <string name="w4i_export_review_title">Review your backup before saving</string>
-    <string name="w4i_export_review_body">%1$s contains your whole library: %2$d decks and %3$d questions from %4$s. Anyone with this file can read your decks and progress.</string>
+    <string name="w4i_export_review_body">%1$s contains your whole library: %2$s and %3$s from %4$s. Anyone with this file can read your decks and progress.</string>
     <string name="w4i_export_prepare">Prepare backup to review</string>
     <string name="w4i_share_dialog_title">Share your whole library as text?</string>
-    <string name="w4i_share_dialog_body">This sends %1$s (%2$d decks, %3$d questions) as plain text to the app you choose. Anyone who receives it can read your decks and progress. Saving to a file is safer.</string>
+    <string name="w4i_share_dialog_body">This sends %1$s (%2$s, %3$s) as plain text to the app you choose. Anyone who receives it can read your decks and progress. Saving to a file is safer.</string>
     <string name="w4i_share_confirm">Share backup</string>
     <string name="w4i_outcome_next">Go to my library</string>
     <string name="w4i_outcome_stay">Stay here</string>
@@ -76,14 +82,17 @@
     <string name="w4s_move_up_short">Up</string>
     <string name="w4s_move_down_short">Down</string>
     <string name="w4i_impact_new">This is a new deck. Nothing in your library will be replaced.</string>
-    <string name="w4i_impact_replace_preserving">This replaces the deck content, and your study state for matching cards is preserved: %1$d cards, %2$d bookmarks, %3$d notes.</string>
+    <string name="w4i_impact_replace_preserving">This replaces the deck content, and your study state for matching cards is preserved: %1$s, %2$s, %3$s.</string>
     <string name="w4i_impact_keep_both">A deck with the same title already exists. Confirming keeps both decks; the existing one is untouched.</string>
     <string name="w4i_impact_replace_library">This backup replaces your library. Your current library is kept as a recovery point before the swap.</string>
     <plurals name="w4i_impact_orphans">
         <item quantity="one">%1$d card for a question removed from this deck version is retained, so its study state returns if the question comes back.</item>
         <item quantity="other">%1$d cards for questions removed from this deck version are retained, so their study state returns if the questions come back.</item>
     </plurals>
-    <string name="w4i_impact_history">This import carries %1$d answer-history events.</string>
+    <plurals name="w4i_impact_history">
+        <item quantity="one">This import carries %1$d answer-history event.</item>
+        <item quantity="other">This import carries %1$d answer-history events.</item>
+    </plurals>
     <string name="w4i_impact_empty_replace">Warning: this backup is empty and would replace a library that has decks in it.</string>
     <string name="w4i_replace_same_title">Replace the existing deck with the same title instead of keeping both</string>
     <string name="w4i_outcome_preserved">Study cards preserved: %1$d</string>

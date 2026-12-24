@@ -122,7 +122,7 @@ private fun SurfaceCard(
         )
         Spacer(Modifier.height(KnowlySpacing.Md))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (count != null) KnowlyChip(text = strings.cards.format(count))
+            if (count != null) KnowlyChip(text = strings.cardsCount(count))
             Spacer(Modifier.weight(1f))
             KnowlyIcon(icon = KnowlyIcons.ChevronRight, tint = palette.mutedForeground)
         }
@@ -457,7 +457,7 @@ fun TagExplorerScreen(
                 Text(tag.tag, style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.semantics { heading() })
                 Text(
-                    "${strings.cards.format(tag.cardCount)} · ${strings.due}: ${tag.dueCount}" +
+                    "${strings.cardsCount(tag.cardCount)} · ${strings.due}: ${tag.dueCount}" +
                         " · ${strings.weak}: ${tag.weakCount} · ${strings.mastered}: ${tag.masteredCount}",
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -512,7 +512,7 @@ fun QuestionBankScreen(
                     clearContentDescription = strings.clearSearch,
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
-                    KnowlyChip(strings.cards.format(results.size), selected = wireType == null,
+                    KnowlyChip(strings.cardsCount(results.size), selected = wireType == null,
                         onClick = { wireType = null })
                     typeFilters.forEach { candidate ->
                         KnowlyChip(strings.typeLabel(candidate), selected = wireType == candidate,
@@ -1044,7 +1044,7 @@ fun StatsScreen(stats: LibraryStats, strings: StudyStrings, modifier: Modifier =
                 Text(subject.subject, style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.semantics { heading() })
                 Text(
-                    "${strings.cards.format(subject.cards)} · ${strings.due}: ${subject.due}" +
+                    "${strings.cardsCount(subject.cards)} · ${strings.due}: ${subject.due}" +
                         " · ${strings.weak}: ${subject.weak} · ${strings.mastered}: ${subject.mastered}",
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -1180,7 +1180,7 @@ fun SittingScreen(
                     horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
                     verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
                 ) {
-                    KnowlyChip(strings.livesLeft.format(state.livesLeft))
+                    KnowlyChip(strings.livesLeftCount(state.livesLeft))
                     KnowlyChip(strings.combo.format(state.combo))
                     KnowlyChip("${strings.score}: ${state.score}")
                 }

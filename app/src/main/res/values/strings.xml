@@ -29,7 +29,7 @@
     <string name="exams_import">Import an exam</string>
     <string name="exams_empty_title">No exam papers yet</string>
     <string name="exams_empty_body">Import a Proper Exam JSON file, or generate one in Prompt Forge and bring it back here.</string>
-    <string name="exams_meta">%1$s · %2$d questions · %3$d sections</string>
+    <string name="exams_meta">%1$s · %2$s · %3$s</string>
     <string name="exams_minutes">%d min</string>
     <plurals name="exams_attempts">
         <item quantity="one">%d attempt</item>
@@ -52,4 +52,12 @@
     <string name="exams_missing_body">It may have been deleted, or it belongs to the other profile.</string>
     <string name="exams_back">Back to exams</string>
     <string name="exams_action_failed">That exam action could not be saved. Try again.</string>
+    <plurals name="exams_count_questions">
+        <item quantity="one">%1$d question</item>
+        <item quantity="other">%1$d questions</item>
+    </plurals>
+    <plurals name="exams_count_sections">
+        <item quantity="one">%1$d section</item>
+        <item quantity="other">%1$d sections</item>
+    </plurals>
 </resources>

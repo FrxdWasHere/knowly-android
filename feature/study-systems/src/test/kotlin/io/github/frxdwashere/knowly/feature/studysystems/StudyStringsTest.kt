@@ -27,6 +27,16 @@ class StudyStringsTest {
         assertEquals("Sanaysay / mahabang sagot", StudyStrings.FIL.typeLabel("essay"))
     }
 
+    @Test fun countOfOneUsesSingular() {
+        assertEquals("1 card", StudyStrings.EN.cardsCount(1))
+        assertEquals("2 cards", StudyStrings.EN.cardsCount(2))
+        assertEquals("0 cards", StudyStrings.EN.cardsCount(0))
+        assertEquals("1 life left", StudyStrings.EN.livesLeftCount(1))
+        assertEquals("3 lives left", StudyStrings.EN.livesLeftCount(3))
+        assertEquals("1 card", StudyStrings.FIL.cardsCount(1))
+        assertEquals("1 buhay pa", StudyStrings.FIL.livesLeftCount(1))
+    }
+
     @Test fun unknownWireStillEchoesItself() {
         assertEquals("hologram", StudyStrings.EN.typeLabel("hologram"))
         assertEquals("hologram", StudyStrings.FIL.typeLabel("hologram"))

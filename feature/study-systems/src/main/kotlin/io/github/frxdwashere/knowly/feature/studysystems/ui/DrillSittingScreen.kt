@@ -196,7 +196,7 @@ fun DrillSittingScreen(
                             Arrangement.spacedBy(KnowlySpacing.Sm),
                     ) {
                         KnowlyChip(
-                            strings.livesLeft.format(state.livesLeft),
+                            strings.livesLeftCount(state.livesLeft),
                         )
                         KnowlyChip(strings.combo.format(state.combo))
                         KnowlyChip("${strings.score}: ${state.score}")

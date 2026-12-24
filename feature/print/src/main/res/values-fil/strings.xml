@@ -113,7 +113,7 @@
     <string name="pr_redrawn">Bagong random na bunot. Ipinapakita ng preview ang mga card na ipi-print.</string>
     <string name="pr_range_from">Mula</string>
     <string name="pr_range_to">Hanggang</string>
-    <string name="pr_printing_cards">Nagpi-print ng %1$d sa %2$d card</string>
+    <string name="pr_printing_cards">Nagpi-print ng %1$d sa %2$s</string>
     <string name="pr_no_cards">Walang card na tumutugma sa mga filter na ito, kaya walang mabubunot.</string>
     <string name="pr_preparing">Inihahanda ang file…</string>
     <string name="pr_cancel_export">Kanselahin</string>
@@ -130,4 +130,8 @@
     <string name="pr_save_shelf">I-save sa paper shelf</string>
     <string name="pr_saved_shelf">Naidagdag sa paper shelf mo — i-print ulit anumang oras o itala ang score ng sitting.</string>
     <string name="pr_save_shelf_failed">Hindi na-save sa paper shelf.</string>
+    <plurals name="pr_count_cards">
+        <item quantity="one">%1$d card</item>
+        <item quantity="other">%1$d card</item>
+    </plurals>
 </resources>

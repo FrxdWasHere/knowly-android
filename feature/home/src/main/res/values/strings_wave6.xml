@@ -16,7 +16,7 @@
         <item quantity="one">%1$d card a day</item>
         <item quantity="other">%1$d cards a day</item>
     </plurals>
-    <string name="w6_readiness_workload">%1$d cards before the exam · %2$d days left</string>
+    <string name="w6_readiness_workload">%1$s before the exam · %2$s</string>
     <string name="w6_readiness_on_track">Ready %1$s</string>
     <string name="w6_readiness_late">Ready %1$s — after the exam</string>
     <string name="w6_readiness_deck">%1$s · %2$d/day · ready %3$s</string>

@@ -966,9 +966,21 @@ fun ImportExportScreen(
                                         .REPLACE_PRESERVING_STUDY_STATE ->
                                         stringResource(
                                             R.string.w4i_impact_replace_preserving,
-                                            impact.preservedCardCount,
-                                            impact.preservedBookmarkCount,
-                                            impact.preservedNoteCount,
+                                            pluralStringResource(
+                                                R.plurals.home_count_cards,
+                                                impact.preservedCardCount,
+                                                impact.preservedCardCount,
+                                            ),
+                                            pluralStringResource(
+                                                R.plurals.home_count_bookmarks,
+                                                impact.preservedBookmarkCount,
+                                                impact.preservedBookmarkCount,
+                                            ),
+                                            pluralStringResource(
+                                                R.plurals.home_count_notes,
+                                                impact.preservedNoteCount,
+                                                impact.preservedNoteCount,
+                                            ),
                                         )
                                     DeckImportDisposition.KEEP_BOTH_SAME_TITLE ->
                                         stringResource(
@@ -995,8 +1007,9 @@ fun ImportExportScreen(
                             if (impact.answerHistoryEventCount > 0) {
                                 Spacer(Modifier.height(KnowlySpacing.Xs))
                                 Text(
-                                    text = stringResource(
-                                        R.string.w4i_impact_history,
+                                    text = pluralStringResource(
+                                        R.plurals.w4i_impact_history,
+                                        impact.answerHistoryEventCount,
                                         impact.answerHistoryEventCount,
                                     ),
                                     style = MaterialTheme.typography.bodyMedium,
@@ -1063,9 +1076,9 @@ fun ImportExportScreen(
                         }
                         if (summary.warningCount > 0) {
                             KnowlyOptionRow(
-                                text = stringResource(
-                                    R.string.w4i_ack_warnings,
-                                    summary.warningCount,
+                                text = pluralStringResource(
+                                    R.plurals.w4i_ack_warnings,
+                                    summary.warningCount, summary.warningCount,
                                 ),
                                 selected = vm.acknowledgements.warnings,
                                 checkbox = true,
@@ -1080,9 +1093,9 @@ fun ImportExportScreen(
                         }
                         if (summary.totalRepairs > 0) {
                             KnowlyOptionRow(
-                                text = stringResource(
-                                    R.string.w4i_ack_repairs,
-                                    summary.totalRepairs,
+                                text = pluralStringResource(
+                                    R.plurals.w4i_ack_repairs,
+                                    summary.totalRepairs, summary.totalRepairs,
                                 ),
                                 selected = vm.acknowledgements.repairs,
                                 checkbox = true,
@@ -1331,8 +1344,15 @@ fun ImportExportScreen(
                             text = stringResource(
                                 R.string.w4i_export_review_body,
                                 ensureJsonFileName(payload.fileName),
-                                payload.deckCount,
-                                payload.questionCount,
+                                pluralStringResource(
+                                    R.plurals.home_count_decks,
+                                    payload.deckCount, payload.deckCount,
+                                ),
+                                pluralStringResource(
+                                    R.plurals.home_count_questions,
+                                    payload.questionCount,
+                                    payload.questionCount,
+                                ),
                                 profileName,
                             ),
                             style = MaterialTheme.typography.bodyMedium,
@@ -1402,8 +1422,15 @@ fun ImportExportScreen(
             title = stringResource(R.string.w4i_replace_dialog_title),
             body = stringResource(
                 R.string.w4i_replace_dialog_body,
-                replaceSummary.deckCount,
-                replaceSummary.questionCount,
+                pluralStringResource(
+                    R.plurals.home_count_decks,
+                    replaceSummary.deckCount, replaceSummary.deckCount,
+                ),
+                pluralStringResource(
+                    R.plurals.home_count_questions,
+                    replaceSummary.questionCount,
+                    replaceSummary.questionCount,
+                ),
                 profileName,
             ),
             confirmText = stringResource(R.string.w4i_replace_confirm),
@@ -1427,8 +1454,14 @@ fun ImportExportScreen(
             body = stringResource(
                 R.string.w4i_share_dialog_body,
                 ensureJsonFileName(sharePayload.fileName),
-                sharePayload.deckCount,
-                sharePayload.questionCount,
+                pluralStringResource(
+                    R.plurals.home_count_decks,
+                    sharePayload.deckCount, sharePayload.deckCount,
+                ),
+                pluralStringResource(
+                    R.plurals.home_count_questions,
+                    sharePayload.questionCount, sharePayload.questionCount,
+                ),
             ),
             confirmText = stringResource(R.string.w4i_share_confirm),
             dismissText = stringResource(R.string.w4_cancel),

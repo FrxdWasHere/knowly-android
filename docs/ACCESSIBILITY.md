@@ -60,9 +60,9 @@ semantics state (`selected` / `toggleableState`) all carry it.
 
 ## Localisation (EN / FIL)
 
-- 2,021 strings + 39 plurals = 2,060 entries per locale (2,058
+- 2,023 strings + 68 plurals = 2,091 entries per locale (2,089
   unique keys; two module overrides; recounted 2026-12-24 across
-  23 `strings*.xml` files per
+  24 `strings*.xml` files per
   locale, EN and FIL in exact parity; the systematic audit
   below was 2026-12-20 at 1,318 strings, a dated record);
   key parity and format-placeholder parity are exact, and lint
@@ -82,9 +82,18 @@ semantics state (`selected` / `toggleableState`) all carry it.
   Filipino
   nouns do not inflect for number, so FIL one/other share a form —
   the category is explicit so a future locale cannot inherit the
-  English plural by accident. Remaining multi-count sentences (e.g.
-  "%1$d cards across %2$d decks") still use plain strings; they need
-  restructuring rather than a mechanical plurals swap.
+  English plural by accident. Multi-count sentences are
+  restructured the same way (2026-12-24): each count renders
+  through its own `<plurals>` fragment (`home_count_cards`,
+  `cr_count_questions`, `reader_count_sections`, …) and the
+  sentence template takes the fragments as `%s`, so "1 card",
+  "1 of 1 new card", and "1 mark" all read correctly; verb
+  agreement rides the fragment or is removed ("1 of 5 questions
+  unanswered…"). Six dead count strings with no call site were
+  deleted instead of converted. Plain strings remain only where
+  the count can never be 1 (readiness offsets, >60-page hint,
+  100-page truncation, source cap 5, prompt-length note) or the
+  number is a label/index, not a counted noun.
 - Filipino review (2026-12-20): terminology normalized to the UI
   label **Aklatan** (body copy previously mixed in "library", 59
   occurrences), English plural -s removed after counts/`mga`

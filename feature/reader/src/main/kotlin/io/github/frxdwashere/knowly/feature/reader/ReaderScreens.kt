@@ -518,8 +518,14 @@ fun ReaderLibraryScreen(
                                     .takeIf { it.isNotBlank() },
                                 meta = stringResource(
                                     R.string.reader_sections_points,
-                                    sheet.sectionCount,
-                                    sheet.pointCount,
+                                    pluralStringResource(
+                                        R.plurals.reader_count_sections,
+                                        sheet.sectionCount, sheet.sectionCount,
+                                    ),
+                                    pluralStringResource(
+                                        R.plurals.reader_count_points,
+                                        sheet.pointCount, sheet.pointCount,
+                                    ),
                                 ),
                                 emoji = null,
                                 colorToken = sheet.color,
@@ -1045,7 +1051,11 @@ private fun AssessmentRow(
     val meta = listOfNotNull(
         stringResource(
             R.string.reader_assessment_meta,
-            assessment.questions.size + examQuestionCount,
+            pluralStringResource(
+                R.plurals.reader_count_questions,
+                assessment.questions.size + examQuestionCount,
+                assessment.questions.size + examQuestionCount,
+            ),
             assessment.passingScore.roundToInt(),
         ),
         wholeMinutes(assessment.timeLimitMinutes)?.let {
@@ -1132,8 +1142,20 @@ fun CheatSheetScreen(
                                 chips = listOf(
                                     stringResource(
                                         R.string.reader_sections_points,
-                                        sheet.sections.size,
-                                        sheet.sections.sumOf { it.points.size },
+                                        pluralStringResource(
+                                            R.plurals.reader_count_sections,
+                                            sheet.sections.size,
+                                            sheet.sections.size,
+                                        ),
+                                        pluralStringResource(
+                                            R.plurals.reader_count_points,
+                                            sheet.sections.sumOf {
+                                                it.points.size
+                                            },
+                                            sheet.sections.sumOf {
+                                                it.points.size
+                                            },
+                                        ),
                                     ),
                                 ),
                             )

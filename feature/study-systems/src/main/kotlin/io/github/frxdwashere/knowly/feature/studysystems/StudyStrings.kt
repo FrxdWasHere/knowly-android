@@ -31,6 +31,7 @@ data class StudyStrings(
     val searchCards: String, val noCards: String, val noCardsBody: String,
     val emptyLibrary: String, val emptyLibraryBody: String,
     val questionOf: String, val timeLeft: String, val livesLeft: String,
+    val livesLeftOne: String,
     val combo: String, val score: String, val xpEarned: String,
     val accuracy: String, val passed: String, val notPassed: String,
     val breakTime: String, val breakBody: String, val resume: String,
@@ -43,6 +44,7 @@ data class StudyStrings(
     val bookmark: String, val suspend: String, val unsuspend: String,
     val due: String, val weak: String, val mastered: String,
     val suspendedLabel: String, val lapses: String, val cards: String,
+    val cardsOne: String,
     val selectAllThatApply: String, val tapInOrder: String,
     val matchPairs: String, val fillBlanks: String,
     val achievementTitles: Map<String, String>,
@@ -67,6 +69,11 @@ data class StudyStrings(
     val filipino: Boolean = false,
 ) {
     fun achievementTitle(id: String): String = achievementTitles[id] ?: id
+    /** Count of one never reads "1 cards" / "1 lives left". */
+    fun cardsCount(count: Int): String =
+        (if (count == 1) cardsOne else cards).format(count)
+    fun livesLeftCount(count: Int): String =
+        (if (count == 1) livesLeftOne else livesLeft).format(count)
     /**
      * Native nine come from [typeLabels] verbatim (EN is sentence-case
      * here, unlike the registry's Title Case exam labels); the twenty
@@ -112,7 +119,8 @@ data class StudyStrings(
             emptyLibrary = "No decks yet",
             emptyLibraryBody = "Import or create a deck first — every mode here runs on your real cards.",
             questionOf = "Question %1\$d of %2\$d", timeLeft = "Time left %1\$s",
-            livesLeft = "%1\$d lives left", combo = "Combo ×%1\$d",
+            livesLeft = "%1\$d lives left", livesLeftOne = "%1\$d life left",
+            combo = "Combo ×%1\$d",
             score = "Score", xpEarned = "XP earned", accuracy = "Accuracy",
             passed = "Passed", notPassed = "Not passed yet",
             breakTime = "Break", breakBody = "Rest your eyes. The queue waits.",
@@ -127,6 +135,7 @@ data class StudyStrings(
             suspend = "Pause card", unsuspend = "Un-pause card",
             due = "Due", weak = "Weak", mastered = "Mastered",
             suspendedLabel = "Paused", lapses = "missed %1\$d×", cards = "%1\$d cards",
+            cardsOne = "%1\$d card",
             selectAllThatApply = "Select all that apply", tapInOrder = "Tap in order",
             matchPairs = "Match each pair", fillBlanks = "Fill the blanks in order",
             achievementTitles = mapOf(
@@ -210,7 +219,8 @@ data class StudyStrings(
             emptyLibrary = "Wala pang deck",
             emptyLibraryBody = "Mag-import o gumawa muna ng deck — lahat ng mode dito ay sa totoong card mo tumatakbo.",
             questionOf = "Tanong %1\$d sa %2\$d", timeLeft = "Natitirang oras %1\$s",
-            livesLeft = "%1\$d buhay pa", combo = "Combo ×%1\$d",
+            livesLeft = "%1\$d buhay pa", livesLeftOne = "%1\$d buhay pa",
+            combo = "Combo ×%1\$d",
             score = "Score", xpEarned = "XP na nakuha", accuracy = "Accuracy",
             passed = "Pasado", notPassed = "Hindi pa pasado",
             breakTime = "Pahinga", breakBody = "Ipahinga ang mata. Naghihintay ang queue.",
@@ -228,6 +238,7 @@ data class StudyStrings(
             suspend = "I-pause ang card", unsuspend = "I-unpause ang card",
             due = "Due", weak = "Mahina", mastered = "Mastered na",
             suspendedLabel = "Naka-pause", lapses = "namali %1\$d×", cards = "%1\$d card",
+            cardsOne = "%1\$d card",
             selectAllThatApply = "Piliin ang lahat ng tama", tapInOrder = "I-tap nang sunod-sunod",
             matchPairs = "Itugma ang bawat pares", fillBlanks = "Punan ang mga patlang nang sunod-sunod",
             achievementTitles = mapOf(

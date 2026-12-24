@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -984,7 +985,11 @@ private fun ChartBlock(block: ContentBlock, data: ContentBlockData.Chart) {
             )
         } else {
             val summary = stringResource(
-                R.string.reader_chart_summary, typeLabel, chart.size,
+                R.string.reader_chart_summary,
+                typeLabel,
+                pluralStringResource(
+                    R.plurals.reader_count_values, chart.size, chart.size,
+                ),
             )
             ChartCanvas(
                 chartType = data.chartType,

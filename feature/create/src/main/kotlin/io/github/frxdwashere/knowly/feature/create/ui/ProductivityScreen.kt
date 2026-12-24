@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -270,10 +271,23 @@ internal fun ProductivityScreen(
                 Text(
                     text = stringResource(
                         R.string.cr_library_counts,
-                        library.decks.size,
-                        structured.courses.size,
-                        structured.modules.size,
-                        structured.cheatSheets.size,
+                        pluralStringResource(
+                            R.plurals.cr_count_decks,
+                            library.decks.size, library.decks.size,
+                        ),
+                        pluralStringResource(
+                            R.plurals.cr_count_courses,
+                            structured.courses.size, structured.courses.size,
+                        ),
+                        pluralStringResource(
+                            R.plurals.cr_count_modules,
+                            structured.modules.size, structured.modules.size,
+                        ),
+                        pluralStringResource(
+                            R.plurals.cr_count_cheat_sheets,
+                            structured.cheatSheets.size,
+                            structured.cheatSheets.size,
+                        ),
                     ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = LocalKnowlyPalette.current.mutedForeground,

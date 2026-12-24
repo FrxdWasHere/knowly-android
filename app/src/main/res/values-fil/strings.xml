@@ -29,7 +29,7 @@
     <string name="exams_import">Mag-import ng exam</string>
     <string name="exams_empty_title">Wala pang exam paper</string>
     <string name="exams_empty_body">Mag-import ng Proper Exam JSON file, o gumawa sa Prompt Forge at dalhin dito.</string>
-    <string name="exams_meta">%1$s · %2$d tanong · %3$d section</string>
+    <string name="exams_meta">%1$s · %2$s · %3$s</string>
     <string name="exams_minutes">%d min</string>
     <plurals name="exams_attempts">
         <item quantity="one">%d attempt</item>
@@ -52,4 +52,12 @@
     <string name="exams_missing_body">Maaaring nabura na ito, o nasa ibang profile ito.</string>
     <string name="exams_back">Bumalik sa exams</string>
     <string name="exams_action_failed">Hindi na-save ang aksyon sa exam. Subukan ulit.</string>
+    <plurals name="exams_count_questions">
+        <item quantity="one">%1$d tanong</item>
+        <item quantity="other">%1$d tanong</item>
+    </plurals>
+    <plurals name="exams_count_sections">
+        <item quantity="one">%1$d section</item>
+        <item quantity="other">%1$d section</item>
+    </plurals>
 </resources>
