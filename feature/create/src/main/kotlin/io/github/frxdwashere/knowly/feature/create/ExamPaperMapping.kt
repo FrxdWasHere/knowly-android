@@ -14,6 +14,8 @@ import io.github.frxdwashere.knowly.core.model.ExamSourceKind
 import io.github.frxdwashere.knowly.core.model.GridSpec
 import io.github.frxdwashere.knowly.core.model.MatchPair
 import io.github.frxdwashere.knowly.core.model.NumericAnswer
+import io.github.frxdwashere.knowly.core.model.QuestionSurface
+import io.github.frxdwashere.knowly.core.model.QuestionTypeRegistry
 import io.github.frxdwashere.knowly.core.model.RubricCriterion
 import io.github.frxdwashere.knowly.core.model.StimulusChart
 import io.github.frxdwashere.knowly.core.model.StimulusTable
@@ -33,9 +35,15 @@ import kotlinx.serialization.json.JsonPrimitive
  * to an imported one.
  */
 
-/** All 29 type wires, in registry order (paper editor). */
+/**
+ * All 29 type wires, in registry order (paper editor;
+ * unification step 3, editor surface): derived from the
+ * registry capability flags, same order as before.
+ */
 val EXAM_ALL_TYPE_WIRES: List<String> =
-    ExamQuestionType.entries.map { it.wireName }
+    QuestionTypeRegistry
+        .typesFor(QuestionSurface.EXAM_PAPER_EDITOR)
+        .map { it.wireName }
 
 /** Number as typed in a form: 2.0 -> "2", 2.5 -> "2.5". */
 internal fun examNumberText(value: Double): String =

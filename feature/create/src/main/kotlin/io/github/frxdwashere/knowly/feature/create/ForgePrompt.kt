@@ -1,5 +1,8 @@
 package io.github.frxdwashere.knowly.feature.create
 
+import io.github.frxdwashere.knowly.core.model.QuestionSurface
+import io.github.frxdwashere.knowly.core.model.QuestionTypeRegistry
+
 /**
  * Prompt Forge: BYO-LLM prompt generation.
  *
@@ -335,9 +338,23 @@ object ForgePromptBuilder {
         ArtifactKind.EXAM -> EXAM_SCHEMA
     }
 
-    private const val QUESTION_SCHEMA: String = """{
+    // Type unions derive from the registry capability flags
+    // (unification step 3, Forge surface): the deck prompt asks
+    // for the native nine in QuestionType order, the exam prompt
+    // across all 29 in registry order — exactly the unions the
+    // hardcoded strings carried before.
+    private val DECK_TYPE_UNION: String = QuestionTypeRegistry
+        .typesFor(QuestionSurface.FORGE_DECK_PROMPT)
+        .sortedBy { it.native!!.ordinal }
+        .joinToString(" | ") { it.wireName }
+
+    private val EXAM_TYPE_UNION: String = QuestionTypeRegistry
+        .typesFor(QuestionSurface.FORGE_EXAM_PROMPT)
+        .joinToString(" | ") { it.wireName }
+
+    private val QUESTION_SCHEMA: String = """{
   "id": "optional-short-unique-id",
-  "type": "multiple-choice | multiple-select | true-false | fill-blank | short-answer | flashcard | matching | ordering | word-bank",
+  "type": "$DECK_TYPE_UNION",
   "question": "the prompt (fill-blank and word-bank use ___ for each blank)",
   "answer": "canonical answer (see per-type rules below)",
   "difficulty": "easy | medium | hard",
@@ -452,9 +469,9 @@ Only include isSTEM / needsEquations / needsGraphs when true."""
   ]
 }"""
 
-    private const val EXAM_QUESTION_SCHEMA: String = """{
+    private val EXAM_QUESTION_SCHEMA: String = """{
   "id": "optional-short-unique-id",
-  "type": "flashcard | multiple-choice | multiple-select | true-false | fill-blank | short-answer | ordering | matching | word-bank | passage-set | cloze-passage | table-interpretation | chart-reading | multi-part | computation | error-spotting | sentence-correction | assertion-reason | case-set | source-analysis | diagram-labelling | odd-one-out | ranking | two-tier | confidence-mc | grid-selection | short-response | essay | practical-task",
+  "type": "$EXAM_TYPE_UNION",
   "question": "the prompt (fill-blank / word-bank / cloze use ___ for each blank)",
   "answer": "canonical answer (see per-type rules below)",
   "difficulty": "easy | medium | hard",

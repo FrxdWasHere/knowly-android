@@ -102,5 +102,13 @@ labels). Web re-check 2026-12-24: main still `654b6e9`
    structured payloads intact, position mirror never leaked) and
    through backup export → re-import (native rows plus preserved
    entries with ids/types/positions/payloads intact). Web re-check
-   2026-12-24: main still `1f31f7c`, no open PRs. Widening itself
-   remains a deliberate multi-wave refactor, not started.)
+   2026-12-24: main still `1f31f7c`, no open PRs.
+   Step-3 surface conversion started 2026-12-24 (editor + Forge
+   surfaces, behaviour-preserving): the native pool editor's type
+   list, the paper editor's all-29 list, and both Forge prompt
+   type unions (deck native-nine, exam all-29) now derive from
+   the registry capability flags instead of hardcoded wire lists,
+   with exact contents/order pinned by
+   `UnificationStep3SurfaceTest`. Remaining surfaces convert the
+   same way before the enum itself widens; widening remains a
+   deliberate multi-wave refactor, not started.)

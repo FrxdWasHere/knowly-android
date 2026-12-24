@@ -26,6 +26,8 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyControlSize
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.model.ASSERTION_REASON_VERDICTS
+import io.github.frxdwashere.knowly.core.model.QuestionSurface
+import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.core.model.QuestionTypeRegistry
 import io.github.frxdwashere.knowly.feature.create.ChecklistDraft
 import io.github.frxdwashere.knowly.feature.create.EXAM_GRADE_TYPE_WIRES
@@ -41,10 +43,17 @@ import io.github.frxdwashere.knowly.feature.create.WhyWrongDraft
 import io.github.frxdwashere.knowly.feature.create.newLocalId
 import io.github.frxdwashere.knowly.feature.create.seededExamPayload
 
-internal val QUESTION_TYPE_WIRES: List<String> = listOf(
-    "multiple-choice", "multiple-select", "true-false", "fill-blank",
-    "short-answer", "flashcard", "matching", "ordering", "word-bank",
-)
+/**
+ * Native pool-editor type wires (unification step 3, editor
+ * surface): derived from the registry capability flags so the
+ * editor can never drift from the types it supports, kept in
+ * [QuestionType] declaration order — the order the editor has always shown.
+ */
+internal val QUESTION_TYPE_WIRES: List<String> =
+    QuestionTypeRegistry
+        .typesFor(QuestionSurface.NATIVE_POOL_EDITOR)
+        .sortedBy { it.native!!.ordinal }
+        .map { it.wireName }
 
 /**
  * Registry label for an exam-grade wire, or null for a native or

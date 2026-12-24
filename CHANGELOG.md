@@ -7,6 +7,13 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- QuestionType unification step 3, first surfaces: editor type
+  lists (native pool editor, exam-grade pool editor, paper
+  editor all-29) and both Forge prompt type unions now derive
+  from the registry capability flags instead of hardcoded wire
+  lists — exact contents and order unchanged, pinned by
+  `UnificationStep3SurfaceTest`. Web re-check 2026-12-24: main
+  still `1f31f7c`, no open PRs.
 - Print embedded math font (web #112): vector PDF Greek/math lines
   now print real glyphs (π, ≤, √, ∫, ∑, arrows) as selectable
   vector text in an embedded subset of Noto Sans Math Regular
