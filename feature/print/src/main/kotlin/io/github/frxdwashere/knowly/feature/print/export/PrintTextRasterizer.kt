@@ -20,7 +20,8 @@ import kotlin.math.max
  * fonts cannot carry (web #112: CJK, emoji, other scripts print as
  * rasterized device-font faces, not `?`). Only lines
  * [PdfGenerator.needsDeviceRaster] flags are rasterized — every
- * other line stays selectable vector text — each as a transparent
+ * other line stays selectable vector text (Greek/math in the
+ * embedded math font) — each as a transparent
  * bitmap at print resolution, packed with an alpha plane so it sits
  * on any paper/callout fill. A line that cannot be rasterized is
  * simply absent from the map and prints the visible `?` fallback,
@@ -103,9 +104,12 @@ object PrintTextRasterizer {
         // Measure at the nominal scale first, then shrink the scale
         // (never the printed size) if a very long line would exceed
         // the side cap.
+        // Print the readable glyph text, not raw LaTeX source:
+        // a CJK + $\frac{1}{2}$ line rasterizes as 细胞 (1)/(2).
+        val printText = PdfGenerator.readableMathText(text.text)
         var scale = RASTER_DPI / 72.0
         paint.textSize = (text.fontSizePt * scale).toFloat()
-        val measuredPx = paint.measureText(text.text)
+        val measuredPx = paint.measureText(printText)
         if (measuredPx <= 0f) return null
         val longest = max(measuredPx, paint.fontMetrics.let {
             it.descent - it.ascent
@@ -115,7 +119,7 @@ object PrintTextRasterizer {
             paint.textSize = (text.fontSizePt * scale).toFloat()
         }
         val metrics = paint.fontMetrics
-        val widthPx = max(1, ceil(paint.measureText(text.text)).toInt()) +
+        val widthPx = max(1, ceil(paint.measureText(printText)).toInt()) +
             PAD_PX * 2
         val heightPx = max(
             1, ceil(metrics.descent - metrics.ascent).toInt(),
@@ -126,7 +130,7 @@ object PrintTextRasterizer {
         try {
             val canvas = Canvas(bitmap)
             canvas.drawText(
-                text.text,
+                printText,
                 PAD_PX.toFloat(),
                 PAD_PX - metrics.ascent,
                 paint,

@@ -225,7 +225,16 @@
   still substituted after transliteration rasterize with device
   fonts at 300 DPI (`PrintTextRasterizer`) and embed as
   transparent XObjects; other lines stay selectable vector text.
-  Not ported: embedded KaTeX fonts.
+  Embedded math fonts are now **built in Android terms**
+  (2026-12-24): instead of web's KaTeX TTFs, a subset of Noto
+  Sans Math Regular 2.001 (OFL 1.1, Greek + math operators/
+  symbols, `EmbeddedMathFont`) embeds as CIDFontType2 with
+  ToUnicode only when a document prints those glyphs, so
+  Greek/math lines are selectable vector text (LaTeX read as
+  glyph text first) and plain decks embed no font. One weight
+  only: bold/italic math prints in the regular face. The #112
+  embedded-font gap is closed; glyph shapes differ from KaTeX
+  by design (Noto, matching Android device fonts).
 - #113 `7c39406` — flashcard selection: random N or cards N..N.
   **Backported:** deck print gains a Flashcards subdivision
   (picker entry + studio mode chips); subset (all/due/missed/

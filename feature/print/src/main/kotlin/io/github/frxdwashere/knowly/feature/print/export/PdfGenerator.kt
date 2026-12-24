@@ -13,6 +13,7 @@ import io.github.frxdwashere.knowly.feature.print.model.PrintImageRaster
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
 import java.io.ByteArrayOutputStream
 import java.util.Locale
+import java.util.zip.Deflater
 
 /**
  * Real PDF 1.4 generation with no Android dependency, so unit tests
@@ -20,9 +21,12 @@ import java.util.Locale
  * Times / Courier families) with WinAnsi encoding — the Android
  * counterpart of web's vector PDF (#112): it never refuses a document
  * and never silently garbles or drops text. Characters outside
- * WinAnsi are transliterated where a readable equivalent exists
- * (Greek letter names, math symbols, peso, LaTeX commands); anything
- * else (CJK, emoji, other scripts) is rasterized with device fonts
+ * WinAnsi: Greek/math glyphs print as real vector text in the
+ * embedded math font ([EmbeddedMathFont], web #112's embedded
+ * KaTeX faces in Android terms) and LaTeX is first read as glyph
+ * text (`\frac{a}{b}` -> `(a)/(b)`, `\alpha` -> α); peso and
+ * friends transliterate. Anything else (CJK, emoji, other
+ * scripts) is rasterized with device fonts
  * by the Android layer and embedded as a transparent image XObject
  * per placed line ([RasterTextRun], web #112 device-font faces);
  * only a caller that supplies no raster for such a line gets the
@@ -53,12 +57,18 @@ object PdfGenerator {
     )
 
     /**
-     * True when [text] still has characters with no WinAnsi
-     * equivalent after transliteration — those lines must be
-     * device-rasterized or they print as `?`.
+     * True when [text] still has characters neither the WinAnsi
+     * core fonts, the embedded math font, nor transliteration can
+     * carry — those lines must be device-rasterized or they print
+     * as `?`. Greek/math lines stay vector text.
      */
     fun needsDeviceRaster(text: String): Boolean =
-        transliterateForPdf(text).second > 0
+        readableMathText(text).any { ch ->
+            ch.code !in 0x20..0x7E && ch.code !in 0xA0..0xFF &&
+                ch != '\n' && ch != '\r' &&
+                ch !in EmbeddedMathFont.MATH_FONT_CHARS &&
+                CHAR_MAP[ch] == null
+        }
 
     fun generate(
         document: PrintDocument,
@@ -83,6 +93,7 @@ object PdfGenerator {
         images: Map<String, PreparedPrintImage> = emptyMap(),
         shouldContinue: () -> Boolean = { true },
         rasterText: Map<PlacedText, RasterTextRun> = emptyMap(),
+        mathFont: EmbeddedMathFont? = EmbeddedMathFont.bundled(),
     ): ByteArray {
         require(pages.isNotEmpty()) { "Nothing to print" }
         // Invalid geometry fails loudly instead of emitting a
@@ -120,6 +131,37 @@ object PdfGenerator {
         val fontBoldItalic = 6
         // Placeholders replaced once page object ids are known.
         repeat(6) { addTextObject("") }
+
+        // Embedded math font: only when a non-rasterized line
+        // actually prints subset glyphs, so plain decks embed no
+        // font at all. Object ids are reserved up front (page
+        // dictionaries reference the Type0 font) and filled after
+        // the page loop, once the used glyph set is final.
+        val usedMathGlyphs = sortedMapOf<Int, Char>()
+        if (mathFont != null) {
+            for (page in pages) {
+                for (text in page.texts) {
+                    if (text in rasterText) continue
+                    for (ch in readableMathText(text.text)) {
+                        mathFont.glyphId(ch)?.let { gid ->
+                            usedMathGlyphs[gid] = ch
+                        }
+                    }
+                }
+            }
+        }
+        val mathFontId = if (usedMathGlyphs.isEmpty()) {
+            null
+        } else {
+            // FontFile2, FontDescriptor, CIDFont, ToUnicode, Type0.
+            val ids = (1..5).map { addTextObject("") }
+            ids.last()
+        }
+        val mathFontObjectIds = if (mathFontId == null) {
+            emptyList()
+        } else {
+            (mathFontId - 4..mathFontId).toList()
+        }
 
         // Embedded figures: one XObject per distinct source in the
         // whole document (a repeated diagram embeds once), named
@@ -166,6 +208,7 @@ object PdfGenerator {
             }.toMap()
             val content = contentStream(
                 page, serif, mono, imageNames, rasterText, runNames,
+                mathFont?.takeIf { mathFontId != null },
             )
             val contentId = addObject(
                 "<< /Length ${content.size} >>\nstream\n".toByteArray(Charsets.ISO_8859_1) +
@@ -187,7 +230,8 @@ object PdfGenerator {
                 "<< /Type /Page /Parent $pagesId 0 R " +
                     "/MediaBox [0 0 ${fmt(page.geometry.widthPt)} ${fmt(page.geometry.heightPt)}] " +
                     "/Resources << /Font << /F1 $fontRegular 0 R /F2 $fontBold 0 R " +
-                    "/F3 $fontItalic 0 R /F4 $fontBoldItalic 0 R >> " +
+                    "/F3 $fontItalic 0 R /F4 $fontBoldItalic 0 R" +
+                    (mathFontId?.let { " /F5 $it 0 R" } ?: "") + " >> " +
                     xObjects + ">> " +
                     "/Contents $contentId 0 R >>",
             )
@@ -214,6 +258,11 @@ object PdfGenerator {
                 "<< /Type /Font /Subtype /Type1 /BaseFont /$baseFont " +
                     "/Encoding /WinAnsiEncoding >>"
                 ).toByteArray(Charsets.ISO_8859_1)
+        }
+        if (mathFont != null && mathFontObjectIds.isNotEmpty()) {
+            fillMathFontObjects(
+                objects, mathFontObjectIds, mathFont, usedMathGlyphs,
+            )
         }
 
         return writePdf(objects, catalogId, infoId)
@@ -428,6 +477,90 @@ object PdfGenerator {
         )
     }
 
+    /**
+     * Fill the five reserved math-font objects: FontFile2 (the
+     * subset TTF, Flate-compressed), FontDescriptor, CIDFontType2
+     * descendant with per-glyph widths, ToUnicode CMap (glyph id
+     * back to the printed character, so math stays selectable and
+     * copyable), and the Type0 font pages reference as /F5.
+     * Encoding is Identity-H: content streams carry 2-byte glyph
+     * ids directly.
+     */
+    private fun fillMathFontObjects(
+        objects: MutableList<ByteArray>,
+        ids: List<Int>,
+        font: EmbeddedMathFont,
+        usedGlyphs: Map<Int, Char>,
+    ) {
+        val (fileId, descriptorId, cidId, toUnicodeId, type0Id) = ids
+        fun stream(dict: String, data: ByteArray): ByteArray =
+            ("<< $dict /Length ${data.size} >>\nstream\n")
+                .toByteArray(Charsets.ISO_8859_1) + data +
+                "\nendstream".toByteArray(Charsets.ISO_8859_1)
+        fun scaled(value: Int): Int =
+            (value * 1000.0 / font.unitsPerEm).toInt()
+        objects[fileId - 1] = stream(
+            "/Length1 ${font.bytes.size} /Filter /FlateDecode",
+            flate(font.bytes),
+        )
+        val bbox = font.bbox.joinToString(" ") { scaled(it).toString() }
+        objects[descriptorId - 1] = (
+            "<< /Type /FontDescriptor /FontName /KnowlyMath+NotoSansMath " +
+                "/Flags 4 /FontBBox [$bbox] /ItalicAngle 0 " +
+                "/Ascent ${scaled(font.ascent)} " +
+                "/Descent ${scaled(font.descent)} " +
+                "/CapHeight 700 /StemV 80 /FontFile2 $fileId 0 R >>"
+            ).toByteArray(Charsets.ISO_8859_1)
+        val widths = usedGlyphs.keys.sorted().joinToString(" ") { gid ->
+            "$gid [${(font.advanceEm(gid) * 1000).toInt()}]"
+        }
+        objects[cidId - 1] = (
+            "<< /Type /Font /Subtype /CIDFontType2 " +
+                "/BaseFont /KnowlyMath+NotoSansMath " +
+                "/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) " +
+                "/Supplement 0 >> /FontDescriptor $descriptorId 0 R " +
+                "/DW 1000 /W [$widths] >>"
+            ).toByteArray(Charsets.ISO_8859_1)
+        val bfchar = usedGlyphs.entries.sortedBy { it.key }
+            .chunked(100).joinToString("\n") { chunk ->
+                "${chunk.size} beginbfchar\n" + chunk.joinToString("\n") {
+                    "<%04X> <%04X>".format(Locale.US, it.key, it.value.code)
+                } + "\nendbfchar"
+            }
+        val cmap = "/CIDInit /ProcSet findresource begin\n" +
+            "12 dict begin\nbegincmap\n" +
+            "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) " +
+            "/Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n" +
+            "/CMapType 2 def\n1 begincodespacerange\n" +
+            "<0000> <FFFF>\nendcodespacerange\n" + bfchar +
+            "\nendcmap\nCMapName currentdict /CMap defineresource " +
+            "pop\nend\nend"
+        objects[toUnicodeId - 1] = stream(
+            "/Filter /FlateDecode",
+            flate(cmap.toByteArray(Charsets.ISO_8859_1)),
+        )
+        objects[type0Id - 1] = (
+            "<< /Type /Font /Subtype /Type0 " +
+                "/BaseFont /KnowlyMath+NotoSansMath " +
+                "/Encoding /Identity-H " +
+                "/DescendantFonts [$cidId 0 R] " +
+                "/ToUnicode $toUnicodeId 0 R >>"
+            ).toByteArray(Charsets.ISO_8859_1)
+    }
+
+    private fun flate(data: ByteArray): ByteArray {
+        val deflater = Deflater(Deflater.BEST_COMPRESSION)
+        deflater.setInput(data)
+        deflater.finish()
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (!deflater.finished()) {
+            out.write(buffer, 0, deflater.deflate(buffer))
+        }
+        deflater.end()
+        return out.toByteArray()
+    }
+
     private fun contentStream(
         page: PrintPage,
         serif: Boolean,
@@ -435,6 +568,7 @@ object PdfGenerator {
         imageNames: Map<String, String> = emptyMap(),
         rasterText: Map<PlacedText, RasterTextRun> = emptyMap(),
         runNames: Map<PlacedText, String> = emptyMap(),
+        mathFont: EmbeddedMathFont? = null,
     ): ByteArray {
         val height = page.geometry.heightPt
         val sb = StringBuilder()
@@ -510,20 +644,88 @@ object PdfGenerator {
                 text.italic -> "F3"
                 else -> "F1"
             }
-            val textWidth = ApproxTextMeasurer.widthPt(
-                text.text, text.fontSizePt, text.bold, serif,
-            )
-            val x = when (text.align) {
-                PlacedAlign.LEFT -> text.xPt
-                PlacedAlign.CENTER -> text.xPt + (text.widthPt - textWidth) / 2
-                PlacedAlign.RIGHT -> text.xPt + text.widthPt - textWidth
-            }
             // Placed y is the top of the line; baseline sits ~0.8em below.
             val baseline = height - text.yPt - text.fontSizePt * 0.85
             val (r, g, b) = rgb(text.colorHex)
-            sb.append("BT /$font ${fmt(text.fontSizePt)} Tf ")
-            sb.append("${fmt(r)} ${fmt(g)} ${fmt(b)} rg ")
-            sb.append("${fmt(x)} ${fmt(baseline)} Td (${escapePdfText(text.text)}) Tj ET\n")
+            val readable = readableMathText(text.text)
+            val mf = mathFont?.takeIf { font ->
+                readable.any { font.glyphId(it) != null }
+            }
+            if (mf == null) {
+                val textWidth = ApproxTextMeasurer.widthPt(
+                    text.text, text.fontSizePt, text.bold, serif,
+                )
+                val x = when (text.align) {
+                    PlacedAlign.LEFT -> text.xPt
+                    PlacedAlign.CENTER ->
+                        text.xPt + (text.widthPt - textWidth) / 2
+                    PlacedAlign.RIGHT -> text.xPt + text.widthPt - textWidth
+                }
+                sb.append("BT /$font ${fmt(text.fontSizePt)} Tf ")
+                sb.append("${fmt(r)} ${fmt(g)} ${fmt(b)} rg ")
+                sb.append(
+                    "${fmt(x)} ${fmt(baseline)} Td " +
+                        "(${escapePdfText(text.text)}) Tj ET\n",
+                )
+                continue
+            }
+            // Mixed line: WinAnsi runs in the core font, Greek/math
+            // runs in the embedded subset (F5, 2-byte glyph ids).
+            // The subset has one weight, so bold/italic math prints
+            // in the regular face rather than transliterating.
+            data class Run(val math: Boolean, val text: String, val widthPt: Double)
+            val runs = mutableListOf<Run>()
+            var i = 0
+            while (i < readable.length) {
+                val math = mf.glyphId(readable[i]) != null
+                var j = i
+                while (j < readable.length &&
+                    (mf.glyphId(readable[j]) != null) == math
+                ) {
+                    j++
+                }
+                val slice = readable.substring(i, j)
+                if (math) {
+                    val width = slice.sumOf { ch ->
+                        mf.advanceEm(mf.glyphId(ch)!!)
+                    } * text.fontSizePt
+                    runs += Run(true, slice, width)
+                } else {
+                    val plain = transliterateForPdf(slice).first
+                    runs += Run(
+                        false, plain,
+                        ApproxTextMeasurer.widthPt(
+                            plain, text.fontSizePt, text.bold, serif,
+                        ),
+                    )
+                }
+                i = j
+            }
+            val totalWidth = runs.sumOf { it.widthPt }
+            var x = when (text.align) {
+                PlacedAlign.LEFT -> text.xPt
+                PlacedAlign.CENTER -> text.xPt + (text.widthPt - totalWidth) / 2
+                PlacedAlign.RIGHT -> text.xPt + text.widthPt - totalWidth
+            }
+            for (run in runs) {
+                if (run.text.isNotEmpty()) {
+                    sb.append("BT /${if (run.math) "F5" else font} ")
+                    sb.append("${fmt(text.fontSizePt)} Tf ")
+                    sb.append("${fmt(r)} ${fmt(g)} ${fmt(b)} rg ")
+                    sb.append("1 0 0 1 ${fmt(x)} ${fmt(baseline)} Tm ")
+                    if (run.math) {
+                        val hex = run.text.joinToString("") { ch ->
+                            "%04X".format(
+                                Locale.US, mf.glyphId(ch)!!,
+                            )
+                        }
+                        sb.append("<$hex> Tj ET\n")
+                    } else {
+                        sb.append("(${escapePdfText(run.text)}) Tj ET\n")
+                    }
+                }
+                x += run.widthPt
+            }
         }
         return sb.toString().toByteArray(Charsets.ISO_8859_1)
     }
@@ -549,26 +751,39 @@ object PdfGenerator {
     }
 
     /**
-     * Transliterate text the WinAnsi core fonts cannot carry into a
-     * readable equivalent (#112): LaTeX commands first
-     * (`\frac{a}{b}` -> `(a)/(b)`, `\sqrt{x}` -> `sqrt(x)`, Greek
-     * commands -> names; currency `$5` is preserved, math `$x$`
-     * delimiters drop), then Greek/math/peso characters. Returns
-     * the text plus how many characters still had no equivalent
-     * and became `?`.
+     * Read LaTeX as glyph text for print: `\frac{a}{b}` ->
+     * `(a)/(b)`, `\sqrt{x}` -> `√(x)`, Greek/operator commands ->
+     * their glyphs (α, ≤, ∫, …); currency `$5` is preserved, math
+     * `$x$` delimiters drop, unknown commands keep their name.
+     * This is the text the embedded math font and the device-font
+     * rasterizer print; [transliterateForPdf] is its WinAnsi
+     * fallback when no math font is available.
      */
-    fun transliterateForPdf(text: String): Pair<String, Int> {
+    fun readableMathText(text: String): String {
         var out = text
         out = out.replace(LATEX_FRAC) { m ->
             "(${m.groupValues[1]})/(${m.groupValues[2]})"
         }
-        out = out.replace(LATEX_SQRT) { m -> "sqrt(${m.groupValues[1]})" }
+        out = out.replace(LATEX_SQRT) { m -> "√(${m.groupValues[1]})" }
         out = out.replace(LATEX_COMMAND) { m ->
-            LATEX_NAMES[m.groupValues[1]] ?: m.groupValues[1]
+            LATEX_GLYPHS[m.groupValues[1]] ?: m.groupValues[1]
         }
         // Math delimiters drop; a lone currency amount keeps its $.
         out = out.replace(MATH_SPAN) { m -> m.groupValues[1] }
-        out = out.replace("\\$", "$").replace("\\%", "%")
+        return out.replace("\\$", "$").replace("\\%", "%")
+    }
+
+    /**
+     * Transliterate text the WinAnsi core fonts cannot carry into a
+     * readable equivalent (#112): LaTeX read as glyph text first
+     * (see [readableMathText]), then Greek/math/peso characters to
+     * names (`π` -> `pi`, `₱` -> `PHP `). Returns the text plus
+     * how many characters still had no equivalent and became `?`.
+     * This stays the fallback for callers with no math font and
+     * for the non-math runs of a mixed line.
+     */
+    fun transliterateForPdf(text: String): Pair<String, Int> {
+        val out = readableMathText(text)
         var substituted = 0
         val sb = StringBuilder()
         for (ch in out) {
@@ -616,19 +831,49 @@ object PdfGenerator {
     private val LATEX_COMMAND = Regex("""\\([a-zA-Z]+)""")
     private val MATH_SPAN = Regex("""\$([^$\n]+)\$""")
 
-    private val LATEX_NAMES = mapOf(
-        "alpha" to "alpha", "beta" to "beta", "gamma" to "gamma",
-        "delta" to "delta", "epsilon" to "epsilon", "theta" to "theta",
-        "lambda" to "lambda", "mu" to "mu", "pi" to "pi",
-        "sigma" to "sigma", "phi" to "phi", "omega" to "omega",
-        "Delta" to "Delta", "Sigma" to "Sigma", "Omega" to "Omega",
-        "times" to "x", "div" to "/", "pm" to "+/-", "mp" to "-/+",
-        "leq" to "<=", "geq" to ">=", "neq" to "!=", "approx" to "~",
-        "infty" to "inf", "rightarrow" to "->", "leftarrow" to "<-",
-        "Rightarrow" to "=>", "sum" to "sum", "int" to "integral",
-        "cdot" to ".", "degree" to "deg", "circ" to "deg",
+    /** LaTeX command -> printed glyph (all in the math subset,
+     * except the WinAnsi ones: × ÷ ± · °). */
+    private val LATEX_GLYPHS = mapOf(
+        "alpha" to "α", "beta" to "β", "gamma" to "γ",
+        "delta" to "δ", "epsilon" to "ε", "varepsilon" to "ε",
+        "zeta" to "ζ", "eta" to "η", "theta" to "θ",
+        "vartheta" to "ϑ", "iota" to "ι", "kappa" to "κ",
+        "lambda" to "λ", "mu" to "μ", "nu" to "ν", "xi" to "ξ",
+        "pi" to "π", "rho" to "ρ", "sigma" to "σ", "tau" to "τ",
+        "upsilon" to "υ", "phi" to "φ", "varphi" to "ϕ",
+        "chi" to "χ", "psi" to "ψ", "omega" to "ω",
+        "Gamma" to "Γ", "Delta" to "Δ", "Theta" to "Θ",
+        "Lambda" to "Λ", "Xi" to "Ξ", "Pi" to "Π", "Sigma" to "Σ",
+        "Upsilon" to "Υ", "Phi" to "Φ", "Psi" to "Ψ", "Omega" to "Ω",
+        "times" to "×", "div" to "÷", "pm" to "±", "mp" to "∓",
+        "leq" to "≤", "le" to "≤", "geq" to "≥", "ge" to "≥",
+        "neq" to "≠", "ne" to "≠", "approx" to "≈", "equiv" to "≡",
+        "propto" to "∝", "infty" to "∞", "in" to "∈",
+        "notin" to "∉", "subset" to "⊂", "subseteq" to "⊆",
+        "supset" to "⊃", "supseteq" to "⊇", "cup" to "∪",
+        "cap" to "∩", "emptyset" to "∅", "varnothing" to "∅",
+        "rightarrow" to "→", "leftarrow" to "←",
+        "leftrightarrow" to "↔", "Rightarrow" to "⇒",
+        "Leftarrow" to "⇐", "Leftrightarrow" to "⇔",
+        "mapsto" to "↦", "longrightarrow" to "⟶",
+        "sum" to "∑", "prod" to "∏", "int" to "∫", "oint" to "∮",
+        "partial" to "∂", "nabla" to "∇", "angle" to "∠",
+        "perp" to "⊥", "parallel" to "∥", "triangle" to "△",
+        "degree" to "°", "circ" to "°", "prime" to "′",
+        "ldots" to "…", "cdots" to "⋯", "dots" to "…",
+        "forall" to "∀", "exists" to "∃", "neg" to "¬",
+        "land" to "∧", "lor" to "∨", "oplus" to "⊕",
+        "otimes" to "⊗", "cdot" to "·", "star" to "⋆",
+        "sin" to "sin", "cos" to "cos", "tan" to "tan",
+        "log" to "log", "ln" to "ln", "lim" to "lim",
+        "min" to "min", "max" to "max", "det" to "det",
+        "gcd" to "gcd", "exp" to "exp", "deg" to "deg",
+        "quad" to "  ", "qquad" to "    ",
         "text" to "", "mathrm" to "", "mathbf" to "", "mathit" to "",
+        "mathbb" to "", "mathcal" to "", "operatorname" to "",
+        "ce" to "", "boxed" to "",
         "begin" to "", "end" to "", "left" to "", "right" to "",
+        "displaystyle" to "", "textstyle" to "",
     )
 
     /** Non-WinAnsi characters with a readable WinAnsi equivalent. */
@@ -645,6 +890,15 @@ object PdfGenerator {
         'ε' to "epsilon", 'θ' to "theta", 'λ' to "lambda",
         'μ' to "mu", 'σ' to "sigma", 'φ' to "phi", 'ω' to "omega",
         'Δ' to "Delta", 'Σ' to "Sigma", 'Ω' to "Omega",
+        '∓' to "-/+", '∏' to "prod", '∮' to "integral",
+        '∂' to "d", '∇' to "nabla", '∠' to "angle",
+        '⊥' to "perp", '∥' to "||", '△' to "triangle",
+        '′' to "'", '⋯' to "...", '⋆' to "*", '∝' to "propto",
+        '≡' to "==", '⊆' to " subset of ", '⊇' to " superset of ",
+        '⊃' to " superset of ", '↔' to "<->", '⇐' to "<=",
+        '⇔' to "<=>", '↦' to "->", '⟶' to "->",
+        '∃' to "exists ", '¬' to "not ", '∧' to " and ",
+        '∨' to " or ", '⊕' to "(+)", '⊗' to "(x)",
         '∈' to " in ", '∉' to " not in ", '∀' to "for all ",
         '∃' to "exists ", '∪' to " union ", '∩' to " intersect ",
         '⊂' to " subset of ", '∅' to "empty set", '°' to "°",

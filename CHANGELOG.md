@@ -7,6 +7,18 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Print embedded math font (web #112): vector PDF Greek/math lines
+  now print real glyphs (π, ≤, √, ∫, ∑, arrows) as selectable
+  vector text in an embedded subset of Noto Sans Math Regular
+  2.001 (OFL 1.1, ~17 KB compressed, embedded only when a document
+  uses those glyphs; plain decks embed no font), instead of
+  transliterating to `pi` / `<=` / `sqrt`. LaTeX reads as glyph
+  text first (`\frac{a}{b}` -> `(a)/(b)`, `\alpha` -> α, currency
+  `$5` preserved); ToUnicode keeps math copyable. Scripts beyond
+  the subset (CJK, emoji) still device-rasterize per line, now
+  drawing the readable glyph text rather than raw LaTeX. A missing
+  font resource falls back to the old transliteration. Web
+  re-check 2026-12-24: main still `1f31f7c`, no open PRs.
 - Print device-font raster faces (web #112): vector PDF lines the
   WinAnsi core fonts cannot carry (CJK, emoji, other scripts) are
   now rasterized with device fonts at 300 DPI and embedded as

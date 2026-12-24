@@ -21,5 +21,7 @@ licence texts copied from the shipped `assets/licenses/` files); do not
 hand-edit licence lists — they drift.
 
 Fonts: Space Grotesk, DM Sans, and JetBrains Mono are bundled under the
+SIL Open Font License 1.1. A subset of Noto Sans Math Regular (Greek and
+math symbols, embedded in printed PDFs) is likewise bundled under the
 SIL Open Font License 1.1. Icons derived from Lucide are ISC-licensed
 with notice (MIT for the Feather-derived portions).

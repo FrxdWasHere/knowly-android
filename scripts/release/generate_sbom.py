@@ -132,6 +132,27 @@ BUNDLED_COMPONENTS = (
     _font_family("DM Sans", "dm_sans"),
     _font_family("JetBrains Mono", "jetbrains_mono"),
     {
+        "name": "Noto Sans Math",
+        # Subset of Noto Sans Math Regular 2.001 (Greek + math
+        # operators/symbols) embedded in vector PDFs; regenerated
+        # by scripts/print/subset_math_font.py, which pins the
+        # source version and charset.
+        "version": "2.001",
+        "licenses": [("OFL-1.1", "SIL Open Font License 1.1")],
+        "copyright": None,
+        "license_file": (
+            "feature/print/src/main/assets/licenses/"
+            "noto_sans_math-OFL.txt"
+        ),
+        "license_markers": ["SIL Open Font License, Version 1.1"],
+        "files": [
+            "feature/print/src/main/resources/fonts/"
+            "noto_sans_math_subset.ttf"
+        ],
+        "evidence": ("scripts/print/subset_math_font.py", "2.001"),
+        "description": "Bundled math font subset for print PDF embedding",
+    },
+    {
         "name": "Lucide",
         # Vendored from lucide-react; the pin is also stated in
         # Icons.kt and validated below so a re-vendor cannot drift
@@ -254,6 +275,7 @@ def validate_bundled(root):
     found = set()
     for pattern in ("**/src/main/res/font/*.ttf",
                     "**/src/main/res/font/*.otf",
+                    "**/src/main/resources/fonts/*.ttf",
                     "**/src/main/assets/licenses/*.txt"):
         found.update(_tree_files(root, pattern))
     undeclared = sorted(found - declared)
