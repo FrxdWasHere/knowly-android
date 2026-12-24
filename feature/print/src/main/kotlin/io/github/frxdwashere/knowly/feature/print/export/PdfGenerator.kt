@@ -714,10 +714,14 @@ object PdfGenerator {
                     sb.append("${fmt(r)} ${fmt(g)} ${fmt(b)} rg ")
                     sb.append("1 0 0 1 ${fmt(x)} ${fmt(baseline)} Tm ")
                     if (run.math) {
-                        val hex = run.text.joinToString("") { ch ->
-                            "%04X".format(
-                                Locale.US, mf.glyphId(ch)!!,
-                            )
+                        val hex = buildString {
+                            for (ch in run.text) {
+                                append(
+                                    "%04X".format(
+                                        Locale.US, mf.glyphId(ch)!!,
+                                    ),
+                                )
+                            }
                         }
                         sb.append("<$hex> Tj ET\n")
                     } else {
