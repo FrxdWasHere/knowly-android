@@ -47,12 +47,20 @@ class AesGcmSessionCodec(private val keyProvider: SessionKeyProvider) {
         val ciphertext = cipher.doFinal(plaintext)
         val account = session.accountId.value.toByteArray(Charsets.UTF_8)
         require(account.size <= 255) { "account id too long to store" }
-        return MAGIC + byteArrayOf(account.size.toByte()) + account + iv + ciphertext
+        val bytes = MAGIC + byteArrayOf(account.size.toByte()) + account + iv + ciphertext
+        // Never write a file load() would refuse as oversized.
+        require(bytes.size <= IdentityLimits.MAX_SESSION_FILE_BYTES) {
+            "session too large to store"
+        }
+        return bytes
     }
 
     /** Throws [SessionCorruptException] on any tamper/corruption/invalidation. */
     fun decrypt(bytes: ByteArray): Session {
         try {
+            if (bytes.size > IdentityLimits.MAX_SESSION_FILE_BYTES) {
+                throw SessionCorruptException("stored session exceeds size cap")
+            }
             if (bytes.size < MAGIC.size + 1 + IV_BYTES + 16) {
                 throw SessionCorruptException("stored session is truncated")
             }
@@ -164,7 +172,11 @@ class FileSessionStore(
 ) : SessionStore {
     override fun load(): Session? {
         if (!file.exists()) return null
-        return codec.decrypt(file.readBytes())
+        // Capped while reading: an oversized file is corrupt by
+        // definition here, never allocated whole first.
+        val bytes = readFileCapped(file, IdentityLimits.MAX_SESSION_FILE_BYTES)
+            ?: throw SessionCorruptException("stored session exceeds size cap")
+        return codec.decrypt(bytes)
     }
 
     override fun save(session: Session) {
@@ -182,7 +194,9 @@ class FileSessionStore(
             // Best-effort overwrite before unlink; flash wear-levelling
             // means this is hygiene, not a guarantee — the Keystore key
             // is the real protection.
-            runCatching { file.writeBytes(ByteArray(file.length().toInt())) }
+            runCatching {
+                wipeFileCapped(file, IdentityLimits.MAX_SESSION_FILE_BYTES)
+            }
             file.delete()
         }
         File(file.parentFile, file.name + ".tmp").delete()

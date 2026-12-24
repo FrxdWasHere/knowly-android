@@ -1,5 +1,6 @@
 package io.github.frxdwashere.knowly.core.sync
 
+import io.github.frxdwashere.knowly.core.identity.IdentityLimits
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -7,6 +8,23 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class SyncCodecTest {
+
+    @Test
+    fun `chunk download page fits the http response cap`() {
+        // Worst-case row: full chunk base64 + JSON overhead. A full
+        // page must stay under the executor's fail-closed cap or
+        // large-library downloads would be refused mid-sync.
+        val rowBytes = SyncLimits.CHUNK_BYTES * 4 / 3 + 1_024
+        assertTrue(
+            SyncLimits.DOWNLOAD_PAGE * rowBytes <
+                IdentityLimits.MAX_HTTP_RESPONSE_BYTES,
+        )
+        // Inline/plain snapshot rows (10 MiB ceiling) fit too.
+        assertTrue(
+            SyncLimits.MAX_INLINE_BYTES <
+                IdentityLimits.MAX_HTTP_RESPONSE_BYTES,
+        )
+    }
 
     @Test
     fun `multi-chunk round trip`() {

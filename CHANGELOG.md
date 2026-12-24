@@ -7,6 +7,19 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Fixed
+- Identity reads are bounded and fail closed: the session file
+  (64 KiB cap), pending-auth file (16 KiB cap) and every cloud
+  HTTP response body (16 MiB cap, checked against Content-Length
+  and while streaming) are refused the moment they exceed the
+  cap instead of being allocated whole first — an oversized
+  session reads as corrupt (clean re-auth), oversized pending
+  auth is cleared as absent, and an oversized response throws
+  `HttpResponseTooLargeException` (an `IOException`, so no
+  partial body is ever parsed). Clear/wipe no longer allocates
+  by a corrupt file's length. Sync chunk download pages shrink
+  200 → 16 rows so a full page (~11.2 MB base64) fits the
+  response cap; the 10 MiB inline/plain ceiling already did.
+  Web re-check 2026-12-24: main still `654b6e9`, no open PRs.
 - Print studio no longer shows two Back controls: the hosted
   route rendered its picker-consistent Back pill above the
   studio's own back arrow (564f525 print-preview frames, visible

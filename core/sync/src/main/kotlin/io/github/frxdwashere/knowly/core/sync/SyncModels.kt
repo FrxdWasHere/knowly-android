@@ -29,8 +29,14 @@ object SyncLimits {
     /** Chunk upload batch (rows per request, ~2.7 MB base64). */
     const val UPLOAD_BATCH: Int = 4
 
-    /** Chunk download page size, ordered by chunk_index. */
-    const val DOWNLOAD_PAGE: Int = 200
+    /**
+     * Chunk download page size, ordered by chunk_index. Sized so a
+     * full page fits the HTTP response cap: 16 rows × (512 KiB
+     * base64 ≈ 699k chars + row overhead) ≈ 11.2 MB, under
+     * IdentityLimits.MAX_HTTP_RESPONSE_BYTES (16 MiB). The old
+     * 200-row page could return ~136 MB in one body.
+     */
+    const val DOWNLOAD_PAGE: Int = 16
 
     /** Routine prune grace window (server time). */
     const val PRUNE_GRACE_SECONDS: Int = 900

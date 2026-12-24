@@ -64,7 +64,9 @@ class FilePendingAuthStore(
     @Synchronized
     override fun clear() {
         if (file.exists()) {
-            runCatching { file.writeBytes(ByteArray(file.length().toInt())) }
+            runCatching {
+                wipeFileCapped(file, IdentityLimits.MAX_PENDING_AUTH_FILE_BYTES)
+            }
             file.delete()
         }
         File(file.parentFile, file.name + ".tmp").delete()
@@ -73,7 +75,12 @@ class FilePendingAuthStore(
     private fun load(): PendingAuth? {
         if (!file.exists()) return null
         return try {
-            decrypt(file.readBytes())
+            // Capped while reading; oversized is corrupt, cleared
+            // by the catch below like any undecryptable contents.
+            val bytes = readFileCapped(
+                file, IdentityLimits.MAX_PENDING_AUTH_FILE_BYTES,
+            ) ?: throw IllegalStateException("pending auth exceeds size cap")
+            decrypt(bytes)
         } catch (e: Exception) {
             clear()
             null
@@ -93,10 +100,18 @@ class FilePendingAuthStore(
             field(pending.state),
             pending.createdAtEpochMs.toString(),
         ).joinToString("\n")
-        return MAGIC + iv + cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+        val bytes = MAGIC + iv + cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+        // Never write a file load() would refuse as oversized.
+        require(bytes.size <= IdentityLimits.MAX_PENDING_AUTH_FILE_BYTES) {
+            "pending auth too large to store"
+        }
+        return bytes
     }
 
     private fun decrypt(bytes: ByteArray): PendingAuth {
+        require(bytes.size <= IdentityLimits.MAX_PENDING_AUTH_FILE_BYTES) {
+            "pending auth exceeds size cap"
+        }
         require(bytes.size > MAGIC.size + IV_BYTES + 16) { "pending auth truncated" }
         require(bytes.copyOfRange(0, MAGIC.size).contentEquals(MAGIC)) {
             "pending auth has unknown format"
