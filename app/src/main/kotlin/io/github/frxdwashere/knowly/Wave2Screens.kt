@@ -94,17 +94,20 @@ import io.github.frxdwashere.knowly.feature.studysystems.SittingMode
 import io.github.frxdwashere.knowly.feature.studysystems.StudyStrings
 import io.github.frxdwashere.knowly.feature.studysystems.StudySystemsController
 import io.github.frxdwashere.knowly.feature.studysystems.StudySystemsStore
-import io.github.frxdwashere.knowly.feature.studysystems.conceptDrillCards
+import io.github.frxdwashere.knowly.feature.studysystems.conceptDrillEntries
 import io.github.frxdwashere.knowly.feature.studysystems.derivePoolLearningPath
 import io.github.frxdwashere.knowly.feature.studysystems.evaluateAchievements
 import io.github.frxdwashere.knowly.feature.studysystems.libraryStats
 import io.github.frxdwashere.knowly.feature.studysystems.questionBankEntries
 import io.github.frxdwashere.knowly.feature.studysystems.repairPoolLearningPath
-import io.github.frxdwashere.knowly.feature.studysystems.tagDrillCards
+import io.github.frxdwashere.knowly.feature.studysystems.tagDrillEntries
 import io.github.frxdwashere.knowly.feature.studysystems.ui.AchievementsScreen
 import io.github.frxdwashere.knowly.feature.studysystems.ui.ArenaQueueScreen
 import io.github.frxdwashere.knowly.feature.studysystems.ui.CardBrowserScreen
 import io.github.frxdwashere.knowly.feature.studysystems.ui.CramQueueScreen
+import io.github.frxdwashere.knowly.feature.studysystems.ui.DrillSittingScreen
+import io.github.frxdwashere.knowly.feature.studysystems.ui.ExamPaperStrings
+import io.github.frxdwashere.knowly.feature.studysystems.ui.ExamPracticeStrings
 import io.github.frxdwashere.knowly.feature.studysystems.ui.ExamQueueScreen
 import io.github.frxdwashere.knowly.feature.studysystems.ui.FocusQueueScreen
 import io.github.frxdwashere.knowly.feature.studysystems.ui.LearningPathScreen
@@ -308,6 +311,7 @@ internal fun StudySystemsRoute(
     val scope = rememberCoroutineScope()
     val library by controller.library.collectAsStateWithLifecycle()
     val sitting by controller.sitting.collectAsStateWithLifecycle()
+    val drill by controller.drill.collectAsStateWithLifecycle()
     var surface by remember(initialSurface, profile) {
         mutableStateOf(
             runCatching { StudySurface.valueOf(initialSurface) }.getOrNull(),
@@ -330,7 +334,8 @@ internal fun StudySystemsRoute(
         try {
             controller.load()
             val resumed = controller.restoreSitting()
-            restored = resumed != null && !resumed.isComplete
+            restored = (resumed != null && !resumed.isComplete) ||
+                (controller.drill.value?.isComplete == false)
             unlocks = store.achievementUnlocks(profile)
             // Persist any live-earned achievements (idempotent).
             val lib = controller.library.value
@@ -385,6 +390,26 @@ internal fun StudySystemsRoute(
         }
     }
 
+    // Commit a completed heterogeneous drill exactly once.
+    LaunchedEffect(drill?.isComplete, drill?.sessionId) {
+        val state = drill ?: return@LaunchedEffect
+        if (!state.isComplete) return@LaunchedEffect
+        try {
+            val today = LocalDate.now()
+            controller.commitCompletedDrill(
+                todayKey = today.toString(),
+                yesterdayKey = today.minusDays(1).toString(),
+                nowMs = System.currentTimeMillis(),
+            )
+            unlocks = store.achievementUnlocks(profile)
+            restored = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Replay-safe; a later visit retries through restore.
+        }
+    }
+
     fun startSitting(block: suspend () -> Unit) {
         scope.launch {
             try {
@@ -425,6 +450,56 @@ internal fun StudySystemsRoute(
                 text = stringResource(R.string.w2_loading),
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.padding(KnowlySpacing.GutterCompact),
+            )
+            sittingVisible && drill != null -> DrillSittingScreen(
+                state = drill!!,
+                strings = strings,
+                examStrings = if (strings.filipino) {
+                    ExamPaperStrings.Filipino
+                } else {
+                    ExamPaperStrings.English
+                },
+                practiceStrings = if (strings.filipino) {
+                    ExamPracticeStrings.Filipino
+                } else {
+                    ExamPracticeStrings.English
+                },
+                onAnswer = { submission ->
+                    scope.launch {
+                        controller.answerDrill(
+                            submission, System.currentTimeMillis(),
+                        )
+                    }
+                },
+                onSkip = {
+                    scope.launch {
+                        controller.skipDrill(System.currentTimeMillis())
+                    }
+                },
+                onSelfMark = { mark ->
+                    scope.launch {
+                        controller.selfMarkDrill(
+                            mark, System.currentTimeMillis(),
+                        )
+                    }
+                },
+                onNext = {
+                    scope.launch {
+                        controller.nextDrill(System.currentTimeMillis())
+                    }
+                },
+                onFinishEarly = {
+                    scope.launch {
+                        controller.finishDrillEarly(
+                            System.currentTimeMillis(),
+                        )
+                    }
+                },
+                onDone = {
+                    sittingVisible = false
+                    surface = null
+                    scope.launch { runCatching { controller.load() } }
+                },
             )
             sittingVisible && sitting != null -> SittingScreen(
                 state = sitting!!,
@@ -479,8 +554,9 @@ internal fun StudySystemsRoute(
                 // queue (native + exam-grade) before starting; the
                 // seed is minted once per surface visit so the
                 // previewed selection is the sitting's queue, and
-                // Start carries its native subset (exam-grade items
-                // sit through deck practice / Daily Review papers).
+                // Start carries its native subset (mode sittings
+                // are the next heterogeneous slice; drills already
+                // grade the whole pool).
                 StudySurface.EXAM -> {
                     val seed = remember(surface) {
                         System.currentTimeMillis().toInt()
@@ -552,10 +628,10 @@ internal fun StudySystemsRoute(
                 }
                 StudySurface.REPAIR -> RepairQueueScreen(
                     library = lib, strings = strings, nowMs = nowMsState.longValue,
-                    onStart = { cards ->
+                    onStart = { entries ->
                         startSitting {
-                            controller.startDrill(
-                                cards,
+                            controller.startDrillEntries(
+                                entries,
                                 seed = System.currentTimeMillis().toInt(),
                                 nowMs = System.currentTimeMillis(),
                             )
@@ -564,10 +640,10 @@ internal fun StudySystemsRoute(
                 )
                 StudySurface.LEECHES -> LeechesScreen(
                     library = lib, strings = strings, nowMs = nowMsState.longValue,
-                    onDrill = { cards ->
+                    onDrill = { entries ->
                         startSitting {
-                            controller.startDrill(
-                                cards,
+                            controller.startDrillEntries(
+                                entries,
                                 seed = System.currentTimeMillis().toInt(),
                                 nowMs = System.currentTimeMillis(),
                             )
@@ -580,16 +656,19 @@ internal fun StudySystemsRoute(
                 StudySurface.WEAK_SPOTS -> WeakSpotsScreen(
                     library = lib, strings = strings, nowMs = nowMsState.longValue,
                     onDrillConcept = { concept ->
-                        // Weak-spot counts span the whole pool; the
-                        // drill sitting grades native cards, so an
-                        // exam-grade-only concept has nothing to
-                        // drill here (deck practice sits those) and
-                        // its row is inert. Trimmed match, like the
+                        // Weak-spot counts and the drill both span
+                        // the whole pool, so an exam-grade-only
+                        // concept drills. Trimmed match, like the
                         // pool grouping: " Cells " drills as "Cells".
-                        val cards = conceptDrillCards(lib.cards, concept)
-                        if (cards.isNotEmpty()) startSitting {
-                            controller.startDrill(
-                                cards,
+                        val entries = conceptDrillEntries(
+                            lib.questionBankEntries(
+                                includeSearchHaystack = false,
+                            ),
+                            concept,
+                        )
+                        if (entries.isNotEmpty()) startSitting {
+                            controller.startDrillEntries(
+                                entries,
                                 seed = System.currentTimeMillis().toInt(),
                                 nowMs = System.currentTimeMillis(),
                             )
@@ -599,15 +678,19 @@ internal fun StudySystemsRoute(
                 StudySurface.TAGS -> TagExplorerScreen(
                     library = lib, strings = strings, nowMs = nowMsState.longValue,
                     onOpenTag = { tag ->
-                        // Tag counts span the whole pool; the drill
-                        // grades native cards only, so an
-                        // exam-grade-only tag row is inert. Trimmed
-                        // match, like tagStats: " bio " drills as
-                        // "bio".
-                        val cards = tagDrillCards(lib.cards, tag)
-                        if (cards.isNotEmpty()) startSitting {
-                            controller.startDrill(
-                                cards,
+                        // Tag counts and the drill both span the
+                        // whole pool, so an exam-grade-only tag
+                        // drills. Trimmed match, like tagStats:
+                        // " bio " drills as "bio".
+                        val entries = tagDrillEntries(
+                            lib.questionBankEntries(
+                                includeSearchHaystack = false,
+                            ),
+                            tag,
+                        )
+                        if (entries.isNotEmpty()) startSitting {
+                            controller.startDrillEntries(
+                                entries,
                                 seed = System.currentTimeMillis().toInt(),
                                 nowMs = System.currentTimeMillis(),
                             )
@@ -634,9 +717,8 @@ internal fun StudySystemsRoute(
                 )
                 StudySurface.LEARNING_PATH -> {
                     // Whole-pool derivation: exam-grade concepts get
-                    // stages and node totals match hub/stats counts.
-                    // The node drill grades native cards only, so an
-                    // exam-grade-only node is listed but inert.
+                    // stages and node totals match hub/stats counts,
+                    // and the node drill grades the whole node.
                     val entries = remember(lib) {
                         lib.questionBankEntries(
                             includeSearchHaystack = false,
@@ -653,23 +735,23 @@ internal fun StudySystemsRoute(
                     LaunchedEffect(path) {
                         runCatching { store.savePath(profile, path) }
                     }
-                    val nativeKeys = remember(lib) {
-                        lib.cards.filter { !it.suspended }
+                    val drillableKeys = remember(entries) {
+                        entries.filter { !it.suspended }
                             .mapTo(HashSet()) { it.key }
                     }
                     LearningPathScreen(
                         path = repairPoolLearningPath(path, entries),
                         strings = strings,
                         canStartNode = { node ->
-                            node.cardKeys.any { it in nativeKeys }
+                            node.cardKeys.any { it in drillableKeys }
                         },
                         onStartNode = { keys ->
-                            val byKey = lib.cards.associateBy { it.key }
-                            val cards = keys.mapNotNull { byKey[it] }
+                            val byKey = entries.associateBy { it.key }
+                            val nodeEntries = keys.mapNotNull { byKey[it] }
                                 .filter { !it.suspended }
-                            if (cards.isNotEmpty()) startSitting {
-                                controller.startDrill(
-                                    cards,
+                            if (nodeEntries.isNotEmpty()) startSitting {
+                                controller.startDrillEntries(
+                                    nodeEntries,
                                     seed = System.currentTimeMillis().toInt(),
                                     nowMs = System.currentTimeMillis(),
                                 )

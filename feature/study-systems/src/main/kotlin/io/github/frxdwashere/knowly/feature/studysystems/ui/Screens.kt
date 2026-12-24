@@ -72,8 +72,8 @@ import io.github.frxdwashere.knowly.feature.studysystems.StudyCard
 import io.github.frxdwashere.knowly.feature.studysystems.StudyLibrary
 import io.github.frxdwashere.knowly.feature.studysystems.StudyStrings
 import io.github.frxdwashere.knowly.feature.studysystems.collectPoolLeeches
-import io.github.frxdwashere.knowly.feature.studysystems.drillableConcepts
-import io.github.frxdwashere.knowly.feature.studysystems.drillableTagKeys
+import io.github.frxdwashere.knowly.feature.studysystems.poolDrillableConcepts
+import io.github.frxdwashere.knowly.feature.studysystems.poolDrillableTagKeys
 import io.github.frxdwashere.knowly.feature.studysystems.filterAchievements
 import io.github.frxdwashere.knowly.feature.studysystems.isWeak
 import io.github.frxdwashere.knowly.feature.studysystems.libraryStats
@@ -318,33 +318,30 @@ private fun EntryList(
 @Composable
 fun LeechesScreen(
     library: StudyLibrary, strings: StudyStrings, nowMs: Long,
-    onDrill: (List<StudyCard>) -> Unit,
+    onDrill: (List<QuestionBankEntry>) -> Unit,
     onToggleSuspended: (QuestionBankEntry) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Whole deck pool: an exam-grade leech is listed (and can be
-    // paused) here, matching hub/stats leech counts. The drill
-    // sitting grades native questions; exam-grade leeches sit
-    // through deck practice / Daily Review papers, so the drill
-    // button carries the native subset and hides when there is none
-    // rather than starting an empty sitting.
+    // paused) here, matching hub/stats leech counts, and drills in
+    // the heterogeneous drill sitting beside native leeches.
+    // Suspended leeches stay listed but never drill.
     val leeches = remember(library) {
         collectPoolLeeches(
             library.questionBankEntries(includeSearchHaystack = false),
         )
     }
     val leechEntries = remember(leeches) { leeches.map { it.entry } }
-    val drillCards = remember(leeches) {
-        leeches.mapNotNull { it.entry.nativeCard }
-            .filter { !it.suspended }
+    val drillEntries = remember(leeches) {
+        leeches.map { it.entry }.filter { !it.suspended }
     }
     EntryList(
         strings.leeches, strings.leechesBody, leechEntries,
         strings, nowMs, modifier,
         header = {
-            if (drillCards.isNotEmpty()) KnowlyButton(
+            if (drillEntries.isNotEmpty()) KnowlyButton(
                 text = "${strings.start} · ${strings.repairQueue}",
-                onClick = { onDrill(drillCards) },
+                onClick = { onDrill(drillEntries) },
             )
         },
         onToggleSuspended = onToggleSuspended,
@@ -362,12 +359,16 @@ fun WeakSpotsScreen(
             library.questionBankEntries(includeSearchHaystack = false),
         )
     }
-    // Counts span the whole pool, but the drill grades native
-    // cards only: an exam-grade-only, suspended-only or
-    // measured-only concept row stays listed with its real counts
-    // and inert (no click action), never an empty sitting. One
-    // set per library, not a card scan per row.
-    val drillable = remember(library) { drillableConcepts(library.cards) }
+    // Counts and the drill both span the whole pool: an
+    // exam-grade-only concept drills. A suspended-only or
+    // measured-only row stays listed with its real counts and
+    // inert (no click action), never an empty sitting. One set
+    // per library, not a scan per row.
+    val drillable = remember(library) {
+        poolDrillableConcepts(
+            library.questionBankEntries(includeSearchHaystack = false),
+        )
+    }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -419,11 +420,15 @@ fun TagExplorerScreen(
     // Whole deck pool, native + preserved exam-grade, matching the
     // hub/stats counts (Question Bank and Card Browser do the same).
     val tags = remember(library, nowMs) { library.tagStats(nowMs) }
-    // The drill grades native cards only: an exam-grade-only or
-    // suspended-only tag row stays listed with its real counts and
-    // inert (no click action), never an empty sitting. Trimmed,
-    // lower-cased keys, matching tagStats' trimmed membership.
-    val drillable = remember(library) { drillableTagKeys(library.cards) }
+    // The drill spans the whole pool: an exam-grade-only tag
+    // drills. A suspended-only tag row stays listed with its real
+    // counts and inert (no click action), never an empty sitting.
+    // Trimmed, lower-cased keys, matching tagStats' membership.
+    val drillable = remember(library) {
+        poolDrillableTagKeys(
+            library.questionBankEntries(includeSearchHaystack = false),
+        )
+    }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -665,9 +670,10 @@ fun CardBrowserScreen(
  * Exam / Cram / Arena / Focus queue preview over the whole pool:
  * the selected queue (native + preserved exam-grade) is listed
  * before the sitting, and Start carries its native subset into
- * the sitting exactly as shown — exam-grade items sit through
- * deck practice / Daily Review papers, so Start hides rather than
- * starting an empty sitting when the queue is exam-grade-only.
+ * the mode sitting exactly as shown — mode sittings are the next
+ * heterogeneous slice (drills already grade the whole pool), so
+ * Start hides rather than starting an empty sitting when the
+ * queue is exam-grade-only.
  */
 @Composable
 private fun ModeQueueScreen(
@@ -770,11 +776,11 @@ fun FocusQueueScreen(
 @Composable
 fun RepairQueueScreen(
     library: StudyLibrary, strings: StudyStrings, nowMs: Long,
-    onStart: (List<StudyCard>) -> Unit, modifier: Modifier = Modifier,
+    onStart: (List<QuestionBankEntry>) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    // Whole deck pool, ranked together; Start carries the native
-    // subset into the drill sitting (exam-grade items sit through
-    // deck practice / Daily Review), hidden when there is none.
+    // Whole deck pool, ranked together; Start carries the whole
+    // ranked queue into the heterogeneous drill sitting.
     val queue = remember(library, nowMs) {
         poolRepairQueue(
             library.questionBankEntries(includeSearchHaystack = false),
@@ -782,16 +788,13 @@ fun RepairQueueScreen(
         )
     }
     val queueEntries = remember(queue) { queue.map { it.entry } }
-    val startCards = remember(queue) {
-        queue.mapNotNull { it.entry.nativeCard }
-    }
     EntryList(
         strings.repairQueue, strings.repairQueueBody, queueEntries,
         strings, nowMs, modifier,
         header = {
-            if (startCards.isNotEmpty()) KnowlyButton(
+            if (queueEntries.isNotEmpty()) KnowlyButton(
                 text = strings.start,
-                onClick = { onStart(startCards) },
+                onClick = { onStart(queueEntries) },
             )
         },
     )
@@ -803,10 +806,9 @@ fun LearningPathScreen(
     onStartNode: (List<String>) -> Unit, modifier: Modifier = Modifier,
     /**
      * Whether an AVAILABLE node can actually start a drill. Path
-     * derivation spans the whole pool, but the drill sitting grades
-     * native cards only, so the shell passes false for an
-     * exam-grade-only node: it stays listed with its real counts,
-     * inert instead of starting an empty sitting.
+     * derivation and the drill both span the whole pool, so the
+     * shell passes false only when no node entry is drillable
+     * (all suspended / vanished): listed, inert, never empty.
      */
     canStartNode: (PathNode) -> Boolean = { true },
 ) {

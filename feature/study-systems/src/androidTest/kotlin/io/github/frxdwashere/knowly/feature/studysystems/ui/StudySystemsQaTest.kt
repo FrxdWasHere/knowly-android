@@ -53,6 +53,12 @@ import io.github.frxdwashere.knowly.feature.studysystems.SittingPhase
 import io.github.frxdwashere.knowly.feature.studysystems.StudyLibrary
 import io.github.frxdwashere.knowly.feature.studysystems.StudyStrings
 import io.github.frxdwashere.knowly.feature.studysystems.answerCurrent
+import io.github.frxdwashere.knowly.feature.studysystems.answerDrill
+import io.github.frxdwashere.knowly.feature.studysystems.finishDrillEarly
+import io.github.frxdwashere.knowly.feature.studysystems.nextDrill
+import io.github.frxdwashere.knowly.feature.studysystems.questionBankEntries
+import io.github.frxdwashere.knowly.feature.studysystems.selfMarkDrill
+import io.github.frxdwashere.knowly.feature.studysystems.startDrillSitting
 import io.github.frxdwashere.knowly.feature.studysystems.evaluateAchievements
 import io.github.frxdwashere.knowly.feature.studysystems.finishEarly
 import io.github.frxdwashere.knowly.feature.studysystems.resumeFromBreak
@@ -474,7 +480,7 @@ class StudySystemsQaTest {
     }
 
     @Test
-    fun tagExplorer_examGradeTag_countedButInert() {
+    fun tagExplorer_examGradeTag_countedAndDrills() {
         var tag = ""
         val withExam = library().copy(
             examGrade = listOf(
@@ -499,11 +505,10 @@ class StudySystemsQaTest {
         // count now spans both pools (9 native + 1 exam-grade).
         assertShown("motion")
         rule.onNodeWithText("10 cards", substring = true).assertExists()
-        // The drill grades native cards only, so the exam-only row
-        // is inert: tapping it opens nothing, never an empty
-        // sitting. The native tag beside it still opens.
+        // The drill spans the whole pool, so the exam-only tag
+        // opens its drill like the native tag beside it.
         click("motion")
-        assertEquals("", tag)
+        assertEquals("motion", tag)
         click("bio")
         assertEquals("bio", tag)
     }
@@ -523,8 +528,8 @@ class StudySystemsQaTest {
                 WeakSpotsScreen(withMotion, en, now, onDrillConcept = { concept = it })
             }
         }
-        // Measured concept with no native card (exam-grade-only in
-        // the pool counts): listed, inert. Native concept drills.
+        // Measured concept with no card in either pool: listed,
+        // inert (never an empty sitting). Native concept drills.
         assertShown("Motion")
         click("Motion")
         assertEquals("", concept)
@@ -973,6 +978,94 @@ class StudySystemsQaTest {
     }
 
     // -- sitting: Check for all nine types ------------------------------
+
+    @Test
+    fun drill_mixedNativeExamSelfMark_checkFeedbackResults() {
+        // Heterogeneous drill: native MC, then exam-grade
+        // computation, then a self-marked essay, in one queue.
+        val lib = library().copy(
+            examGrade = listOf(
+                ExamGradeCardRef(
+                    DeckId("bio"), QuestionId("eq-comp"),
+                    question = ExamQuestion(
+                        id = "eq-comp",
+                        type = ExamQuestionType.COMPUTATION,
+                        question = "3/4 of 80?", answer = "60",
+                    ),
+                    position = 9,
+                ),
+                ExamGradeCardRef(
+                    DeckId("bio"), QuestionId("eq-essay"),
+                    question = ExamQuestion(
+                        id = "eq-essay", type = ExamQuestionType.ESSAY,
+                        question = "Discuss cell respiration.",
+                        answer = "It releases energy from glucose.",
+                    ),
+                    position = 10,
+                ),
+            ),
+        )
+        val entries = lib.questionBankEntries(includeSearchHaystack = false)
+        val queue = listOf("mc", "eq-comp", "eq-essay").map { id ->
+            entries.single { it.questionId.value == id }
+        }
+        var done = false
+        rule.setContent {
+            KnowlyTheme {
+                var state by remember {
+                    mutableStateOf(
+                        startDrillSitting("qa-drill", seed = 7, queue, now),
+                    )
+                }
+                var events by remember { mutableStateOf(0) }
+                DrillSittingScreen(
+                    state = state, strings = en,
+                    onAnswer = {
+                        state = state.answerDrill(it, now, "ev-${events++}")
+                    },
+                    onSkip = {
+                        state = state.answerDrill(
+                            io.github.frxdwashere.knowly.feature
+                                .studysystems.DrillSubmission.Skipped,
+                            now, "ev-${events++}",
+                        )
+                    },
+                    onSelfMark = {
+                        state = state.selfMarkDrill(it, now, "ev-${events++}")
+                    },
+                    onNext = { state = state.nextDrill(now) },
+                    onFinishEarly = { state = state.finishDrillEarly(now) },
+                    onDone = { done = true },
+                )
+            }
+        }
+        rule.waitForIdle()
+        // Native MC.
+        assertShown("Pick Beta")
+        click("Beta")
+        checkAndExpectFeedback()
+        click("Next")
+        // Exam-grade computation.
+        assertShown("3/4 of 80?")
+        rule.onNode(hasSetTextAction()).performTextInput("60")
+        rule.waitForIdle()
+        checkAndExpectFeedback()
+        click("Next")
+        // Self-marked essay: Check reveals the key, honest mark.
+        assertShown("Discuss cell respiration.")
+        rule.onNode(hasSetTextAction())
+            .performTextInput("It releases energy.")
+        rule.waitForIdle()
+        click("Check")
+        assertShown("Answer key")
+        click("Got it")
+        assertShown("Correct")
+        click("Next")
+        assertShown("Results")
+        assertShown("3/3")
+        click("Next")
+        assertTrue(done)
+    }
 
     @Test
     fun sitting_multipleChoice_checkFeedbackNextResults() {

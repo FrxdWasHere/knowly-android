@@ -362,14 +362,11 @@ Not implemented / not proven — never faked:
   id; duplicate/native-collision/orphan refs never double-count;
   identity-only refs count under deck tags as in stats), so an
   exam-only tag surfaces and deck-tag totals agree with hub/stats.
-  Tag drills still queue native cards only — exam-grade questions
-  sit through the paper path, not the repair drill — so an
-  exam-grade-only or suspended-only tag row is listed but inert
-  (no click action), and the drill match trims both sides like
-  the counts (" bio " drills as "bio"). Weak Spots rows follow
-  the same rule: exam-grade-only/suspended-only/measured-only
-  concepts are inert, trimmed concepts (" Cells ") drill as
-  their trimmed row. Leeches, Weak
+  Tag and Weak Spots drills now queue the whole pool
+  (`tagDrillEntries` / `conceptDrillEntries`): an exam-grade-only
+  tag/concept drills; only a suspended-only or measured-only row
+  stays listed but inert. Drill match trims both sides like the
+  counts (" bio " drills as "bio", " Cells " as "Cells"). Leeches, Weak
   Spots and the Repair queue now rank the same pool together
   (`PoolEngines.kt`, native-engine semantics: suspended leeches
   listed/pausable, suspended excluded from weak/repair), and the
@@ -379,9 +376,10 @@ Not implemented / not proven — never faked:
   (`poolCramQueue`/`poolArenaQueue`/`poolFocusQueue` in
   `PoolEngines.kt`, `derivePoolLearningPath`): the modes preview
   their selected native + exam-grade queue before starting, path
-  stages/counts include exam-grade concepts, and Start/a node
-  drill carries the native subset exactly as shown (hidden/inert
-  when exam-grade-only, no backfill past the selected queue).
+  stages/counts include exam-grade concepts, a node drill grades
+  the whole node, and Cram/Arena/Focus Start still carries the
+  native subset exactly as shown (hidden when exam-grade-only,
+  no backfill past the selected queue).
   Exam assembly now spans the same pool (`poolAssembleExam`):
   the assembled paper stratifies native + exam-grade questions
   by difficulty band and type spread under the blueprint
@@ -390,9 +388,14 @@ Not implemented / not proven — never faked:
   the paper previews before the timed sitting, and Start
   carries its native subset exactly as shown (hidden when
   exam-grade-only, no backfill past the paper).
-  Remaining native-only study surface: the drill sitting itself
-  grades native cards; exam-grade questions sit through deck
-  practice / Daily Review papers.
+  The drill sitting is now heterogeneous
+  (`docs/HETEROGENEOUS-DRILL-SITTING.md`): Repair / Leeches /
+  Weak Spots / Tag / Learning Path drills grade native +
+  exam-grade in one queue — partial credit, self-mark phase,
+  skip-no-SRS, snapshot restore, idempotent commit through both
+  pools' existing paths. Remaining native-only study surfaces:
+  the Exam / Cram / Arena / Focus mode sittings (preview spans
+  the pool, Start grades the native subset) — the next slice.
 - Signed release keystore, Infinix physical-device verdict
   (lag/punch-hole), TalkBack/200%-text/printer/stylus proof,
   Filipino native-speaker review.

@@ -1,6 +1,8 @@
 package io.github.frxdwashere.knowly.feature.studysystems
 
+import io.github.frxdwashere.knowly.core.domain.CommittedAnswer
 import io.github.frxdwashere.knowly.core.domain.SessionMode
+import io.github.frxdwashere.knowly.core.domain.schedule
 import io.github.frxdwashere.knowly.core.domain.SessionSummary
 import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.DeckId
@@ -132,6 +134,20 @@ interface StudySystemsRepository {
         yesterdayKey: String,
         nowMs: Long,
     ): Progress
+    /**
+     * Commit a completed heterogeneous drill: native attempts
+     * through `commitAnswer`, exam-grade attempts through
+     * `commitExamGradeAnswer`, then one REVIEW `finishSession`
+     * with the mixed totals. Replay-safe by first-attempt event
+     * id in both paths; skipped attempts schedule nothing.
+     */
+    suspend fun commitDrillSitting(
+        profile: AppProfile,
+        state: DrillSittingState,
+        todayKey: String,
+        yesterdayKey: String,
+        nowMs: Long,
+    ): Progress
     suspend fun setBookmarked(profile: AppProfile, card: StudyCard, bookmarked: Boolean)
     suspend fun setSuspended(profile: AppProfile, card: StudyCard, suspended: Boolean)
     /**
@@ -231,6 +247,90 @@ class KnowlyStudySystemsRepository(
         if (state.config.mode == SittingMode.FOCUS && state.focusWorkMsTotal > 0) {
             store.recordFocusBlock(profile, state.focusWorkMsTotal, nowMs)
         }
+        store.clearSnapshot(profile)
+        return progress ?: loadLibrary(profile).progress
+    }
+
+    override suspend fun commitDrillSitting(
+        profile: AppProfile,
+        state: DrillSittingState,
+        todayKey: String,
+        yesterdayKey: String,
+        nowMs: Long,
+    ): Progress {
+        require(state.isComplete) { "only a completed drill can be committed" }
+        val byKey = state.queue.associateBy { it.key }
+        var progress: Progress? = null
+        var comboAfter = 0
+        for (attempt in state.attempts) {
+            val entry = byKey[attempt.entryKey] ?: continue
+            comboAfter = if (attempt.correct && !attempt.skipped) {
+                comboAfter + 1
+            } else {
+                0
+            }
+            val grade = attempt.srsGrade()
+            val card = entry.nativeCard
+            val question = entry.examQuestion
+            when {
+                card != null -> progress = repository.commitAnswer(
+                    profile = profile,
+                    deckId = entry.deckId.value,
+                    answer = CommittedAnswer(
+                        eventId = attempt.eventId,
+                        questionId = card.question.id,
+                        type = card.question.type,
+                        difficulty = card.question.difficulty,
+                        concept = card.question.concept,
+                        correct = attempt.correct,
+                        skipped = attempt.skipped,
+                        xpEarned = attempt.xpEarned,
+                        srsGrade = grade,
+                        comboAfter = comboAfter,
+                        firstAttempt = true,
+                        sessionId = state.sessionId,
+                    ),
+                    updatedSrs = grade?.let {
+                        schedule(entry.srs, it, nowMs)
+                    },
+                    nowMs = nowMs, todayKey = todayKey,
+                    yesterdayKey = yesterdayKey,
+                )
+                question != null && grade != null ->
+                    repository.commitExamGradeAnswer(
+                        profile = profile,
+                        deckId = entry.deckId.value,
+                        question = question,
+                        correct = attempt.correct,
+                        grade = grade,
+                        eventId = attempt.eventId,
+                        nowMs = nowMs, todayKey = todayKey,
+                        yesterdayKey = yesterdayKey,
+                    )
+                // Exam-grade skip: blank schedules nothing (#109).
+                else -> Unit
+            }
+        }
+        repository.finishSession(
+            profile = profile,
+            sessionId = state.sessionId,
+            mode = SessionMode.REVIEW,
+            deckId = state.queue.map { it.deckId.value }.distinct()
+                .singleOrNull(),
+            summary = SessionSummary(
+                total = state.total,
+                answered = state.answeredCount,
+                correct = state.correctCount,
+                incorrect = state.answeredCount - state.correctCount,
+                skipped = state.attempts.count { it.skipped },
+                xpEarned = state.xpEarned,
+                bestCombo = state.bestCombo,
+                accuracyPercent = state.accuracyPercent,
+                durationMs = state.durationMs,
+            ),
+            startedAtMs = state.startedAtMs,
+            endedAtMs = state.completedAtMs ?: nowMs,
+        )
         store.clearSnapshot(profile)
         return progress ?: loadLibrary(profile).progress
     }

@@ -19,10 +19,8 @@ import io.github.frxdwashere.knowly.core.model.SrsCard
  * groups native nine-type and preserved exam-grade deck questions
  * together (concept / tags / difficulty / SRS / mastered all join
  * by question id for either pool), so an exam-grade-only concept
- * gets its stage and node totals agree with hub/stats counts. The
- * node drill sitting still grades native cards only (exam-grade
- * questions sit through deck practice / Daily Review papers); a
- * node with no native cards is shown but not startable.
+ * gets its stage, node totals agree with hub/stats counts, and
+ * the node drill grades the whole node.
  */
 enum class PathNodeState { DONE, AVAILABLE, LOCKED }
 
@@ -201,10 +199,8 @@ fun LearningPath.nextQueue(library: List<StudyCard>): List<StudyCard> {
 }
 
 /**
- * Whole-pool entries for the next available node, weakest first.
- * The drill sitting takes the native subset
- * (`mapNotNull { it.nativeCard }`); exam-grade entries rank here so
- * the node's queue order is the pool's, not the native subset's.
+ * Whole-pool entries for the next available node, weakest first —
+ * exactly the queue the heterogeneous drill sitting grades.
  */
 fun LearningPath.nextPoolQueue(
     entries: List<QuestionBankEntry>,

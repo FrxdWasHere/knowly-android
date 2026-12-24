@@ -28,6 +28,9 @@ class StudySystemsController(
     private val _sitting = MutableStateFlow<SittingState?>(null)
     val sitting: StateFlow<SittingState?> = _sitting.asStateFlow()
 
+    private val _drill = MutableStateFlow<DrillSittingState?>(null)
+    val drill: StateFlow<DrillSittingState?> = _drill.asStateFlow()
+
     private var committedSessionId: String? = null
     private var eventCounter: Long = 0L
 
@@ -45,10 +48,27 @@ class StudySystemsController(
         return loaded
     }
 
-    /** Restore an interrupted sitting against the live library, if any. */
+    /**
+     * Restore an interrupted sitting against the live library, if
+     * any. A `drill`-prefixed snapshot restores into [drill]
+     * instead and returns null here; the shell checks both flows.
+     * One sitting at a time: starting either replaces the other.
+     */
     suspend fun restoreSitting(): SittingState? {
         val library = _library.value ?: load()
         val snapshot = repository.store.loadSnapshot(profile) ?: return null
+        if (isDrillSnapshot(snapshot)) {
+            val restoredDrill = decodeDrillSnapshot(
+                snapshot,
+                library.questionBankEntries(includeSearchHaystack = false),
+            )
+            if (restoredDrill == null) {
+                repository.store.clearSnapshot(profile)
+            } else {
+                _drill.value = restoredDrill
+            }
+            return null
+        }
         val restored = decodeSnapshot(snapshot, library.cards) ?: run {
             repository.store.clearSnapshot(profile)
             return null
@@ -63,8 +83,9 @@ class StudySystemsController(
     ): SittingState {
         val library = _library.value ?: load()
         // Assembly spans the whole pool (native + exam-grade);
-        // the sitting grades the paper's native subset, no
-        // backfill past the assembled paper.
+        // the exam sitting still grades the paper's native subset
+        // (mode sittings are the next slice; drills are
+        // heterogeneous), no backfill past the assembled paper.
         val queue = poolAssembleExam(library.poolEntries(), blueprint)
             .mapNotNull { it.nativeCard }
         return begin(
@@ -79,11 +100,10 @@ class StudySystemsController(
      * never search), optionally scoped to [deckIds]. Exam assembly
      * and Cram / Arena / Focus / Repair select over native +
      * preserved exam-grade questions, matching hub counts and
-     * their preview screens; the
-     * sitting itself grades the native subset of the selected queue
-     * (exam-grade questions sit through deck practice / Daily Review
-     * papers), with no backfill past the selected queue — the same
-     * rule the Repair screen's Start already followed.
+     * their preview screens. Mode sittings (Exam / Cram / Arena /
+     * Focus) still grade the native subset of the selected queue
+     * with no backfill past it; drill sittings
+     * ([startDrillEntries]) grade the whole queue.
      */
     private fun StudyLibrary.poolEntries(
         deckIds: Set<String> = emptySet(),
@@ -125,15 +145,16 @@ class StudySystemsController(
         return begin(sessionId, config, queue, nowMs)
     }
 
+    /** Repair drill over the whole pool, ranked together. */
     suspend fun startRepair(
         limit: Int = 30, seed: Int, nowMs: Long,
         sessionId: String = newSessionId(),
-    ): SittingState {
+    ): DrillSittingState {
         val library = _library.value ?: load()
         val queue = poolRepairQueue(
             library.poolEntries(), library.progress, nowMs, limit,
-        ).mapNotNull { it.entry.nativeCard }
-        return begin(sessionId, SittingConfig(SittingMode.REPAIR, seed = seed), queue, nowMs)
+        ).map { it.entry }
+        return startDrillEntries(queue, seed, nowMs, sessionId)
     }
 
     /**
@@ -159,7 +180,7 @@ class StudySystemsController(
         )
     }
 
-    /** Drill an explicit card set (leeches, a concept, a tag, a path node). */
+    /** Drill an explicit native card set (legacy callers/tests). */
     suspend fun startDrill(
         cards: List<StudyCard>, seed: Int, nowMs: Long,
         sessionId: String = newSessionId(),
@@ -174,6 +195,7 @@ class StudySystemsController(
     ): SittingState = transitionMutex.withLock {
         val state = startSitting(sessionId, config, queue, nowMs)
         committedSessionId = null
+        _drill.value = null
         publish(state)
     }
 
@@ -259,6 +281,83 @@ class StudySystemsController(
             return@withLock null
         }
         val progress = repository.commitSitting(
+            profile, state, todayKey, yesterdayKey, nowMs,
+        )
+        committedSessionId = state.sessionId
+        val library = load()
+        val fresh = newlyUnlocked(progress, library.decks, library.examGrade)
+        if (fresh.isNotEmpty()) {
+            repository.store.recordAchievementUnlocks(profile, fresh, nowMs)
+        }
+        progress
+    }
+
+    /**
+     * Start a heterogeneous drill over whole-pool [entries]
+     * (Repair queue, leeches, a concept, a tag, a path node):
+     * native and exam-grade questions grade in one sitting.
+     * Suspended entries are dropped by the engine.
+     */
+    suspend fun startDrillEntries(
+        entries: List<QuestionBankEntry>, seed: Int, nowMs: Long,
+        sessionId: String = newSessionId(),
+    ): DrillSittingState = transitionMutex.withLock {
+        val state = startDrillSitting(sessionId, seed, entries, nowMs)
+        committedSessionId = null
+        _sitting.value = null
+        publishDrill(state)
+    }
+
+    private suspend fun publishDrill(
+        state: DrillSittingState,
+    ): DrillSittingState {
+        if (state === _drill.value) return state
+        _drill.value = state
+        if (state.isComplete) repository.store.clearSnapshot(profile)
+        else repository.store.saveSnapshot(
+            profile, state.encodeDrillSnapshot(),
+        )
+        return state
+    }
+
+    suspend fun answerDrill(
+        submission: DrillSubmission, nowMs: Long,
+    ): DrillSittingState? = transitionMutex.withLock {
+        _drill.value?.let {
+            publishDrill(it.answerDrill(submission, nowMs, nextEventId()))
+        }
+    }
+
+    suspend fun skipDrill(nowMs: Long): DrillSittingState? =
+        answerDrill(DrillSubmission.Skipped, nowMs)
+
+    suspend fun selfMarkDrill(
+        markFraction: Double, nowMs: Long,
+    ): DrillSittingState? = transitionMutex.withLock {
+        _drill.value?.let {
+            publishDrill(it.selfMarkDrill(markFraction, nowMs, nextEventId()))
+        }
+    }
+
+    suspend fun nextDrill(nowMs: Long): DrillSittingState? =
+        transitionMutex.withLock {
+            _drill.value?.let { publishDrill(it.nextDrill(nowMs)) }
+        }
+
+    suspend fun finishDrillEarly(nowMs: Long): DrillSittingState? =
+        transitionMutex.withLock {
+            _drill.value?.let { publishDrill(it.finishDrillEarly(nowMs)) }
+        }
+
+    /** Commit the completed drill once, like [commitCompleted]. */
+    suspend fun commitCompletedDrill(
+        todayKey: String, yesterdayKey: String, nowMs: Long,
+    ): Progress? = transitionMutex.withLock {
+        val state = _drill.value ?: return@withLock null
+        if (!state.isComplete || committedSessionId == state.sessionId) {
+            return@withLock null
+        }
+        val progress = repository.commitDrillSitting(
             profile, state, todayKey, yesterdayKey, nowMs,
         )
         committedSessionId = state.sessionId

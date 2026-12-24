@@ -19,10 +19,9 @@ import io.github.frxdwashere.knowly.core.model.Progress
  * for both pools, so weak / leech / due mean the same thing on
  * either side.
  *
- * The drill sitting itself still grades native questions only
- * (exam-grade questions sit through deck practice / Daily Review
- * papers); these engines only decide what the learner sees and how
- * it ranks. Callers derive entries with
+ * Drill sittings grade the whole pool (`DrillSitting.kt`); mode
+ * sittings (Exam / Cram / Arena / Focus) still grade their native
+ * subset — the next heterogeneous slice. Callers derive entries with
  * `questionBankEntries(includeSearchHaystack = false)` — analytics
  * never search, so they must not pay the per-card haystack
  * normalisation the bank's keystroke path needs.
@@ -167,11 +166,10 @@ fun poolRepairQueue(
 /**
  * [cramQueue] over the whole pool: schedule-free blitz selection,
  * suspended excluded, seeded shuffle. Selection spans native +
- * exam-grade; the sitting still grades the native subset (see the
- * file header), so an exam-grade card in the selected queue is
- * visible in the preview and displaces a lower-ranked native card
- * exactly as it does in the Repair queue — it is never silently
- * backfilled past.
+ * exam-grade; the Cram sitting still grades the native subset
+ * (see the file header), so an exam-grade card in the selected
+ * queue is visible in the preview and displaces a lower-ranked
+ * native card — it is never silently backfilled past.
  */
 fun poolCramQueue(
     entries: List<QuestionBankEntry>,
@@ -265,7 +263,7 @@ fun poolFocusQueue(
  * matches entries by wire name and exam-grade types (which the
  * blueprint cannot name) do not pass it; the unfiltered blueprint
  * the shell builds spans all 29 types. Selection spans the pool;
- * the sitting still grades the native subset (see the file
+ * the exam sitting still grades the native subset (see the file
  * header), with no backfill past the assembled paper.
  */
 fun poolAssembleExam(

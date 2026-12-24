@@ -6,6 +6,27 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 
 ## [Unreleased]
 
+### Added
+- Heterogeneous drill sitting: Repair queue, Leeches, Weak
+  Spots, Tag Explorer and Learning Path node drills now grade
+  native nine-type and preserved exam-grade twenty-type
+  questions in one queue instead of carrying the native subset
+  (exam-grade-only rows/nodes were inert/hidden). Native answers
+  grade through core `grade()`, exam-grade through
+  `gradeExamQuestionFraction()` with partial credit shown;
+  self-marked types park in a self-mark phase against the answer
+  key/rubric and never auto-pass; skip schedules nothing.
+  Correct-for-SRS mirrors deck practice (full marks auto, half
+  marks self-marked); exam-grade XP is combo-0, exactly what
+  `commitExamGradeAnswer` pays. Snapshot restore re-joins the
+  live pool (self-mark pending answer included), commit is
+  idempotent by first-attempt event id through both pools'
+  existing paths plus one REVIEW session summary. Design:
+  `docs/HETEROGENEOUS-DRILL-SITTING.md`. Exam / Cram / Arena /
+  Focus mode sittings still grade their native subset — next
+  slice. Unit + instrumentation tests. Web re-check 2026-12-24:
+  main still `654b6e9`, no open PRs.
+
 ### Fixed
 - Ten more single-count strings are real `<plurals>` now, so a
   count of one no longer reads "1 attempts" / "1 cards" / "1

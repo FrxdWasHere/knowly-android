@@ -191,24 +191,16 @@ fun cardsForTag(cards: List<StudyCard>, tag: String): List<StudyCard> {
 }
 
 /**
- * Tag drill queue: native, non-suspended matches only. Tag counts
- * span the exam-grade pool, but the drill sitting grades native
- * cards (exam-grade sits through deck practice / Daily Review
- * papers), so an exam-grade-only or suspended-only tag has an
- * empty queue and its row stays inert instead of starting an
- * empty sitting.
+ * Native-only tag drill queue (legacy/native callers). The shell
+ * drills [tagDrillEntries] over the whole pool instead.
  */
 fun tagDrillCards(cards: List<StudyCard>, tag: String): List<StudyCard> =
     cardsForTag(cards, tag).filter { !it.suspended }
 
 /**
- * Weak-spot drill queue for [concept]: native, non-suspended,
- * trimmed match on both sides ([poolWeakSpots] groups by trimmed
- * concept, so " Cells " is the "Cells" row and must drill).
- * Case-sensitive, matching the row identity: "Cells" and "cells"
- * are separate weak-spot rows and drill separately. An
- * exam-grade-only, suspended-only or measured-only concept has
- * an empty queue; its row stays inert.
+ * Native-only weak-spot drill queue (legacy/native callers):
+ * trimmed match, case-sensitive row identity. The shell drills
+ * [conceptDrillEntries] over the whole pool instead.
  */
 fun conceptDrillCards(cards: List<StudyCard>, concept: String): List<StudyCard> {
     val target = concept.trim()
