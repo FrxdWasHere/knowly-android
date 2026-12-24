@@ -239,6 +239,39 @@ class BackupFixtureTest {
         assertEquals("Ana", result.backup.preview.owner)
     }
 
+    @Test fun webManifestCardsIncludeExamGradeDeckQuestions() {
+        // Web countCards counts every deck.questions entry, exam-grade
+        // included. Those extract to the preserved side channel on
+        // Android, so the recomputed preview must add them back or a
+        // valid web backup undercounts and falsely flags mismatch.
+        val result = BackupParser.parse(
+            """
+            {"kind":"knowly-backup","version":2,
+             "manifest":{"version":2,"owner":"Ana",
+               "counts":{"decks":1,"cards":3,"courses":0,"modules":0,
+                         "sessions":0,"notebooks":0,"notebookPages":0,
+                         "restorePoints":0,"modulePrintPages":0}},
+             "state":{"version":10,"settings":{"displayName":"Ana"},
+               "decks":[{"id":"d1","title":"Mixed","subject":"General",
+                 "questions":[
+                   {"id":"q1","type":"flashcard","question":"2+2?","answer":"4"},
+                   {"id":"q2","type":"essay","question":"Discuss.","answer":"Model.",
+                    "rubric":[{"criterion":"Point","points":1}],"points":1},
+                   {"id":"q3","type":"computation","question":"Speed?","answer":"72",
+                    "numeric":{"value":72,"tolerance":0.5},"points":1}]}]},
+             "notes":{"notebooks":[],"pages":[]},
+             "localContent":{"restorePoints":[],"modulePrintPages":{}}}
+            """.trimIndent(),
+        )
+        assertTrue(result.report.errors.toString(), result.isValid)
+        val preview = result.backup!!.preview
+        assertEquals(3, preview.counts.cards)
+        assertFalse(preview.manifestMismatch)
+        assertFalse(ContractCodes.MANIFEST_MISMATCH in codes(result))
+        // Native pool is one; the other two ride the side channel.
+        assertEquals(1, result.backup.decks.single().questions.size)
+    }
+
     @Test fun unsupportedEnvelopeVersionRefusedRawLegacyStillRoutes() {
         // Web #122: knowly-backup envelope v1/1.5/0 is damaged, not a
         // legacy backup (legacy v1 is raw state, no envelope).

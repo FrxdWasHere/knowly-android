@@ -515,7 +515,17 @@ object BackupParser {
 
         val counts = BackupCounts(
             decks = deckDtos.size,
-            cards = deckDtos.sumOf { it.questions.size },
+            // Web countCards counts every entry in deck.questions,
+            // exam-grade included; those move to the preserved side
+            // channel here, so add the extracted deck pool back or a
+            // web backup with exam-grade deck questions previews
+            // undercounted and falsely flags MANIFEST_MISMATCH.
+            // Blob-only preserved entries (module/course containers,
+            // or an Android-exported deck pool already in the side
+            // channel) are not deck cards and stay uncounted, matching
+            // the manifest Android itself writes on export.
+            cards = deckDtos.sumOf { it.questions.size } +
+                preservedExamQuestions.size,
             courses = collectionCounts["courses"] ?: 0,
             modules = collectionCounts["modules"] ?: 0,
             sessions = collectionCounts["history"] ?: 0,

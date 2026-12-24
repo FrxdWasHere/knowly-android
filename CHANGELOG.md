@@ -17,6 +17,17 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
   `1f31f7c`, no open PRs.
 
 ### Fixed
+- Backup preview card count spans the preserved pool: web
+  `countCards` counts every `deck.questions` entry, exam-grade
+  included, but Android extracts those to the preserved side
+  channel before recomputing preview counts — so a valid web
+  backup with exam-grade deck questions previewed undercounted
+  and falsely flagged `MANIFEST_MISMATCH`. Recomputed `cards`
+  now adds the extracted deck pool back; blob-only preserved
+  entries (module/course containers, Android-exported deck pools
+  already in the side channel) stay uncounted, matching the
+  manifest Android writes on export. Web re-check 2026-12-24:
+  main still `1f31f7c`, no open PRs.
 - Print word-wrap is linear and can no longer hang on a narrow
   column: `wrapText` re-measured the whole candidate line for
   every word and shrinking prefixes for every hard-split
