@@ -84,6 +84,14 @@ labels). Web re-check 2026-12-24: main still `654b6e9`
    main still `1f31f7c`, no open PRs.)
 2. Introduce rendering/grading capability flags per surface in the
    registry (study, SRS, print, editor) instead of exhaustive `when`s.
+   (Done: `QuestionSurface` + `QuestionTypeInfo.capabilities` /
+   `supports` / `QuestionTypeRegistry.typesFor`. All 29 types
+   flag deck study, exam sitting, print, exam-paper editor,
+   Forge preview, and Forge exam prompt; the splits are the
+   pool editors (native nine vs exam-grade twenty) and the
+   Forge deck prompt (native nine). `EXAM_GRADE_TYPE_WIRES` now
+   derives from the flags instead of a hand-kept list, same
+   wires in the same registry order.)
 3. Only then widen `QuestionType`, converting `when`s surface by
    surface behind those flags, with the preserved side-channel kept
    until import/export round-trip tests cover all 29 in decks.

@@ -10,7 +10,9 @@ import io.github.frxdwashere.knowly.core.model.Difficulty
 import io.github.frxdwashere.knowly.core.model.MatchPair
 import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.QuestionId
+import io.github.frxdwashere.knowly.core.model.QuestionSurface
 import io.github.frxdwashere.knowly.core.model.QuestionType
+import io.github.frxdwashere.knowly.core.model.QuestionTypeRegistry
 import io.github.frxdwashere.knowly.core.model.StudyModule
 import io.github.frxdwashere.knowly.core.model.TutorNotes
 import io.github.frxdwashere.knowly.core.model.WhyWrong
@@ -916,15 +918,15 @@ fun authoredFileName(kind: ArtifactKind, title: String): String {
 
 // ------------------------------------------------- exam-grade editor
 
-/** The 20 exam-grade type wires, in registry order. */
-val EXAM_GRADE_TYPE_WIRES: List<String> = listOf(
-    "passage-set", "cloze-passage", "table-interpretation",
-    "chart-reading", "multi-part", "computation", "error-spotting",
-    "sentence-correction", "assertion-reason", "case-set",
-    "source-analysis", "diagram-labelling", "odd-one-out",
-    "ranking", "two-tier", "confidence-mc", "grid-selection",
-    "short-response", "essay", "practical-task",
-)
+/**
+ * The 20 exam-grade type wires, in registry order — derived
+ * from the registry capability flags so the pool editor can
+ * never drift from the types the registry says it supports.
+ */
+val EXAM_GRADE_TYPE_WIRES: List<String> =
+    QuestionTypeRegistry
+        .typesFor(QuestionSurface.EXAM_GRADE_POOL_EDITOR)
+        .map { it.wireName }
 
 fun PreservedExamQuestion.toDraft(): ExamQuestionDraft =
     question.toExamDraft(rawJson = rawJson)

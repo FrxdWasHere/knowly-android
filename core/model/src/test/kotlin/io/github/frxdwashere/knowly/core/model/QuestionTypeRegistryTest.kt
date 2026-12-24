@@ -85,6 +85,55 @@ class QuestionTypeRegistryTest {
         }
     }
 
+    @Test fun capabilityFlagsMatchShippedSurfaces() {
+        // All 29 types study, sit, print, author on exam papers,
+        // preview in Forge, and are asked for by the Forge exam
+        // prompt.
+        for (surface in listOf(
+            QuestionSurface.DECK_STUDY,
+            QuestionSurface.EXAM_SITTING,
+            QuestionSurface.PRINT,
+            QuestionSurface.EXAM_PAPER_EDITOR,
+            QuestionSurface.FORGE_PREVIEW,
+            QuestionSurface.FORGE_EXAM_PROMPT,
+        )) {
+            assertEquals(surface.name, 29,
+                QuestionTypeRegistry.typesFor(surface).size)
+        }
+        // The splits: pool editors and the Forge deck prompt.
+        assertEquals(
+            QuestionTypeRegistry.nativeTypes.map { it.wireName }.toSet(),
+            QuestionTypeRegistry
+                .typesFor(QuestionSurface.NATIVE_POOL_EDITOR)
+                .map { it.wireName }.toSet(),
+        )
+        assertEquals(
+            QuestionTypeRegistry.nativeTypes.map { it.wireName }.toSet(),
+            QuestionTypeRegistry
+                .typesFor(QuestionSurface.FORGE_DECK_PROMPT)
+                .map { it.wireName }.toSet(),
+        )
+        assertEquals(
+            QuestionTypeRegistry.examGradeTypes.map { it.wireName },
+            QuestionTypeRegistry
+                .typesFor(QuestionSurface.EXAM_GRADE_POOL_EDITOR)
+                .map { it.wireName },
+        )
+        for (info in QuestionTypeRegistry.all) {
+            assertEquals(
+                info.wireName,
+                info.native != null,
+                info.supports(QuestionSurface.FORGE_DECK_PROMPT),
+            )
+            assertEquals(
+                info.wireName,
+                info.examGrade,
+                info.supports(QuestionSurface.EXAM_GRADE_POOL_EDITOR),
+            )
+            assertTrue(info.wireName, info.capabilities.isNotEmpty())
+        }
+    }
+
     @Test fun labelSelectorPicksLanguageAndEnMatchesExamLabel() {
         for (info in QuestionTypeRegistry.all) {
             assertEquals(info.wireName, info.exam.label, info.label(filipino = false))

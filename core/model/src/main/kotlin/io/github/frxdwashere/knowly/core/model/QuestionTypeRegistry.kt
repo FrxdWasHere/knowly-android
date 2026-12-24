@@ -11,6 +11,35 @@ package io.github.frxdwashere.knowly.core.model
 enum class DeckWireRoute { NATIVE, PRESERVED_EXAM_GRADE }
 
 /**
+ * A surface a question type can appear on. Capability flags are
+ * the migration step before widening [QuestionType]: surfaces
+ * ask the registry instead of re-deriving "native nine vs
+ * exam-grade twenty" from the enum split, so widening later
+ * converts `when`s surface by surface behind these flags.
+ * Every flag below is a shipped behaviour, not an aspiration:
+ * all 29 types study/SRS (heterogeneous Daily Review and deck
+ * practice), sit (exam/drill sittings), print (interleaved,
+ * flashcard type filter spans all 29), preview in Forge
+ * (counts + labels span the preserved pool), and are authored
+ * on exam papers; the splits are the pool editors (native
+ * types in the native question editor, exam-grade types in the
+ * exam-grade payload editor) and the Forge deck prompt (the
+ * deck generator contract asks for the native nine; the exam
+ * prompt asks across all 29).
+ */
+enum class QuestionSurface {
+    DECK_STUDY,
+    EXAM_SITTING,
+    PRINT,
+    EXAM_PAPER_EDITOR,
+    NATIVE_POOL_EDITOR,
+    EXAM_GRADE_POOL_EDITOR,
+    FORGE_PREVIEW,
+    FORGE_DECK_PROMPT,
+    FORGE_EXAM_PROMPT,
+}
+
+/**
  * Unified metadata over all 29 Knowly question types, without widening
  * [QuestionType].
  *
@@ -46,6 +75,17 @@ data class QuestionTypeInfo(
         } else {
             DeckWireRoute.PRESERVED_EXAM_GRADE
         }
+    /** Surfaces this type ships on; see [QuestionSurface]. */
+    val capabilities: Set<QuestionSurface>
+        get() = if (native != null) {
+            NATIVE_CAPABILITIES
+        } else {
+            EXAM_GRADE_CAPABILITIES
+        }
+
+    fun supports(surface: QuestionSurface): Boolean =
+        surface in capabilities
+
     val autoGraded: Boolean get() = exam.autoGraded
 
     /** Self-marked against a rubric/checklist; mirrors [ExamQuestion.isSelfMarked]. */
@@ -53,6 +93,25 @@ data class QuestionTypeInfo(
 
     /** Display label in the caller's language; EN is [ExamQuestionType.label]. */
     fun label(filipino: Boolean): String = if (filipino) labelFil else labelEn
+
+    companion object {
+        private val SHARED_CAPABILITIES: Set<QuestionSurface> = setOf(
+            QuestionSurface.DECK_STUDY,
+            QuestionSurface.EXAM_SITTING,
+            QuestionSurface.PRINT,
+            QuestionSurface.EXAM_PAPER_EDITOR,
+            QuestionSurface.FORGE_PREVIEW,
+            QuestionSurface.FORGE_EXAM_PROMPT,
+        )
+        private val NATIVE_CAPABILITIES: Set<QuestionSurface> =
+            SHARED_CAPABILITIES + setOf(
+                QuestionSurface.NATIVE_POOL_EDITOR,
+                QuestionSurface.FORGE_DECK_PROMPT,
+            )
+        private val EXAM_GRADE_CAPABILITIES: Set<QuestionSurface> =
+            SHARED_CAPABILITIES +
+                QuestionSurface.EXAM_GRADE_POOL_EDITOR
+    }
 }
 
 object QuestionTypeRegistry {
@@ -117,4 +176,8 @@ object QuestionTypeRegistry {
 
     val nativeTypes: List<QuestionTypeInfo> get() = all.filter { it.native != null }
     val examGradeTypes: List<QuestionTypeInfo> get() = all.filter { it.examGrade }
+
+    /** Types shipping on [surface], in registry order. */
+    fun typesFor(surface: QuestionSurface): List<QuestionTypeInfo> =
+        all.filter { it.supports(surface) }
 }
