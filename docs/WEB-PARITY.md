@@ -424,6 +424,12 @@ Not implemented / not proven — never faked:
   the paper previews before the timed sitting, and Start
   carries the whole paper exactly as shown (exam-grade-only
   papers start; no backfill past the paper).
+  Reader checkpoint counts now span the same pool: course-detail
+  lesson rows add the lesson's preserved exam-grade checkpoints
+  (exam-grade-only lessons show a count), and course/module
+  summary checkpoint counts add their live lesson/module/
+  assessment pools (strict-parsed like sitting, deck pool
+  skipped, pool edits re-emit the structured library).
   The drill sitting is now heterogeneous
   (`docs/HETEROGENEOUS-DRILL-SITTING.md`): Repair / Leeches /
   Weak Spots / Tag / Learning Path drills grade native +

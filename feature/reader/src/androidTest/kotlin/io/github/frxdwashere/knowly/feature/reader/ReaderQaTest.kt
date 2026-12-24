@@ -354,34 +354,72 @@ class ReaderQaTest {
         override suspend fun preservedExamQuestions(
             profile: AppProfile, container: String?, containerId: String?,
         ): List<PreservedExamQuestion> =
-            if (container == "assessment" && containerId == "quiz-1") {
-                listOf(
-                    PreservedExamQuestion(
-                        container = "assessment",
-                        containerId = "quiz-1",
-                        question = ExamQuestion(
-                            id = "calc-1",
-                            type = ExamQuestionType.COMPUTATION,
-                            question = "6 x 12?",
-                            answer = "72",
-                            numeric = NumericAnswer(value = 72.0),
-                            points = 2.0,
-                        ),
+            listOf(
+                PreservedExamQuestion(
+                    container = "assessment",
+                    containerId = "quiz-1",
+                    question = ExamQuestion(
+                        id = "calc-1",
+                        type = ExamQuestionType.COMPUTATION,
+                        question = "6 x 12?",
+                        answer = "72",
+                        numeric = NumericAnswer(value = 72.0),
+                        points = 2.0,
                     ),
-                    PreservedExamQuestion(
-                        container = "assessment",
-                        containerId = "quiz-1",
-                        question = ExamQuestion(
-                            id = "essay-1",
-                            type = ExamQuestionType.ESSAY,
-                            question = "Explain the powerhouse.",
-                            answer = "Mitochondria make ATP.",
-                            points = 2.0,
-                        ),
+                ),
+                PreservedExamQuestion(
+                    container = "assessment",
+                    containerId = "quiz-1",
+                    question = ExamQuestion(
+                        id = "essay-1",
+                        type = ExamQuestionType.ESSAY,
+                        question = "Explain the powerhouse.",
+                        answer = "Mitochondria make ATP.",
+                        points = 2.0,
                     ),
-                )
-            } else {
-                emptyList()
+                ),
+                // Lesson pools: lesson-1 has one native
+                // checkpoint plus these two; lesson-2 is
+                // exam-grade only. Course-detail row counts
+                // must span both pools (3 and 1).
+                PreservedExamQuestion(
+                    container = "lesson",
+                    containerId = "lesson-1",
+                    question = ExamQuestion(
+                        id = "lesson-essay-1",
+                        type = ExamQuestionType.ESSAY,
+                        question = "Explain the cell.",
+                        answer = "Unit of life.",
+                        points = 2.0,
+                    ),
+                ),
+                PreservedExamQuestion(
+                    container = "lesson",
+                    containerId = "lesson-1",
+                    question = ExamQuestion(
+                        id = "lesson-calc-1",
+                        type = ExamQuestionType.COMPUTATION,
+                        question = "2 x 3?",
+                        answer = "6",
+                        numeric = NumericAnswer(value = 6.0),
+                        points = 1.0,
+                    ),
+                ),
+                PreservedExamQuestion(
+                    container = "lesson",
+                    containerId = "lesson-2",
+                    question = ExamQuestion(
+                        id = "lesson-essay-2",
+                        type = ExamQuestionType.ESSAY,
+                        question = "Explain ATP.",
+                        answer = "Energy currency.",
+                        points = 2.0,
+                    ),
+                ),
+            ).filter {
+                (container == null || it.container == container) &&
+                    (containerId == null ||
+                        it.containerId == containerId)
             }
 
         override suspend fun recordAssessmentResult(
@@ -838,6 +876,13 @@ class ReaderQaTest {
         // Module heading proves the detail body (actions row) loaded,
         // not just the scaffold title.
         waitShown("Cells unit")
+        // Lesson-row checkpoint counts span the preserved pool:
+        // lesson-1 = 1 native + 2 exam-grade, lesson-2 is
+        // exam-grade only and still shows its count; the quiz
+        // row counts 2 native + 2 exam-grade.
+        assertShown("3 checkpoints", substring = true)
+        assertShown("1 checkpoint", substring = true)
+        assertShown("4 questions", substring = true)
         clickDesc("Add to favourites")
         rule.waitUntil(timeoutMillis = 5_000) { repo.courseFavorite == true }
         click("Export")

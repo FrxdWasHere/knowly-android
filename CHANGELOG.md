@@ -17,6 +17,19 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
   `1f31f7c`, no open PRs.
 
 ### Fixed
+- Reader checkpoint counts span the preserved pool: course-detail
+  lesson rows counted only native checkpoints (an exam-grade-only
+  lesson showed no count at all), and course/module summary
+  checkpoint counts (Reader library + Create existing rows)
+  likewise excluded the lesson/module/assessment exam-grade
+  pools they sit. Lesson rows now add the lesson pool (one
+  multi-container blob read with the assessment counts, deck pool
+  never strict-parsed), summaries add their live lesson/module/
+  assessment pools with the same strict parse as sitting
+  (malformed/native entries never inflate), the structured-
+  library flow re-emits on preserved-pool edits, and unchanged
+  blobs reuse cached counts instead of re-parsing. Web re-check
+  2026-12-24: main still `1f31f7c`, no open PRs.
 - Backup preview card count spans the preserved pool: web
   `countCards` counts every `deck.questions` entry, exam-grade
   included, but Android extracts those to the preserved side

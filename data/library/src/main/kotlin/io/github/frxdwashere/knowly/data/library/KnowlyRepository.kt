@@ -656,6 +656,22 @@ interface KnowlyRepository {
     ): List<PreservedExamQuestion> = emptyList()
 
     /**
+     * Preserved exam-grade questions for several containers in one
+     * read (course detail needs lesson + assessment counts).
+     * Containers outside [containers] are never strict-parsed, so
+     * the deck pool stays out of reader loads. The default fans
+     * out per container; Room parses the blob once.
+     */
+    suspend fun preservedExamQuestionsInContainers(
+        profile: AppProfile,
+        containers: Set<String>,
+    ): List<PreservedExamQuestion> = buildList {
+        for (container in containers) {
+            addAll(preservedExamQuestions(profile, container))
+        }
+    }
+
+    /**
      * Editor save: replace one container's preserved exam-grade
      * questions with [rawQuestions] (verbatim question JSON).
      * Validated to the sitting bar before anything is written;

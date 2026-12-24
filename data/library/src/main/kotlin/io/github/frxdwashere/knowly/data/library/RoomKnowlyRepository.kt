@@ -52,6 +52,8 @@ import io.github.frxdwashere.knowly.data.library.backup.PRESERVED_QUESTIONS_KEY
 import io.github.frxdwashere.knowly.data.library.backup.PreservedExamQuestion
 import io.github.frxdwashere.knowly.data.library.backup.parseNotebooksBackup
 import io.github.frxdwashere.knowly.data.library.backup.parsePreservedExamQuestions
+import io.github.frxdwashere.knowly.data.library.backup.preservedCheckpointExamCounts
+import io.github.frxdwashere.knowly.data.library.backup.preservedCount
 import io.github.frxdwashere.knowly.data.library.backup.replacePreservedEntries
 import io.github.frxdwashere.knowly.data.library.db.OpaqueBlobEntity
 import io.github.frxdwashere.knowly.data.library.backup.productivityFromParticipantPayload
@@ -201,6 +203,28 @@ class RoomKnowlyRepository(
 
     private val applier = ImportApplier(database, clock)
     private val writeMutex = Mutex()
+
+    /**
+     * Last preserved-checkpoint counts by exact blob text. The
+     * structured-library flow re-emits on course/module/sheet
+     * writes that leave the preserved blob untouched; recounting
+     * would strict-parse every lesson/module/assessment exam-grade
+     * question again. Benign race: concurrent recounts agree.
+     */
+    @Volatile
+    private var checkpointCountsCache:
+        Pair<String?, Map<Pair<String, String>, Int>>? = null
+
+    private fun checkpointExamCounts(
+        blobJson: String?,
+    ): Map<Pair<String, String>, Int> {
+        checkpointCountsCache?.let { (cachedBlob, counts) ->
+            if (cachedBlob == blobJson) return counts
+        }
+        val counts = preservedCheckpointExamCounts(blobJson)
+        checkpointCountsCache = blobJson to counts
+        return counts
+    }
 
     /**
      * Generations proven to need no legacy promotion; guarded by
@@ -2114,6 +2138,7 @@ class RoomKnowlyRepository(
 
     private fun structuredLibraryState(
         snapshot: StructuredSnapshot,
+        preservedCounts: Map<Pair<String, String>, Int> = emptyMap(),
     ): StructuredLibraryState {
         val structured = snapshot.structured
         val lessonsByCourse = structured.lessons.groupBy { it.courseId }
@@ -2126,6 +2151,8 @@ class RoomKnowlyRepository(
         val moduleQuestions = snapshot.questions
             .filter { it.ownerKind == StructuredOwnerKind.MODULE }
             .groupBy { it.ownerId }
+        val assessmentsByCourse = structured.assessments
+            .groupBy { it.courseId }
         return StructuredLibraryState(
             courses = structured.courses.map { course ->
                 val lessons = lessonsByCourse[course.courseId].orEmpty()
@@ -2144,8 +2171,19 @@ class RoomKnowlyRepository(
                     archived = course.archived,
                     labelIds = course.labelIds,
                     lessonCount = lessons.size,
+                    // Native lesson/assessment rows plus their
+                    // preserved exam-grade pools: the same total
+                    // the course detail rows sit.
                     checkpointCount = courseQuestions[course.courseId]
-                        .orEmpty().size,
+                        .orEmpty().size +
+                        preservedCounts.preservedCount(
+                            "lesson", lessons.map { it.lessonId },
+                        ) +
+                        preservedCounts.preservedCount(
+                            "assessment",
+                            assessmentsByCourse[course.courseId]
+                                .orEmpty().map { it.assessmentId },
+                        ),
                     completionFraction = if (lessons.isEmpty()) {
                         0.0
                     } else {
@@ -2178,7 +2216,10 @@ class RoomKnowlyRepository(
                     labelIds = module.labelIds,
                     blockCount = blocksByModule[module.moduleId].orEmpty().size,
                     checkpointCount = moduleQuestions[module.moduleId]
-                        .orEmpty().size,
+                        .orEmpty().size +
+                        preservedCounts.preservedCount(
+                            "module", listOf(module.moduleId),
+                        ),
                     completionFraction = when (progress?.status) {
                         ReadingStatus.COMPLETED -> 1.0
                         ReadingStatus.IN_PROGRESS ->
@@ -2218,8 +2259,21 @@ class RoomKnowlyRepository(
                         database.structuredDao().observeCourses(generationId),
                         database.structuredDao().observeModules(generationId),
                         database.structuredDao().observeCheatSheets(generationId),
-                    ) { _, _, _ -> generationId }
-                        .map { structuredLibraryState(readStructuredSnapshot(it)) }
+                        // Summary checkpoint counts span the
+                        // preserved pool, so a pool-only edit
+                        // (lesson/module/assessment exam-grade
+                        // editor save) must re-emit too.
+                        database.settingsDao().observeOpaqueBlob(
+                            generationId,
+                            "state:$PRESERVED_QUESTIONS_KEY",
+                        ),
+                    ) { _, _, _, blob -> generationId to blob?.blobJson }
+                        .map { (id, blobJson) ->
+                            structuredLibraryState(
+                                readStructuredSnapshot(id),
+                                checkpointExamCounts(blobJson),
+                            )
+                        }
                 }
             }
             // Snapshot mapping stays off Main.
@@ -2232,7 +2286,13 @@ class RoomKnowlyRepository(
         promoteLegacyStructuredLocked(profile)
         val generationId = activeGenerationId(profile)
             ?: return@withLock StructuredLibraryState()
-        structuredLibraryState(readStructuredSnapshot(generationId))
+        val blobJson = database.settingsDao().opaqueBlob(
+            generationId, "state:$PRESERVED_QUESTIONS_KEY",
+        )?.blobJson
+        structuredLibraryState(
+            readStructuredSnapshot(generationId),
+            checkpointExamCounts(blobJson),
+        )
     }
 
     override suspend fun course(
@@ -2751,6 +2811,18 @@ questionCount = countExportedQuestions(json),
             .firstOrNull { it.blobKey == "state:$PRESERVED_QUESTIONS_KEY" }
             ?.blobJson
         return parsePreservedExamQuestions(blob, container, containerId)
+    }
+
+    override suspend fun preservedExamQuestionsInContainers(
+        profile: AppProfile,
+        containers: Set<String>,
+    ): List<PreservedExamQuestion> {
+        if (containers.isEmpty()) return emptyList()
+        val generationId = activeGenerationId(profile) ?: return emptyList()
+        val blob = database.settingsDao().opaqueBlob(
+            generationId, "state:$PRESERVED_QUESTIONS_KEY",
+        )?.blobJson
+        return parsePreservedExamQuestions(blob, containers = containers)
     }
 
     override suspend fun replacePreservedExamQuestions(

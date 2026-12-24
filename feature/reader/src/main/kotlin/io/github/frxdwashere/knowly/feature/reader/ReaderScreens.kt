@@ -866,10 +866,18 @@ fun CourseDetailScreen(
                                 wholeMinutes(lesson.estimatedMinutes)?.let {
                                     stringResource(R.string.reader_minutes, it)
                                 },
-                                if (lesson.questions.isNotEmpty()) {
-                                    pluralStringResource(R.plurals.reader_checkpoints_count, lesson.questions.size, lesson.questions.size)
-                                } else {
-                                    null
+                                // Native checkpoints plus the
+                                // lesson's preserved exam-grade
+                                // pool — an exam-grade-only lesson
+                                // still shows its count.
+                                (lesson.questions.size +
+                                    (viewModel.lessonExamCounts[
+                                        lesson.id.value
+                                    ] ?: 0)).takeIf { it > 0 }?.let {
+                                    pluralStringResource(
+                                        R.plurals.reader_checkpoints_count,
+                                        it, it,
+                                    )
                                 },
                             ).joinToString(" · "),
                             emoji = null,

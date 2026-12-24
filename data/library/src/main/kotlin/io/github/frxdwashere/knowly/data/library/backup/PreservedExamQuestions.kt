@@ -263,6 +263,7 @@ fun parsePreservedExamQuestions(
     blobJson: String?,
     container: String? = null,
     containerId: String? = null,
+    containers: Set<String>? = null,
 ): List<PreservedExamQuestion> {
     if (blobJson.isNullOrBlank()) return emptyList()
     val entries = runCatching {
@@ -278,6 +279,12 @@ fun parsePreservedExamQuestions(
         val entryContainerId = entry.stringOrNull("containerId")
             ?.takeIf { it.isNotBlank() } ?: continue
         if (container != null && entryContainer != container) continue
+        // Multi-container callers (course detail, summary counts)
+        // skip unwanted pools before the strict per-question parse,
+        // so a large deck pool is never parsed for a reader count.
+        if (containers != null && entryContainer !in containers) {
+            continue
+        }
         if (containerId != null && entryContainerId != containerId) {
             continue
         }
@@ -314,6 +321,31 @@ fun parsePreservedExamQuestions(
     }
     return out
 }
+
+/** Containers whose preserved pool is checkpoint questions. */
+val PRESERVED_CHECKPOINT_CONTAINERS: Set<String> =
+    setOf("lesson", "module", "assessment")
+
+/**
+ * Sit-able preserved checkpoint count per (container, containerId),
+ * for course/module summary checkpoint counts. Same strict parse
+ * as sitting, so malformed or native-type entries never inflate a
+ * count the reader cannot actually sit; the deck pool is skipped
+ * before parsing. Orphan container ids are counted here and
+ * ignored by callers that join against live lessons/modules.
+ */
+fun preservedCheckpointExamCounts(
+    blobJson: String?,
+): Map<Pair<String, String>, Int> =
+    parsePreservedExamQuestions(
+        blobJson, containers = PRESERVED_CHECKPOINT_CONTAINERS,
+    ).groupingBy { it.container to it.containerId }.eachCount()
+
+/** Preserved count for [container] summed over [containerIds]. */
+fun Map<Pair<String, String>, Int>.preservedCount(
+    container: String,
+    containerIds: Collection<String>,
+): Int = containerIds.sumOf { this[container to it] ?: 0 }
 
 
 /**

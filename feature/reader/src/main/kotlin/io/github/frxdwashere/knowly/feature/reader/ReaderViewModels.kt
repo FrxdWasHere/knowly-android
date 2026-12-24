@@ -237,6 +237,9 @@ class CourseDetailViewModel(
     /** Preserved exam-grade question count per assessment id. */
     var assessmentExamCounts by mutableStateOf<Map<String, Int>>(emptyMap())
         private set
+    /** Preserved exam-grade checkpoint count per lesson id. */
+    var lessonExamCounts by mutableStateOf<Map<String, Int>>(emptyMap())
+        private set
     var binderLabels by mutableStateOf<List<BinderLabel>>(emptyList())
         private set
 
@@ -254,9 +257,18 @@ class CourseDetailViewModel(
             }
             course = loaded
             binderLabels = loadBinderLabels(repository, profile)
-            assessmentExamCounts = repository.preservedExamQuestions(
-                profile, container = "assessment",
-            ).groupingBy { it.containerId }.eachCount()
+            // One blob read for both pools; the deck pool is
+            // never strict-parsed for a course-detail count.
+            val preserved = repository
+                .preservedExamQuestionsInContainers(
+                    profile, setOf("lesson", "assessment"),
+                )
+            assessmentExamCounts = preserved
+                .filter { it.container == "assessment" }
+                .groupingBy { it.containerId }.eachCount()
+            lessonExamCounts = preserved
+                .filter { it.container == "lesson" }
+                .groupingBy { it.containerId }.eachCount()
             progress = repository.courseProgress(profile, courseId)
             phase = LoadPhase.READY
         }

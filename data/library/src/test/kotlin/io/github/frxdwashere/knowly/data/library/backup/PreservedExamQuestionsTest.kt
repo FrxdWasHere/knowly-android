@@ -89,6 +89,34 @@ class PreservedExamQuestionsTest {
     }
 
     @Test
+    fun `checkpoint counts span lesson module assessment only`() {
+        // Fixture blob: deck pool (2 sit-able), one lesson essay,
+        // one malformed module computation (dropped), one native
+        // deck multiple-choice (dropped). Summary checkpoint
+        // counts must see the lesson pool and nothing else.
+        val counts = preservedCheckpointExamCounts(blob)
+        assertEquals(mapOf(("lesson" to "lesson-1") to 1), counts)
+        assertEquals(1, counts.preservedCount("lesson", listOf("lesson-1")))
+        assertEquals(0, counts.preservedCount("module", listOf("mod-1")))
+        assertEquals(
+            0,
+            counts.preservedCount("lesson", listOf("missing")),
+        )
+        assertTrue(preservedCheckpointExamCounts(null).isEmpty())
+        assertTrue(preservedCheckpointExamCounts("junk").isEmpty())
+        // Multi-container parse skips the deck pool entirely.
+        val course = parsePreservedExamQuestions(
+            blob, containers = setOf("lesson", "assessment"),
+        )
+        assertEquals(listOf("q-essay"), course.map { it.question.id })
+        assertTrue(
+            parsePreservedExamQuestions(
+                blob, containers = emptySet(),
+            ).isEmpty(),
+        )
+    }
+
+    @Test
     fun `raw json is carried verbatim for editors`() {
         val first = parsePreservedExamQuestions(blob).first()
         assertTrue(first.rawJson.contains("\"numeric\""))
