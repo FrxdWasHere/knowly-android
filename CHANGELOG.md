@@ -6,6 +6,16 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 
 ## [Unreleased]
 
+### Added
+- All-29-types deck round-trip coverage (unification step-3 gate):
+  `AllTypesDeckRoundTripTest` interleaves the nine native and
+  twenty exam-grade types in one deck and round-trips it through
+  strict import, staging, strict deck export and re-import, plus
+  backup export and re-import — authored order, ids, types,
+  positions, and structured payloads intact, internal position
+  mirror never leaked. Web re-check 2026-12-24: main still
+  `1f31f7c`, no open PRs.
+
 ### Fixed
 - Print word-wrap is linear and can no longer hang on a narrow
   column: `wrapText` re-measured the whole candidate line for

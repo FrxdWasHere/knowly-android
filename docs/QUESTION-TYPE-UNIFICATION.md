@@ -95,3 +95,12 @@ labels). Web re-check 2026-12-24: main still `654b6e9`
 3. Only then widen `QuestionType`, converting `when`s surface by
    surface behind those flags, with the preserved side-channel kept
    until import/export round-trip tests cover all 29 in decks.
+   (Gate covered 2026-12-24: `AllTypesDeckRoundTripTest` builds one
+   deck with all 29 types interleaved at authored positions and
+   round-trips it through strict import → staging → strict deck
+   export → re-import (same deck id, authored order/ids/types and
+   structured payloads intact, position mirror never leaked) and
+   through backup export → re-import (native rows plus preserved
+   entries with ids/types/positions/payloads intact). Web re-check
+   2026-12-24: main still `1f31f7c`, no open PRs. Widening itself
+   remains a deliberate multi-wave refactor, not started.)
