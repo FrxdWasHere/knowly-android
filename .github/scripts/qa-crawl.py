@@ -996,6 +996,19 @@ def print_preview_visit(shot):
         screenshot(f"{shot}-unverified", required=False)
         back(1)
         return False
+    # Exactly one Back: the host pill plus the studio's own arrow
+    # duplicated it in the 564f525 frames (visible ['Back',
+    # 'Back', ...]); the host bar is now the sole affordance.
+    backs = [n for n in dump_nodes()
+             if (n["text"] == "Back" or n["desc"] == "Back")
+             and n["bounds"][2] > n["bounds"][0]
+             and n["bounds"][3] > n["bounds"][1]]
+    if len(backs) != 1:
+        fail(f"print preview has {len(backs)} Back controls, "
+             "expected exactly 1")
+        screenshot(f"{shot}-unverified", required=False)
+        back(1)
+        return False
     record_screen("print-studio-preview")
     screenshot(shot)
     back(1)

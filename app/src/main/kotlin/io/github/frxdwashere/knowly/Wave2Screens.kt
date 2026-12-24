@@ -1398,10 +1398,14 @@ internal fun PrintRoute(
                         modifier = Modifier.padding(KnowlySpacing.GutterCompact),
                     )
                 } else {
+                    // No onBack: Wave2BackBar above is the sole
+                    // Back affordance (picker-consistent pill).
+                    // Passing onBack also drew the studio's own
+                    // arrow under it — duplicate Back in the
+                    // 564f525 print-preview frames.
                     PrintStudioScreen(
                         document = doc,
                         initialOptions = initialOptions,
-                        onBack = onBack,
                         rebuildDocument = { options -> rebuild?.invoke(options) ?: doc },
                         onSaveToShelf = saveToShelf,
                         fileProviderAuthority = context.packageName + ".fileprovider",

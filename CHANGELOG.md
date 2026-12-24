@@ -7,6 +7,14 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Fixed
+- Print studio no longer shows two Back controls: the hosted
+  route rendered its picker-consistent Back pill above the
+  studio's own back arrow (564f525 print-preview frames, visible
+  `['Back', 'Back', …]`). The host bar is now the sole Back
+  affordance; the studio arrow remains for standalone hosts.
+  The QA crawl's print-preview visit now requires exactly one
+  Back control before capturing proof (30 crawl tests). Web
+  re-check 2026-12-24: main still `654b6e9`, no open PRs.
 - Print preview text renders at its placed size: the preview
   Canvas passed `fontSizePt * scale` as sp, which Compose
   multiplies by density × fontScale, so preview text rendered

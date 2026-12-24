@@ -520,6 +520,26 @@ class QaCrawlVerifiedScreenshotTest(unittest.TestCase):
             self.shots, [("print-preview-light", True)])
         self.assertEqual(qa.inventory["failures"], [])
 
+    def test_print_preview_duplicate_back_fails(self):
+        # 564f525 frames: host Back pill + studio arrow both
+        # composed (visible ['Back', 'Back', ...]). The visit
+        # must fail rather than screenshot the duplicate as proof.
+        device = self.install("print_picker")
+        original = SCREENS["print_studio"]
+        SCREENS["print_studio"] = original + [
+            node("", desc="Back", bounds=(53, 200, 200, 300))]
+        try:
+            self.assertFalse(
+                qa.print_preview_visit("print-preview-light"))
+        finally:
+            SCREENS["print_studio"] = original
+        self.assertEqual(device.screen, "print_picker")
+        self.assertTrue(any(
+            "2 Back controls" in f
+            for f in qa.inventory["failures"]))
+        self.assertEqual(
+            self.shots, [("print-preview-light-unverified", False)])
+
     def test_print_preview_failure_reports_visible_texts(self):
         device = self.install("print_picker")
         device.print_missed_taps = 99
