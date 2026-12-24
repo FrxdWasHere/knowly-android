@@ -68,7 +68,7 @@ class PrintMathFontTest {
         assertEquals(
             "x ≤ π, ∫ f, a → b, ±2, ∑n",
             PdfGenerator.readableMathText(
-                """$x \leq \pi$, $\int f$, $a \rightarrow b$, $\pm2$, $\sum n$""",
+                "\$x \\leq \\pi\$, \$\\int f\$, \$a \\rightarrow b\$, \$\\pm2\$, \$\\sum n\$",
             ),
         )
         // Unknown commands keep their name; nothing vanishes.
