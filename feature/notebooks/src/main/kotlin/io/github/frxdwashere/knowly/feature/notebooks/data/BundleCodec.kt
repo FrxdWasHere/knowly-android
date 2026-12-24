@@ -17,6 +17,7 @@ import io.github.frxdwashere.knowly.feature.notebooks.model.clampTemplateOpacity
 import io.github.frxdwashere.knowly.feature.notebooks.model.newNotebookId
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.util.Base64
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -58,6 +59,29 @@ object BundleLimits {
 }
 
 class BundleException(message: String) : Exception(message)
+
+/**
+ * Read [input] fully, or null the moment it exceeds [maxBytes] —
+ * never materialising an unbounded picker stream. The bundle and
+ * image imports used to `readBytes()` first and let the
+ * [BundleLimits] checks run only after the whole file was already
+ * allocated, so a multi-gigabyte pick OOMed before it could be
+ * refused. Every other picker in the app already caps its stream
+ * this way (import, Forge, reader/print images).
+ */
+internal fun readBytesCapped(input: InputStream, maxBytes: Int): ByteArray? {
+    val out = ByteArrayOutputStream(minOf(maxBytes, 64 * 1024))
+    val buffer = ByteArray(16 * 1024)
+    var total = 0
+    while (true) {
+        val read = input.read(buffer)
+        if (read < 0) break
+        total += read
+        if (total > maxBytes) return null
+        out.write(buffer, 0, read)
+    }
+    return out.toByteArray()
+}
 
 /** Media bytes resolved/stored outside the page JSON. */
 interface BundleMediaStore {
@@ -258,19 +282,9 @@ object NotebookBundleCodec {
         return importRoot(root, media, remapIds, zipMedia)
     }
 
-    private fun readCapped(zip: ZipInputStream, cap: Int): ByteArray {
-        val out = ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        var total = 0
-        while (true) {
-            val read = zip.read(buffer)
-            if (read < 0) break
-            total += read
-            if (total > cap) throw BundleException("A bundled file is too large")
-            out.write(buffer, 0, read)
-        }
-        return out.toByteArray()
-    }
+    private fun readCapped(zip: ZipInputStream, cap: Int): ByteArray =
+        readBytesCapped(zip, cap)
+            ?: throw BundleException("A bundled file is too large")
 
     private fun importRoot(
         root: JsonObject,

@@ -98,6 +98,15 @@ exists, and what still needs the physical device.
   `StudyLibrary.cards` is a lazy per-instance derivation instead
   of a getter re-joining every deck on each access (shell +
   controller read it several times per surface).
+- **Notebook picker streams are capped while reading**: bundle
+  import and image import were the last picker paths doing
+  `readBytes()` whole-file first, with the `BundleLimits` caps
+  (64 MB bundle / 25 MB media) checked only after allocation — a
+  multi-gigabyte pick OOMed before it could be refused. Both now
+  stream through `readBytesCapped` (the zip-entry reader delegates
+  to it too), matching import/Forge/reader/print. The perf-pattern
+  gate now also fails CI on any new uncapped `readBytes()` in main
+  sources outside the length-checked/app-owned allowlist.
 - **Reader image blocks decode to display size and cache**: image
   blocks decoded the full-size original (a 4000×3000 photo is a
   ~48 MB bitmap for a sub-1,600 px slot), the content/file path

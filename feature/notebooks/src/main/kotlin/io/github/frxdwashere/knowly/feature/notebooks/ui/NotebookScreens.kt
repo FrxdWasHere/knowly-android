@@ -76,6 +76,7 @@ import io.github.frxdwashere.knowly.feature.notebooks.data.BundleException
 import io.github.frxdwashere.knowly.feature.notebooks.data.BundleLimits
 import io.github.frxdwashere.knowly.feature.notebooks.data.NotebookBundleCodec
 import io.github.frxdwashere.knowly.feature.notebooks.data.NotebookLibrary
+import io.github.frxdwashere.knowly.feature.notebooks.data.readBytesCapped
 import io.github.frxdwashere.knowly.feature.notebooks.media.NotebookAudioPlayer
 import io.github.frxdwashere.knowly.feature.notebooks.media.NotebookAudioRecorder
 import io.github.frxdwashere.knowly.feature.notebooks.media.NotebookImageImporter
@@ -128,9 +129,12 @@ fun NotebookLibraryScreen(
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             try {
+                // Capped stream: MAX_BUNDLE_BYTES is refused while
+                // reading, not after allocating the whole pick.
                 val bytes = withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                } ?: throw BundleException("Could not open file")
+                    context.contentResolver.openInputStream(uri)
+                        ?.use { readBytesCapped(it, BundleLimits.MAX_BUNDLE_BYTES) }
+                } ?: throw BundleException("Could not open file, or it is too large")
                 val name = uri.lastPathSegment.orEmpty().lowercase()
                 val isZip = name.endsWith(".zip") ||
                     (bytes.size > 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte())

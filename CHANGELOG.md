@@ -7,6 +7,18 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Fixed
+- Notebook bundle and image imports cap their picker streams
+  while reading: both did `readBytes()` whole-file first, so the
+  `BundleLimits` caps (64 MB bundle / 25 MB media) only ran after
+  the pick was fully allocated and a huge file OOMed before it
+  could be refused. They now stream through `readBytesCapped`
+  (zip entries delegate to it too), like every other picker in
+  the app; an over-cap pick fails with the existing import-failed
+  message. Unit tests pin at/under-cap reads and refusal of an
+  endless stream without draining it; the perf-pattern gate now
+  fails CI on new uncapped `readBytes()` in main sources outside
+  the length-checked/app-owned allowlist. Web re-check
+  2026-12-24: main still `654b6e9`, no open PRs.
 - QA crawl print proof now opens the paper: the crawl only
   screenshotted the Print picker, so the dark
   `print-dark-paper-light` frame proved the picker in dark theme,

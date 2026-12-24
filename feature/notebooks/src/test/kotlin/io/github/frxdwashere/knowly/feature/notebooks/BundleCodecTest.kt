@@ -3,6 +3,7 @@ package io.github.frxdwashere.knowly.feature.notebooks
 import io.github.frxdwashere.knowly.feature.notebooks.data.BundleException
 import io.github.frxdwashere.knowly.feature.notebooks.data.InMemoryBundleMediaStore
 import io.github.frxdwashere.knowly.feature.notebooks.data.NotebookBundleCodec
+import io.github.frxdwashere.knowly.feature.notebooks.data.readBytesCapped
 import io.github.frxdwashere.knowly.feature.notebooks.model.InkPoint
 import io.github.frxdwashere.knowly.feature.notebooks.model.InkTool
 import io.github.frxdwashere.knowly.feature.notebooks.model.NoteElement
@@ -13,6 +14,7 @@ import io.github.frxdwashere.knowly.feature.notebooks.model.NotebookSection
 import io.github.frxdwashere.knowly.feature.notebooks.model.PageTemplate
 import io.github.frxdwashere.knowly.feature.notebooks.model.ShapeKind
 import java.io.ByteArrayInputStream
+import java.io.InputStream
 import java.util.zip.ZipInputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -253,5 +255,37 @@ class BundleCodecTest {
         assertEquals(null, NotebookBundleCodec.parseDataUrl("https://example.com/x.png"))
         assertEquals(null, NotebookBundleCodec.parseDataUrl("data:image/png,notbase64"))
         assertEquals(null, NotebookBundleCodec.parseDataUrl("data:image/png;base64,!!!"))
+    }
+
+    @Test
+    fun cappedReadReturnsBytesAtAndUnderTheCap() {
+        val bytes = ByteArray(100_000) { (it % 251).toByte() }
+        assertTrue(
+            bytes.contentEquals(
+                readBytesCapped(ByteArrayInputStream(bytes), bytes.size),
+            ),
+        )
+        assertTrue(
+            bytes.contentEquals(
+                readBytesCapped(ByteArrayInputStream(bytes), bytes.size + 1),
+            ),
+        )
+        assertEquals(0, readBytesCapped(ByteArrayInputStream(ByteArray(0)), 10)!!.size)
+    }
+
+    @Test
+    fun cappedReadRefusesPastTheCapWithoutDrainingTheStream() {
+        // An endless picker stream must be refused as soon as the cap
+        // is crossed, not read to EOF (there is none).
+        var served = 0L
+        val endless = object : InputStream() {
+            override fun read(): Int = 0
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                served += length
+                return length
+            }
+        }
+        assertEquals(null, readBytesCapped(endless, 64 * 1024))
+        assertTrue("served $served", served <= 64 * 1024 + 16 * 1024)
     }
 }

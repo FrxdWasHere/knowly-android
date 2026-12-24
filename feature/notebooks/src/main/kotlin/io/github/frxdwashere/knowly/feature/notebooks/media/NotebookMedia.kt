@@ -11,7 +11,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.graphics.pdf.PdfRenderer
+import io.github.frxdwashere.knowly.feature.notebooks.data.BundleLimits
 import io.github.frxdwashere.knowly.feature.notebooks.data.FileBundleMediaStore
+import io.github.frxdwashere.knowly.feature.notebooks.data.readBytesCapped
 import io.github.frxdwashere.knowly.feature.notebooks.model.NotePage
 import io.github.frxdwashere.knowly.feature.notebooks.model.PageTemplate
 import io.github.frxdwashere.knowly.feature.notebooks.model.newNotebookId
@@ -208,14 +210,21 @@ class AndroidNotebookImageImporter(
 ) : NotebookImageImporter {
 
     override suspend fun importImage(uri: Uri): ImportedImage = withContext(Dispatchers.IO) {
-        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: error("Could not open image")
+        // Capped stream: stored media never exceeds MAX_MEDIA_BYTES,
+        // so a larger pick is refused while reading, not after a
+        // whole-file allocation (bounds decode comes later).
+        val bytes = context.contentResolver.openInputStream(uri)
+            ?.use { readBytesCapped(it, BundleLimits.MAX_MEDIA_BYTES) }
+            ?: error("Could not open image, or it is larger than 25 MB")
         val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
         importImageBytes(bytes, mime)
     }
 
     override suspend fun importImageBytes(bytes: ByteArray, mimeType: String): ImportedImage =
         withContext(Dispatchers.IO) {
+            require(bytes.size <= BundleLimits.MAX_MEDIA_BYTES) {
+                "Image is larger than 25 MB"
+            }
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Not a decodable image" }
