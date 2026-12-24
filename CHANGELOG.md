@@ -6,6 +6,18 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 
 ## [Unreleased]
 
+### Fixed
+- QA crawl print proof now opens the paper: the crawl only
+  screenshotted the Print picker, so the dark
+  `print-dark-paper-light` frame proved the picker in dark theme,
+  not light paper. The crawl now taps the demo deck row in both
+  light and dark visits, requires the preview description
+  ("Print preview, page 1 of N. Light paper with dark ink.") and
+  page counter, inventories the studio (Print/Share/Save gated,
+  never tapped), captures `print-preview-light` /
+  `print-preview-dark-paper-light`, and backs to the picker.
+  Web re-check 2026-12-24: main still `654b6e9`, no open PRs.
+
 ### Added
 - Heterogeneous Exam / Cram / Arena / Focus sittings: the four
   mode sittings now grade the whole previewed pool (native

@@ -948,13 +948,44 @@ def go_home():
     time.sleep(1)
 
 
-def more_search_visit(entry, dest, shot):
+def print_preview_visit(shot):
+    """Open a demo deck from the Print picker and prove the paper.
+
+    The picker frame alone never proved paper stays light: the
+    dark 'print-dark-paper-light' shot showed only the picker in
+    dark theme, no paper at all. Tapping the exact deck row (not
+    its Flashcards sibling) opens PrintStudioScreen, whose preview
+    carries the 'Print preview, page 1 of N. Light paper with dark
+    ink.' description; require it plus the page counter before
+    capturing, inventory the studio (Print/Share/Save record as
+    gated, never tapped), then back to the picker."""
+    if not tap_label("Demo: Science 10 Essentials", attempts=6):
+        fail("print picker demo deck row not tappable")
+        return False
+    if wait_for("Print preview, page 1 of") is None or \
+            wait_for("Page 1 of", attempts=3) is None:
+        fail("print preview paper never composed")
+        back(1)
+        return False
+    record_screen("print-studio-preview")
+    screenshot(shot)
+    back(1)
+    if wait_for("Choose a deck, exam, course, module",
+                attempts=5) is None:
+        fail("print preview back did not return to the picker")
+        return False
+    return True
+
+
+def more_search_visit(entry, dest, shot, then=None):
     """Open a More tile via Quick Access search filtering.
 
     Scroll-hunting tile rows with synthetic swipes overshoots the
     grid unpredictably (Print/Account/Social failures); filtering
     leaves exactly one tile under the search field. Assumes the
-    More top is showing (call go_more() first)."""
+    More top is showing (call go_more() first). `then`, when
+    given, runs at the destination after its screenshot and must
+    leave the crawl back at that destination."""
     if app_state(dump_nodes()) == "away":
         ensure_app_foreground(f"search visit '{entry}'")
         fail(f"entry '{entry}' not found/tappable (outside the app)")
@@ -1027,6 +1058,8 @@ def more_search_visit(entry, dest, shot):
         return False
     record_screen(entry.lower().replace(" ", "-"))
     screenshot(shot)
+    if then is not None:
+        then()
     go_more()
     if tap_containing("Clear search", attempts=3):
         time.sleep(1)
@@ -1197,8 +1230,12 @@ def main():
         fail("notebooks entry not tappable")
 
     # Print studio (paper must stay light in dark variant below).
-    # Search-driven tile visits: scroll-hunting overshoots.
-    more_search_visit("Print studio", "Print studio", "print-light")
+    # Search-driven tile visits: scroll-hunting overshoots. The
+    # preview visit opens a demo deck so the paper itself, not
+    # just the picker, is in frame.
+    more_search_visit(
+        "Print studio", "Print studio", "print-light",
+        then=lambda: print_preview_visit("print-preview-light"))
     go_more()
     # Bookmarks & Notes hub + Timetable (web /bookmarks, /timetable).
     more_search_visit("Bookmarks & Notes", "Bookmarks & Notes",
@@ -1249,9 +1286,14 @@ def main():
         verified_screenshot("library-dark", LIBRARY_HEADINGS,
                             absent=MORE_TOP_HEADINGS)
         go_more()
-        # Paper-light proof inside Print studio under dark theme.
-        more_search_visit("Print studio", "Print studio",
-                          "print-dark-paper-light")
+        # Paper-light proof inside Print studio under dark theme:
+        # the preview frame must show light paper, not just the
+        # dark picker.
+        more_search_visit(
+            "Print studio", "Print studio",
+            "print-dark-paper-light",
+            then=lambda: print_preview_visit(
+                "print-preview-dark-paper-light"))
         go_more()
         more_search_visit("Social", "Friends & study together",
                           "social-gated-dark")
