@@ -4,10 +4,22 @@
 > start of every Android wave. Android parity targets **merged** web
 > main; open PRs are tracked, never assumed merged.
 
-## Current pin (re-checked 2026-12-23)
+## Current pin (re-checked 2026-12-24)
 
-- Web main: `654b6e9`, merged through PR #124, no open PRs
-  (delta `1278dce`→`654b6e9`, 133 files, audited 2026-12-23).
+- Web main: `1f31f7c`, merged through PR #124 plus one direct
+  commit ("Super cool Astra bugfixes yay"), no open PRs
+  (delta `654b6e9`→`1f31f7c`, 54 files, audited 2026-12-24).
+  - `1f31f7c` — **backported:** Prompt Forge question-completeness
+    rules (complete question objects, optional fields completed
+    when they apply, final count/field audit) in every Forge
+    prompt. Already equivalent: classic print accent is the
+    Knowly brand ink `#c1282e` and papers always render light;
+    import error detail is selectable text. **Queued:** dashboard
+    section grouping (Today/Progress/Library/Planning/Tools, due
+    featured first — the tile-layout gap), 25 seeded sample
+    exams in demo data, import-issues Copy-all button, classic
+    paper pure-white/no-pattern in paper mode, chat all-authors
+    left-aligned (social still gated).
   - #122 Phase 7 bug sweep — **backported (correctness first):**
     fail-closed grading for empty grid/practical/confidence/
     odd-one-out/two-tier questions (`ExamGrading.kt`); corrupt-

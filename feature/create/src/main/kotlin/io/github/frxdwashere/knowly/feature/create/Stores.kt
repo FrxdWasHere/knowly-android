@@ -1,5 +1,6 @@
 package io.github.frxdwashere.knowly.feature.create
 
+import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -57,6 +58,41 @@ private val storeJson = Json {
     encodeDefaults = true
 }
 
+
+/**
+ * Hard caps for create-store reads. A draft payload is bounded by
+ * the 50 MB import cap plus JSON escaping of the envelope, and a
+ * journal is years of short entries; anything past these ceilings
+ * is corrupt or planted, not ours. Reads refuse oversized files
+ * instead of materialising them whole first (the same fail-closed
+ * class as the identity and notebook-bundle capped reads): list
+ * skips the draft, load returns null, productivity falls back to
+ * defaults — exactly the existing damaged-file behaviour.
+ */
+internal object CreateStoreLimits {
+    const val MAX_DRAFT_BYTES: Int = 128 * 1024 * 1024
+    const val MAX_PRODUCTIVITY_BYTES: Int = 64 * 1024 * 1024
+}
+
+/** File text, or null the moment the file exceeds [maxBytes]. */
+internal fun File.readTextCapped(maxBytes: Int): String? {
+    if (length() > maxBytes) return null
+    val bytes = inputStream().use { input ->
+        val out = ByteArrayOutputStream(minOf(maxBytes, 64 * 1024))
+        val buffer = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > maxBytes) return null
+            out.write(buffer, 0, read)
+        }
+        out.toByteArray()
+    }
+    return bytes.toString(Charsets.UTF_8)
+}
+
 /** Draft slot id for an editor session. */
 fun draftSlotId(kind: ArtifactKind, existingId: String?, sessionId: String): String =
     "${kind.name.lowercase()}:${existingId ?: sessionId}"
@@ -80,7 +116,10 @@ class FileDraftStore(private val directory: File) : DraftStore {
             } ?: return@withLock emptyList()
             files.mapNotNull { file ->
                 runCatching {
-                    storeJson.decodeFromString<DraftEnvelope>(file.readText())
+                    storeJson.decodeFromString<DraftEnvelope>(
+                        file.readTextCapped(CreateStoreLimits.MAX_DRAFT_BYTES)
+                            ?: error("draft file exceeds cap"),
+                    )
                 }.getOrNull()
             }.sortedByDescending { it.updatedAtMs }
         }
@@ -92,7 +131,10 @@ class FileDraftStore(private val directory: File) : DraftStore {
                 val file = fileFor(draftId)
                 if (!file.isFile) return@withLock null
                 runCatching {
-                    storeJson.decodeFromString<DraftEnvelope>(file.readText())
+                    storeJson.decodeFromString<DraftEnvelope>(
+                        file.readTextCapped(CreateStoreLimits.MAX_DRAFT_BYTES)
+                            ?: error("draft file exceeds cap"),
+                    )
                 }.getOrNull()?.takeIf { it.draftId == draftId }
             }
         }
@@ -144,7 +186,11 @@ class FileProductivityStore(private val file: File) : ProductivityStore {
     private fun loadFromDisk(): ProductivityState =
         if (file.isFile) {
             runCatching {
-                storeJson.decodeFromString<ProductivityState>(file.readText())
+                storeJson.decodeFromString<ProductivityState>(
+                    file.readTextCapped(
+                        CreateStoreLimits.MAX_PRODUCTIVITY_BYTES,
+                    ) ?: error("productivity file exceeds cap"),
+                )
             }.getOrNull() ?: ProductivityState()
         } else {
             ProductivityState()

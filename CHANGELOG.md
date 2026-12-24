@@ -7,6 +7,15 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Bounded fail-closed reads for the last unbounded local files:
+  create drafts (128 MiB) and productivity/journal (64 MiB) in
+  feature/create Stores, the productivity backup export (same
+  64 MiB, fails the export like a damaged file), and print
+  settings (1 MiB). Oversized files are refused by length/capped
+  stream instead of being materialised whole. Prompt Forge now
+  carries web `1f31f7c` question-completeness rules (complete
+  question objects, optional fields completed when they apply,
+  final count/field audit) in every prompt.
 - Print palettes + header text (web EXAM_PALETTES /
   ExamOptions.headerText): all 15 web palettes layered over the
   doc theme (accent/wash/border swap, theme paper/ink stay light),

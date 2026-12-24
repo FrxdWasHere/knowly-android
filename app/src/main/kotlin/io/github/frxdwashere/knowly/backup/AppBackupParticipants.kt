@@ -6,6 +6,7 @@ import io.github.frxdwashere.knowly.data.library.backup.BackupSection
 import io.github.frxdwashere.knowly.data.library.backup.PreparedBackupReplace
 import io.github.frxdwashere.knowly.feature.notebooks.data.FileNotebookStore
 import io.github.frxdwashere.knowly.feature.notebooks.data.NotebookBundleCodec
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +57,33 @@ private fun JsonObject.string(key: String): String? =
 private fun JsonObject.long(key: String): Long? =
     (this[key] as? JsonPrimitive)?.content?.toLongOrNull()
 
+/**
+ * Productivity read ceiling, matching feature/create's store cap:
+ * a journal is years of short entries, so anything larger is
+ * corrupt or planted. Export fails closed (like a damaged file)
+ * instead of materialising it whole or backing up an empty journal.
+ */
+private const val MAX_PRODUCTIVITY_BYTES: Int = 64 * 1024 * 1024
+
+/** File text, or null the moment the file exceeds [maxBytes]. */
+private fun readTextCapped(file: File, maxBytes: Int): String? {
+    if (file.length() > maxBytes) return null
+    val bytes = file.inputStream().use { input ->
+        val out = ByteArrayOutputStream(minOf(maxBytes, 64 * 1024))
+        val buffer = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > maxBytes) return null
+            out.write(buffer, 0, read)
+        }
+        out.toByteArray()
+    }
+    return bytes.toString(Charsets.UTF_8)
+}
+
 /** Rename [from] onto [to], replacing [to]; same-directory renames only. */
 private fun renameReplacing(from: File, to: File) {
     if (to.exists() && !to.deleteRecursively()) {
@@ -101,7 +129,9 @@ class ProductivityBackupParticipant(
                 if (!file.isFile) return@withLock null
                 // A damaged file must fail the export, not silently
                 // back up an empty journal over a complete backup.
-                val root = backupJson.parseToJsonElement(file.readText())
+                val text = readTextCapped(file, MAX_PRODUCTIVITY_BYTES)
+                    ?: error("productivity.json exceeds the backup read cap")
+                val root = backupJson.parseToJsonElement(text)
                     .asObject() ?: error("productivity.json is not an object")
                 val journal = (root["journal"] as? JsonArray).orEmpty()
                     .map { entry ->

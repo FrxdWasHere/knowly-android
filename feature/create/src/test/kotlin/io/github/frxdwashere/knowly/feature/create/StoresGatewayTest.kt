@@ -43,6 +43,7 @@ import io.github.frxdwashere.knowly.data.library.ReviewItem
 import io.github.frxdwashere.knowly.data.library.backup.PreservedExamQuestion
 import io.github.frxdwashere.knowly.data.library.SearchResult
 import java.io.File
+import java.io.RandomAccessFile
 import java.nio.file.Files
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -107,6 +108,34 @@ class StoresTest {
             assertEquals("Cells clicked", reopened.current().journal[0].title)
             reopened.deleteJournal("j1")
             assertTrue(FileProductivityStore(file).current().journal.isEmpty())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun oversizedStoreFilesFailClosedWithoutReadingWhole() = runBlocking {
+        val dir = Files.createTempDirectory("oversized").toFile()
+        try {
+            // Sparse files past each cap: refused by length, never
+            // materialised. Drafts list/load skip them; productivity
+            // falls back to defaults (damaged-file behaviour).
+            val draftFile = File(dir, "draft-deadbeef.json")
+            RandomAccessFile(draftFile, "rw").use {
+                it.setLength(CreateStoreLimits.MAX_DRAFT_BYTES + 1L)
+            }
+            val drafts = FileDraftStore(dir)
+            assertTrue(drafts.list().isEmpty())
+            assertNull(draftFile.readTextCapped(CreateStoreLimits.MAX_DRAFT_BYTES))
+            val productivity = File(dir, "productivity.json")
+            RandomAccessFile(productivity, "rw").use {
+                it.setLength(CreateStoreLimits.MAX_PRODUCTIVITY_BYTES + 1L)
+            }
+            assertEquals(20, FileProductivityStore(productivity).current().dailyGoal)
+            // A file exactly at a small cap still reads.
+            val small = File(dir, "small.txt").apply { writeText("knowly") }
+            assertEquals("knowly", small.readTextCapped(6))
+            assertNull(small.readTextCapped(5))
         } finally {
             dir.deleteRecursively()
         }

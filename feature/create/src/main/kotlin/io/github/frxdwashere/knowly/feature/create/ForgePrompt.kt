@@ -238,6 +238,22 @@ object ForgePromptBuilder {
         "Use ONLY the fields shown in the schemas. Unknown fields and " +
             "fields belonging to another question/block type are errors.",
         "Every required string must be non-blank.",
+        "Follow the schema exactly: include every required field, " +
+            "never rename a field, and complete optional fields " +
+            "whenever they apply to the object or question type — " +
+            "omit only fields that genuinely do not apply.",
+        "Every question must be a COMPLETE question object: type, " +
+            "non-blank question text, answer where the type uses one, " +
+            "explanation, difficulty and concept, plus every " +
+            "type-specific property (options and correct-answer data, " +
+            "ordered items, blanks, pairs, parts with their labels, " +
+            "prompts and answers) fully populated. Never emit a " +
+            "partial question or blank placeholder values.",
+        "Before returning, audit the output against the requested " +
+            "counts and the schema: count every section, block and " +
+            "question, check every field and nested field one by " +
+            "one, and confirm answers match their questions. Do not " +
+            "omit or leave empty any requested section.",
         "Question text must be unique within its pool (no duplicates, " +
             "even reworded with different spacing or case).",
         "Ids, when present, must be unique within their pool. You may " +

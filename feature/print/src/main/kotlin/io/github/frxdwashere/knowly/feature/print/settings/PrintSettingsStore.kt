@@ -71,7 +71,9 @@ class FilePrintSettingsStore(private val file: File) : PrintSettingsStore {
 
     @Synchronized
     override fun load(): PrintOptions? {
-        if (!file.isFile) return null
+        // Settings are a few hundred bytes; an oversized file is
+        // corrupt or planted, never ours to parse whole.
+        if (!file.isFile || file.length() > MAX_SETTINGS_BYTES) return null
         return try {
             val properties = Properties()
             file.inputStream().use { properties.load(it) }
@@ -285,3 +287,6 @@ object PrintOptionsCodec {
         fallback: T,
     ): T = enumValues<T>().firstOrNull { it.name == name } ?: fallback
 }
+
+/** Print-settings file ceiling (a few hundred bytes in practice). */
+private const val MAX_SETTINGS_BYTES: Long = 1024L * 1024L

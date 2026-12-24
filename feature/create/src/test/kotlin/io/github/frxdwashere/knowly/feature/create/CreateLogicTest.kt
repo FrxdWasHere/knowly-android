@@ -434,6 +434,10 @@ class ForgePromptTest {
         assertTrue(prompt.contains("whyCorrect"))
         assertTrue(prompt.contains("FORBIDDEN"))
         assertTrue(prompt.contains("Distribute multiple-choice correct answers"))
+        // Web 1f31f7c completeness rules ride every Forge prompt.
+        assertTrue(prompt.contains("COMPLETE question object"))
+        assertTrue(prompt.contains("complete optional fields"))
+        assertTrue(prompt.contains("audit the output against the requested"))
         assertTrue(prompt.contains("<<<SOURCE"))
         assertTrue(prompt.contains("Lesson text here."))
         assertTrue(prompt.contains("JSON object only"))
