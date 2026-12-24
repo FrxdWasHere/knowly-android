@@ -28,6 +28,14 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
   main still `654b6e9`, no open PRs.
 
 ### Fixed
+- Home QA exam-readiness assertion follows the plurals change:
+  the fixture plan is 1 card/day, so it now pins the one-form
+  "1 card a day" (and the deck workload other-form "2 cards to
+  cover") instead of the old always-plural "cards a day" text
+  that failed CI home instrumentation at `068c118`. Sibling audit
+  of the other nine converted lines found no other test or crawl
+  assertion on the old plural text. Web re-check 2026-12-24:
+  main still `654b6e9`, no open PRs.
 - Ten more single-count strings are real `<plurals>` now, so a
   count of one no longer reads "1 attempts" / "1 cards" / "1
   answers": exam attempts, onboarding minutes-a-day, Home weekly

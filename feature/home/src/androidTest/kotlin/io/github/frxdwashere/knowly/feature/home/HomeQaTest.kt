@@ -488,7 +488,11 @@ class HomeQaTest {
             }
         }
         assertShown("Exam readiness")
-        assertShown("cards a day", substring = true)
+        // 2 cards over 8 study days = 1/day: the plurals one-form
+        // ("1 card a day", not "1 cards a day"); deck workload 2
+        // keeps the other-form.
+        assertShown("1 card a day", substring = true)
+        assertShown("2 cards to cover", substring = true)
         assertShown("Dragging: Cells (1)", substring = true)
         click("In 3 days")
         assertEquals(
