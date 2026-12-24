@@ -110,11 +110,15 @@ object DocxGenerator {
         geometry: PaperGeometry,
         mediaBySource: Map<String, DocxMedia>,
     ): String {
-        val theme = options.resolvedDocTheme(document.themeId)
+        val theme = options.effectiveDocTheme(document.themeId)
         // Cover/title + exam header: the full-width prefix a
         // two-column export keeps single-column (#114).
         val prefix = StringBuilder()
         if (options.includeCover) {
+            options.effectiveHeaderText(document.headerText)
+                ?.takeIf { it.isNotBlank() }?.let {
+                    prefix.append(paragraph(it.uppercase(), style = "Eyebrow", options = options, theme = theme))
+                }
             document.subject?.takeIf { it.isNotBlank() }?.let {
                 prefix.append(paragraph(it.uppercase(), style = "Eyebrow", options = options, theme = theme))
             }
@@ -515,7 +519,7 @@ object DocxGenerator {
     }
 
     private fun stylesXml(document: PrintDocument, options: PrintOptions): String {
-        val theme = options.resolvedDocTheme(document.themeId)
+        val theme = options.effectiveDocTheme(document.themeId)
         val font = when {
             options.typeface == PaperTypeface.SERIF ||
                 (options.typeface == PaperTypeface.THEME &&
@@ -597,7 +601,7 @@ object DocxGenerator {
     """.trimIndent()
 
     private fun footerXml(document: PrintDocument, options: PrintOptions): String {
-        val muted = options.resolvedDocTheme(document.themeId).mutedHex.removePrefix("#").uppercase()
+        val muted = options.effectiveDocTheme(document.themeId).mutedHex.removePrefix("#").uppercase()
         val text = when (options.footerStyle.name) {
             "PLAIN" -> escapeXml(document.footerText ?: document.title)
             "NONE" -> ""

@@ -1054,6 +1054,8 @@ object PrintDocumentBuilders {
         /** Web ExamOptions.showPoints; false hides marks + total. */
         showPoints: Boolean = true,
         footerText: String? = null,
+        /** Web ExamOptions.headerText masthead, when saved. */
+        headerText: String? = null,
     ): PrintDocument {
         val seen = questions.mapTo(mutableSetOf()) { it.id.value }
         val items: List<DeckPrintItem> = interleaveAuthored(
@@ -1104,6 +1106,7 @@ object PrintDocumentBuilders {
                 },
             ),
             footerText = footerText,
+            headerText = headerText,
             themeId = options.docThemeId,
         )
     }

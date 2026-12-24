@@ -60,6 +60,9 @@
     <string name="pr_paper_legal">Legal</string>
     <string name="pr_doc_theme">Tema ng dokumento</string>
     <string name="pr_accent">Kulay ng accent</string>
+    <string name="pr_palette">Paleta ng kulay</string>
+    <string name="pr_palette_theme">Kulay ng tema</string>
+    <string name="pr_header_text">Teksto ng header</string>
     <string name="pr_breaks">Mga page break</string>
     <string name="pr_breaks_flow">Tuloy-tuloy</string>
     <string name="pr_breaks_lessons">Bagong pahina bawat aralin</string>

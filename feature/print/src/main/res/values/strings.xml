@@ -60,6 +60,9 @@
     <string name="pr_paper_legal">Legal</string>
     <string name="pr_doc_theme">Document theme</string>
     <string name="pr_accent">Accent colour</string>
+    <string name="pr_palette">Colour palette</string>
+    <string name="pr_palette_theme">Theme colours</string>
+    <string name="pr_header_text">Header text</string>
     <string name="pr_breaks">Page breaks</string>
     <string name="pr_breaks_flow">Continuous</string>
     <string name="pr_breaks_lessons">New page per lesson</string>

@@ -110,6 +110,7 @@ import io.github.frxdwashere.knowly.feature.print.model.PaperOrientation
 import io.github.frxdwashere.knowly.feature.print.model.PaperSizeId
 import io.github.frxdwashere.knowly.feature.print.model.PaperTypeface
 import io.github.frxdwashere.knowly.feature.print.model.PdfExportMode
+import io.github.frxdwashere.knowly.feature.print.model.PrintDocPalettes
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocThemes
 import io.github.frxdwashere.knowly.feature.print.model.PreparedPrintImage
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
@@ -805,6 +806,36 @@ fun PrintStudioScreen(
                 )
             }
         }
+        OptionLabel(stringResource(R.string.pr_palette))
+        ChipRow {
+            KnowlyChip(
+                text = stringResource(R.string.pr_palette_theme),
+                selected = options.resolvedPalette(
+                    currentDocument.themeId,
+                ) == null,
+                onClick = { options = options.copy(paletteId = null) },
+            )
+            PrintDocPalettes.forTheme(
+                options.resolvedDocTheme(currentDocument.themeId).id,
+            ).forEach { palette ->
+                KnowlyChip(
+                    text = palette.label,
+                    selected = options.paletteId == palette.id,
+                    onClick = {
+                        options = options.copy(paletteId = palette.id)
+                    },
+                    swatchColor = parsePrintColor(palette.accentHex),
+                )
+            }
+        }
+        KnowlyTextField(
+            value = options.headerText
+                ?: currentDocument.headerText ?: "",
+            onValueChange = { text ->
+                options = options.copy(headerText = text)
+            },
+            label = stringResource(R.string.pr_header_text),
+        )
         OptionLabel(stringResource(R.string.pr_accent))
         ChipRow {
             listOf(

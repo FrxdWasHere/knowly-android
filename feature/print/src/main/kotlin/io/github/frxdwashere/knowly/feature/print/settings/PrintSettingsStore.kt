@@ -16,6 +16,7 @@ import io.github.frxdwashere.knowly.feature.print.model.PaperOrientation
 import io.github.frxdwashere.knowly.feature.print.model.PaperSizeId
 import io.github.frxdwashere.knowly.feature.print.model.PaperTypeface
 import io.github.frxdwashere.knowly.feature.print.model.PdfExportMode
+import io.github.frxdwashere.knowly.feature.print.model.PrintDocPalettes
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocThemes
 import io.github.frxdwashere.knowly.feature.print.model.PrintMarginsMm
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
@@ -152,6 +153,8 @@ object PrintOptionsCodec {
         "headerAlign" to options.headerAlign.name,
         "accentHex" to options.accentHex,
         "docThemeId" to (options.docThemeId ?: ""),
+        "paletteId" to (options.paletteId ?: ""),
+        "headerText" to (options.headerText ?: ""),
         "deckPrintMode" to options.deckPrintMode.name,
         "flashcardSubset" to options.flashcardSubset.name,
         "flashcardTypeFilter" to (options.flashcardTypeFilter?.wireName ?: ""),
@@ -230,6 +233,10 @@ object PrintOptionsCodec {
                 ?: defaults.accentHex,
             docThemeId = values["docThemeId"]?.trim()
                 ?.takeIf { PrintDocThemes.isKnown(it) },
+            paletteId = values["paletteId"]?.trim()
+                ?.takeIf { PrintDocPalettes.isKnown(it) },
+            headerText = values["headerText"]
+                ?.takeIf { it.isNotEmpty() },
             // Flashcard selection (#113): old saves without these
             // keys load as All; corrupt values fall back per field.
             deckPrintMode = enumOr(

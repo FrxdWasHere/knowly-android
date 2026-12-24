@@ -218,7 +218,7 @@ object PrintPaginator {
         pendingImageSources: Set<String> = emptySet(),
     ): List<PrintPage> {
         val geometry = options.geometry()
-        val theme = options.resolvedDocTheme(document.themeId)
+        val theme = options.effectiveDocTheme(document.themeId)
         val accent = options.effectiveAccentHex(document.themeId)
         val serif = options.typeface.name == "SERIF" ||
             (options.typeface.name == "THEME" &&
@@ -615,7 +615,9 @@ object PrintPaginator {
             if (!builder.isCover) {
                 if (options.runningHeader) {
                     texts += PlacedText(
-                        text = document.title,
+                        text = options.effectiveHeaderText(
+                            document.headerText,
+                        )?.takeIf { it.isNotBlank() } ?: document.title,
                         xPt = geometry.marginLeftPt,
                         yPt = geometry.marginTopPt,
                         widthPt = geometry.contentWidthPt,
@@ -692,6 +694,14 @@ object PrintPaginator {
         } else {
             PlacedAlign.LEFT
         }
+        options.effectiveHeaderText(document.headerText)
+            ?.takeIf { it.isNotBlank() }?.let { header ->
+                builder.texts += PlacedText(
+                    header.uppercase(), x, y, width, 9.5,
+                    bold = true, align = align, colorHex = accent,
+                )
+                y += 22.0
+            }
         document.subject?.takeIf { it.isNotBlank() }?.let { subject ->
             builder.texts += PlacedText(
                 subject.uppercase(), x, y, width, 11.0,
@@ -798,6 +808,14 @@ object PrintPaginator {
         // Compact cover (not a page) + exam header come first and
         // stay full-width in two-column mode (#114).
         if (options.includeCover && !options.coverAsPage) {
+            options.effectiveHeaderText(document.headerText)
+                ?.takeIf { it.isNotBlank() }?.let {
+                    textLines(
+                        it.uppercase(), 9.5, bold = true,
+                        colorHex = accent, spaceAfter = 2.0,
+                        fullWidth = true,
+                    )
+                }
             document.subject?.let {
                 textLines(
                     it.uppercase(), 9.5, bold = true, colorHex = accent,

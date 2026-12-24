@@ -1085,6 +1085,8 @@ internal fun printOptionsFromPaperConfig(
         HeaderAlign.LEFT
     },
     docThemeId = config.themeId,
+    paletteId = config.palette,
+    headerText = config.headerText,
 )
 
 /**
@@ -1110,6 +1112,8 @@ internal fun paperConfigFromPrintOptions(
     answerLines = options.answerLines,
     includeAnswerKey = options.includeAnswerKey,
     themeId = options.docThemeId ?: base.themeId,
+    palette = options.paletteId,
+    headerText = options.headerText ?: base.headerText,
     printStyle = if (options.printStyle == PrintStyle.FRIENDLY) {
         "friendly"
     } else {
@@ -1328,6 +1332,7 @@ internal fun PrintRoute(
                                         },
                                     showPoints = config.showPoints,
                                     footerText = config.footerText,
+                                    headerText = config.headerText,
                                 )
                             }
                             document = rebuild!!(initialOptions!!)

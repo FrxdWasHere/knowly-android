@@ -157,6 +157,19 @@ data class PrintOptions(
      * so it wins over the document theme.
      */
     val docThemeId: String? = null,
+    /**
+     * Colour palette layered over the doc theme (web EXAM_PALETTES);
+     * null/"theme" keeps the theme's own colours. A palette the
+     * resolved theme cannot wear is ignored, never rendered.
+     */
+    val paletteId: String? = null,
+    /**
+     * Masthead/running-header text (web ExamOptions.headerText);
+     * null keeps the document's own header, else the title.
+     * Blank hides the cover masthead; running header falls
+     * back to the document title.
+     */
+    val headerText: String? = null,
     /** Deck documents only: question paper vs flashcard fronts/backs. */
     val deckPrintMode: DeckPrintMode = DeckPrintMode.QUESTIONS,
     /** Flashcard pool filter; ignored outside flashcard mode. */
@@ -198,12 +211,36 @@ data class PrintOptions(
     fun resolvedDocTheme(documentThemeId: String?): PrintDocTheme =
         PrintDocThemes.byId(docThemeId ?: documentThemeId)
 
+    /** Palette this print run wears, if the theme can wear it. */
+    fun resolvedPalette(documentThemeId: String?): PrintDocPalette? =
+        PrintDocPalettes.resolve(
+            resolvedDocTheme(documentThemeId).id, paletteId,
+        )
+
+    /** Theme with palette wash/border layered over it. */
+    fun effectiveDocTheme(documentThemeId: String?): PrintDocTheme {
+        val theme = resolvedDocTheme(documentThemeId)
+        val palette = resolvedPalette(documentThemeId) ?: return theme
+        return theme.copy(
+            washHex = palette.softHex,
+            borderHex = palette.borderHex,
+        )
+    }
+
+    /** Masthead text: studio override, else document header. */
+    fun effectiveHeaderText(documentHeaderText: String?): String? =
+        headerText ?: documentHeaderText
+
     /**
      * Heading/rule accent: an explicitly chosen doc theme brings its
      * own accent; a document theme does too while the accent is
      * still the default; otherwise the learner's accent choice wins.
      */
     fun effectiveAccentHex(documentThemeId: String?): String = when {
+        // Explicit palette wins over theme/accent (web paperThemeVars;
+        // classic's brand ink is the no-palette default below).
+        resolvedPalette(documentThemeId) != null ->
+            resolvedPalette(documentThemeId)!!.accentHex
         docThemeId != null -> resolvedDocTheme(documentThemeId).accentHex
         documentThemeId != null && accentHex == DEFAULT_ACCENT_HEX ->
             resolvedDocTheme(documentThemeId).accentHex
@@ -407,6 +444,8 @@ data class PrintDocument(
     /** Exam header fields (name/date/class lines) when kind == EXAM. */
     val examHeader: ExamHeader? = null,
     val footerText: String? = null,
+    /** Masthead text the document carries (saved-paper headerText). */
+    val headerText: String? = null,
     /** Doc theme the document itself carries (Proper Exam theme). */
     val themeId: String? = null,
     /**
@@ -514,4 +553,93 @@ object PrintDocThemes {
         all.firstOrNull { it.id == id } ?: all.first()
 
     fun isKnown(id: String?): Boolean = all.any { it.id == id }
+}
+
+/**
+ * One colour palette layered over a doc theme (web EXAM_PALETTES):
+ * swaps accent ink, paper wash and rule colour; paper/ink stay the
+ * theme's, so sheets stay light. Ids/labels/hexes are web's verbatim.
+ */
+data class PrintDocPalette(
+    val id: String,
+    val label: String,
+    val accentHex: String,
+    val softHex: String,
+    val borderHex: String,
+)
+
+object PrintDocPalettes {
+    /** Wire value meaning "keep the theme's own colours" (web). */
+    const val THEME: String = "theme"
+
+    val all: List<PrintDocPalette> = listOf(
+        PrintDocPalette("oxford", "Oxford blue", "#1e3a8a", "#eef3ff", "#c3d3f2"),
+        PrintDocPalette("burgundy", "Burgundy", "#8c1d2f", "#fdf1f3", "#eec4cb"),
+        PrintDocPalette("forest", "Forest", "#256b4d", "#eef7f1", "#c2e0d1"),
+        PrintDocPalette("graphite", "Graphite", "#334155", "#f1f5f9", "#cbd5e1"),
+        PrintDocPalette("mustard", "Mustard", "#a9760a", "#fffaeb", "#efdcaa"),
+        PrintDocPalette("teal", "Deep teal", "#0f766e", "#eefaf7", "#b6e2d8"),
+        PrintDocPalette("plum", "Plum", "#6b21a8", "#f8f2ff", "#dcc7f1"),
+        PrintDocPalette("terracotta", "Terracotta", "#b8460f", "#fff3ec", "#f5cdb8"),
+        PrintDocPalette("rose", "Rose", "#be185d", "#fff1f5", "#f6c8da"),
+        PrintDocPalette("copper", "Copper", "#7c4a22", "#fbf4ec", "#e4cbb5"),
+        PrintDocPalette("ink", "Printer's ink", "#111827", "#f4f4f5", "#cdced3"),
+        PrintDocPalette("jade", "Jade", "#047857", "#ecfdf5", "#a5eed0"),
+        PrintDocPalette("sky", "Coastal sky", "#0369a1", "#eff8ff", "#b6e2fb"),
+        PrintDocPalette("iris", "Iris", "#4f46e5", "#f2f2ff", "#cdcbf7"),
+        PrintDocPalette("olive", "Olive grove", "#5f6b21", "#f8f9ec", "#d8ddb4"),
+    )
+
+    /** Palettes each theme can wear (web THEME_PALETTES, verbatim). */
+    private val byTheme: Map<String, List<String>> = mapOf(
+        "classic" to listOf("ink", "graphite", "oxford", "burgundy", "forest", "teal", "copper", "plum", "rose", "mustard", "olive", "sky"),
+        "module" to listOf("oxford", "sky", "teal", "jade", "iris", "plum", "rose", "terracotta", "mustard", "forest", "burgundy"),
+        "field-notes" to listOf("olive", "copper", "forest", "mustard", "terracotta", "teal", "burgundy", "plum", "rose", "graphite"),
+        "lab-report" to listOf("sky", "teal", "graphite", "oxford", "jade", "iris", "forest", "ink", "plum"),
+        "workbook" to listOf("mustard", "terracotta", "rose", "jade", "sky", "iris", "plum", "teal", "oxford", "forest"),
+        "blueprint" to listOf("sky", "oxford", "teal", "graphite", "jade", "iris", "ink", "forest"),
+        "manuscript" to listOf("copper", "burgundy", "forest", "olive", "mustard", "plum", "terracotta", "ink", "rose"),
+        "newspaper" to listOf("ink", "graphite", "oxford", "burgundy", "forest", "copper", "plum", "teal"),
+        "comic" to listOf("terracotta", "rose", "plum", "iris", "mustard", "sky", "jade", "oxford", "teal", "burgundy"),
+        "botanical" to listOf("forest", "olive", "jade", "teal", "rose", "copper", "plum", "mustard"),
+        "terminal" to listOf("mustard", "terracotta", "rose", "teal", "sky", "iris", "burgundy", "plum", "forest", "copper"),
+        "minimalist" to listOf("graphite", "ink", "oxford", "forest", "teal", "sky", "iris", "plum", "rose"),
+        "retro" to listOf("copper", "terracotta", "mustard", "olive", "burgundy", "rose", "forest", "graphite"),
+        "neon" to listOf("rose", "iris", "plum", "sky", "teal", "jade", "terracotta", "mustard"),
+        "watercolor" to listOf("iris", "sky", "plum", "teal", "rose", "jade", "oxford", "forest"),
+        "leather" to listOf("copper", "burgundy", "terracotta", "olive", "forest", "graphite", "ink", "mustard"),
+        "chalkboard" to listOf("jade", "terracotta", "rose", "sky", "iris", "mustard", "plum", "teal"),
+        "denim" to listOf("oxford", "sky", "iris", "teal", "graphite", "rose", "burgundy", "forest"),
+        "marble" to listOf("graphite", "ink", "oxford", "burgundy", "forest", "plum", "copper", "rose"),
+        "vintage-map" to listOf("copper", "olive", "forest", "mustard", "burgundy", "terracotta", "graphite", "ink"),
+        "forest-green" to listOf("forest", "jade", "olive", "teal", "sky", "copper", "burgundy", "plum"),
+        "sunset" to listOf("terracotta", "mustard", "rose", "plum", "iris", "copper", "burgundy"),
+        "ocean" to listOf("sky", "teal", "jade", "oxford", "iris", "forest", "graphite", "plum"),
+        "desert" to listOf("terracotta", "copper", "mustard", "rose", "olive", "burgundy"),
+        "arctic" to listOf("sky", "oxford", "iris", "teal", "jade", "graphite", "ink"),
+        "autumn" to listOf("terracotta", "burgundy", "copper", "mustard", "olive", "forest", "graphite"),
+        "cherry-blossom" to listOf("rose", "plum", "iris", "terracotta", "jade", "sky", "teal"),
+        "concrete" to listOf("graphite", "ink", "oxford", "forest", "plum", "copper", "burgundy"),
+        "gold-leaf" to listOf("mustard", "copper", "terracotta", "burgundy", "olive", "graphite", "ink"),
+        "indigo" to listOf("iris", "oxford", "plum", "sky", "teal", "jade", "copper"),
+        "coral" to listOf("rose", "terracotta", "sky", "teal", "mustard", "iris", "plum"),
+        "sage" to listOf("jade", "forest", "olive", "teal", "copper", "burgundy", "plum", "graphite"),
+        "charcoal" to listOf("graphite", "ink", "oxford", "burgundy", "forest", "plum", "rose"),
+        "mint" to listOf("jade", "teal", "sky", "iris", "oxford", "rose", "plum"),
+        "burnt-sienna" to listOf("terracotta", "burgundy", "copper", "mustard", "olive", "forest", "plum"),
+    )
+
+    fun isKnown(id: String?): Boolean = all.any { it.id == id }
+
+    /** Palettes offered for [themeId], in web order for that theme. */
+    fun forTheme(themeId: String?): List<PrintDocPalette> =
+        (byTheme[themeId] ?: byTheme.getValue("classic"))
+            .mapNotNull { id -> all.firstOrNull { it.id == id } }
+
+    /**
+     * Web resolveThemePalette: a palette only applies when the theme
+     * can wear it; "theme"/null/unknown/incompatible -> no palette.
+     */
+    fun resolve(themeId: String?, paletteId: String?): PrintDocPalette? =
+        forTheme(themeId).firstOrNull { it.id == paletteId }
 }

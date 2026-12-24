@@ -7,6 +7,18 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Print palettes + header text (web EXAM_PALETTES /
+  ExamOptions.headerText): all 15 web palettes layered over the
+  doc theme (accent/wash/border swap, theme paper/ink stay light),
+  offered only where web THEME_PALETTES allows them and ignored
+  when incompatible; palette picker + header-text field in Print
+  Studio (EN/FIL), persisted in shared print settings, rendered
+  as cover masthead + running header in preview/PDF/DOCX, and
+  round-tripped through saved-paper reprint/save (palette and
+  headerText previously preserved-not-rendered). Web re-check
+  2026-12-24: main moved `654b6e9` -> `1f31f7c` (one direct
+  commit, 54 files, no open PRs); classic palette accent rule
+  backported with this.
 - Focus gets the web timer controls (focus.tsx): block-length
   steppers on the Focus preview (focus 5–120, short break 1–30,
   long break 5–60, rounds to long break 2–8; defaults 25/5/15/4),
