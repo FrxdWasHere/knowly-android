@@ -1,6 +1,8 @@
 package io.github.frxdwashere.knowly.feature.social
 
 import io.github.frxdwashere.knowly.core.identity.AccountId
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * Social domain (audit §5.5). Privacy defaults are structural:
@@ -64,6 +66,27 @@ data class ChatMessage(
     val clientMutationId: String? = null,
     val attachmentId: String? = null,
 )
+
+/**
+ * Web `1f31f7c` chat flow: every author shares one left-aligned
+ * message flow — no right-aligned own-message bubbles. A new run
+ * (author header + time) starts when the author changes, the local
+ * day changes, or more than seven minutes separate two messages.
+ * Returns one flag per message, in list order.
+ */
+fun chatRunStarts(
+    messages: List<ChatMessage>,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): List<Boolean> = messages.mapIndexed { index, message ->
+    val previous = messages.getOrNull(index - 1) ?: return@mapIndexed true
+    val dayChanged = Instant.ofEpochMilli(previous.sentAtEpochMs).atZone(zoneId).toLocalDate() !=
+        Instant.ofEpochMilli(message.sentAtEpochMs).atZone(zoneId).toLocalDate()
+    dayChanged ||
+        previous.authorId != message.authorId ||
+        message.sentAtEpochMs - previous.sentAtEpochMs > CHAT_RUN_GAP_MS
+}
+
+const val CHAT_RUN_GAP_MS: Long = 7 * 60 * 1000L
 
 enum class RoomKind { STUDY, LIVE_QUIZ }
 

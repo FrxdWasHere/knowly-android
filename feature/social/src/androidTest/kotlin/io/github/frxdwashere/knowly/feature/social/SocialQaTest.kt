@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onParent
@@ -293,6 +294,55 @@ class SocialQaTest {
         assertShown("Ana studied Cells")
         click("Friends")
         assertShown("Ana")
+    }
+
+    @Test
+    fun openChatThread_allAuthorsLeftAlignedAndComposerSends() {
+        var sent: Pair<String, String>? = null
+        var closed = false
+        val me = AccountId("me")
+        val anaId = AccountId("f1")
+        val base = 1_798_106_400_000L
+        rule.setContent {
+            KnowlyTheme {
+                SocialScreen(
+                    openState().copy(
+                        openThread = ChatThread(
+                            id = "t1", title = "Ana",
+                            participantIds = listOf(anaId), isGroup = false,
+                        ),
+                        openThreadMessages = listOf(
+                            ChatMessage("m1", "t1", anaId, "Review cells?", base),
+                            ChatMessage("m2", "t1", me, "Yes, after lunch.", base + 60_000L),
+                        ),
+                        authorNames = mapOf(anaId to "Ana"),
+                        myAccountId = me,
+                    ),
+                    callbacks = SocialCallbacks(
+                        onCloseThread = { closed = true },
+                        onSendMessage = { threadId, body -> sent = threadId to body },
+                    ),
+                )
+            }
+        }
+        click("Chat")
+        assertShown("Review cells?")
+        assertShown("Yes, after lunch.")
+        assertShown("Me")
+        // Web 1f31f7c: mine shares Ana's left edge — no right bubble.
+        val anaLeft = rule.onNodeWithTag("chat_message_m1")
+            .fetchSemanticsNode().boundsInRoot.left
+        val myLeft = rule.onNodeWithTag("chat_message_m2")
+            .fetchSemanticsNode().boundsInRoot.left
+        assertEquals(anaLeft, myLeft, 1f)
+        // Composer: send disabled while blank, sends trimmed text.
+        rule.onNodeWithTag("chat_send").assertIsNotEnabled()
+        rule.onNodeWithTag("chat_composer").performScrollTo()
+            .performTextInput("  See you there  ")
+        rule.onNodeWithTag("chat_send").performScrollTo().performClick()
+        assertEquals("t1" to "See you there", sent)
+        rule.onNodeWithTag("chat_back").performScrollTo().performClick()
+        assertTrue(closed)
     }
 
     @Test

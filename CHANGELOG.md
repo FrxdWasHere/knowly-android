@@ -6,6 +6,20 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 
 ## [Unreleased]
 
+### Added
+- Gated chat thread view, all authors left-aligned (web
+  `1f31f7c`): Android had a thread list but no message surface,
+  so opening a thread behind the social gate now shows plain
+  left-aligned text for every author — mine included, no
+  right-aligned bubble — with author/time run headers on author
+  change, local day change, or a gap over seven minutes, a
+  "Message…" composer (send disabled while blank, trimmed on
+  send), and a back-to-conversations control. Social stays
+  gated: no transport, no live proof claimed. EN/FIL +8 strings
+  each (2,031 strings + 68 plurals = 2,099 per locale, parity
+  exact). Web re-check 2026-12-24: main still `1f31f7c`, no
+  open PRs.
+
 ### Fixed
 - Multi-count sentences pluralise every count: sentences like
   "%1$d cards across %2$d decks" were plain strings, so a count

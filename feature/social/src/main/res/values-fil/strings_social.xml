@@ -70,6 +70,14 @@
     <string name="social_league_xp">%1$d XP</string>
     <string name="social_league_you">Ikaw</string>
     <string name="social_chat_unread">%1$d hindi pa nababasa</string>
+    <string name="social_chat_back">Bumalik sa mga usapan</string>
+    <string name="social_chat_me">Ako</string>
+    <string name="social_chat_unknown_author">Estudyante ng Knowly</string>
+    <string name="social_chat_no_messages_title">Wala pang mensahe</string>
+    <string name="social_chat_no_messages_body">Mag-hello kapag handa ka na. Ang mga mensahe rito ay sa pagitan lang ng tinanggap na magkaibigan.</string>
+    <string name="social_chat_message_label">Mensahe</string>
+    <string name="social_chat_message_placeholder">Mensahe…</string>
+    <string name="social_chat_send">Ipadala ang mensahe</string>
     <string name="account_title">Account</string>
     <string name="account_eyebrow">Account at sync</string>
     <string name="account_gated_title">Hindi pa naka-on ang mga account</string>

@@ -26,6 +26,9 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyBanner
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
@@ -45,6 +48,10 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.identity.AccountId
 import io.github.frxdwashere.knowly.core.identity.ProfileKind
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
  * Social surface (friends/chat/rooms/duels/leagues/activity),
@@ -59,6 +66,11 @@ data class SocialUiState(
     val gateOpen: Boolean = false,
     val friends: List<Friend> = emptyList(),
     val threads: List<ChatThread> = emptyList(),
+    /** Open thread + its messages; only ever populated behind the gate. */
+    val openThread: ChatThread? = null,
+    val openThreadMessages: List<ChatMessage> = emptyList(),
+    val authorNames: Map<AccountId, String> = emptyMap(),
+    val myAccountId: AccountId? = null,
     val rooms: List<StudyRoom> = emptyList(),
     val duels: List<Duel> = emptyList(),
     val league: List<LeagueEntry> = emptyList(),
@@ -74,6 +86,8 @@ data class SocialCallbacks(
     val onUnblock: (AccountId) -> Unit = {},
     val onReportUser: (AccountId, ReportReason, String?) -> Unit = { _, _, _ -> },
     val onOpenThread: (String) -> Unit = {},
+    val onCloseThread: () -> Unit = {},
+    val onSendMessage: (String, String) -> Unit = { _, _ -> },
     val onJoinRoom: (String) -> Unit = {},
     val onPrivacyChange: (PrivacySettings) -> Unit = {},
 )
@@ -153,7 +167,16 @@ fun SocialScreen(
                 onUnblock = callbacks.onUnblock,
                 onReport = { reportTarget = it },
             )
-            1 -> ChatTab(state.threads, callbacks.onOpenThread)
+            1 -> ChatTab(
+                threads = state.threads,
+                openThread = state.openThread,
+                openThreadMessages = state.openThreadMessages,
+                authorNames = state.authorNames,
+                myAccountId = state.myAccountId,
+                onOpenThread = callbacks.onOpenThread,
+                onCloseThread = callbacks.onCloseThread,
+                onSendMessage = callbacks.onSendMessage,
+            )
             2 -> Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
                 RoomsTab(state.rooms)
                 KnowlyTextField(
@@ -304,7 +327,27 @@ private fun FriendsTab(
 }
 
 @Composable
-private fun ChatTab(threads: List<ChatThread>, onOpenThread: (String) -> Unit) {
+private fun ChatTab(
+    threads: List<ChatThread>,
+    openThread: ChatThread?,
+    openThreadMessages: List<ChatMessage>,
+    authorNames: Map<AccountId, String>,
+    myAccountId: AccountId?,
+    onOpenThread: (String) -> Unit,
+    onCloseThread: () -> Unit,
+    onSendMessage: (String, String) -> Unit,
+) {
+    if (openThread != null) {
+        ChatThreadView(
+            thread = openThread,
+            messages = openThreadMessages,
+            authorNames = authorNames,
+            myAccountId = myAccountId,
+            onCloseThread = onCloseThread,
+            onSendMessage = onSendMessage,
+        )
+        return
+    }
     if (threads.isEmpty()) {
         KnowlyEmptyState(
             title = stringResource(R.string.social_chat_empty_title),
@@ -339,6 +382,128 @@ private fun ChatTab(threads: List<ChatThread>, onOpenThread: (String) -> Unit) {
                         selected = true,
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Gated chat thread (web `1f31f7c`): all authors share the same
+ * left-aligned flow — own messages are plain text on the left like
+ * everyone else's, never a right-aligned bubble. Only reachable
+ * when the social gate is open; no transport is created here.
+ */
+@Composable
+private fun ChatThreadView(
+    thread: ChatThread,
+    messages: List<ChatMessage>,
+    authorNames: Map<AccountId, String>,
+    myAccountId: AccountId?,
+    onCloseThread: () -> Unit,
+    onSendMessage: (String, String) -> Unit,
+) {
+    var draft by remember(thread.id) { mutableStateOf("") }
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("chat_thread"),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+    ) {
+        KnowlyButton(
+            text = stringResource(R.string.social_chat_back),
+            onClick = onCloseThread,
+            variant = KnowlyButtonVariant.Secondary,
+            modifier = Modifier.testTag("chat_back"),
+        )
+        Text(
+            text = thread.title,
+            style = KnowlyTextStyles.CardTitle,
+            modifier = Modifier.semantics { heading() },
+        )
+        if (messages.isEmpty()) {
+            KnowlyEmptyState(
+                title = stringResource(R.string.social_chat_no_messages_title),
+                body = stringResource(R.string.social_chat_no_messages_body),
+                icon = KnowlyIcons.Inbox,
+                modifier = Modifier.testTag("chat_no_messages"),
+            )
+        } else {
+            ChatMessageList(messages, authorNames, myAccountId)
+        }
+        KnowlyTextField(
+            value = draft,
+            onValueChange = { draft = it },
+            label = stringResource(R.string.social_chat_message_label),
+            placeholder = stringResource(R.string.social_chat_message_placeholder),
+            singleLine = false,
+            maxLines = 4,
+            modifier = Modifier.fillMaxWidth().testTag("chat_composer"),
+        )
+        KnowlyButton(
+            text = stringResource(R.string.social_chat_send),
+            onClick = {
+                onSendMessage(thread.id, draft.trim())
+                draft = ""
+            },
+            enabled = draft.isNotBlank(),
+            modifier = Modifier.testTag("chat_send"),
+        )
+    }
+}
+
+@Composable
+fun ChatMessageList(
+    messages: List<ChatMessage>,
+    authorNames: Map<AccountId, String>,
+    myAccountId: AccountId?,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalKnowlyPalette.current
+    val runStarts = chatRunStarts(messages)
+    val timeFormat = remember {
+        DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
+            .withZone(ZoneId.systemDefault())
+    }
+    Column(
+        modifier = modifier.fillMaxWidth().testTag("chat_messages"),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+    ) {
+        messages.forEachIndexed { index, message ->
+            val runStart = runStarts[index]
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = if (runStart && index > 0) KnowlySpacing.Sm else 0.dp)
+                    .testTag("chat_message_${message.id}"),
+                horizontalAlignment = Alignment.Start,
+            ) {
+                if (runStart) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = when {
+                                message.authorId == myAccountId ->
+                                    stringResource(R.string.social_chat_me)
+                                else -> authorNames[message.authorId]
+                                    ?: stringResource(R.string.social_chat_unknown_author)
+                            },
+                            style = KnowlyTextStyles.Description.copy(fontWeight = FontWeight.SemiBold),
+                            textAlign = TextAlign.Start,
+                        )
+                        Text(
+                            text = timeFormat.format(Instant.ofEpochMilli(message.sentAtEpochMs)),
+                            style = KnowlyTextStyles.Meta,
+                            color = palette.mutedForeground,
+                            textAlign = TextAlign.Start,
+                        )
+                    }
+                }
+                Text(
+                    text = message.body,
+                    style = KnowlyTextStyles.Description,
+                    textAlign = TextAlign.Start,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }

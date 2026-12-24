@@ -70,6 +70,14 @@
     <string name="social_league_xp">%1$d XP</string>
     <string name="social_league_you">You</string>
     <string name="social_chat_unread">%1$d unread</string>
+    <string name="social_chat_back">Back to conversations</string>
+    <string name="social_chat_me">Me</string>
+    <string name="social_chat_unknown_author">Knowly student</string>
+    <string name="social_chat_no_messages_title">No messages yet</string>
+    <string name="social_chat_no_messages_body">Say hello when you are ready. Messages here are only between accepted friends.</string>
+    <string name="social_chat_message_label">Message</string>
+    <string name="social_chat_message_placeholder">Message…</string>
+    <string name="social_chat_send">Send message</string>
     <string name="account_title">Account</string>
     <string name="account_eyebrow">Account &amp; sync</string>
     <string name="account_gated_title">Accounts are not switched on yet</string>

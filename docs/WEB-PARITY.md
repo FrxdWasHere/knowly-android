@@ -30,8 +30,12 @@
     pure-white/no-pattern in paper mode (classic sheet
     `#ffffff` in preview/PDF/DOCX; Android print draws no page
     pattern and the warm `#fcf9f3` stays screen/app only).
-    **Still queued:** chat all-authors left-aligned (social
-    still gated).
+    **Backported (gated):** chat all-authors left-aligned —
+    Android had no thread view, so the gated thread surface now
+    renders every author (mine included) as plain left-aligned
+    text with run headers on author/day/>7-minute gaps and a
+    "Message…" composer (send disabled while blank); social
+    itself stays gated, no transport created.
   - #122 Phase 7 bug sweep — **backported (correctness first):**
     fail-closed grading for empty grid/practical/confidence/
     odd-one-out/two-tier questions (`ExamGrading.kt`); corrupt-
