@@ -7,6 +7,9 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Live account login enabled in CI checkpoint APKs: the public
+  Supabase Actions variables are set, so builds compile the config
+  in and the sign-in form is live (sync/social stay gated).
 - All-29-types deck round-trip coverage (unification step-3 gate):
   `AllTypesDeckRoundTripTest` interleaves the nine native and
   twenty exam-grade types in one deck and round-trips it through

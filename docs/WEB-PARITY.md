@@ -352,11 +352,16 @@ and their card rows survive like any deck card.
 
 Not implemented / not proven — never faked:
 
-- **Live Supabase sync/social**: auth wiring is fail-closed. With no
-  `SUPABASE_URL` / publishable key compiled in (the CI/default
-  build), the account form stays gated and nothing is sent. Live
-  proof needs Fred's config + dashboard/moderation gates, and the
-  schema baseline needs his private dump.
+- **Live Supabase sync/social**: account login is enabled in CI
+  builds from 2026-12-24 — the public `SUPABASE_URL` /
+  `SUPABASE_PUBLISHABLE_KEY` Actions variables are set on
+  knowly-android (Fred supplied the public config and confirmed
+  the `knowly://auth/*` redirects 2026-12-22), so checkpoint APKs
+  compile the config in and the account form is live. Earlier
+  checkpoint APKs (through 9ad03b4) were built before the variables
+  existed and show login gated. Sync/social remain gated; live
+  proof needs Fred's Infinix sign-in test plus dashboard/moderation
+  gates, and the schema baseline needs his private dump.
 - **Live sync**: the Keep both merge, engine conflict resolution
   (merge → CAS push → apply, fail-closed without a merger) and the
   account-page conflict UI are implemented and unit/UI-tested with
