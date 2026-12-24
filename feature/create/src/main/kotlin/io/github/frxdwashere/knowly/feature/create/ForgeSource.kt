@@ -5,6 +5,7 @@ import io.github.frxdwashere.knowly.core.model.ContentBlock
 import io.github.frxdwashere.knowly.core.model.ContentBlockData
 import io.github.frxdwashere.knowly.core.model.Course
 import io.github.frxdwashere.knowly.core.model.Deck
+import io.github.frxdwashere.knowly.core.model.ExamQuestion
 import io.github.frxdwashere.knowly.core.model.Lesson
 import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.StudyModule
@@ -93,7 +94,15 @@ internal fun cappedMaterial(
     )
 }
 
-fun Deck.toForgeMaterial(): ForgeSourceMaterial {
+/**
+ * [examQuestions] is the container's preserved exam-grade pool:
+ * a picked source must carry the whole authored pool, or an
+ * exam-grade-only deck/module/course grounds the prompt in
+ * nothing while its picker count claims questions exist.
+ */
+fun Deck.toForgeMaterial(
+    examQuestions: List<ExamQuestion> = emptyList(),
+): ForgeSourceMaterial {
     val out = StringBuilder()
     out.appendLine("Deck: $title")
     if (subject.isNotBlank()) out.appendLine("Subject: $subject")
@@ -104,21 +113,36 @@ fun Deck.toForgeMaterial(): ForgeSourceMaterial {
         out.appendLine(questionText(index + 1, question))
         out.appendLine()
     }
+    examQuestions.forEachIndexed { index, question ->
+        out.appendLine(
+            examQuestionText(questions.size + index + 1, question),
+        )
+        out.appendLine()
+    }
     return cappedMaterial(ForgeSourceKind.DECK, title, subject, out.toString())
 }
 
-fun StudyModule.toForgeMaterial(): ForgeSourceMaterial {
+fun StudyModule.toForgeMaterial(
+    examQuestions: List<ExamQuestion> = emptyList(),
+): ForgeSourceMaterial {
     val out = StringBuilder()
     out.appendLine("Module: $title")
     if (subject.isNotBlank()) out.appendLine("Subject: $subject")
     description?.takeIf { it.isNotBlank() }?.let { out.appendLine(it) }
     appendObjectives(out, objectives)
     out.appendLine()
-    blocks.forEach { block -> appendBlock(out, block, questions) }
+    blocks.forEach { block -> appendBlock(out, block, questions, examQuestions) }
+    appendUnreferencedExamQuestions(out, blocks, examQuestions)
     return cappedMaterial(ForgeSourceKind.MODULE, title, subject, out.toString())
 }
 
-fun Course.toForgeMaterial(): ForgeSourceMaterial {
+/**
+ * [examQuestionsByContainerId] keys the preserved pool by lesson
+ * id (checkpoint pool) and assessment id (quiz / final exam).
+ */
+fun Course.toForgeMaterial(
+    examQuestionsByContainerId: Map<String, List<ExamQuestion>> = emptyMap(),
+): ForgeSourceMaterial {
     val out = StringBuilder()
     out.appendLine("Course: $title")
     if (subject.isNotBlank()) out.appendLine("Subject: $subject")
@@ -135,23 +159,28 @@ fun Course.toForgeMaterial(): ForgeSourceMaterial {
         out.appendLine("# Module: ${module.title}")
         module.summary?.takeIf { it.isNotBlank() }?.let { out.appendLine(it) }
         appendObjectives(out, module.objectives)
-        module.lessons.forEach { lesson -> appendLesson(out, lesson) }
+        module.lessons.forEach { lesson ->
+            appendLesson(
+                out, lesson,
+                examQuestionsByContainerId[lesson.id.value].orEmpty(),
+            )
+        }
         module.quiz?.let { quiz ->
             out.appendLine()
             out.appendLine("## ${quiz.title}")
-            quiz.questions.forEachIndexed { index, question ->
-                out.appendLine(questionText(index + 1, question))
-                out.appendLine()
-            }
+            appendAssessmentQuestions(
+                out, quiz.questions,
+                examQuestionsByContainerId[quiz.id.value].orEmpty(),
+            )
         }
     }
     finalExam?.let { exam ->
         out.appendLine()
         out.appendLine("# ${exam.title}")
-        exam.questions.forEachIndexed { index, question ->
-            out.appendLine(questionText(index + 1, question))
-            out.appendLine()
-        }
+        appendAssessmentQuestions(
+            out, exam.questions,
+            examQuestionsByContainerId[exam.id.value].orEmpty(),
+        )
     }
     return cappedMaterial(ForgeSourceKind.COURSE, title, subject, out.toString())
 }
@@ -211,29 +240,83 @@ private fun appendObjectives(out: StringBuilder, objectives: List<String>) {
     clean.forEach { out.appendLine("- $it") }
 }
 
-private fun appendLesson(out: StringBuilder, lesson: Lesson) {
+private fun appendLesson(
+    out: StringBuilder,
+    lesson: Lesson,
+    examQuestions: List<ExamQuestion> = emptyList(),
+) {
     out.appendLine()
     out.appendLine("## Lesson: ${lesson.title}")
     lesson.summary?.takeIf { it.isNotBlank() }?.let { out.appendLine(it) }
     appendObjectives(out, lesson.objectives)
-    lesson.blocks.forEach { block -> appendBlock(out, block, lesson.questions) }
+    lesson.blocks.forEach { block ->
+        appendBlock(out, block, lesson.questions, examQuestions)
+    }
+    appendUnreferencedExamQuestions(out, lesson.blocks, examQuestions)
+}
+
+/** Native + preserved assessment pool, one numbering. */
+private fun appendAssessmentQuestions(
+    out: StringBuilder,
+    questions: List<Question>,
+    examQuestions: List<ExamQuestion>,
+) {
+    questions.forEachIndexed { index, question ->
+        out.appendLine(questionText(index + 1, question))
+        out.appendLine()
+    }
+    examQuestions.forEachIndexed { index, question ->
+        out.appendLine(
+            examQuestionText(questions.size + index + 1, question),
+        )
+        out.appendLine()
+    }
+}
+
+/**
+ * Preserved pool entries no checkpoint block references still
+ * belong to the picked source; list them rather than dropping
+ * them silently (referenced ones already resolved inline).
+ */
+private fun appendUnreferencedExamQuestions(
+    out: StringBuilder,
+    blocks: List<ContentBlock>,
+    examQuestions: List<ExamQuestion>,
+) {
+    val referenced = blocks.mapNotNull { it.questionId?.value }.toSet()
+    val unreferenced = examQuestions.filter { it.id !in referenced }
+    if (unreferenced.isEmpty()) return
+    out.appendLine("Exam-grade checkpoint questions:")
+    unreferenced.forEachIndexed { index, question ->
+        out.appendLine(examQuestionText(index + 1, question))
+        out.appendLine()
+    }
 }
 
 private fun appendBlock(
     out: StringBuilder,
     block: ContentBlock,
     questionPool: List<Question>,
+    examPool: List<ExamQuestion> = emptyList(),
 ) {
     block.title?.takeIf { it.isNotBlank() }?.let { out.appendLine("### $it") }
     block.markdown?.takeIf { it.isNotBlank() }?.let { out.appendLine(it.trim()) }
     // Checkpoint blocks teach through their question; resolve it so
-    // the source carries the checked concept, not just an id.
+    // the source carries the checked concept, not just an id. The
+    // referenced question may live in the preserved exam-grade
+    // pool instead of the native pool.
     block.questionId?.let { qid ->
-        questionPool.firstOrNull { it.id == qid }?.let { question ->
-            out.appendLine("Checkpoint: ${question.question}")
-            out.appendLine("Answer: ${question.answer}")
-            question.explanation?.takeIf { it.isNotBlank() }
+        val native = questionPool.firstOrNull { it.id == qid }
+        if (native != null) {
+            out.appendLine("Checkpoint: ${native.question}")
+            out.appendLine("Answer: ${native.answer}")
+            native.explanation?.takeIf { it.isNotBlank() }
                 ?.let { out.appendLine("Explanation: $it") }
+        } else {
+            examPool.firstOrNull { it.id == qid.value }?.let { question ->
+                out.appendLine("Checkpoint: ${question.question}")
+                examQuestionDetails(question).forEach { out.appendLine(it) }
+            }
         }
     }
     // Images: alt/caption only. URLs (often data: blobs) never enter.
@@ -361,4 +444,107 @@ private fun questionText(number: Int, question: Question): String {
     question.tutor?.whyCorrect?.takeIf { it.isNotBlank() }
         ?.let { out.appendLine("Why correct: $it") }
     return out.toString().trimEnd()
+}
+
+private fun examQuestionText(number: Int, question: ExamQuestion): String {
+    val out = StringBuilder()
+    out.appendLine("$number. [${question.type.wireName}] ${question.question}")
+    examQuestionDetails(question).forEach { out.appendLine(it) }
+    return out.toString().trimEnd()
+}
+
+/**
+ * Text-only rendering of an exam-grade payload for a Forge
+ * source: stimulus, structured fields, answer, and teaching
+ * notes. Data URLs never enter the prompt (a diagram carried as
+ * one is disclosed, not embedded).
+ */
+private fun examQuestionDetails(question: ExamQuestion): List<String> {
+    val lines = mutableListOf<String>()
+    fun add(label: String, value: String?) {
+        value?.takeIf { it.isNotBlank() }?.let { lines += "$label: $it" }
+    }
+    add("Stimulus", question.stimulus)
+    question.stimulusTable?.let { table ->
+        if (table.columns.isNotEmpty()) {
+            lines += "Table: ${table.columns.joinToString(" | ")}"
+        }
+        table.rows.forEach { row -> lines += row.joinToString(" | ") }
+    }
+    question.stimulusChart?.let { chart ->
+        lines += "Chart (${chart.chartType.wireName}): " +
+            chart.labels.zip(chart.values)
+                .joinToString(", ") { (label, value) -> "$label=$value" } +
+            (chart.unit?.takeIf { it.isNotBlank() }?.let { " $it" } ?: "")
+    }
+    add("Assertion", question.assertion)
+    add("Reason", question.reason)
+    question.diagram?.takeIf { it.isNotBlank() }?.let { diagram ->
+        lines += if (diagram.contains("data:")) {
+            "[Diagram omitted: image data is not included.]"
+        } else {
+            "Diagram: $diagram"
+        }
+    }
+    if (question.options.isNotEmpty()) {
+        lines += "Options: ${question.options.joinToString(" | ")}"
+    }
+    if (question.correctOptions.isNotEmpty()) {
+        lines += "Correct: ${question.correctOptions.joinToString(" | ")}"
+    }
+    if (question.items.isNotEmpty()) {
+        lines += "Items: ${question.items.joinToString(" | ")}"
+    }
+    if (question.pairs.isNotEmpty()) {
+        lines += "Pairs: " + question.pairs.joinToString(" | ") {
+            "${it.left} => ${it.right}"
+        }
+    }
+    if (question.blanks.isNotEmpty()) {
+        lines += "Blanks: ${question.blanks.joinToString(" | ")}"
+    }
+    if (question.wordBank.isNotEmpty()) {
+        lines += "Word bank: ${question.wordBank.joinToString(" | ")}"
+    }
+    question.grid?.let { grid ->
+        lines += "Grid rows: ${grid.rows.joinToString(" | ")}"
+        lines += "Grid columns: ${grid.columns.joinToString(" | ")}"
+        if (grid.correct.isNotEmpty()) {
+            lines += "Correct cells: ${grid.correct.joinToString(" | ")}"
+        }
+    }
+    question.parts.forEach { part ->
+        lines += "Part ${part.label}: ${part.question}"
+        if (part.options.isNotEmpty()) {
+            lines += "Options: ${part.options.joinToString(" | ")}"
+        }
+        add("Answer", part.answer)
+    }
+    question.tier2?.let { tier2 ->
+        lines += "Tier 2: ${tier2.question}"
+        if (tier2.options.isNotEmpty()) {
+            lines += "Options: ${tier2.options.joinToString(" | ")}"
+        }
+        add("Tier 2 answer", tier2.answer)
+    }
+    question.numeric?.let { numeric ->
+        lines += "Answer: ${numeric.value}" +
+            (numeric.unit?.takeIf { it.isNotBlank() }?.let { " $it" } ?: "") +
+            (numeric.tolerance?.let { " (±$it)" } ?: "")
+    }
+    if (question.numeric == null) add("Answer", question.answer)
+    if (question.rubric.isNotEmpty()) {
+        lines += "Rubric: " + question.rubric.joinToString(" | ") {
+            "${it.criterion} (${it.points})"
+        }
+    }
+    if (question.checklist.isNotEmpty()) {
+        lines += "Checklist: " + question.checklist.joinToString(" | ") {
+            "${it.step} (${it.points})"
+        }
+    }
+    add("Concept", question.concept)
+    add("Explanation", question.explanation)
+    add("Why correct", question.tutor?.whyCorrect)
+    return lines
 }

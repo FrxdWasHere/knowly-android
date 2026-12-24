@@ -550,14 +550,41 @@ class RepositoryCreateGateway(
         profile: AppProfile,
         option: ForgeSourceOption,
     ): ForgeSourceMaterial? = when (option.kind) {
+        // The preserved exam-grade pool rides along: a picked
+        // source carries its whole authored pool, matching the
+        // picker counts (deck cardCount already spans it).
         ForgeSourceKind.DECK ->
-            repository.deck(profile, option.id)?.toForgeMaterial()
+            repository.deck(profile, option.id)?.toForgeMaterial(
+                repository.preservedExamQuestions(
+                    profile, container = "deck", containerId = option.id,
+                ).map { it.question },
+            )
         ForgeSourceKind.MODULE ->
             repository.studyModule(profile, ModuleId(option.id))
-                ?.toForgeMaterial()
+                ?.toForgeMaterial(
+                    repository.preservedExamQuestions(
+                        profile, container = "module",
+                        containerId = option.id,
+                    ).map { it.question },
+                )
         ForgeSourceKind.COURSE ->
-            repository.course(profile, CourseId(option.id))
-                ?.toForgeMaterial()
+            repository.course(profile, CourseId(option.id))?.let { course ->
+                val lessonIds = course.modules.flatMap { it.lessons }
+                    .mapTo(HashSet()) { it.id.value }
+                val assessmentIds = (
+                    course.modules.mapNotNull { it.quiz } +
+                        listOfNotNull(course.finalExam)
+                    ).mapTo(HashSet()) { it.id.value }
+                val pool = repository.preservedExamQuestions(profile)
+                    .filter { entry ->
+                        (entry.container == "lesson" &&
+                            entry.containerId in lessonIds) ||
+                            (entry.container == "assessment" &&
+                                entry.containerId in assessmentIds)
+                    }
+                    .groupBy({ it.containerId }, { it.question })
+                course.toForgeMaterial(pool)
+            }
         ForgeSourceKind.CHEAT_SHEET ->
             repository.cheatSheet(profile, CheatSheetId(option.id))
                 ?.toForgeMaterial()

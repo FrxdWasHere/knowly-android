@@ -14,8 +14,13 @@ import io.github.frxdwashere.knowly.core.model.Course
 import io.github.frxdwashere.knowly.core.model.CourseId
 import io.github.frxdwashere.knowly.core.model.CourseModule
 import io.github.frxdwashere.knowly.core.model.CourseModuleId
+import io.github.frxdwashere.knowly.core.model.Assessment
+import io.github.frxdwashere.knowly.core.model.AssessmentId
 import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.DeckId
+import io.github.frxdwashere.knowly.core.model.ExamQuestion
+import io.github.frxdwashere.knowly.core.model.ExamQuestionType
+import io.github.frxdwashere.knowly.core.model.NumericAnswer
 import io.github.frxdwashere.knowly.core.model.Lesson
 import io.github.frxdwashere.knowly.core.model.LessonId
 import io.github.frxdwashere.knowly.core.model.MatchPair
@@ -165,6 +170,82 @@ class ForgeSourceTest {
         val sheetText = sheet.toForgeMaterial().text
         assertTrue(sheetText.contains("## Motion"))
         assertTrue(sheetText.contains("- v = d / t"))
+    }
+
+    @Test
+    fun preservedExamGradePoolSpansForgeSources() {
+        val computation = ExamQuestion(
+            id = "eq1",
+            type = ExamQuestionType.COMPUTATION,
+            question = "180 km in 2.5 h. Speed?",
+            numeric = NumericAnswer(72.0, tolerance = 0.5, unit = "km/h"),
+            concept = "Speed",
+        )
+        // Deck: preserved questions continue the numbering.
+        val deckText = Deck(
+            id = DeckId("d1"), title = "Motion",
+            questions = listOf(question("q1", "Unit of speed?", "km/h")),
+        ).toForgeMaterial(listOf(computation)).text
+        assertTrue(deckText.contains("2. [computation] 180 km in 2.5 h."))
+        assertTrue(deckText.contains("Answer: 72.0 km/h (±0.5)"))
+        assertTrue(deckText.contains("Concept: Speed"))
+
+        // Module: a checkpoint referencing the preserved pool
+        // resolves inline; an unreferenced entry is still listed.
+        val essay = ExamQuestion(
+            id = "eq2",
+            type = ExamQuestionType.ESSAY,
+            question = "Argue for rail over road.",
+            diagram = "data:image/png;base64,AAAA",
+        )
+        val moduleText = StudyModule(
+            id = ModuleId("m1"), title = "Motion",
+            blocks = listOf(
+                ContentBlock(
+                    id = BlockId("b1"),
+                    type = BlockType.CHECKPOINT,
+                    questionId = QuestionId("eq1"),
+                ),
+            ),
+        ).toForgeMaterial(listOf(computation, essay)).text
+        assertTrue(
+            moduleText.contains("Checkpoint: 180 km in 2.5 h. Speed?"),
+        )
+        assertTrue(moduleText.contains("Exam-grade checkpoint questions:"))
+        assertTrue(moduleText.contains("[essay] Argue for rail over road."))
+        // Diagram data URLs never enter the prompt.
+        assertFalse(moduleText.contains("base64"))
+
+        // Course: lesson checkpoint pool + quiz assessment pool.
+        val courseText = Course(
+            id = CourseId("c1"), title = "Physics",
+            modules = listOf(
+                CourseModule(
+                    id = CourseModuleId("cm1"), title = "Motion",
+                    lessons = listOf(
+                        Lesson(
+                            id = LessonId("l1"), title = "Speed",
+                            blocks = listOf(
+                                ContentBlock(
+                                    id = BlockId("b1"),
+                                    type = BlockType.CHECKPOINT,
+                                    questionId = QuestionId("eq1"),
+                                ),
+                            ),
+                        ),
+                    ),
+                    quiz = Assessment(
+                        id = AssessmentId("a1"), title = "Quiz",
+                    ),
+                ),
+            ),
+        ).toForgeMaterial(
+            mapOf("l1" to listOf(computation), "a1" to listOf(essay)),
+        ).text
+        assertTrue(
+            courseText.contains("Checkpoint: 180 km in 2.5 h. Speed?"),
+        )
+        assertTrue(courseText.contains("1. [essay] Argue for rail over road."))
     }
 
     @Test

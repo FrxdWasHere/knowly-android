@@ -7,6 +7,18 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Fixed
+- Forge source material spans the preserved pool: picking a
+  deck/module/course as a Prompt Forge source extracted only
+  native questions, so exam-grade questions never grounded the
+  prompt (an exam-grade-only deck produced a source with no
+  questions at all, despite its picker count). Deck and
+  quiz/final-exam pools now list native + preserved in one
+  numbering; module/lesson checkpoints referencing preserved
+  questions resolve inline, unreferenced preserved entries are
+  listed rather than dropped, and exam-grade payloads render
+  text-only (stimulus/table/chart, parts, rubric/checklist,
+  numeric answer; diagram data URLs disclosed, never embedded).
+  Web re-check 2026-12-24: main still `1f31f7c`, no open PRs.
 - Forge preview type breakdown labels span the preserved pool:
   the counts already summed native + exam-grade questions, but
   every exam-grade type rendered as the generic "Question"

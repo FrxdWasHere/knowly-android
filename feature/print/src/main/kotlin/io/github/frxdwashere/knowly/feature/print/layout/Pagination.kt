@@ -34,21 +34,29 @@ interface PrintTextMeasurer {
 object ApproxTextMeasurer : PrintTextMeasurer {
     override fun widthPt(text: String, fontSizePt: Double, bold: Boolean, serif: Boolean): Double {
         var em = 0.0
-        for (ch in text) {
-            em += when {
-                ch == ' ' -> 0.28
-                ch in "iljtf.,:;!'|()[]" -> 0.32
-                ch in "mwMW" -> 0.86
-                ch.isUpperCase() -> 0.68
-                ch.isDigit() -> 0.56
-                ch == '—' || ch == '–' -> 0.56
-                ch == '→' -> 0.72
-                else -> 0.52
-            }
-        }
-        val factor = (if (bold) 1.04 else 1.0) * (if (serif) 0.98 else 1.0)
-        return em * fontSizePt * factor
+        for (ch in text) em += charEm(ch)
+        return em * fontSizePt * factor(bold, serif)
     }
+
+    /**
+     * Em width of one character. Width is exactly additive over
+     * characters, which is what lets [wrapText] run in linear time
+     * for this measurer (see there). Check order matters: `M`/`W`
+     * are wide before they are uppercase.
+     */
+    internal fun charEm(ch: Char): Double = when {
+        ch == ' ' -> 0.28
+        ch in "iljtf.,:;!'|()[]" -> 0.32
+        ch in "mwMW" -> 0.86
+        ch.isUpperCase() -> 0.68
+        ch.isDigit() -> 0.56
+        ch == '—' || ch == '–' -> 0.56
+        ch == '→' -> 0.72
+        else -> 0.52
+    }
+
+    internal fun factor(bold: Boolean, serif: Boolean): Double =
+        (if (bold) 1.04 else 1.0) * (if (serif) 0.98 else 1.0)
 }
 
 enum class PlacedAlign { LEFT, CENTER, RIGHT }
@@ -112,7 +120,23 @@ data class PrintPage(
     val images: List<PlacedImage> = emptyList(),
 )
 
-/** Word-wrap [text] to [maxWidthPt]; long words are hard-split. */
+/**
+ * Word-wrap [text] to [maxWidthPt]; long words are hard-split.
+ *
+ * With [ApproxTextMeasurer] (the only measurer the app ships) this
+ * runs in linear time: its width is additive per character, so the
+ * running line width is accumulated character by character in the
+ * same left-to-right order [ApproxTextMeasurer.widthPt] sums a
+ * candidate line — the floating-point sums, and therefore every
+ * line break, are identical to re-measuring each candidate whole.
+ * The previous implementation re-measured the whole candidate for
+ * every word and re-measured shrinking prefixes for every
+ * hard-split character, which is quadratic in paragraph length and
+ * in long-word length; print preview re-paginates on every option
+ * change, so a large deck paid that on each slider tick. Any other
+ * [PrintTextMeasurer] keeps the measured-candidate algorithm
+ * unchanged, since a platform measurer need not be additive.
+ */
 fun wrapText(
     text: String,
     maxWidthPt: Double,
@@ -122,6 +146,115 @@ fun wrapText(
     measurer: PrintTextMeasurer = ApproxTextMeasurer,
 ): List<String> {
     if (text.isBlank()) return listOf("")
+    // The linear path relies on positive, monotonic widths; anything
+    // degenerate (negative size, NaN bound) keeps the old algorithm
+    // and its exact edge behaviour.
+    if (measurer !== ApproxTextMeasurer || fontSizePt < 0.0 || maxWidthPt.isNaN()) {
+        return wrapTextMeasured(text, maxWidthPt, fontSizePt, bold, serif, measurer)
+    }
+    val scale = fontSizePt * ApproxTextMeasurer.factor(bold, serif)
+    val lines = mutableListOf<String>()
+    for (paragraph in text.split("\n")) {
+        if (paragraph.isBlank()) {
+            lines += ""
+            continue
+        }
+        val current = StringBuilder()
+        // Em sum of [current], accumulated in candidate order.
+        var currentEm = 0.0
+        var index = 0
+        while (index < paragraph.length) {
+            // Words are maximal runs outside the Java regex \s set
+            // ([ \t\n\x0B\f\r]; \n already split paragraphs), exactly
+            // what split(Regex("\\s+")).filter { it.isNotEmpty() }
+            // yielded, without compiling a regex per paragraph.
+            while (index < paragraph.length && paragraph[index].isPrintSpace()) index++
+            if (index >= paragraph.length) break
+            val wordStart = index
+            while (index < paragraph.length && !paragraph[index].isPrintSpace()) index++
+            val wordEnd = index
+            var candidateEm = currentEm
+            if (current.isNotEmpty()) candidateEm += ApproxTextMeasurer.charEm(' ')
+            for (i in wordStart until wordEnd) {
+                candidateEm += ApproxTextMeasurer.charEm(paragraph[i])
+            }
+            when {
+                candidateEm * scale <= maxWidthPt -> {
+                    if (current.isNotEmpty()) current.append(' ')
+                    current.append(paragraph, wordStart, wordEnd)
+                    currentEm = candidateEm
+                }
+                current.isNotEmpty() -> {
+                    lines += current.toString()
+                    current.setLength(0)
+                    currentEm = splitLongWordApprox(
+                        paragraph, wordStart, wordEnd, maxWidthPt, scale, lines, current,
+                    )
+                }
+                else -> currentEm = splitLongWordApprox(
+                    paragraph, wordStart, wordEnd, maxWidthPt, scale, lines, current,
+                )
+            }
+        }
+        if (current.isNotEmpty() || lines.isEmpty()) lines += current.toString()
+    }
+    return lines
+}
+
+/** The Java regex `\s` set, for word scanning in [wrapText]. */
+private fun Char.isPrintSpace(): Boolean =
+    this == ' ' || this == '\t' || this == '\n' ||
+        this == '\u000B' || this == '\u000C' || this == '\r'
+
+/**
+ * Hard-split the word at [start]..[end] of [paragraph] for
+ * [ApproxTextMeasurer]: full chunks go to [lines], the remainder is
+ * appended to [current] and its em sum returned. Each chunk is
+ * found by accumulating em left to right until the bound is
+ * exceeded — the same sums, in the same order, that measuring
+ * shrinking prefixes produced, so cuts are identical (including
+ * the one-character floor when a single glyph exceeds the bound).
+ */
+private fun splitLongWordApprox(
+    paragraph: String,
+    start: Int,
+    end: Int,
+    maxWidthPt: Double,
+    scale: Double,
+    lines: MutableList<String>,
+    current: StringBuilder,
+): Double {
+    var chunkStart = start
+    while (true) {
+        var em = 0.0
+        var cut = chunkStart
+        while (cut < end) {
+            val nextEm = em + ApproxTextMeasurer.charEm(paragraph[cut])
+            if (nextEm * scale > maxWidthPt) break
+            em = nextEm
+            cut++
+        }
+        if (cut == end) {
+            // The whole remainder fits: it becomes the current line.
+            current.append(paragraph, chunkStart, end)
+            return em
+        }
+        // [cut] is the first index that does not fit; the chunk is
+        // everything before it, floored at one character.
+        val chunkEnd = max(cut, chunkStart + 1)
+        lines += paragraph.substring(chunkStart, chunkEnd)
+        chunkStart = chunkEnd
+    }
+}
+
+private fun wrapTextMeasured(
+    text: String,
+    maxWidthPt: Double,
+    fontSizePt: Double,
+    bold: Boolean,
+    serif: Boolean,
+    measurer: PrintTextMeasurer,
+): List<String> {
     val lines = mutableListOf<String>()
     for (paragraph in text.split("\n")) {
         if (paragraph.isBlank()) {
@@ -129,7 +262,7 @@ fun wrapText(
             continue
         }
         var current = ""
-        for (word in paragraph.split(Regex("\\s+")).filter { it.isNotEmpty() }) {
+        for (word in paragraph.split(WHITESPACE_RUN).filter { it.isNotEmpty() }) {
             val candidate = if (current.isEmpty()) word else "$current $word"
             when {
                 measurer.widthPt(candidate, fontSizePt, bold, serif) <= maxWidthPt ->
@@ -147,6 +280,8 @@ fun wrapText(
     }
     return lines
 }
+
+private val WHITESPACE_RUN = Regex("\\s+")
 
 private fun splitLongWord(
     word: String,
