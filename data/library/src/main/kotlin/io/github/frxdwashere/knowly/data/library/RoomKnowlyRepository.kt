@@ -3348,6 +3348,7 @@ questionCount = countExportedQuestions(json),
         nowMs: Long,
         todayKey: String,
         yesterdayKey: String,
+        scheduleSrs: Boolean,
     ): Boolean {
         if (profile == AppProfile.DEMO || eventId.isBlank() ||
             !question.type.examGrade
@@ -3375,6 +3376,7 @@ questionCount = countExportedQuestions(json),
                 }
                 val existingCard = database.srsDao()
                     .card(generationId, deckId, question.id)
+                if (scheduleSrs) {
                 val baseCard = existingCard
                     ?.takeIf { !it.isFlagOnly() }?.toSrsCard()
                 val updated = schedule(baseCard, grade, nowMs)
@@ -3398,6 +3400,7 @@ questionCount = countExportedQuestions(json),
                         payloadJson = existingCard?.payloadJson,
                     ),
                 )
+                }
                 val xp = io.github.frxdwashere.knowly.core.domain.xpForAnswer(
                     correct = correct, skipped = false,
                     difficulty = question.difficulty, combo = 0,
@@ -3412,7 +3415,9 @@ questionCount = countExportedQuestions(json),
                 fields["correct"] = JsonPrimitive(correct)
                 fields["skipped"] = JsonPrimitive(false)
                 fields["xpEarned"] = JsonPrimitive(xp)
-                fields["grade"] = JsonPrimitive(grade.wireName)
+                if (scheduleSrs) {
+                    fields["grade"] = JsonPrimitive(grade.wireName)
+                }
                 fields["examGrade"] = JsonPrimitive(true)
                 fields["answeredAt"] = JsonPrimitive(nowMs)
                 database.progressDao().insertAnswerEvents(
@@ -3425,7 +3430,9 @@ questionCount = countExportedQuestions(json),
                             sessionId = null,
                             answeredAtMs = nowMs,
                             correct = correct,
-                            grade = grade.wireName,
+                            grade = if (scheduleSrs) {
+                                grade.wireName
+                            } else null,
                             responseMs = 0L,
                             xpAwarded = xp,
                             payloadJson = JsonObject(fields).toString(),

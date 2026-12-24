@@ -669,27 +669,23 @@ fun CardBrowserScreen(
 /**
  * Exam / Cram / Arena / Focus queue preview over the whole pool:
  * the selected queue (native + preserved exam-grade) is listed
- * before the sitting, and Start carries its native subset into
- * the mode sitting exactly as shown — mode sittings are the next
- * heterogeneous slice (drills already grade the whole pool), so
- * Start hides rather than starting an empty sitting when the
- * queue is exam-grade-only.
+ * before the sitting, and Start carries the whole queue into the
+ * heterogeneous mode sitting exactly as shown — an exam-grade-only
+ * queue starts too.
  */
 @Composable
 private fun ModeQueueScreen(
     title: String, body: String, queue: List<QuestionBankEntry>,
     strings: StudyStrings, nowMs: Long,
-    onStart: (List<StudyCard>) -> Unit, modifier: Modifier = Modifier,
+    onStart: (List<QuestionBankEntry>) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val startCards = remember(queue) {
-        queue.mapNotNull { it.nativeCard }
-    }
     EntryList(
         title, body, queue, strings, nowMs, modifier,
         header = {
-            if (startCards.isNotEmpty()) KnowlyButton(
+            if (queue.isNotEmpty()) KnowlyButton(
                 text = strings.start,
-                onClick = { onStart(startCards) },
+                onClick = { onStart(queue) },
             )
         },
     )
@@ -699,12 +695,12 @@ private fun ModeQueueScreen(
  * Assembled exam paper preview: assembly spans native +
  * preserved exam-grade questions (stratified by difficulty band
  * and type), the paper is listed before the sitting, and Start
- * carries its native subset exactly as shown.
+ * carries the whole paper exactly as shown.
  */
 @Composable
 fun ExamQueueScreen(
     library: StudyLibrary, strings: StudyStrings, nowMs: Long,
-    seed: Int, onStart: (List<StudyCard>) -> Unit, modifier: Modifier = Modifier,
+    seed: Int, onStart: (List<QuestionBankEntry>) -> Unit, modifier: Modifier = Modifier,
     count: Int = 30,
 ) {
     val queue = remember(library, seed, count) {
@@ -722,7 +718,7 @@ fun ExamQueueScreen(
 @Composable
 fun CramQueueScreen(
     library: StudyLibrary, strings: StudyStrings, nowMs: Long,
-    seed: Int, onStart: (List<StudyCard>) -> Unit, modifier: Modifier = Modifier,
+    seed: Int, onStart: (List<QuestionBankEntry>) -> Unit, modifier: Modifier = Modifier,
     order: CramOrder = CramOrder.RANDOM, count: Int = 20,
 ) {
     val queue = remember(library, seed, order, count) {
@@ -740,7 +736,7 @@ fun CramQueueScreen(
 @Composable
 fun ArenaQueueScreen(
     library: StudyLibrary, strings: StudyStrings, nowMs: Long,
-    seed: Int, onStart: (List<StudyCard>) -> Unit, modifier: Modifier = Modifier,
+    seed: Int, onStart: (List<QuestionBankEntry>) -> Unit, modifier: Modifier = Modifier,
     count: Int = 20,
 ) {
     val queue = remember(library, nowMs, seed, count) {
@@ -758,7 +754,7 @@ fun ArenaQueueScreen(
 @Composable
 fun FocusQueueScreen(
     library: StudyLibrary, strings: StudyStrings, nowMs: Long,
-    onStart: (List<StudyCard>) -> Unit, modifier: Modifier = Modifier,
+    onStart: (List<QuestionBankEntry>) -> Unit, modifier: Modifier = Modifier,
     count: Int = 50,
 ) {
     val queue = remember(library, nowMs, count) {

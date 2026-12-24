@@ -377,8 +377,8 @@ Not implemented / not proven — never faked:
   `PoolEngines.kt`, `derivePoolLearningPath`): the modes preview
   their selected native + exam-grade queue before starting, path
   stages/counts include exam-grade concepts, a node drill grades
-  the whole node, and Cram/Arena/Focus Start still carries the
-  native subset exactly as shown (hidden when exam-grade-only,
+  the whole node, and Cram/Arena/Focus Start carries the whole
+  selected queue exactly as shown (exam-grade-only queues start;
   no backfill past the selected queue).
   Exam assembly now spans the same pool (`poolAssembleExam`):
   the assembled paper stratifies native + exam-grade questions
@@ -386,16 +386,19 @@ Not implemented / not proven — never faked:
   (suspended/deck/tag/type filters and difficulty weights apply
   pool-wide; a type-filtered blueprint matches by wire name),
   the paper previews before the timed sitting, and Start
-  carries its native subset exactly as shown (hidden when
-  exam-grade-only, no backfill past the paper).
+  carries the whole paper exactly as shown (exam-grade-only
+  papers start; no backfill past the paper).
   The drill sitting is now heterogeneous
   (`docs/HETEROGENEOUS-DRILL-SITTING.md`): Repair / Leeches /
   Weak Spots / Tag / Learning Path drills grade native +
   exam-grade in one queue — partial credit, self-mark phase,
   skip-no-SRS, snapshot restore, idempotent commit through both
-  pools' existing paths. Remaining native-only study surfaces:
-  the Exam / Cram / Arena / Focus mode sittings (preview spans
-  the pool, Start grades the native subset) — the next slice.
+  pools' existing paths. The Exam / Cram / Arena / Focus mode
+  sittings are heterogeneous too (same engine, mode rules:
+  drafts/flag/jump/deadline/submit + post-submit self-mark,
+  bounded re-queue, lives/clock/score, pomodoro breaks; Exam and
+  Cram move no SRS dates for either pool). No study surface
+  grades a native subset of a pool-wide queue any more.
 - Signed release keystore, Infinix physical-device verdict
   (lag/punch-hole), TalkBack/200%-text/printer/stylus proof,
   Filipino native-speaker review.

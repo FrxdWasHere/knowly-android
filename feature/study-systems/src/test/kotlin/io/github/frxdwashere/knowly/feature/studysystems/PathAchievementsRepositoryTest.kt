@@ -272,19 +272,23 @@ class PathAchievementsRepositoryTest {
         var state = controller.startExam(
             ExamBlueprint(count = 2, seed = 3), nowMs = 0, sessionId = "exam-x",
         )
+        assertEquals(SittingMode.EXAM, state.mode)
         // Snapshot persisted mid-sitting; a fresh controller restores it.
-        controller.draft(AnswerSubmission.Text("right-a"))
+        controller.draftDrill(
+            DrillSubmission.Native(AnswerSubmission.Text("right-a")),
+        )
         val controller2 = StudySystemsController(
             KnowlyStudySystemsRepository(fake, store), AppProfile.LOCAL,
         )
-        val restored = controller2.restoreSitting()
+        controller2.restoreSitting()
+        val restored = controller2.drill.value
         assertEquals("exam-x", restored?.sessionId)
         assertEquals(1, restored?.drafts?.size)
-        state = controller.submitExam(60_000)!!
+        state = controller.submitDrillExam(60_000)!!
         assertTrue(state.isComplete)
-        controller.commitCompleted("2026-12-20", "2026-12-19", 61_000)
+        controller.commitCompletedDrill("2026-12-20", "2026-12-19", 61_000)
         // Second commit in-process is guarded; event ids are unique.
-        controller.commitCompleted("2026-12-20", "2026-12-19", 62_000)
+        controller.commitCompletedDrill("2026-12-20", "2026-12-19", 62_000)
         assertEquals(1, fake.finishCalls)
         assertEquals(fake.committedEventIds.size, fake.committedEventIds.toSet().size)
         assertEquals(1, store.examAttempts(AppProfile.LOCAL).size)

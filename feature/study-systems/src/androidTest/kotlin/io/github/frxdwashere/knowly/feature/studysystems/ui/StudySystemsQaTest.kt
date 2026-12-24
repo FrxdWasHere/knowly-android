@@ -55,6 +55,10 @@ import io.github.frxdwashere.knowly.feature.studysystems.StudyStrings
 import io.github.frxdwashere.knowly.feature.studysystems.answerCurrent
 import io.github.frxdwashere.knowly.feature.studysystems.answerDrill
 import io.github.frxdwashere.knowly.feature.studysystems.finishDrillEarly
+import io.github.frxdwashere.knowly.feature.studysystems.goToDrill
+import io.github.frxdwashere.knowly.feature.studysystems.recordDrillDraft
+import io.github.frxdwashere.knowly.feature.studysystems.submitDrillExam
+import io.github.frxdwashere.knowly.feature.studysystems.toggleDrillFlag
 import io.github.frxdwashere.knowly.feature.studysystems.nextDrill
 import io.github.frxdwashere.knowly.feature.studysystems.questionBankEntries
 import io.github.frxdwashere.knowly.feature.studysystems.selfMarkDrill
@@ -724,10 +728,10 @@ class StudySystemsQaTest {
     }
 
     @Test
-    fun examCramArenaFocusQueues_listPoolAndStartNativeSubset() {
+    fun examCramArenaFocusQueues_listPoolAndStartWholePool() {
         // Whole-pool queue preview: the exam-grade question is
-        // listed beside native cards, Start fires with the native
-        // subset only. One setContent, mode switched by state:
+        // listed beside native cards, Start fires with the whole
+        // pool. One setContent, mode switched by state:
         // setContent may only be called once per test.
         val withExam = library().copy(
             examGrade = listOf(
@@ -766,20 +770,20 @@ class StudySystemsQaTest {
                 }
             }
         }
-        // 9 native questions, one suspended (tf): 8 sit, whichever
-        // mode selected the queue.
+        // 9 native questions, one suspended (tf): 8 native + 1
+        // exam-grade sit, whichever mode selected the queue.
         for (next in listOf("exam", "cram", "arena", "focus")) {
             mode = next
             rule.waitForIdle()
             started = -1
             assertShown("Speed over 180 km in 2.5 h?")
             click("Start")
-            assertEquals(next, 8, started)
+            assertEquals(next, 9, started)
         }
     }
 
     @Test
-    fun examAndCramQueues_examGradeOnly_listedWithoutStart() {
+    fun examAndCramQueues_examGradeOnly_listedWithStart() {
         val examOnly = StudyLibrary(
             decks = listOf(
                 Deck(
@@ -800,16 +804,19 @@ class StudySystemsQaTest {
                 ),
             ),
         )
+        var started = -1
         var mode by mutableStateOf("exam")
         rule.setContent {
             KnowlyTheme {
                 if (mode == "exam") {
                     ExamQueueScreen(
-                        examOnly, en, now, seed = 42, onStart = {},
+                        examOnly, en, now, seed = 42,
+                        onStart = { started = it.size },
                     )
                 } else {
                     CramQueueScreen(
-                        examOnly, en, now, seed = 42, onStart = {},
+                        examOnly, en, now, seed = 42,
+                        onStart = { started = it.size },
                     )
                 }
             }
@@ -817,8 +824,10 @@ class StudySystemsQaTest {
         for (next in listOf("exam", "cram")) {
             mode = next
             rule.waitForIdle()
+            started = -1
             assertShown("Speed over 180 km in 2.5 h?")
-            assertAbsent("Start")
+            click("Start")
+            assertEquals(next, 1, started)
         }
     }
 
@@ -1063,6 +1072,89 @@ class StudySystemsQaTest {
         click("Next")
         assertShown("Results")
         assertShown("3/3")
+        click("Next")
+        assertTrue(done)
+    }
+
+    @Test
+    fun examMode_mixedPool_draftFlagSubmitSelfMarkResults() {
+        // Heterogeneous Exam: native MC + exam-grade essay in one
+        // paper; draft, flag, submit, self-mark, results.
+        val lib = library().copy(
+            examGrade = listOf(
+                ExamGradeCardRef(
+                    DeckId("bio"), QuestionId("eq-essay"),
+                    question = ExamQuestion(
+                        id = "eq-essay", type = ExamQuestionType.ESSAY,
+                        question = "Discuss cell respiration.",
+                        answer = "It releases energy from glucose.",
+                    ),
+                    position = 10,
+                ),
+            ),
+        )
+        val entries = lib.questionBankEntries(includeSearchHaystack = false)
+        val queue = listOf("mc", "eq-essay").map { id ->
+            entries.single { it.questionId.value == id }
+        }
+        var done = false
+        rule.setContent {
+            KnowlyTheme {
+                var state by remember {
+                    mutableStateOf(
+                        startDrillSitting(
+                            "qa-exam", seed = 7, queue, now,
+                            mode = SittingMode.EXAM,
+                            timeLimitMs = 30L * 60_000L,
+                        ),
+                    )
+                }
+                var events by remember { mutableStateOf(0) }
+                DrillSittingScreen(
+                    state = state, strings = en,
+                    onAnswer = {
+                        state = state.answerDrill(it, now, "ev-${events++}")
+                    },
+                    onSkip = {
+                        state = state.answerDrill(
+                            io.github.frxdwashere.knowly.feature
+                                .studysystems.DrillSubmission.Skipped,
+                            now, "ev-${events++}",
+                        )
+                    },
+                    onSelfMark = {
+                        state = state.selfMarkDrill(it, now, "ev-${events++}")
+                    },
+                    onNext = { state = state.nextDrill(now) },
+                    onFinishEarly = { state = state.finishDrillEarly(now) },
+                    onDone = { done = true },
+                    onDraft = { state = state.recordDrillDraft(it) },
+                    onFlag = { state = state.toggleDrillFlag() },
+                    onGoTo = { state = state.goToDrill(it, now) },
+                    onSubmitExam = { state = state.submitDrillExam(now) },
+                    nowMsProvider = { now },
+                )
+            }
+        }
+        rule.waitForIdle()
+        assertShown("Exam sitting")
+        assertShown("Pick Beta")
+        click("Beta")
+        click("Flag")
+        assertShown("Flagged")
+        click("Next")
+        assertShown("Discuss cell respiration.")
+        rule.onNode(hasSetTextAction())
+            .performTextInput("It releases energy.")
+        rule.waitForIdle()
+        click("Submit exam")
+        assertShown("Answer key")
+        click("Got it")
+        assertShown("Correct")
+        click("Next")
+        assertShown("Results")
+        assertShown("2/2")
+        assertShown("Passed")
         click("Next")
         assertTrue(done)
     }

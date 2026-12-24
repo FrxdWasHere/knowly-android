@@ -80,18 +80,14 @@ class StudySystemsController(
     suspend fun startExam(
         blueprint: ExamBlueprint, nowMs: Long,
         timeLimitMs: Long? = null, sessionId: String = newSessionId(),
-    ): SittingState {
+    ): DrillSittingState {
         val library = _library.value ?: load()
-        // Assembly spans the whole pool (native + exam-grade);
-        // the exam sitting still grades the paper's native subset
-        // (mode sittings are the next slice; drills are
-        // heterogeneous), no backfill past the assembled paper.
+        // Assembly spans the whole pool and the sitting grades the
+        // whole assembled paper, native + exam-grade alike.
         val queue = poolAssembleExam(library.poolEntries(), blueprint)
-            .mapNotNull { it.nativeCard }
-        return begin(
-            sessionId,
-            SittingConfig(SittingMode.EXAM, seed = blueprint.seed, timeLimitMs = timeLimitMs),
-            queue, nowMs,
+        return startModeEntries(
+            SittingMode.EXAM, queue, blueprint.seed, nowMs,
+            timeLimitMs = timeLimitMs, sessionId = sessionId,
         )
     }
 
@@ -100,10 +96,8 @@ class StudySystemsController(
      * never search), optionally scoped to [deckIds]. Exam assembly
      * and Cram / Arena / Focus / Repair select over native +
      * preserved exam-grade questions, matching hub counts and
-     * their preview screens. Mode sittings (Exam / Cram / Arena /
-     * Focus) still grade the native subset of the selected queue
-     * with no backfill past it; drill sittings
-     * ([startDrillEntries]) grade the whole queue.
+     * their preview screens, and every mode sitting grades the
+     * whole selected queue.
      */
     private fun StudyLibrary.poolEntries(
         deckIds: Set<String> = emptySet(),
@@ -115,34 +109,42 @@ class StudySystemsController(
         order: CramOrder = CramOrder.RANDOM, count: Int = 20,
         deckIds: Set<String> = emptySet(), seed: Int, nowMs: Long,
         sessionId: String = newSessionId(),
-    ): SittingState {
+    ): DrillSittingState {
         val library = _library.value ?: load()
-        val queue = poolCramQueue(library.poolEntries(deckIds), order, count, seed)
-            .mapNotNull { it.nativeCard }
-        return begin(sessionId, SittingConfig(SittingMode.CRAM, seed = seed),
-            queue, nowMs)
+        val queue = poolCramQueue(
+            library.poolEntries(deckIds), order, count, seed,
+        )
+        return startModeEntries(
+            SittingMode.CRAM, queue, seed, nowMs,
+            sessionId = sessionId,
+        )
     }
 
     suspend fun startArena(
         count: Int = 20, deckIds: Set<String> = emptySet(),
         seed: Int, nowMs: Long, sessionId: String = newSessionId(),
-    ): SittingState {
+    ): DrillSittingState {
         val library = _library.value ?: load()
-        val queue = poolArenaQueue(library.poolEntries(deckIds), nowMs, count, seed)
-            .mapNotNull { it.nativeCard }
-        return begin(sessionId, SittingConfig(SittingMode.ARENA, seed = seed),
-            queue, nowMs)
+        val queue = poolArenaQueue(
+            library.poolEntries(deckIds), nowMs, count, seed,
+        )
+        return startModeEntries(
+            SittingMode.ARENA, queue, seed, nowMs,
+            sessionId = sessionId,
+        )
     }
 
     suspend fun startFocus(
         count: Int = 50, seed: Int, nowMs: Long,
         config: SittingConfig = SittingConfig(SittingMode.FOCUS, seed = seed),
         sessionId: String = newSessionId(),
-    ): SittingState {
+    ): DrillSittingState {
         val library = _library.value ?: load()
         val queue = poolFocusQueue(library.poolEntries(), nowMs, count)
-            .mapNotNull { it.nativeCard }
-        return begin(sessionId, config, queue, nowMs)
+        return startModeEntries(
+            SittingMode.FOCUS, queue, seed, nowMs,
+            config = config, sessionId = sessionId,
+        )
     }
 
     /** Repair drill over the whole pool, ranked together. */
@@ -158,26 +160,32 @@ class StudySystemsController(
     }
 
     /**
-     * Start Exam / Cram / Arena / Focus from an explicit native
-     * queue — the native subset of the whole-pool queue (or
-     * assembled paper) its preview screen selected and showed, so
+     * Start Exam / Cram / Arena / Focus from the explicit
+     * whole-pool queue its preview screen selected and showed, so
      * the sitting is exactly the queue the learner saw (no
-     * recompute against a moved clock or seed).
+     * recompute against a moved clock or seed), exam-grade
+     * questions included.
      */
-    suspend fun startModeQueue(
-        mode: SittingMode, cards: List<StudyCard>, seed: Int, nowMs: Long,
+    suspend fun startModeEntries(
+        mode: SittingMode, entries: List<QuestionBankEntry>,
+        seed: Int, nowMs: Long,
         timeLimitMs: Long? = null,
+        config: SittingConfig? = null,
         sessionId: String = newSessionId(),
-    ): SittingState {
+    ): DrillSittingState {
         require(
             mode == SittingMode.EXAM || mode == SittingMode.CRAM ||
                 mode == SittingMode.ARENA || mode == SittingMode.FOCUS,
-        ) { "startModeQueue is for Exam / Cram / Arena / Focus, not $mode" }
-        return begin(
-            sessionId,
-            SittingConfig(mode, seed = seed, timeLimitMs = timeLimitMs),
-            cards.filter { !it.suspended }, nowMs,
-        )
+        ) { "startModeEntries is for Exam/Cram/Arena/Focus, not $mode" }
+        return transitionMutex.withLock {
+            val state = startDrillSitting(
+                sessionId, seed, entries, nowMs, mode = mode,
+                timeLimitMs = timeLimitMs, config = config,
+            )
+            committedSessionId = null
+            _sitting.value = null
+            publishDrill(state)
+        }
     }
 
     /** Drill an explicit native card set (legacy callers/tests). */
@@ -247,6 +255,10 @@ class StudySystemsController(
 
     suspend fun tick(nowMs: Long): SittingState? =
         transitionMutex.withLock {
+            _drill.value?.let { current ->
+                val ticked = current.tickDrill(nowMs)
+                if (ticked != current) publishDrill(ticked)
+            }
             _sitting.value?.let { current ->
                 val ticked = current.tick(nowMs)
                 if (ticked == current) current else publish(ticked)
@@ -330,6 +342,37 @@ class StudySystemsController(
 
     suspend fun skipDrill(nowMs: Long): DrillSittingState? =
         answerDrill(DrillSubmission.Skipped, nowMs)
+
+    suspend fun draftDrill(
+        submission: DrillSubmission,
+    ): DrillSittingState? = transitionMutex.withLock {
+        _drill.value?.let { publishDrill(it.recordDrillDraft(submission)) }
+    }
+
+    suspend fun flagDrill(): DrillSittingState? =
+        transitionMutex.withLock {
+            _drill.value?.let { publishDrill(it.toggleDrillFlag()) }
+        }
+
+    suspend fun goToDrill(
+        index: Int, nowMs: Long,
+    ): DrillSittingState? = transitionMutex.withLock {
+        _drill.value?.let { publishDrill(it.goToDrill(index, nowMs)) }
+    }
+
+    suspend fun submitDrillExam(
+        nowMs: Long,
+    ): DrillSittingState? = transitionMutex.withLock {
+        _drill.value?.let { publishDrill(it.submitDrillExam(nowMs)) }
+    }
+
+    suspend fun resumeDrillBreak(
+        nowMs: Long,
+    ): DrillSittingState? = transitionMutex.withLock {
+        _drill.value?.let {
+            publishDrill(it.resumeDrillFromBreak(nowMs))
+        }
+    }
 
     suspend fun selfMarkDrill(
         markFraction: Double, nowMs: Long,

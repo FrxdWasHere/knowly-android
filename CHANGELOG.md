@@ -7,6 +7,22 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Heterogeneous Exam / Cram / Arena / Focus sittings: the four
+  mode sittings now grade the whole previewed pool (native
+  nine-type + preserved exam-grade twenty-type) instead of its
+  native subset, and an exam-grade-only queue starts instead of
+  hiding Start. Mode rules run over the drill engine: Exam
+  drafts/flag/jump/deadline auto-submit with self-marked items
+  parked for honest marking after submit, Cram bounded miss
+  re-queue (repeats history-only), Arena 30s clock/lives/combo
+  score, Focus pomodoro breaks. Exam and Cram never move SRS
+  dates for either pool (`commitExamGradeAnswer` gained a
+  `scheduleSrs` flag mirroring the native null-grade commit);
+  Arena/Focus/Repair grade SRS as before. Session summary,
+  exam-attempt record and focus-block record follow the mode.
+  Snapshot v2 keeps mode/drafts/flags/re-queues (v1 drills still
+  restore). Unit + instrumentation tests. Web re-check
+  2026-12-24: main still `654b6e9`, no open PRs.
 - Heterogeneous drill sitting: Repair queue, Leeches, Weak
   Spots, Tag Explorer and Learning Path node drills now grade
   native nine-type and preserved exam-grade twenty-type
@@ -22,9 +38,8 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
   live pool (self-mark pending answer included), commit is
   idempotent by first-attempt event id through both pools'
   existing paths plus one REVIEW session summary. Design:
-  `docs/HETEROGENEOUS-DRILL-SITTING.md`. Exam / Cram / Arena /
-  Focus mode sittings still grade their native subset — next
-  slice. Unit + instrumentation tests. Web re-check 2026-12-24:
+  `docs/HETEROGENEOUS-DRILL-SITTING.md`. Unit + instrumentation
+  tests. Web re-check 2026-12-24:
   main still `654b6e9`, no open PRs.
 
 ### Fixed

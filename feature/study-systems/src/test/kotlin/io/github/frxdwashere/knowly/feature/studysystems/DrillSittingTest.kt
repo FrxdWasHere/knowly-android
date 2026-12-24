@@ -248,4 +248,178 @@ class DrillSittingTest {
         assertTrue("deck-tag" in poolDrillableTagKeys(pool))
         assertEquals(setOf("Cells"), poolDrillableConcepts(pool))
     }
+
+    @Test fun examMode_draftsFlagJumpSubmitSelfMark() {
+        var state = startDrillSitting(
+            "exam-1", seed = 7,
+            queue = listOf(
+                entry("native-1"), entry("eq-cloze"), entry("eq-essay"),
+            ),
+            nowMs = 0, mode = SittingMode.EXAM, timeLimitMs = 60_000,
+        )
+        assertFalse(state.gradesSrs)
+        // Drafts record without feedback and advance.
+        state = state.answerDrill(
+            DrillSubmission.Native(
+                AnswerSubmission.Text("right-native-1"),
+            ),
+            nowMs = 1_000, eventId = "d1",
+        )
+        assertEquals(DrillPhase.ANSWERING, state.phase)
+        assertEquals(1, state.index)
+        assertTrue(state.attempts.isEmpty())
+        state = state.toggleDrillFlag()
+        assertEquals(1, state.flagged.size)
+        state = state.recordDrillDraft(
+            DrillSubmission.Exam(
+                encodeCompoundAnswer(listOf("mitochondrion", "powerhouse")),
+            ),
+        )
+        state = state.goToDrill(2, nowMs = 2_000)
+        state = state.recordDrillDraft(
+            DrillSubmission.Exam("Cells are units of life."),
+        )
+        assertEquals(0, state.unansweredCount)
+        // Snapshot keeps mode/drafts/flags/deadline.
+        val restored = decodeDrillSnapshot(
+            state.encodeDrillSnapshot(), entries(),
+        )!!
+        assertEquals(SittingMode.EXAM, restored.mode)
+        assertEquals(state.drafts, restored.drafts)
+        assertEquals(state.flagged, restored.flagged)
+        assertEquals(60_000L, restored.deadlineMs)
+        // Submit grades auto items, parks the essay for self-mark.
+        state = restored.submitDrillExam(nowMs = 3_000)
+        assertEquals(DrillPhase.SELF_MARK, state.phase)
+        assertEquals(2, state.attempts.size)
+        assertTrue(state.attempts.all { it.correct })
+        assertSame(state, state.submitDrillExam(nowMs = 3_100))
+        state = state.selfMarkDrill(1.0, nowMs = 4_000, eventId = "m1")
+        assertEquals(DrillPhase.FEEDBACK, state.phase)
+        state = state.nextDrill(5_000)
+        assertTrue(state.isComplete)
+        assertEquals(3, state.correctCount)
+        assertEquals(true, state.passed)
+    }
+
+    @Test fun examMode_deadlineAutoSubmitsUnansweredSkipped() {
+        var state = startDrillSitting(
+            "exam-2", seed = 7,
+            queue = listOf(entry("native-1"), entry("eq-cloze")),
+            nowMs = 0, mode = SittingMode.EXAM, timeLimitMs = 10_000,
+        )
+        state = state.recordDrillDraft(
+            DrillSubmission.Native(
+                AnswerSubmission.Text("right-native-1"),
+            ),
+        )
+        state = state.tickDrill(nowMs = 10_000)
+        assertTrue(state.isComplete)
+        assertEquals(1, state.correctCount)
+        assertEquals(1, state.attempts.count { it.skipped })
+    }
+
+    @Test fun cramMode_missRequeuesBoundedRepeatHistoryOnly() {
+        var state = startDrillSitting(
+            "cram-1", seed = 7, queue = listOf(entry("eq-cloze")),
+            nowMs = 0, mode = SittingMode.CRAM,
+        )
+        assertFalse(state.gradesSrs)
+        repeat(2) { round ->
+            state = state.answerDrill(
+                DrillSubmission.Exam(
+                    encodeCompoundAnswer(listOf("wrong", "wrong")),
+                ),
+                nowMs = 1_000L + round, eventId = "c$round",
+            )
+            assertEquals(DrillPhase.FEEDBACK, state.phase)
+            state = state.nextDrill(2_000L + round)
+            assertEquals(DrillPhase.ANSWERING, state.phase)
+        }
+        // Third presentation correct: repeat earns no XP, total 1.
+        state = state.answerDrill(
+            DrillSubmission.Exam(
+                encodeCompoundAnswer(listOf("mitochondrion", "powerhouse")),
+            ),
+            nowMs = 3_000, eventId = "c2",
+        )
+        assertFalse(state.lastAttempt!!.firstAttempt)
+        assertEquals(0, state.xpEarned)
+        assertEquals(1, state.total)
+        assertEquals(0, state.correctCount)
+        state = state.nextDrill(4_000)
+        assertTrue(state.isComplete)
+        // Snapshot keeps the re-queued repeats.
+        var mid = startDrillSitting(
+            "cram-2", seed = 7, queue = listOf(entry("native-1")),
+            nowMs = 0, mode = SittingMode.CRAM,
+        )
+        mid = mid.answerDrill(
+            DrillSubmission.Native(AnswerSubmission.Text("nope")),
+            nowMs = 1, eventId = "x1",
+        ).nextDrill(2)
+        val restored = decodeDrillSnapshot(
+            mid.encodeDrillSnapshot(), entries(),
+        )!!
+        assertEquals(2, restored.queue.size)
+        assertEquals(SittingMode.CRAM, restored.mode)
+    }
+
+    @Test fun arenaMode_timeoutLivesScore() {
+        var state = startDrillSitting(
+            "arena-1", seed = 7,
+            queue = listOf(entry("native-1"), entry("eq-cloze")),
+            nowMs = 0, mode = SittingMode.ARENA,
+        )
+        assertTrue(state.gradesSrs)
+        state = state.answerDrill(
+            DrillSubmission.Native(
+                AnswerSubmission.Text("right-native-1"),
+            ),
+            nowMs = 1_000, eventId = "a1",
+        )
+        assertEquals(100, state.score)
+        assertEquals(3, state.livesLeft)
+        state = state.nextDrill(2_000)
+        // 30s per-question clock: timeout is a miss + lost life.
+        state = state.tickDrill(nowMs = 32_000)
+        assertEquals(DrillPhase.FEEDBACK, state.phase)
+        assertTrue(state.lastAttempt!!.timedOut)
+        assertFalse(state.lastAttempt!!.skipped)
+        assertEquals(2, state.livesLeft)
+        state = state.nextDrill(33_000)
+        assertTrue(state.isComplete)
+    }
+
+    @Test fun focusMode_breakBlocksAndResumes() {
+        var state = startDrillSitting(
+            "focus-1", seed = 7, queue = listOf(entry("eq-essay")),
+            nowMs = 0, mode = SittingMode.FOCUS,
+            config = SittingConfig(
+                SittingMode.FOCUS, seed = 7,
+                focusWorkMs = 10_000, focusBreakMs = 5_000,
+            ),
+        )
+        assertTrue(state.gradesSrs)
+        state = state.tickDrill(nowMs = 10_000)
+        assertEquals(DrillPhase.BREAK, state.phase)
+        assertEquals(10_000L, state.focusWorkMsTotal)
+        assertSame(
+            state,
+            state.answerDrill(
+                DrillSubmission.Exam("essay"), nowMs = 11_000,
+                eventId = "f1",
+            ),
+        )
+        state = state.resumeDrillFromBreak(nowMs = 12_000)
+        assertEquals(DrillPhase.ANSWERING, state.phase)
+        assertEquals(2, state.focusRound)
+        state = state.answerDrill(
+            DrillSubmission.Exam("Cells are units of life."),
+            nowMs = 13_000, eventId = "f2",
+        ).selfMarkDrill(1.0, nowMs = 14_000, eventId = "f3")
+        state = state.nextDrill(15_000)
+        assertTrue(state.isComplete)
+        assertEquals(1, state.correctCount)
+    }
 }

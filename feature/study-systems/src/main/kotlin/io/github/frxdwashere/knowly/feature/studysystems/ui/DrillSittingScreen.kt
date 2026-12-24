@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -37,6 +38,8 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEmptyState
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEyebrow
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyKpi
@@ -56,19 +59,23 @@ import io.github.frxdwashere.knowly.feature.studysystems.DrillSittingState
 import io.github.frxdwashere.knowly.feature.studysystems.DrillSubmission
 import io.github.frxdwashere.knowly.feature.studysystems.ExamSittingState
 import io.github.frxdwashere.knowly.feature.studysystems.QuestionBankEntry
+import io.github.frxdwashere.knowly.feature.studysystems.SittingMode
+import io.github.frxdwashere.knowly.feature.studysystems.decodeDrillDraft
 import io.github.frxdwashere.knowly.feature.studysystems.StudyStrings
 import kotlin.math.roundToInt
 
 /**
- * Heterogeneous drill UI: native nine-type and exam-grade
- * twenty-type questions in one queue, one in focus, immediate
- * feedback, pinned Check/Skip/Next bar — the native sitting's
- * spacious layout over [DrillSittingState]. Native input is the
- * nine-type [QuestionInput] over core `present()`; exam-grade
- * input is the 29-type [ExamQuestionInput] over a single-question
- * [ExamSittingState] presentation (seeded shuffles, never authored
- * order). Self-marked items reveal the answer key / rubric and
- * take an honest mark; they are never auto-passed.
+ * Heterogeneous sitting UI: native nine-type and exam-grade
+ * twenty-type questions in one queue, one in focus, pinned
+ * Check/Skip/Next (Exam: Submit) bar — the native sitting's
+ * spacious layout over [DrillSittingState], with mode rules:
+ * Exam drafts/flag/jump, Arena lives/combo/score + clock, Focus
+ * break screen. Native input is the nine-type [QuestionInput]
+ * over core `present()`; exam-grade input is the 29-type
+ * [ExamQuestionInput] over a single-question [ExamSittingState]
+ * presentation (seeded shuffles, never authored order).
+ * Self-marked items reveal the answer key / rubric and take an
+ * honest mark; they are never auto-passed.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -82,6 +89,12 @@ fun DrillSittingScreen(
     onFinishEarly: () -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
+    onDraft: (DrillSubmission) -> Unit = {},
+    onFlag: () -> Unit = {},
+    onGoTo: (Int) -> Unit = {},
+    onSubmitExam: () -> Unit = {},
+    onResume: () -> Unit = {},
+    nowMsProvider: () -> Long = { System.currentTimeMillis() },
     examStrings: ExamPaperStrings = ExamPaperStrings.English,
     practiceStrings: ExamPracticeStrings = ExamPracticeStrings.English,
 ) {
@@ -90,7 +103,13 @@ fun DrillSittingScreen(
         mutableStateOf<DrillSubmission?>(null)
     }
     var examGiven by remember(state.sessionId, state.index, entry?.key) {
-        mutableStateOf(state.pendingGiven.orEmpty())
+        mutableStateOf(
+            state.pendingGiven
+                ?: (entry?.key?.let { state.drafts[it] }
+                    ?.let { decodeDrillDraft(it) }
+                    as? DrillSubmission.Exam)?.given
+                ?: "",
+        )
     }
     val pending: DrillSubmission? = when {
         entry == null -> null
@@ -120,7 +139,13 @@ fun DrillSittingScreen(
                 KnowlyEyebrow(strings.hubEyebrow)
                 Spacer(Modifier.height(KnowlySpacing.Xs))
                 Text(
-                    strings.repairQueue,
+                    when (state.mode) {
+                        SittingMode.EXAM -> strings.exam
+                        SittingMode.CRAM -> strings.cram
+                        SittingMode.ARENA -> strings.arena
+                        SittingMode.FOCUS -> strings.focus
+                        SittingMode.REPAIR -> strings.repairQueue
+                    },
                     style = KnowlyTextStyles.SectionTitle,
                     modifier = Modifier.semantics { heading() },
                 )
@@ -128,17 +153,37 @@ fun DrillSittingScreen(
                     Spacer(Modifier.height(KnowlySpacing.Md))
                     Text(
                         strings.questionOf.format(
-                            minOf(state.index + 1, state.total), state.total,
+                            minOf(state.index + 1, state.queue.size),
+                            state.queue.size,
                         ),
                         style = MaterialTheme.typography.labelMedium,
                     )
                     Spacer(Modifier.height(KnowlySpacing.Xs))
                     KnowlyProgressIndicator(
                         progress = {
-                            if (state.total == 0) 0f
-                            else state.index.toFloat() / state.total
+                            if (state.queue.isEmpty()) 0f
+                            else state.index.toFloat() / state.queue.size
                         },
                     )
+                }
+                Spacer(Modifier.height(KnowlySpacing.Sm))
+                DrillCountdownText(state, strings, nowMsProvider)
+                if (state.mode == SittingMode.ARENA &&
+                    !state.isComplete
+                ) {
+                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                    FlowRow(
+                        horizontalArrangement =
+                            Arrangement.spacedBy(KnowlySpacing.Sm),
+                        verticalArrangement =
+                            Arrangement.spacedBy(KnowlySpacing.Sm),
+                    ) {
+                        KnowlyChip(
+                            strings.livesLeft.format(state.livesLeft),
+                        )
+                        KnowlyChip(strings.combo.format(state.combo))
+                        KnowlyChip("${strings.score}: ${state.score}")
+                    }
                 }
             }
 
@@ -174,6 +219,19 @@ fun DrillSittingScreen(
                                     strings.xpEarned,
                                 )
                             }
+                            state.passed?.let { passed ->
+                                Spacer(Modifier.height(KnowlySpacing.Xs))
+                                KnowlyChip(
+                                    if (passed) strings.passed
+                                    else strings.notPassed,
+                                )
+                            }
+                            if (state.mode == SittingMode.ARENA) {
+                                Spacer(Modifier.height(KnowlySpacing.Xs))
+                                KnowlyChip(
+                                    "${strings.score}: ${state.score}",
+                                )
+                            }
                             Spacer(Modifier.height(KnowlySpacing.Lg))
                             KnowlyPrimaryButton(
                                 text = strings.next, onClick = onDone,
@@ -189,7 +247,8 @@ fun DrillSittingScreen(
                         }
                     }
                     items(
-                        state.attempts, key = { it.eventId },
+                        state.attempts.filter { it.firstAttempt },
+                        key = { it.eventId },
                         contentType = { "drill-review-row" },
                     ) { attempt ->
                         val reviewed = reviewByKey[attempt.entryKey]
@@ -199,6 +258,25 @@ fun DrillSittingScreen(
                             )
                         }
                     }
+                }
+                state.phase == DrillPhase.BREAK -> item(
+                    contentType = "break",
+                ) {
+                    KnowlyEmptyState(
+                        title = strings.breakTime,
+                        body = strings.breakBody,
+                        icon = KnowlyIcons.Clock,
+                    )
+                    Spacer(Modifier.height(KnowlySpacing.Lg))
+                    KnowlyPrimaryButton(
+                        text = strings.resume, onClick = onResume,
+                    )
+                    Spacer(Modifier.height(KnowlySpacing.Sm))
+                    KnowlyButton(
+                        text = strings.finishEarly,
+                        variant = KnowlyButtonVariant.Outline,
+                        onClick = onFinishEarly,
+                    )
                 }
                 entry == null -> item(contentType = "empty") {
                     KnowlyEmptyState(
@@ -255,8 +333,18 @@ fun DrillSittingScreen(
                                 strings = strings,
                                 examStrings = examStrings,
                                 examGiven = examGiven,
-                                onNativeChange = { nativePending = it },
-                                onExamChange = { examGiven = it },
+                                onNativeChange = {
+                                    nativePending = it
+                                    if (state.mode == SittingMode.EXAM &&
+                                        it != null
+                                    ) onDraft(it)
+                                },
+                                onExamChange = {
+                                    examGiven = it
+                                    if (state.mode == SittingMode.EXAM) {
+                                        onDraft(DrillSubmission.Exam(it))
+                                    }
+                                },
                             )
                         }
                     }
@@ -277,11 +365,103 @@ fun DrillSittingScreen(
                             )
                         }
                         else -> item(contentType = "controls") {
-                            KnowlyButton(
-                                text = strings.finishEarly,
-                                variant = KnowlyButtonVariant.Outline,
-                                onClick = onFinishEarly,
-                            )
+                            if (state.mode == SittingMode.EXAM) {
+                                Column(
+                                    verticalArrangement =
+                                        Arrangement.spacedBy(
+                                            KnowlySpacing.Md,
+                                        ),
+                                ) {
+                                    FlowRow(
+                                        horizontalArrangement =
+                                            Arrangement.spacedBy(
+                                                KnowlySpacing.Xs,
+                                            ),
+                                    ) {
+                                        KnowlyChip(
+                                            text = if (entry.key in
+                                                state.flagged
+                                            ) {
+                                                strings.flagged
+                                            } else {
+                                                strings.flag
+                                            },
+                                            selected = entry.key in
+                                                state.flagged,
+                                            onClick = onFlag,
+                                        )
+                                        KnowlyChip(
+                                            text = "${strings.unanswered}" +
+                                                ": ${state.unansweredCount}",
+                                        )
+                                    }
+                                    FlowRow(
+                                        horizontalArrangement =
+                                            Arrangement.spacedBy(
+                                                KnowlySpacing.Xs,
+                                            ),
+                                    ) {
+                                        state.queue.indices.forEach {
+                                            position ->
+                                            val key =
+                                                state.queue[position].key
+                                            KnowlyChip(
+                                                text = (position + 1)
+                                                    .toString() +
+                                                    if (key in
+                                                        state.flagged
+                                                    ) {
+                                                        " · " +
+                                                            strings.flagged
+                                                    } else {
+                                                        ""
+                                                    },
+                                                selected = position ==
+                                                    state.index,
+                                                onClick = {
+                                                    onGoTo(position)
+                                                },
+                                            )
+                                        }
+                                    }
+                                    FlowRow(
+                                        horizontalArrangement =
+                                            Arrangement.spacedBy(
+                                                KnowlySpacing.Sm,
+                                            ),
+                                        verticalArrangement =
+                                            Arrangement.spacedBy(
+                                                KnowlySpacing.Sm,
+                                            ),
+                                    ) {
+                                        KnowlyButton(
+                                            text = strings.previous,
+                                            variant =
+                                                KnowlyButtonVariant.Outline,
+                                            enabled = state.index > 0,
+                                            onClick = {
+                                                onGoTo(state.index - 1)
+                                            },
+                                        )
+                                        KnowlyButton(
+                                            text = strings.next,
+                                            variant =
+                                                KnowlyButtonVariant.Outline,
+                                            enabled = state.index <
+                                                state.queue.size - 1,
+                                            onClick = {
+                                                onGoTo(state.index + 1)
+                                            },
+                                        )
+                                    }
+                                }
+                            } else {
+                                KnowlyButton(
+                                    text = strings.finishEarly,
+                                    variant = KnowlyButtonVariant.Outline,
+                                    onClick = onFinishEarly,
+                                )
+                            }
                         }
                     }
                 }
@@ -289,7 +469,8 @@ fun DrillSittingScreen(
         }
 
         if (!state.isComplete && entry != null &&
-            state.phase != DrillPhase.SELF_MARK
+            state.phase != DrillPhase.SELF_MARK &&
+            state.phase != DrillPhase.BREAK
         ) {
             val palette = LocalKnowlyPalette.current
             Column(
@@ -318,6 +499,11 @@ fun DrillSittingScreen(
                         state.phase == DrillPhase.FEEDBACK ->
                             KnowlyPrimaryButton(
                                 text = strings.next, onClick = onNext,
+                            )
+                        state.mode == SittingMode.EXAM ->
+                            KnowlyPrimaryButton(
+                                text = strings.submitExam,
+                                onClick = onSubmitExam,
                             )
                         LocalDensity.current.fontScale > 1.3f -> Column(
                             verticalArrangement =
@@ -560,4 +746,35 @@ private fun DrillReviewRow(
             Text(answerKey, style = MaterialTheme.typography.bodyMedium)
         }
     }
+}
+
+/**
+ * Countdown line (exam deadline, else Arena per-question clock).
+ * The only composable here that reads the tick.
+ */
+@Composable
+private fun DrillCountdownText(
+    state: DrillSittingState,
+    strings: StudyStrings,
+    nowMsProvider: () -> Long,
+) {
+    val hasClock = !state.isComplete && (state.deadlineMs != null ||
+        (state.mode == SittingMode.ARENA &&
+            state.phase == DrillPhase.ANSWERING))
+    if (!hasClock) return
+    val nowMs = nowMsProvider()
+    val remaining = state.remainingMs(nowMs)
+        ?: state.questionRemainingMs(nowMs)
+        ?: return
+    val clock = run {
+        val totalSeconds = (remaining + 999) / 1000
+        "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
+    }
+    Text(
+        strings.timeLeft.format(clock),
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.semantics {
+            contentDescription = strings.timeLeft.format(clock)
+        },
+    )
 }

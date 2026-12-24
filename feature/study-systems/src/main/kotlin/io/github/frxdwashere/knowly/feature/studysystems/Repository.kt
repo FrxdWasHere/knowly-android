@@ -135,11 +135,14 @@ interface StudySystemsRepository {
         nowMs: Long,
     ): Progress
     /**
-     * Commit a completed heterogeneous drill: native attempts
-     * through `commitAnswer`, exam-grade attempts through
-     * `commitExamGradeAnswer`, then one REVIEW `finishSession`
-     * with the mixed totals. Replay-safe by first-attempt event
-     * id in both paths; skipped attempts schedule nothing.
+     * Commit a completed heterogeneous sitting (drill or Exam /
+     * Cram / Arena / Focus): first attempts only, native through
+     * `commitAnswer`, exam-grade through `commitExamGradeAnswer`,
+     * then one `finishSession` with the mixed totals. SRS is
+     * scheduled only when the mode grades it (Arena / Focus /
+     * Repair); Exam and Cram record history/XP without moving
+     * SRS dates. Replay-safe by first-attempt event id in both
+     * paths; skipped attempts schedule nothing.
      */
     suspend fun commitDrillSitting(
         profile: AppProfile,
@@ -262,14 +265,14 @@ class KnowlyStudySystemsRepository(
         val byKey = state.queue.associateBy { it.key }
         var progress: Progress? = null
         var comboAfter = 0
-        for (attempt in state.attempts) {
+        for (attempt in state.attempts.filter { it.firstAttempt }) {
             val entry = byKey[attempt.entryKey] ?: continue
             comboAfter = if (attempt.correct && !attempt.skipped) {
                 comboAfter + 1
             } else {
                 0
             }
-            val grade = attempt.srsGrade()
+            val grade = if (state.gradesSrs) attempt.srsGrade() else null
             val card = entry.nativeCard
             val question = entry.examQuestion
             when {
@@ -296,16 +299,19 @@ class KnowlyStudySystemsRepository(
                     nowMs = nowMs, todayKey = todayKey,
                     yesterdayKey = yesterdayKey,
                 )
-                question != null && grade != null ->
+                question != null && !attempt.skipped ->
                     repository.commitExamGradeAnswer(
                         profile = profile,
                         deckId = entry.deckId.value,
                         question = question,
                         correct = attempt.correct,
-                        grade = grade,
+                        grade = attempt.srsGrade()
+                            ?: io.github.frxdwashere.knowly.core.model
+                                .SrsGrade.AGAIN,
                         eventId = attempt.eventId,
                         nowMs = nowMs, todayKey = todayKey,
                         yesterdayKey = yesterdayKey,
+                        scheduleSrs = grade != null,
                     )
                 // Exam-grade skip: blank schedules nothing (#109).
                 else -> Unit
@@ -314,7 +320,12 @@ class KnowlyStudySystemsRepository(
         repository.finishSession(
             profile = profile,
             sessionId = state.sessionId,
-            mode = SessionMode.REVIEW,
+            mode = when (state.mode) {
+                SittingMode.EXAM, SittingMode.ARENA -> SessionMode.QUIZ
+                SittingMode.REPAIR, SittingMode.FOCUS ->
+                    SessionMode.REVIEW
+                SittingMode.CRAM -> SessionMode.STUDY
+            },
             deckId = state.queue.map { it.deckId.value }.distinct()
                 .singleOrNull(),
             summary = SessionSummary(
@@ -322,7 +333,9 @@ class KnowlyStudySystemsRepository(
                 answered = state.answeredCount,
                 correct = state.correctCount,
                 incorrect = state.answeredCount - state.correctCount,
-                skipped = state.attempts.count { it.skipped },
+                skipped = state.attempts.count {
+                    it.firstAttempt && it.skipped
+                },
                 xpEarned = state.xpEarned,
                 bestCombo = state.bestCombo,
                 accuracyPercent = state.accuracyPercent,
@@ -331,6 +344,28 @@ class KnowlyStudySystemsRepository(
             startedAtMs = state.startedAtMs,
             endedAtMs = state.completedAtMs ?: nowMs,
         )
+        if (state.mode == SittingMode.EXAM) {
+            store.recordExamAttempt(
+                profile,
+                ExamAttemptRecord(
+                    sessionId = state.sessionId,
+                    deckIds = state.queue.map { it.deckId.value }
+                        .distinct(),
+                    total = state.total, correct = state.correctCount,
+                    accuracyPercent = state.accuracyPercent,
+                    passed = state.passed ?: false,
+                    durationMs = state.durationMs,
+                    finishedAtMs = state.completedAtMs ?: nowMs,
+                ),
+            )
+        }
+        if (state.mode == SittingMode.FOCUS &&
+            state.focusWorkMsTotal > 0
+        ) {
+            store.recordFocusBlock(
+                profile, state.focusWorkMsTotal, nowMs,
+            )
+        }
         store.clearSnapshot(profile)
         return progress ?: loadLibrary(profile).progress
     }

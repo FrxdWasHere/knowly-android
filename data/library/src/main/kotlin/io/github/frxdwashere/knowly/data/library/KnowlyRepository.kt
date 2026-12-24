@@ -735,6 +735,9 @@ interface KnowlyRepository {
      * question's real type, and folds progress — idempotent by
      * [eventId]. False when the question is not a preserved exam-grade
      * question of that deck (orphan guard), or for demo.
+     * [scheduleSrs] false (Exam / Cram sittings) records history/XP
+     * without moving SRS dates, mirroring a native commit with a
+     * null SRS grade.
      */
     suspend fun commitExamGradeAnswer(
         profile: AppProfile,
@@ -746,6 +749,7 @@ interface KnowlyRepository {
         nowMs: Long,
         todayKey: String,
         yesterdayKey: String,
+        scheduleSrs: Boolean = true,
     ): Boolean = false
 
     suspend fun finishSession(

@@ -30,13 +30,11 @@ practice / Daily Review papers.
 of `nativeCard` / `examQuestion`, SRS/flags joined by question id,
 stable cross-deck key. The drill sitting queues entries.
 
-Scope of this slice: the **drill** surfaces — Repair queue,
-Leeches, Weak Spots (concept), Tag Explorer, Learning Path node.
-These are the REPAIR-semantics sittings (immediate feedback, SRS
-graded). Exam / Cram / Arena / Focus keep their native-subset
-sitting for now; they preview the whole pool and are the next
-slice, reusing this engine's grading/commit core. That remainder
-stays documented, not hidden.
+Scope: the **drill** surfaces — Repair queue, Leeches, Weak
+Spots (concept), Tag Explorer, Learning Path node (REPAIR
+semantics: immediate feedback, SRS graded) — and, since the
+follow-up slice, the Exam / Cram / Arena / Focus mode sittings
+over the same engine and grading/commit core (mode rules below).
 
 ## Semantics (no new rules invented)
 
@@ -96,11 +94,28 @@ XP, and a per-question review list with fraction for partials.
 EN/FIL: `StudyStrings` + `ExamPracticeStrings`/`ExamPaperStrings`
 catalogues, no new resource strings.
 
+## Mode sittings (follow-up slice, 2026-12-24)
+
+- **Exam:** drafts (native codec / exam given) recorded on
+  change, flag + jump/prev/next, deadline auto-submits,
+  unanswered = skipped, submit grades in paper order then parks
+  self-marked exam-grade items for honest marking (never
+  auto-pass). No SRS movement for either pool.
+- **Cram:** immediate feedback, misses re-queue bounded at 3
+  presentations; repeats are history-only (no XP/SRS/combo),
+  totals count distinct entries. No SRS movement.
+- **Arena:** 30s per-question clock (timeout = miss + lost
+  life, self-mark phase pauses the clock), 3 lives, combo score
+  as the native sitting. SRS graded.
+- **Focus:** pomodoro work/break over the due-first pool queue;
+  answering blocked on break, resume early, work total recorded.
+  SRS graded.
+- Commit follows the mode: session mode, exam-attempt record,
+  focus block; `commitExamGradeAnswer(scheduleSrs=false)` records
+  Exam/Cram exam-grade history/XP without moving SRS dates.
+  Snapshot v2 (mode/drafts/flags/re-queues); v1 drills restore.
+
 ## Not in this slice
 
-- Exam / Cram / Arena / Focus sittings still grade their native
-  subset (preview spans the pool). Next slice: mode rules
-  (deadline/drafts/flag/jump, cram re-queue, arena lives/timer,
-  focus breaks) over this engine.
 - Deck wire model unification (side channel stays).
 - Live Supabase, signed release, Infinix verdict — unchanged gates.

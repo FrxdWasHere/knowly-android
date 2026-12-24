@@ -356,15 +356,21 @@ internal fun StudySystemsRoute(
         }
     }
 
-    // 1s host timer: exam auto-submit, Arena timeout, Focus rollover.
-    LaunchedEffect(sittingVisible, sitting?.sessionId, sitting?.isComplete) {
+    // 1s host timer: exam auto-submit, Arena timeout, Focus rollover
+    // (heterogeneous drill/mode sitting and legacy native alike).
+    LaunchedEffect(
+        sittingVisible, sitting?.sessionId, sitting?.isComplete,
+        drill?.sessionId, drill?.isComplete,
+    ) {
         if (!sittingVisible) return@LaunchedEffect
         controller.tick(System.currentTimeMillis())
         while (true) {
             delay(1_000)
             nowMsState.longValue = System.currentTimeMillis()
             controller.tick(nowMsState.longValue)
-            if (controller.sitting.value?.isComplete == true) break
+            if (controller.sitting.value?.isComplete == true ||
+                controller.drill.value?.isComplete == true
+            ) break
         }
     }
 
@@ -495,6 +501,32 @@ internal fun StudySystemsRoute(
                         )
                     }
                 },
+                onDraft = { submission ->
+                    scope.launch { controller.draftDrill(submission) }
+                },
+                onFlag = { scope.launch { controller.flagDrill() } },
+                onGoTo = { index ->
+                    scope.launch {
+                        controller.goToDrill(
+                            index, System.currentTimeMillis(),
+                        )
+                    }
+                },
+                onSubmitExam = {
+                    scope.launch {
+                        controller.submitDrillExam(
+                            System.currentTimeMillis(),
+                        )
+                    }
+                },
+                onResume = {
+                    scope.launch {
+                        controller.resumeDrillBreak(
+                            System.currentTimeMillis(),
+                        )
+                    }
+                },
+                nowMsProvider = nowMsProvider,
                 onDone = {
                     sittingVisible = false
                     surface = null
@@ -554,9 +586,8 @@ internal fun StudySystemsRoute(
                 // queue (native + exam-grade) before starting; the
                 // seed is minted once per surface visit so the
                 // previewed selection is the sitting's queue, and
-                // Start carries its native subset (mode sittings
-                // are the next heterogeneous slice; drills already
-                // grade the whole pool).
+                // Start carries the whole queue into the
+                // heterogeneous mode sitting.
                 StudySurface.EXAM -> {
                     val seed = remember(surface) {
                         System.currentTimeMillis().toInt()
@@ -564,10 +595,10 @@ internal fun StudySystemsRoute(
                     ExamQueueScreen(
                         library = lib, strings = strings,
                         nowMs = nowMsState.longValue, seed = seed,
-                        onStart = { cards ->
+                        onStart = { entries ->
                             startSitting {
-                                controller.startModeQueue(
-                                    SittingMode.EXAM, cards, seed,
+                                controller.startModeEntries(
+                                    SittingMode.EXAM, entries, seed,
                                     nowMs = System.currentTimeMillis(),
                                     timeLimitMs = 30L * 60_000L,
                                 )
@@ -582,10 +613,10 @@ internal fun StudySystemsRoute(
                     CramQueueScreen(
                         library = lib, strings = strings,
                         nowMs = nowMsState.longValue, seed = seed,
-                        onStart = { cards ->
+                        onStart = { entries ->
                             startSitting {
-                                controller.startModeQueue(
-                                    SittingMode.CRAM, cards, seed,
+                                controller.startModeEntries(
+                                    SittingMode.CRAM, entries, seed,
                                     nowMs = System.currentTimeMillis(),
                                 )
                             }
@@ -599,10 +630,10 @@ internal fun StudySystemsRoute(
                     ArenaQueueScreen(
                         library = lib, strings = strings,
                         nowMs = nowMsState.longValue, seed = seed,
-                        onStart = { cards ->
+                        onStart = { entries ->
                             startSitting {
-                                controller.startModeQueue(
-                                    SittingMode.ARENA, cards, seed,
+                                controller.startModeEntries(
+                                    SittingMode.ARENA, entries, seed,
                                     nowMs = System.currentTimeMillis(),
                                 )
                             }
@@ -616,10 +647,10 @@ internal fun StudySystemsRoute(
                     FocusQueueScreen(
                         library = lib, strings = strings,
                         nowMs = nowMsState.longValue,
-                        onStart = { cards ->
+                        onStart = { entries ->
                             startSitting {
-                                controller.startModeQueue(
-                                    SittingMode.FOCUS, cards, seed,
+                                controller.startModeEntries(
+                                    SittingMode.FOCUS, entries, seed,
                                     nowMs = System.currentTimeMillis(),
                                 )
                             }
