@@ -57,7 +57,10 @@
     <string name="ob_summary_editable">Maaari mong baguhin ang planong ito anumang oras sa Settings.</string>
     <string name="ob_summary_goal_label">Pinag-aaralan para sa</string>
     <string name="ob_summary_minutes_label">Araw-araw na target</string>
-    <string name="ob_summary_minutes_value">%1$d minuto bawat araw</string>
+    <plurals name="ob_summary_minutes_value">
+        <item quantity="one">%1$d minuto bawat araw</item>
+        <item quantity="other">%1$d minuto bawat araw</item>
+    </plurals>
     <string name="ob_summary_mode_label">Una sa Home</string>
     <string name="ob_summary_exam_label">Petsa ng exam</string>
     <string name="ob_edit_plan">Study plan</string>

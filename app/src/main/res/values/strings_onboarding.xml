@@ -57,7 +57,10 @@
     <string name="ob_summary_editable">You can edit this plan any time in Settings.</string>
     <string name="ob_summary_goal_label">Studying for</string>
     <string name="ob_summary_minutes_label">Daily target</string>
-    <string name="ob_summary_minutes_value">%1$d minutes a day</string>
+    <plurals name="ob_summary_minutes_value">
+        <item quantity="one">%1$d minute a day</item>
+        <item quantity="other">%1$d minutes a day</item>
+    </plurals>
     <string name="ob_summary_mode_label">First on Home</string>
     <string name="ob_summary_exam_label">Exam date</string>
     <string name="ob_edit_plan">Study plan</string>

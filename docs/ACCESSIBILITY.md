@@ -60,7 +60,7 @@ semantics state (`selected` / `toggleableState`) all carry it.
 
 ## Localisation (EN / FIL)
 
-- 2,031 strings + 29 plurals = 2,060 entries per locale (2,058
+- 2,021 strings + 39 plurals = 2,060 entries per locale (2,058
   unique keys; two module overrides; recounted 2026-12-24 across
   23 `strings*.xml` files per
   locale, EN and FIL in exact parity; the systematic audit
@@ -70,9 +70,16 @@ semantics state (`selected` / `toggleableState`) all carry it.
   release workflow, `checkReleaseBuilds` in `app/build.gradle.kts`).
 - Count strings that can be 1 use `<plurals>` (one/other) in both
   locales: due badge, library results, search results, notebook
-  pages, reader lessons/checkpoints/blocks, room members, and the
+  pages, reader lessons/checkpoints/blocks, room members, the
   create/Forge counts (`cr_count_*`, converted 2026-12-24 — "1
-  question", never "1 questions"). Filipino
+  question", never "1 questions"), and ten single-count lines
+  converted the same day (exam attempts, onboarding minutes,
+  Home weekly answers, Review due/new/total, retained-orphan
+  import impact, readiness cards-a-day/workload, reader
+  assessment intro — "1 attempt", "1 card", "1 answer"). Counts
+  that can never be 1 (readiness offsets 3/7/14/30, >60-page
+  print hint, fixed 100-page notebook truncation) stay plain.
+  Filipino
   nouns do not inflect for number, so FIL one/other share a form —
   the category is explicit so a future locale cannot inherit the
   English plural by accident. Remaining multi-count sentences (e.g.

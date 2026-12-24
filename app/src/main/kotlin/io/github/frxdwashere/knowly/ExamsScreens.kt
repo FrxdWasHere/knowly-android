@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
@@ -305,9 +306,9 @@ internal fun ExamsListScreen(
                                 )
                             }
                             KnowlyChip(
-                                stringResource(
-                                    R.string.exams_attempts,
-                                    row.attempts.size,
+                                pluralStringResource(
+                                    R.plurals.exams_attempts,
+                                    row.attempts.size, row.attempts.size,
                                 ),
                             )
                             if (best != null) {

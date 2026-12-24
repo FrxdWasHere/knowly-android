@@ -45,10 +45,19 @@
     <string name="w3l_suspend_off">I-suspend</string>
     <string name="w3l_question_meta">%1$s · %2$s</string>
     <string name="w3l_review_summary_title">Daily Review</string>
-    <string name="w3l_review_due_uncapped">%1$d card na kailangang balikan — hindi kailanman nililimitahan ang mga ito, kaya kasama silang lahat.</string>
+    <plurals name="w3l_review_due_uncapped">
+        <item quantity="one">%1$d card na kailangang balikan — hindi kailanman nililimitahan ang mga ito, kaya kasama silang lahat.</item>
+        <item quantity="other">%1$d card na kailangang balikan — hindi kailanman nililimitahan ang mga ito, kaya kasama silang lahat.</item>
+    </plurals>
     <string name="w3l_review_new_capped">%1$d sa %2$d bagong card — nililimitahan ang mga bagong card sa %3$d bawat araw para hindi bumigat ang balik-aral. Maghihintay ang iba sa ibang araw.</string>
-    <string name="w3l_review_new_all">%1$d bagong card (limit bawat araw: %2$d).</string>
-    <string name="w3l_review_total">%1$d card sa balik-aral na ito, pinaghalo mula sa lahat ng deck.</string>
+    <plurals name="w3l_review_new_all">
+        <item quantity="one">%1$d bagong card (limit bawat araw: %2$d).</item>
+        <item quantity="other">%1$d bagong card (limit bawat araw: %2$d).</item>
+    </plurals>
+    <plurals name="w3l_review_total">
+        <item quantity="one">%1$d card sa balik-aral na ito, pinaghalo mula sa lahat ng deck.</item>
+        <item quantity="other">%1$d card sa balik-aral na ito, pinaghalo mula sa lahat ng deck.</item>
+    </plurals>
     <string name="w3l_review_empty_title">Walang babalikan</string>
     <string name="w3l_review_caught_up_body">Walang kailangang balikan at walang bagong card na naghihintay. Bumalik bukas, o mag-aral ng deck mula sa Aklatan.</string>
     <string name="w3l_settings_saved_note">Naka-save sa device na ito at agad na ipatutupad.</string>

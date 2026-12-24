@@ -7,6 +7,21 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Fixed
+- Ten more single-count strings are real `<plurals>` now, so a
+  count of one no longer reads "1 attempts" / "1 cards" / "1
+  answers": exam attempts, onboarding minutes-a-day, Home weekly
+  answers (body + sparkline description), Review due/new/total
+  lines, retained-orphan import impact, exam-readiness cards-a-day
+  and per-deck workload, and the reader assessment intro. EN gains
+  one/other forms (verb agreement included where the sentence has
+  one); FIL one/other share a form (Filipino nouns do not
+  inflect). Every call site uses `pluralStringResource`; counts
+  that can never be 1 (readiness day offsets 3/7/14/30, the
+  >60-page print hint, the fixed 100-page notebook truncation)
+  stay plain strings, as do multi-count sentences. Recounted:
+  2,021 strings + 39 plurals = 2,060 entries per locale, EN/FIL
+  key+type parity exact. Web re-check 2026-12-24: main still
+  `654b6e9`, no open PRs.
 - Tag Explorer and Weak Spots drill routing closes the exam-grade
   pool gap: counts span native + exam-grade, but the drill grades
   native cards only, so a row with no native non-suspended match

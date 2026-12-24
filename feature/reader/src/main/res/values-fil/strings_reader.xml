@@ -198,7 +198,10 @@
     <string name="reader_result_not_saved">Hindi na-save ang resulta. Maaari mong subukang i-save ulit nang hindi kinukuha ulit.</string>
     <string name="reader_retry_save_result">Subukang i-save ulit ang resulta</string>
     <string name="reader_start_assessment">Simulan</string>
-    <string name="reader_assessment_intro">%1$d tanong. Kailangang iskor %2$d%%. Sinusuri ang mga sagot kapag isinumite mo, hindi habang sumasagot ka.</string>
+    <plurals name="reader_assessment_intro">
+        <item quantity="one">%1$d tanong. Kailangang iskor %2$d%%. Sinusuri ang mga sagot kapag isinumite mo, hindi habang sumasagot ka.</item>
+        <item quantity="other">%1$d tanong. Kailangang iskor %2$d%%. Sinusuri ang mga sagot kapag isinumite mo, hindi habang sumasagot ka.</item>
+    </plurals>
 
     <string name="reader_score_marks">Nakakuha ka ng %1$s sa %2$s marka (%3$d%%).</string>
     <string name="reader_partly_correct">Bahagyang tama</string>

@@ -33,7 +33,10 @@
     <string name="w6_today_plan">Plan for today</string>
     <string name="w6_plan_body">%1$d due · %2$d new · %3$d decks with work</string>
     <string name="w6_activity_title">Last 7 days</string>
-    <string name="w6_activity_body">%1$d answers this week</string>
+    <plurals name="w6_activity_body">
+        <item quantity="one">%1$d answer this week</item>
+        <item quantity="other">%1$d answers this week</item>
+    </plurals>
     <string name="w6_activity_empty">No answers yet this week — today is a good day to start.</string>
     <string name="w6_answered_label">Answered</string>
     <string name="w6_decks_label">Decks</string>

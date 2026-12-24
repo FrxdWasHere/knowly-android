@@ -45,10 +45,19 @@
     <string name="w3l_suspend_off">Suspend</string>
     <string name="w3l_question_meta">%1$s · %2$s</string>
     <string name="w3l_review_summary_title">Daily Review</string>
-    <string name="w3l_review_due_uncapped">%1$d due cards — due cards are never capped, so all of them are in.</string>
+    <plurals name="w3l_review_due_uncapped">
+        <item quantity="one">%1$d due card — due cards are never capped, so it is in.</item>
+        <item quantity="other">%1$d due cards — due cards are never capped, so all of them are in.</item>
+    </plurals>
     <string name="w3l_review_new_capped">%1$d of %2$d new cards — new cards are capped at %3$d a day so reviews stay manageable. The rest wait for another day.</string>
-    <string name="w3l_review_new_all">%1$d new cards (daily cap: %2$d).</string>
-    <string name="w3l_review_total">%1$d cards in this review, mixed from every deck.</string>
+    <plurals name="w3l_review_new_all">
+        <item quantity="one">%1$d new card (daily cap: %2$d).</item>
+        <item quantity="other">%1$d new cards (daily cap: %2$d).</item>
+    </plurals>
+    <plurals name="w3l_review_total">
+        <item quantity="one">%1$d card in this review, mixed from every deck.</item>
+        <item quantity="other">%1$d cards in this review, mixed from every deck.</item>
+    </plurals>
     <string name="w3l_review_empty_title">Nothing to review</string>
     <string name="w3l_review_caught_up_body">No cards are due and there are no new cards waiting. Come back tomorrow, or study a deck from the Library.</string>
     <string name="w3l_settings_saved_note">Saved on this device and applied right away.</string>

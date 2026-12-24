@@ -12,12 +12,18 @@
     <string name="w6_readiness_capacity_less">Fewer cards a day</string>
     <string name="w6_readiness_capacity_more">More cards a day</string>
     <string name="w6_readiness_ready">Nothing due before this exam — you\'re already ready.</string>
-    <string name="w6_readiness_per_day">%1$d cards a day</string>
+    <plurals name="w6_readiness_per_day">
+        <item quantity="one">%1$d card a day</item>
+        <item quantity="other">%1$d cards a day</item>
+    </plurals>
     <string name="w6_readiness_workload">%1$d cards before the exam · %2$d days left</string>
     <string name="w6_readiness_on_track">Ready %1$s</string>
     <string name="w6_readiness_late">Ready %1$s — after the exam</string>
     <string name="w6_readiness_deck">%1$s · %2$d/day · ready %3$s</string>
-    <string name="w6_readiness_deck_workload">%1$d cards to cover</string>
+    <plurals name="w6_readiness_deck_workload">
+        <item quantity="one">%1$d card to cover</item>
+        <item quantity="other">%1$d cards to cover</item>
+    </plurals>
     <string name="w6_readiness_dragging">Dragging: %1$s</string>
     <string name="w6_review_no_decks_body">Add or import a deck first, and Knowly will schedule your daily reviews automatically.</string>
     <string name="w6_review_open_create">Open Create &amp; Forge</string>

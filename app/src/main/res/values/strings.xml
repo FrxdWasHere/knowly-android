@@ -31,7 +31,10 @@
     <string name="exams_empty_body">Import a Proper Exam JSON file, or generate one in Prompt Forge and bring it back here.</string>
     <string name="exams_meta">%1$s · %2$d questions · %3$d sections</string>
     <string name="exams_minutes">%d min</string>
-    <string name="exams_attempts">%d attempts</string>
+    <plurals name="exams_attempts">
+        <item quantity="one">%d attempt</item>
+        <item quantity="other">%d attempts</item>
+    </plurals>
     <string name="exams_best">Best %d%%</string>
     <string name="exams_sit">Sit exam</string>
     <string name="exams_print">Print</string>

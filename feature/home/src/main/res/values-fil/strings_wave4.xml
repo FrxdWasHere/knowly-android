@@ -79,7 +79,10 @@
     <string name="w4i_impact_replace_preserving">Papalitan nito ang laman ng deck, at mananatili ang study state mo para sa mga tugmang card: %1$d card, %2$d bookmark, %3$d note.</string>
     <string name="w4i_impact_keep_both">May deck nang may parehong pamagat. Panatilihin ng pag-confirm ang parehong deck; hindi gagalawin ang umiiral na.</string>
     <string name="w4i_impact_replace_library">Papalitan ng backup na ito ang aklatan mo. Itatabi ang kasalukuyang aklatan mo bilang recovery point bago ang pagpapalit.</string>
-    <string name="w4i_impact_orphans">Itatabi ang %1$d card para sa mga tanong na tinanggal sa bersyong ito ng deck, kaya babalik ang study state nila kung bumalik ang mga tanong.</string>
+    <plurals name="w4i_impact_orphans">
+        <item quantity="one">Itatabi ang %1$d card para sa mga tanong na tinanggal sa bersyong ito ng deck, kaya babalik ang study state nila kung bumalik ang mga tanong.</item>
+        <item quantity="other">Itatabi ang %1$d card para sa mga tanong na tinanggal sa bersyong ito ng deck, kaya babalik ang study state nila kung bumalik ang mga tanong.</item>
+    </plurals>
     <string name="w4i_impact_history">May dalang %1$d answer-history events ang import na ito.</string>
     <string name="w4i_impact_empty_replace">Babala: walang laman ang backup na ito at papalitan nito ang aklatan na may mga deck.</string>
     <string name="w4i_replace_same_title">Palitan ang umiiral na deck na may parehong pamagat sa halip na panatilihin ang pareho</string>

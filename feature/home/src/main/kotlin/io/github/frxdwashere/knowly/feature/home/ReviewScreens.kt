@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -157,9 +158,9 @@ fun ReviewScreen(
                         )
                         Spacer(Modifier.height(KnowlySpacing.Md))
                         BodyText(
-                            stringResource(
-                                R.string.w3l_review_due_uncapped,
-                                summary.due,
+                            pluralStringResource(
+                                R.plurals.w3l_review_due_uncapped,
+                                summary.due, summary.due,
                             ),
                         )
                         Spacer(Modifier.height(KnowlySpacing.Xs))
@@ -172,16 +173,16 @@ fun ReviewScreen(
                                     summary.newCap,
                                 )
                             } else {
-                                stringResource(
-                                    R.string.w3l_review_new_all,
+                                pluralStringResource(
+                                    R.plurals.w3l_review_new_all,
                                     summary.newIncluded,
-                                    summary.newCap,
+                                    summary.newIncluded, summary.newCap,
                                 )
                             },
                         )
                         Spacer(Modifier.height(KnowlySpacing.Xs))
                         BodyText(
-                            stringResource(R.string.w3l_review_total, summary.total),
+                            pluralStringResource(R.plurals.w3l_review_total, summary.total, summary.total),
                         )
                     }
                 }
@@ -380,8 +381,9 @@ internal fun ExamReadinessPlanner(
             )
             else -> {
                 Text(
-                    text = stringResource(
-                        R.string.w6_readiness_per_day, plan.cardsPerDay,
+                    text = pluralStringResource(
+                        R.plurals.w6_readiness_per_day,
+                        plan.cardsPerDay, plan.cardsPerDay,
                     ) + " · " + stringResource(
                         R.string.w6_readiness_workload,
                         plan.workload, plan.daysLeft,
@@ -417,8 +419,9 @@ internal fun ExamReadinessPlanner(
                         ),
                     )
                     BodyText(
-                        stringResource(
-                            R.string.w6_readiness_deck_workload, deck.workload,
+                        pluralStringResource(
+                            R.plurals.w6_readiness_deck_workload,
+                            deck.workload, deck.workload,
                         ) + if (deck.draggingConcepts.isEmpty()) {
                             ""
                         } else {

@@ -43,6 +43,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -902,7 +903,7 @@ private fun ActivityChart(studyDays: Map<String, Int>) {
         BodyText(stringResource(R.string.w6_activity_empty))
         return
     }
-    BodyText(stringResource(R.string.w6_activity_body, total))
+    BodyText(pluralStringResource(R.plurals.w6_activity_body, total, total))
     // Index Edition sparkline (web #117/#120): the same real 7-day
     // series as the bars below, shown only with 2+ active days —
     // never an invented trend.
@@ -910,7 +911,7 @@ private fun ActivityChart(studyDays: Map<String, Int>) {
         Spacer(Modifier.height(KnowlySpacing.Sm))
         KnowlySparkline(
             values = days.map { it.second.toFloat() },
-            contentDescription = stringResource(R.string.w6_activity_body, total),
+            contentDescription = pluralStringResource(R.plurals.w6_activity_body, total, total),
         )
     }
     Spacer(Modifier.height(KnowlySpacing.Sm))

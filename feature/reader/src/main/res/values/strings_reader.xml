@@ -198,7 +198,10 @@
     <string name="reader_result_not_saved">Result could not be saved. You can retry saving without retaking.</string>
     <string name="reader_retry_save_result">Retry saving result</string>
     <string name="reader_start_assessment">Start</string>
-    <string name="reader_assessment_intro">%1$d questions. Passing score %2$d%%. Answers are checked when you submit, not as you go.</string>
+    <plurals name="reader_assessment_intro">
+        <item quantity="one">%1$d question. Passing score %2$d%%. Answers are checked when you submit, not as you go.</item>
+        <item quantity="other">%1$d questions. Passing score %2$d%%. Answers are checked when you submit, not as you go.</item>
+    </plurals>
 
     <string name="reader_score_marks">You scored %1$s of %2$s marks (%3$d%%).</string>
     <string name="reader_partly_correct">Partly correct</string>

@@ -46,6 +46,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -981,8 +982,9 @@ fun ImportExportScreen(
                             if (impact.retainedOrphanCardCount > 0) {
                                 Spacer(Modifier.height(KnowlySpacing.Xs))
                                 Text(
-                                    text = stringResource(
-                                        R.string.w4i_impact_orphans,
+                                    text = pluralStringResource(
+                                        R.plurals.w4i_impact_orphans,
+                                        impact.retainedOrphanCardCount,
                                         impact.retainedOrphanCardCount,
                                     ),
                                     style = MaterialTheme.typography.bodyMedium,

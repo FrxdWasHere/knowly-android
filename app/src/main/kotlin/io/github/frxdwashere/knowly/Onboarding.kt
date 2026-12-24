@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -757,7 +758,7 @@ private fun Summary(
             tile = palette.blockSky,
             label = stringResource(R.string.ob_summary_minutes_label),
             value = if (minutes > 0) {
-                stringResource(R.string.ob_summary_minutes_value, minutes)
+                pluralStringResource(R.plurals.ob_summary_minutes_value, minutes, minutes)
             } else {
                 any
             },

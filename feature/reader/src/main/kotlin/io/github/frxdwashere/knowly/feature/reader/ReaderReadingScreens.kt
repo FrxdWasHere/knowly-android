@@ -1049,8 +1049,9 @@ fun AssessmentScreen(
                             Arrangement.spacedBy(KnowlySpacing.Md),
                     ) {
                         Text(
-                            text = stringResource(
-                                R.string.reader_assessment_intro,
+                            text = pluralStringResource(
+                                R.plurals.reader_assessment_intro,
+                                viewModel.totalCount,
                                 viewModel.totalCount,
                                 assessment.passingScore.roundToInt(),
                             ),

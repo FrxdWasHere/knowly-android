@@ -31,7 +31,10 @@
     <string name="exams_empty_body">Mag-import ng Proper Exam JSON file, o gumawa sa Prompt Forge at dalhin dito.</string>
     <string name="exams_meta">%1$s · %2$d tanong · %3$d section</string>
     <string name="exams_minutes">%d min</string>
-    <string name="exams_attempts">%d attempt</string>
+    <plurals name="exams_attempts">
+        <item quantity="one">%d attempt</item>
+        <item quantity="other">%d attempt</item>
+    </plurals>
     <string name="exams_best">Pinakamataas %d%%</string>
     <string name="exams_sit">Simulan ang exam</string>
     <string name="exams_print">I-print</string>

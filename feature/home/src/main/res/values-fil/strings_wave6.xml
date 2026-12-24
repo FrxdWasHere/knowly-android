@@ -12,12 +12,18 @@
     <string name="w6_readiness_capacity_less">Mas kaunting card bawat araw</string>
     <string name="w6_readiness_capacity_more">Mas maraming card bawat araw</string>
     <string name="w6_readiness_ready">Walang due bago ang exam na ito — handa ka na.</string>
-    <string name="w6_readiness_per_day">%1$d card bawat araw</string>
+    <plurals name="w6_readiness_per_day">
+        <item quantity="one">%1$d card bawat araw</item>
+        <item quantity="other">%1$d card bawat araw</item>
+    </plurals>
     <string name="w6_readiness_workload">%1$d card bago ang exam · %2$d araw na lang</string>
     <string name="w6_readiness_on_track">Handa sa %1$s</string>
     <string name="w6_readiness_late">Handa sa %1$s — pagkatapos ng exam</string>
     <string name="w6_readiness_deck">%1$s · %2$d/araw · handa sa %3$s</string>
-    <string name="w6_readiness_deck_workload">%1$d card ang tatapusin</string>
+    <plurals name="w6_readiness_deck_workload">
+        <item quantity="one">%1$d card ang tatapusin</item>
+        <item quantity="other">%1$d card ang tatapusin</item>
+    </plurals>
     <string name="w6_readiness_dragging">Humihila pababa: %1$s</string>
     <string name="w6_review_no_decks_body">Magdagdag o mag-import muna ng deck, at awtomatikong iiskedyul ng Knowly ang araw-araw mong review.</string>
     <string name="w6_review_open_create">Buksan ang Create &amp; Forge</string>

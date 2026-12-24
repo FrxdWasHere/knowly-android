@@ -79,7 +79,10 @@
     <string name="w4i_impact_replace_preserving">This replaces the deck content, and your study state for matching cards is preserved: %1$d cards, %2$d bookmarks, %3$d notes.</string>
     <string name="w4i_impact_keep_both">A deck with the same title already exists. Confirming keeps both decks; the existing one is untouched.</string>
     <string name="w4i_impact_replace_library">This backup replaces your library. Your current library is kept as a recovery point before the swap.</string>
-    <string name="w4i_impact_orphans">%1$d cards for questions removed from this deck version are retained, so their study state returns if the questions come back.</string>
+    <plurals name="w4i_impact_orphans">
+        <item quantity="one">%1$d card for a question removed from this deck version is retained, so its study state returns if the question comes back.</item>
+        <item quantity="other">%1$d cards for questions removed from this deck version are retained, so their study state returns if the questions come back.</item>
+    </plurals>
     <string name="w4i_impact_history">This import carries %1$d answer-history events.</string>
     <string name="w4i_impact_empty_replace">Warning: this backup is empty and would replace a library that has decks in it.</string>
     <string name="w4i_replace_same_title">Replace the existing deck with the same title instead of keeping both</string>

@@ -33,7 +33,10 @@
     <string name="w6_today_plan">Plano ngayon</string>
     <string name="w6_plan_body">%1$d due · %2$d bago · %3$d deck na may gawain</string>
     <string name="w6_activity_title">Huling 7 araw</string>
-    <string name="w6_activity_body">%1$d sagot ngayong linggo</string>
+    <plurals name="w6_activity_body">
+        <item quantity="one">%1$d sagot ngayong linggo</item>
+        <item quantity="other">%1$d sagot ngayong linggo</item>
+    </plurals>
     <string name="w6_activity_empty">Wala pang sagot ngayong linggo — magandang araw ngayon para magsimula.</string>
     <string name="w6_answered_label">Nasagutan</string>
     <string name="w6_decks_label">Mga deck</string>
