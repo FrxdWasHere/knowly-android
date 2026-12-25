@@ -241,7 +241,7 @@ def fail(message, nodes=None):
     print(f"::error::study smoke: {message}")
     if nodes:
         texts = [t for t, _, _ in nodes if t]
-        print("visible texts:", " | ".join(texts[:40]))
+        print("::error::visible texts: " + " | ".join(texts[:40]))
     sys.exit(1)
 
 
@@ -293,12 +293,22 @@ def main():
     if not bottom_bar_present():
         fail("bottom bar missing on the Home root", dump_nodes())
     # Home (demo profile) -> Daily Review over the demo decks.
-    if not tap_label("Start Daily Review"):
-        fail("'Start Daily Review' not found/tappable on home screen",
-             dump_nodes())
-
-    nodes = wait_for("Question 1 of")
+    # Retry the entry tap like tap_until_feedback below: one tap can
+    # land while Home is still settling after onboarding and be
+    # eaten (78755cb R8 smoke flake; same failure hit debug too).
+    nodes = None
+    for _ in range(4):
+        if find_containing(dump_nodes(), "Question 1 of") is not None:
+            nodes = dump_nodes()
+            break
+        if not tap_label("Start Daily Review"):
+            fail("'Start Daily Review' not found/tappable on home screen",
+                 dump_nodes())
+        nodes = wait_for("Question 1 of", attempts=4)
+        if nodes is not None:
+            break
     if nodes is None:
+        screenshot("06-study-question-FAILED")
         fail("study session did not compose 'Question 1 of'", dump_nodes())
     print("study smoke: demo review session composed")
     if bottom_bar_present(nodes):
