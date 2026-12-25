@@ -466,11 +466,18 @@ Not implemented / not proven — never faked:
 
 The 2026-12-22 estimate table is **superseded and removed**:
 it predates the #114–#116 print backport, print image/SVG embedding, the exam
-paper editor, and the shell instrumentation wave
-(188 androidTest `@Test`s across 8 modules, verified by
-`scripts/qa/check_instrumentation_coverage.py`), and its
+paper editor, and the shell instrumentation wave, and its
 remainder list named N-up duplex imposition, which has since
-landed. No replacement percentage is claimed here until the
-split (implemented / tested / device-verified) is recounted;
-the unproven remainder is still mostly live backend proof,
-physical-device proof, and final polish.
+landed. No replacement percentage is claimed here: a single
+percent would hide exactly the split that matters
+(implemented / tested / device-verified), and that split has
+not been recounted feature by feature. What can be stated
+exactly, recounted 2026-12-25 by counting `@Test` declarations
+per module (method and table in
+`docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`): 1,208 JVM `@Test`s and
+233 instrumentation `@Test`s across 8 androidTest modules
+(the instrumentation total is the one
+`scripts/qa/check_instrumentation_coverage.py` verifies).
+Those counts say how much is test-covered, not how close to
+web parity the app is. The unproven remainder is still mostly
+live backend proof, physical-device proof, and final polish.

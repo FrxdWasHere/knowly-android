@@ -383,6 +383,87 @@ class KnowlyShellComposeTest {
     }
 
     @Test
+    fun upgradePath_noChoiceButOnboarded_dashboardNoLogin() {
+        // Installed before the login-first ruling and already
+        // onboarded: an upgrade must not throw the user back to a
+        // login page (ShellLogic entryDestination, composed here).
+        setShell(
+            FakeSettingsStore(
+                DeviceSettings(
+                    theme = "light",
+                    languageTag = "en",
+                    activeProfile = AppProfile.LOCAL,
+                    entryChoice = "",
+                    onboardingDone = true,
+                ),
+            ),
+        )
+        assertTextShown("Your study desk")
+        assertBarSelected(0)
+        rule.onAllNodes(hasTestTag("login_local_cta"))
+            .fetchSemanticsNodes()
+            .also { assertTrue(it.isEmpty()) }
+    }
+
+    @Test
+    fun existingAccount_notOnboardedOnThisDevice_straightToDashboard() {
+        // Existing account = already onboarded elsewhere; the
+        // dashboard must not wait for local onboarding.
+        setShell(
+            FakeSettingsStore(
+                DeviceSettings(
+                    theme = "light",
+                    languageTag = "en",
+                    activeProfile = AppProfile.LOCAL,
+                    entryChoice = "existing_account",
+                    onboardingDone = false,
+                ),
+            ),
+        )
+        assertTextShown("Your study desk")
+        assertBarSelected(0)
+        rule.onAllNodes(hasTestTag("onboarding"))
+            .fetchSemanticsNodes()
+            .also { assertTrue(it.isEmpty()) }
+    }
+
+    @Test
+    fun demoDashboard_stripOnHome_importGateNoPickerNoStrip() {
+        // Demo entry lands on the dashboard with the shell demo
+        // strip on Home only. The Import root shows the demo
+        // explanation instead of a picker, so no preview/confirm/
+        // replace dialog can ever be staged from the demo — and
+        // the Home strip does not leak onto it.
+        val repository = setShell(
+            FakeSettingsStore(
+                DeviceSettings(
+                    theme = "light",
+                    languageTag = "en",
+                    activeProfile = AppProfile.DEMO,
+                    entryChoice = "demo",
+                    onboardingDone = true,
+                ),
+            ),
+        )
+        assertTextShown("Demo profile — sample decks only")
+        assertBarSelected(0)
+        assertTrue(AppProfile.DEMO in repository.ensured)
+
+        clickTag(KnowlyBottomBarTags.item(3))
+        assertTextShown(
+            "Import and export are turned off in the demo",
+            substring = true,
+        )
+        assertBarSelected(3)
+        rule.onAllNodesWithText("Choose a file to import")
+            .fetchSemanticsNodes()
+            .also { assertTrue(it.isEmpty()) }
+        rule.onAllNodesWithText("Demo profile — sample decks only")
+            .fetchSemanticsNodes()
+            .also { assertTrue(it.isEmpty()) }
+    }
+
+    @Test
     fun settingsLoadFailure_errorSurface_retryRecoversToDashboard() {
         val settings = dashboardSettings().apply { failLoads = true }
         setShell(settings)

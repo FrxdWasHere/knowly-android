@@ -1093,9 +1093,11 @@ internal fun printOptionsFromPaperConfig(
 
 /**
  * Studio options -> saved-paper configuration. [base] carries
- * the fields the studio has no control for (header/footer text,
- * instructions, student lines, points, palette) so re-saving a
+ * the fields the studio has no control for (footer text,
+ * instructions, student lines, points) so re-saving a
  * reprint preserves them instead of resetting to defaults.
+ * Palette and header text are studio-controlled: clearing the
+ * palette clears the save, a blank header stays blank.
  */
 internal fun paperConfigFromPrintOptions(
     title: String,

@@ -2,6 +2,7 @@ package io.github.frxdwashere.knowly
 
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
@@ -248,6 +249,99 @@ class OnboardingScreensTest {
             ),
             finished,
         )
+    }
+
+    /** The pinned Continue/Start button's merged clickable node. */
+    private fun primaryButton() = rule.onAllNodes(
+        hasClickAction() and
+            (hasTestTag("ob_primary") or
+                hasAnyAncestor(hasTestTag("ob_primary"))),
+    ).onFirst()
+
+    @Test
+    fun prefilledPlanEdit_continueLiveThroughout_finishReturnsSameAnswers() {
+        // Plan editing from Settings re-opens onboarding with the
+        // saved answers: no step may re-lock Continue, and finishing
+        // untouched returns the plan exactly as stored (exam date
+        // trimmed).
+        var finished: OnboardingAnswers? = null
+        rule.setContent {
+            KnowlyTheme {
+                OnboardingScreen(
+                    initial = DeviceSettings(
+                        onboardingDone = true,
+                        studyGoal = "daily",
+                        subjects = "english,filipino",
+                        studyLevel = "confident",
+                        dailyMinutes = 30,
+                        examDate = " 2027-03-15 ",
+                        preferredMode = "courses",
+                        notificationsWanted = false,
+                    ),
+                    onSkip = {},
+                    onFinish = { finished = it },
+                )
+            }
+        }
+        repeat(3) { clickTag("ob_primary") }
+        // Six questionnaire steps, Continue live at each one.
+        repeat(6) {
+            primaryButton().assertIsEnabled()
+            clickTag("ob_primary")
+        }
+        rule.onNodeWithText("Your study plan").assertExists()
+        primaryButton().assertIsEnabled()
+        clickTag("ob_primary")
+        assertEquals(
+            OnboardingAnswers(
+                goal = "daily",
+                subjects = "english,filipino",
+                level = "confident",
+                dailyMinutes = 30,
+                examDate = "2027-03-15",
+                preferredMode = "courses",
+                notificationsWanted = false,
+            ),
+            finished,
+        )
+    }
+
+    @Test
+    fun subjectsDeselectLast_relocksContinue_backKeepsAnswer() {
+        rule.setContent {
+            KnowlyTheme {
+                OnboardingScreen(
+                    initial = DeviceSettings(),
+                    onSkip = {},
+                    onFinish = {},
+                )
+            }
+        }
+        repeat(3) { clickTag("ob_primary") }
+        clickTag("ob_option_exams")
+        clickTag("ob_primary")
+        // Subjects is multi-select: picking then unpicking the only
+        // subject must re-lock Continue, not leave it live on an
+        // empty answer.
+        rule.onNodeWithText("Which subjects?").assertExists()
+        primaryButton().assertIsNotEnabled()
+        clickTag("ob_option_math")
+        primaryButton().assertIsEnabled()
+        clickTag("ob_option_math")
+        primaryButton().assertIsNotEnabled()
+        clickTag("ob_option_science")
+        primaryButton().assertIsEnabled()
+        clickTag("ob_primary")
+        rule.onNodeWithText("Where are you starting from?")
+            .assertExists()
+        // Back returns to subjects with the answer kept: Continue
+        // is still live and re-advancing lands on the level step.
+        clickTag("ob_secondary") // Back
+        rule.onNodeWithText("Which subjects?").assertExists()
+        primaryButton().assertIsEnabled()
+        clickTag("ob_primary")
+        rule.onNodeWithText("Where are you starting from?")
+            .assertExists()
     }
 
     @Test

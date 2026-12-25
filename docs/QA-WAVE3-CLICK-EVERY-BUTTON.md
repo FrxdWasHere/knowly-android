@@ -1,15 +1,18 @@
 # Wave 3 QA — Click Every Button + Screenshot Parity
 
-Status: **implemented and wired into CI** (updated 2026-12-23).
+Status: **implemented and wired into CI** (counts recounted
+2026-12-25; see the recount below).
 The suites and crawl below were authored 2026-12-20; since then
 the CI API 26 emulator job runs all eight modules'
 `connectedDebugAndroidTest` tasks (`:app` plus the seven
 features) plus the crawl, behind an instrumentation-coverage
-gate (`scripts/qa/check_instrumentation_coverage.py`: 184
-`@Test`s, every androidTest module compiled and run). The
-matrix below is the Wave 3 record with current per-suite counts;
-newer coverage (shell/sidebar navigation, login-first entry,
-exam paper editor) lives in `:app` and feature suites named in
+gate (`scripts/qa/check_instrumentation_coverage.py`: 233
+`@Test`s at the 2026-12-25 recount, every androidTest module
+compiled and run). The matrix below is the Wave 3 record with
+per-suite counts updated at that recount; newer coverage
+(bottom-bar shell navigation — the sidebar was removed
+2026-12-23 — login-first entry, exam paper editor) lives in
+`:app` and feature suites named in
 `docs/QA-CONTROL-PROOF.md`. Do not claim device/screenshot
 proof for a given commit until that job is green for it and its
 `knowly-screenshots` artifact is inspected.
@@ -37,31 +40,77 @@ Two layers, kept honest about what each proves:
 
 | Area | Instrumentation | Crawl/screenshots |
 |---|---|---|
-| Home/Review/Library | `HomeQaTest` (16): start review, deck rows, all 7 feature entries, exit demo, search clear/error-retry/question hit | home/review/library light, dark, Potato, 200% |
+| Home/Review/Library | `HomeQaTest` (18): start review, deck rows, all 7 feature entries, exit demo, search clear/error-retry/question hit | home/review/library light, dark, Potato, 200% |
 | Deck detail | study, favourite, print, suspend, note dialog cancel/save, export review cancel/confirm, back, loading/error-retry/not-found, demo gates | deck-detail light |
 | More | all theme + language choices, exit demo, import/export entry, feature entries (existing: Potato switch, About sheet) | more light/dark/Potato/Filipino/200% |
 | Import/Export | demo gate + back; local idle, prepare-backup review, save/share present-gated | import-export demo gate |
 | Study chrome | hint reveal, bookmark, suspend, skip, leave dialog stay/confirm, summary Done (existing: all 9 Check types correct+wrong, review grading, persist failure) | smoke: question + feedback |
-| Reader | `ReaderQaTest` (18): library tabs/search, course favourite/export/delete-cancel/linked deck, lesson checkpoint/bookmark/notes/complete/prev-next, module, cheat-sheet filter/export/delete, assessment start/nav/submit/retake/leave, all 9 checkpoint Check types, block-choice | reader + cheat-sheets light |
-| Create | `CreateQaTest` (9): hub entries + back, deck/module/course/cheat-sheet/exam-paper editors, all 9 deck question-type chips (exam-grade payload editing for all 29 types is unit-tested in `ExamPaperTest`/`ExamSectionMoveTest`), Forge artifact/language/difficulty/type/switch/form/copy + gated share/pick/paste, goals + journal CRUD dialogs | create hub, each editor, Forge light |
-| Study Systems | `StudySystemsQaTest` (31): all 13 hub surfaces, empty state, leeches/weak-spots/tags/question-bank search+chips/card-browser chips/repair/learning-path/achievements/stats, sitting Check all 9 types, exam draft/flag/jump/submit/results/review, focus break, arena | hub + every surface, Stats + Question bank light |
-| Notebooks | `NotebooksQaTest` (8): library search, create dialog all 8 templates + colour, row favourite/rename/duplicate/export/delete, editor all tools/eraser modes/shape kinds/colours/slider/undo-redo/pages/sections/element dialogs, back | library + create dialog light |
-| Print | `PrintQaTest` (5): every paper size incl. CUSTOM, orientation/columns/font/typeface/margins, spacing slider, style/footer/numbering/option-case, answer lines, all 5 switches both ways, preview paging/back; Print/Save/Share gated (share failure path exercised) | print light + dark (paper-light proof) |
-| Social/Account (gated) | `SocialQaTest` (9) + `SocialScreensTest` (8) + `LoginScreensTest` (14, login-first entry): gated/demo honesty, open-gate fixture only — every tab, friend accept/decline/block dialog/report dialog (8 reasons + details), chat row, room join form, duels/leagues/activity, all 7 privacy switches, sign-out ×2, sync-conflict all 3 choices. **No live backend proof; gate stays closed in app.** | account + social gated light/dark |
+| Reader | `ReaderQaTest` (21): library tabs/search, course favourite/export/delete-cancel/linked deck, lesson checkpoint/bookmark/notes/complete/prev-next, module, cheat-sheet filter/export/delete, assessment start/nav/submit/retake/leave, all 9 checkpoint Check types, block-choice | reader + cheat-sheets light |
+| Create | `CreateQaTest` (10): hub entries + back, deck/module/course/cheat-sheet/exam-paper editors, all 9 deck question-type chips (exam-grade payload editing for all 29 types is unit-tested in `ExamPaperTest`/`ExamSectionMoveTest`), Forge artifact/language/difficulty/type/switch/form/copy + gated share/pick/paste, goals + journal CRUD dialogs | create hub, each editor, Forge light |
+| Study Systems | `StudySystemsQaTest` (42): all 13 hub surfaces, empty state, leeches/weak-spots/tags/question-bank search+chips/card-browser chips/repair/learning-path/achievements/stats, sitting Check all 9 types, exam draft/flag/jump/submit/results/review, focus break, arena | hub + every surface, Stats + Question bank light |
+| Notebooks | `NotebooksQaTest` (9): library search, create dialog all 8 templates + colour, row favourite/rename/duplicate/export/delete, editor all tools/eraser modes/shape kinds/colours/slider/undo-redo/pages/sections/element dialogs, back | library + create dialog light |
+| Print | `PrintQaTest` (7): every paper size incl. CUSTOM, orientation/columns/font/typeface/margins, spacing slider, style/footer/numbering/option-case, answer lines, all 5 switches both ways, preview paging/back; Print/Save/Share gated (share failure path exercised) | print light + dark (paper-light proof) |
+| Social/Account (gated) | `SocialQaTest` (10) + `SocialScreensTest` (8) + `LoginScreensTest` (14, login-first entry): gated/demo honesty, open-gate fixture only — every tab, friend accept/decline/block dialog/report dialog (8 reasons + details), chat row, room join form, duels/leagues/activity, all 7 privacy switches, sign-out ×2, sync-conflict all 3 choices. **No live backend proof; gate stays closed in app.** | account + social gated light/dark |
 
 New tests in Wave 3: **89** (StudySystems 31, Reader 18, Home 13,
 Create 8, Notebooks 8, Social 7, Print 4), for 137 across 7
-feature modules at the time. Current total (recounted
-2026-12-23): **184** `@Test`s in 18 files across 8 modules
-including `:app` (`ShellNavigationTest` 8, `SidebarTest` 3,
-`OnboardingScreensTest` 3), with Home/Create/Print/Social
-suites grown as shown above. The matrix rows plus `:app`
-account for 132; the remaining 52 are `StudySessionScreenTest`
-28, `ReskinScreensTest` 14, `CreateRouteTest` 4,
-`BlockRendererTest` 3, `CountdownTickRecompositionTest` 2, and
-`ExamPaperQaTest` 1 (132 + 52 = 184). Notebooks/Print gained test-only
-Compose ui-test dependencies in Wave 3; later waves added
-testTags where semantics were ambiguous (sidebar, login).
+feature modules at the time. That paragraph is the Wave 3 record;
+the 184-`@Test` total quoted here until 2026-12-25 (and its
+`SidebarTest`, deleted with the sidebar) is superseded by the
+recount below.
+
+## Recount (2026-12-25)
+
+Method: count `@Test\b` occurrences in `*.kt` under each module's
+`src/test` (JVM) and `src/androidTest` (instrumentation) — the
+same count `scripts/qa/check_instrumentation_coverage.py`
+reports for instrumentation (233). No `.java` test sources exist.
+Counts are of test methods declared, not of tests passed: proof
+for a commit still comes from CI running them (see status line).
+
+| Module | JVM `@Test` | Instrumentation `@Test` |
+|---|---:|---:|
+| `:app` | 40 | 29 |
+| `:core:model` | 23 | — |
+| `:core:contracts` | 106 | — |
+| `:core:domain` | 109 | — |
+| `:core:designsystem` | 54 | — |
+| `:core:navigation` | 8 | — |
+| `:core:identity` | 63 | — |
+| `:core:sync` | 23 | — |
+| `:data:library` | 187 | — |
+| `:feature:home` | 111 | 71 |
+| `:feature:reader` | 47 | 24 |
+| `:feature:create` | 127 | 14 |
+| `:feature:study-systems` | 92 | 45 |
+| `:feature:social` | 14 | 32 |
+| `:feature:notebooks` | 48 | 10 |
+| `:feature:print` | 156 | 8 |
+| **Total** | **1,208** | **233** |
+
+Instrumentation lives in 23 files across 8 modules. `:app`'s 29
+are `ShellNavigationTest` 8, `KnowlyShellComposeTest` 8 (the real
+shell composed end to end: five tabs, login-first, signed-out,
+upgrade/existing-account entry, demo strip + import gate, load
+failures with retry), `OnboardingScreensTest` 5,
+`BottomBarTest` 4 (including 200% font scale), and
+`ToggleSemanticsTest` 4. Notebooks/Print gained test-only Compose
+ui-test dependencies in Wave 3; later waves added testTags where
+semantics were ambiguous (bottom bar, login, onboarding).
+
+Same recount, strings and test tags (final, after all wave
+slices landed): Android resources hold 2,207 `<string>` + 71
+`<plurals>` = 2,278 entries per locale across 8 modules
+(`:app` 149, `:core:designsystem` 7, `:feature:home` 762,
+`:feature:reader` 224, `:feature:create` 731,
+`:feature:social` 141, `:feature:notebooks` 126,
+`:feature:print` 138), with EN/FIL key+type parity exact in
+every module and no duplicate keys. That excludes
+`:feature:study-systems`' hardcoded EN/FIL catalogue
+(`StudyStrings` and friends, compile-checked parity by
+construction). `testTag(` call sites in `src/main`: 126
+(`:app` 13, `:core:designsystem` 8, `:feature:home` 37,
+`:feature:reader` 1, `:feature:social` 66, `:feature:print` 1).
 
 ## Question Check matrix (nine deck types × three surfaces)
 
@@ -159,12 +208,20 @@ findings do not repeat. Remaining defects found while writing tests:
   + Fred-only Supabase items. Open-gate tests are fixture-only.
 - System pickers/share/print/microphone/clipboard: present-asserted,
   not launched (in-app failure paths exercised where possible).
-- Shell (`KnowlyShell` private): sidebar/navigation behaviour is
-  instrumented (`ShellNavigationTest`, `SidebarTest`); composing
-  the shell itself still is not.
-- Import preview/confirm/replace dialogs: need staged-preview seam or
-  real file flow; idle/demo/prepare-backup covered, preview states
-  remain crawl/unit territory.
+- Shell: bottom-bar navigation is instrumented
+  (`ShellNavigationTest`, `BottomBarTest`) and the real
+  `KnowlyShell` is composed end to end in
+  `KnowlyShellComposeTest` over fakes; what remains unproven is
+  the shell on a physical device (Infinix verdict) and with live
+  auth/sync behind it.
+- Import preview/confirm/replace dialogs: still need a
+  staged-preview seam in `:feature:home` (the screen owns its
+  internal ViewModel and only the system file picker stages a
+  preview) or the real file flow; idle/demo-gate/prepare-backup
+  are covered, and the confirm-gating logic is unit-tested
+  (`ImportExportHelpersTest`/`ImportExportHelpersQaTest`), but
+  the preview/confirm/replace dialog states themselves remain
+  crawl/unit territory.
 - Filipino translation quality: strings exist; native review pending.
 - Per-commit proof still comes from the CI emulator job and its
   screenshots artifact — see status line. A green job for an

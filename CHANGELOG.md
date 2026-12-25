@@ -7,6 +7,21 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Parity hardening wave (2026-12-25, web re-check: main still
+  `1f31f7c`, no open PRs): Create validation/save/gateway messages
+  localized EN/FIL below the UI chrome; Notebooks/Print
+  accessibility, 200%-text and contrast fixes; Home/Reader
+  recomposition fixes (timetable clock leaf-isolated, memoised
+  derivations, TalkBack countdown no longer announces every
+  second); data-integrity adversarial coverage and fixes
+  (duplicate/blank id minting never steals an authored id,
+  Keep-both copy ids never collide, corrupt-state repair
+  saturates instead of wrapping, backup preview counts deduped);
+  shell/onboarding instrumentation extended. Exact recount:
+  1,208 JVM + 233 instrumentation `@Test`s, 2,278 string entries
+  per locale with EN/FIL parity exact. Live sync/social, Infinix
+  device verdict, signed release and Filipino native review
+  remain unverified/gated — not claimed by this wave.
 - Real-shell instrumentation: `KnowlyShellComposeTest` composes
   the actual shell (login-first entry, local onboarding, all
   five bottom-bar tabs, sign-out return, settings/library load
