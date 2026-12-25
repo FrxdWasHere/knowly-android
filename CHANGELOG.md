@@ -7,6 +7,23 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Control-tag burn-down + pixel manifest gate + doc count
+  checker (2026-12-25, web re-check: main still `1f31f7c`, no
+  open PRs): every static testTag is now selected by a real
+  instrumentation assertion — control inventory names the 0
+  unreferenced static testTags (was 36) and the CI ratchet is
+  `--max-unreferenced=0`; 136 testTag call sites, 582
+  shipped-UI control call sites, 2,282 string entries per
+  locale. Pixel baselines gained a manifest-integrity gate
+  (`pixel_diff.py qa-baselines/screenshots --verify-manifest`
+  in the CI build job; comparison stays report-only).
+  `scripts/qa/check_doc_counts.py` recounts tests/testTags/
+  strings/control sites from source and gates 199 registered
+  doc claims in CI — it immediately caught five stale counts
+  (README JVM tests/files, two QA-WAVE3 table cells,
+  PROPER-EXAMS instrumentation), all fixed. JVM tests 1,245;
+  247 instrumentation tests. Honest recount unchanged
+  ~84-85% (proof infrastructure, not new parity surface).
 - Wider/batch deck-pool seam (2026-12-25, web re-check: main
   still `1f31f7c`, no open PRs): `deckPool()` returns deck +
   card state + unified pool + verbatim raw preserved entries

@@ -6,7 +6,7 @@ The suites and crawl below were authored 2026-12-20; since then
 the CI API 26 emulator job runs all eight modules'
 `connectedDebugAndroidTest` tasks (`:app` plus the seven
 features) plus the crawl, behind an instrumentation-coverage
-gate (`scripts/qa/check_instrumentation_coverage.py`: 241
+gate (`scripts/qa/check_instrumentation_coverage.py`: 247
 `@Test`s at the 2026-12-25 recount, every androidTest module
 compiled and run). The matrix below is the Wave 3 record with
 per-suite counts updated at that recount; newer coverage
@@ -50,7 +50,7 @@ Two layers, kept honest about what each proves:
 | Study Systems | `StudySystemsQaTest` (42): all 13 hub surfaces, empty state, leeches/weak-spots/tags/question-bank search+chips/card-browser chips/repair/learning-path/achievements/stats, sitting Check all 9 types, exam draft/flag/jump/submit/results/review, focus break, arena | hub + every surface, Stats + Question bank light |
 | Notebooks | `NotebooksQaTest` (10): library search, create dialog all 8 templates + colour, row favourite/rename/duplicate/export/delete, editor all tools/eraser modes/shape kinds/colours/slider/undo-redo/pages/sections/element dialogs, back | library + create dialog light |
 | Print | `PrintQaTest` (7): every paper size incl. CUSTOM, orientation/columns/font/typeface/margins, spacing slider, style/footer/numbering/option-case, answer lines, all 5 switches both ways, preview paging/back; Print/Save/Share gated (share failure path exercised) | print light + dark (paper-light proof) |
-| Social/Account (gated) | `SocialQaTest` (10) + `SocialScreensTest` (8) + `LoginScreensTest` (14, login-first entry): gated/demo honesty, open-gate fixture only — every tab, friend accept/decline/block dialog/report dialog (8 reasons + details), chat row, room join form, duels/leagues/activity, all 7 privacy switches, sign-out ×2, sync-conflict all 3 choices. **No live backend proof; gate stays closed in app.** | account + social gated light/dark |
+| Social/Account (gated) | `SocialQaTest` (13) + `SocialScreensTest` (8) + `LoginScreensTest` (14, login-first entry): gated/demo honesty, open-gate fixture only — every tab, friend accept/decline/block dialog/report dialog (8 reasons + details), chat row, room join form, duels/leagues/activity, all 7 privacy switches, sign-out ×2, sync-conflict all 3 choices. **No live backend proof; gate stays closed in app.** | account + social gated light/dark |
 
 New tests in Wave 3: **89** (StudySystems 31, Reader 18, Home 13,
 Create 8, Notebooks 8, Social 7, Print 4), for 137 across 7
@@ -64,13 +64,13 @@ recount below.
 Method: count `@Test\b` occurrences in `*.kt` under each module's
 `src/test` (JVM) and `src/androidTest` (instrumentation) — the
 same count `scripts/qa/check_instrumentation_coverage.py`
-reports for instrumentation (241). No `.java` test sources exist.
+reports for instrumentation (247). No `.java` test sources exist.
 Counts are of test methods declared, not of tests passed: proof
 for a commit still comes from CI running them (see status line).
 
 | Module | JVM `@Test` | Instrumentation `@Test` |
 |---|---:|---:|
-| `:app` | 40 | 30 |
+| `:app` | 41 | 30 |
 | `:core:model` | 31 | — |
 | `:core:contracts` | 106 | — |
 | `:core:domain` | 109 | — |
@@ -79,14 +79,14 @@ for a commit still comes from CI running them (see status line).
 | `:core:identity` | 63 | — |
 | `:core:sync` | 23 | — |
 | `:data:library` | 197 | — |
-| `:feature:home` | 120 | 78 |
+| `:feature:home` | 120 | 81 |
 | `:feature:reader` | 47 | 24 |
-| `:feature:create` | 127 | 14 |
+| `:feature:create` | 130 | 14 |
 | `:feature:study-systems` | 97 | 45 |
-| `:feature:social` | 14 | 32 |
+| `:feature:social` | 14 | 35 |
 | `:feature:notebooks` | 48 | 10 |
 | `:feature:print` | 157 | 8 |
-| **Total** | **1,245** | **241** |
+| **Total** | **1,245** | **247** |
 
 Instrumentation lives in 24 files across 8 modules. `:app`'s 30
 are `ShellNavigationTest` 8, `KnowlyShellComposeTest` 9 (the real

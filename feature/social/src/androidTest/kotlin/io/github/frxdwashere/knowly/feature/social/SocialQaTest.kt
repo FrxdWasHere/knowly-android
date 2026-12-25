@@ -14,6 +14,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -281,9 +283,14 @@ class SocialQaTest {
         assertEquals("t1", openedThread)
         click("Rooms")
         assertShown("Bio room")
-        // Join-by-code form.
-        rule.onNode(hasSetTextAction()).performScrollTo()
+        // Join-by-code form: join stays disabled until a code is
+        // typed into the tagged field.
+        rule.onNodeWithTag("room_join_button").performScrollTo()
+            .assertIsNotEnabled()
+        rule.onNodeWithTag("room_code_field").performScrollTo()
             .performTextInput("CODE42")
+        rule.onNodeWithTag("room_join_button").performScrollTo()
+            .assertIsEnabled()
         click("Join room")
         assertEquals("CODE42", joinedRoom)
         click("Duels")
@@ -326,6 +333,9 @@ class SocialQaTest {
             }
         }
         click("Chat")
+        rule.onNodeWithTag("chat_thread").assertExists()
+        rule.onNodeWithTag("chat_messages").assertExists()
+        rule.onNodeWithTag("chat_no_messages").assertDoesNotExist()
         assertShown("Review cells?")
         assertShown("Yes, after lunch.")
         assertShown("Me")
@@ -388,6 +398,10 @@ class SocialQaTest {
         // Report dialog: every reason chip, details form, submit.
         click("Report")
         assertShown("Tell the moderation team", substring = true)
+        rule.onNodeWithTag("report_dialog").assertExists()
+        rule.onNodeWithTag("report_reason_picker").assertExists()
+        // Submit stays disabled until a reason is chosen.
+        rule.onNodeWithTag("report_submit").assertIsNotEnabled()
         listOf(
             "Harassment or bullying", "Hate speech", "Sexual content",
             "Violence or threats", "Self-harm concern", "Spam or scam",
@@ -571,5 +585,77 @@ class SocialQaTest {
         }
         assertShown("Accounts are not switched on yet")
         captureNonBlank()
+    }
+
+    @Test
+    fun openSocial_emptyStatesOnEveryTab() {
+        // Gate open but nothing in the graph yet: every tab must
+        // show its own honest empty state, never a blank pane.
+        rule.setContent {
+            KnowlyTheme {
+                SocialScreen(SocialUiState(gateOpen = true))
+            }
+        }
+        rule.onNodeWithTag("social_screen").assertExists()
+        rule.onNodeWithTag("friends_empty").performScrollTo()
+            .assertIsDisplayed()
+        click("Chat")
+        rule.onNodeWithTag("chat_empty").performScrollTo()
+            .assertIsDisplayed()
+        click("Rooms")
+        rule.onNodeWithTag("rooms_empty").performScrollTo()
+            .assertIsDisplayed()
+        // The join-by-code form still renders under the empty
+        // state, with join disabled while the code is blank.
+        rule.onNodeWithTag("room_code_field").performScrollTo()
+            .assertIsDisplayed()
+        rule.onNodeWithTag("room_join_button").performScrollTo()
+            .assertIsNotEnabled()
+        click("Duels")
+        rule.onNodeWithTag("duels_empty").performScrollTo()
+            .assertIsDisplayed()
+        click("Leagues")
+        rule.onNodeWithTag("league_empty").performScrollTo()
+            .assertIsDisplayed()
+        click("Activity")
+        rule.onNodeWithTag("activity_empty").performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun openChatThread_noMessagesYetShowsEmptyState() {
+        val anaId = AccountId("f1")
+        rule.setContent {
+            KnowlyTheme {
+                SocialScreen(
+                    openState().copy(
+                        openThread = ChatThread(
+                            id = "t1", title = "Ana",
+                            participantIds = listOf(anaId), isGroup = false,
+                        ),
+                        openThreadMessages = emptyList(),
+                        authorNames = mapOf(anaId to "Ana"),
+                        myAccountId = AccountId("me"),
+                    ),
+                )
+            }
+        }
+        click("Chat")
+        rule.onNodeWithTag("chat_thread").assertExists()
+        rule.onNodeWithTag("chat_no_messages").performScrollTo()
+            .assertIsDisplayed()
+        rule.onNodeWithTag("chat_messages").assertDoesNotExist()
+    }
+
+    @Test
+    fun reportSentBannerShowsAfterReport() {
+        rule.setContent {
+            KnowlyTheme {
+                SocialScreen(
+                    SocialUiState(gateOpen = true, reportSent = true),
+                )
+            }
+        }
+        rule.onNodeWithTag("report_sent").assertIsDisplayed()
     }
 }

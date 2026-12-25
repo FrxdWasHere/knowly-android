@@ -68,13 +68,14 @@ jobs:
         # Recounts control/testTag call sites from source (the QA
         # docs quote these numbers) and fails if a new static
         # testTag literal is defined without any androidTest
-        # selector referencing it. Ratchet = current count (36);
-        # lower it as markers get tests or are deleted, never raise
-        # it to silence a new dead tag. Planted-fixture tests first
-        # so a broken counter cannot pass everything.
+        # selector referencing it. Ratchet = current count (0,
+        # burned down 2026-12-25 from 36 with real assertions);
+        # never raise it to silence a new dead tag.
+        # Planted-fixture tests first so a broken counter cannot
+        # pass everything.
         run: |
           python3 scripts/qa/test_control_inventory.py
-          python3 scripts/qa/control_inventory.py --max-unreferenced=36 | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 scripts/qa/control_inventory.py --max-unreferenced=0 | tee -a "$GITHUB_STEP_SUMMARY"
       - name: QA crawl guard tests
         # Fake-device regression tests for qa-crawl.py navigation,
         # keyboard and verified-variant-screenshot guards; a broken
@@ -86,6 +87,21 @@ jobs:
         # (decoder filters/colour types, diff ratios, exit codes);
         # the emulator job's report step depends on this tool.
         run: python3 scripts/qa/test_pixel_diff.py
+      - name: Pixel baseline manifest gate
+        # Manifest integrity only (frames present/listed, sha256,
+        # provenance): a hand-edited, deleted, added, or stale
+        # baseline frame fails here in seconds. Pixel comparison
+        # itself stays report-only in the emulator job until the
+        # diff report proves stable across runs.
+        run: python3 scripts/qa/pixel_diff.py qa-baselines/screenshots --verify-manifest
+      - name: Doc count checker
+        # Recounts JVM/instrumentation tests, testTags, strings,
+        # and control sites from source and fails when a registered
+        # doc claim drifts (hand-recounted numbers kept going stale).
+        # Planted-fixture tests first.
+        run: |
+          python3 scripts/qa/test_check_doc_counts.py
+          python3 scripts/qa/check_doc_counts.py --failures-only | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Verify release metadata
         # versionCode/versionName/changelog gate (docs/RELEASING.md);
         # the release workflow runs the same script bound to the tag.

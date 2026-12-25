@@ -84,6 +84,9 @@ class HubScreensQaTest {
             }
         }
         rule.onNodeWithText("Bookmarks & Notes").assertIsDisplayed()
+        rule.onNodeWithTag("hub-tab-starred").assertIsDisplayed()
+        rule.onNodeWithTag("hub-list").assertExists()
+        rule.onNodeWithTag("hub-empty").assertDoesNotExist()
         rule.onNodeWithText("What is ATP?").assertIsDisplayed()
         clickText("Show answer")
         rule.onNodeWithText("Energy currency").assertIsDisplayed()
@@ -115,6 +118,10 @@ class HubScreensQaTest {
             }
         }
         rule.onNodeWithText("Timetable").assertIsDisplayed()
+        // A non-empty week always has a now/next-up line (the
+        // current-slot lookup wraps the week) above the day list.
+        rule.onNodeWithTag("hub-coming-up").assertIsDisplayed()
+        rule.onNodeWithTag("hub-timetable-list").assertExists()
         rule.onNodeWithText("Math").assertIsDisplayed()
         rule.onNodeWithTag("hub-add-class").assertIsDisplayed()
         // KnowlyButton's wrapper node carries role + label +
@@ -123,6 +130,9 @@ class HubScreensQaTest {
         // the shadow wrapper — papers save, CI 51396910056).
         rule.onNodeWithTag("hub-add-class")
             .performSemanticsAction(SemanticsActions.OnClick)
+        // The editor carries start/end time fields for the draft.
+        rule.onNodeWithTag("hub-slot-start").assertExists()
+        rule.onNodeWithTag("hub-slot-end").assertExists()
         // Default draft is today 09:00-10:00 with no title: saving
         // must surface the title error, never persist. The error
         // lives outside the editor's bounded scroll column, beside
@@ -177,6 +187,8 @@ class HubScreensQaTest {
             }
         }
         rule.onNodeWithText("Binder Labels").assertIsDisplayed()
+        rule.onNodeWithTag("labels-new").assertIsDisplayed()
+        rule.onNodeWithTag("labels-list").assertExists()
         rule.onNodeWithText("Term 1").assertIsDisplayed()
         rule.onNodeWithText("stuck on 2 items").assertIsDisplayed()
         clickText("New label")
@@ -186,6 +198,8 @@ class HubScreensQaTest {
         assertEquals(null, saved)
         rule.onNodeWithTag("labels-name-field")
             .performTextReplacement("Needs practice")
+        rule.onNodeWithTag("labels-emoji-field")
+            .performTextReplacement("⭐")
         rule.onNodeWithTag("labels-colour-rose")
             .performSemanticsAction(SemanticsActions.OnClick)
         rule.waitForIdle()
@@ -193,6 +207,7 @@ class HubScreensQaTest {
         assertEquals(2, saved?.size)
         assertEquals("Needs practice", saved?.get(1)?.name)
         assertEquals("rose", saved?.get(1)?.color)
+        assertEquals("⭐", saved?.get(1)?.emoji)
         assertTrue(saved?.get(1)?.id?.isNotEmpty() == true)
     }
 
@@ -304,6 +319,7 @@ class HubScreensQaTest {
             }
         }
         rule.onNodeWithText("Past Papers").assertIsDisplayed()
+        rule.onNodeWithTag("papers-list").assertExists()
         rule.onNodeWithText("Bio Mock").assertIsDisplayed()
         rule.onNodeWithText("Chem Mock").assertIsDisplayed()
         rule.onNodeWithTag("papers-labels-filter-l1")
@@ -423,5 +439,74 @@ class HubScreensQaTest {
             .performSemanticsAction(SemanticsActions.OnClick)
         rule.waitForIdle()
         assertEquals("p1", deleted)
+    }
+
+    @Test fun bookmarksHubEmptyState() {
+        rule.setContent {
+            KnowlyTheme {
+                BookmarksNotesScreen(
+                    decks = emptyList(),
+                    readOnly = false,
+                    onBack = {},
+                    onOpenDeck = {},
+                    onStudyDeck = {},
+                    onSetBookmarked = { _, _, _ -> },
+                    onSetNote = { _, _, _ -> },
+                )
+            }
+        }
+        rule.onNodeWithTag("hub-tab-starred").assertIsDisplayed()
+        rule.onNodeWithTag("hub-empty").assertIsDisplayed()
+        rule.onNodeWithTag("hub-list").assertDoesNotExist()
+    }
+
+    @Test fun bookmarksHubRemoveOffersUndo() {
+        val bookmarkChanges = mutableListOf<Triple<String, String, Boolean>>()
+        rule.setContent {
+            KnowlyTheme {
+                BookmarksNotesScreen(
+                    decks = listOf(deck()),
+                    readOnly = false,
+                    onBack = {},
+                    onOpenDeck = {},
+                    onStudyDeck = {},
+                    onSetBookmarked = { deckId, questionId, bookmarked ->
+                        bookmarkChanges +=
+                            Triple(deckId, questionId.value, bookmarked)
+                    },
+                    onSetNote = { _, _, _ -> },
+                )
+            }
+        }
+        clickText("Remove bookmark")
+        // Removing offers Undo, which restores the bookmark.
+        rule.onNodeWithTag("hub-undo").assertIsDisplayed()
+        rule.onNodeWithTag("hub-undo")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertEquals(
+            listOf(
+                Triple("d1", "q1", false),
+                Triple("d1", "q1", true),
+            ),
+            bookmarkChanges,
+        )
+        rule.onNodeWithTag("hub-undo").assertDoesNotExist()
+    }
+
+    @Test fun labelPickerEmptyState() {
+        rule.setContent {
+            KnowlyTheme {
+                LabelPickerDialog(
+                    labels = emptyList(),
+                    labelIds = emptyList(),
+                    description = "Stick labels on this deck.",
+                    onChange = {},
+                    onManage = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        rule.onNodeWithTag("labels-picker-empty").assertIsDisplayed()
     }
 }

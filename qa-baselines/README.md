@@ -9,6 +9,39 @@ Do not turn it into a gate until the report has proven stable
 across several runs; then tune threshold/tolerance from that data
 before considering `--fail-on-diff`.
 
+## Manifest integrity gate
+
+Separate from the report-only pixel comparison, the committed
+baseline set itself is gated by a fast standalone check (no
+candidate dir, no emulator, no Pillow — suitable for the CI build
+job):
+
+```sh
+python3 scripts/qa/pixel_diff.py qa-baselines/screenshots --verify-manifest
+```
+
+It exits nonzero, naming every problem found, when
+`screenshots/manifest.json` is missing or unparseable, its
+schema/generated-at/provenance/image-count fields are missing or
+malformed, it lists zero frames, a listed frame is absent on
+disk, a PNG is present that the manifest does not list (including
+`*-unverified.png` diagnostics), a frame's sha256/bytes/dimensions
+do not match its manifest record, or the recorded duplicate
+groups do not match the byte-identical groups implied by the
+per-frame hashes.
+
+What this proves: **manifest integrity** — the committed frames
+are exactly the set the manifest describes, so a hand-edited,
+deleted, added, or stale frame (or a manifest left behind by a
+partial refresh) fails fast instead of silently skewing every
+later pixel report. What it does not prove: that the frames are
+the right/current screenshots, that the provenance stamp is
+truthful (frames and manifest regenerated together from a bad
+capture would still pass — review refresh diffs), or that fresh
+captures will match the baselines. Pixel stability is the
+comparison's job and stays report-only as described above; this
+gate never compares pixels.
+
 ## Provenance of this baseline set
 
 - Source: known-good CI screenshot artifact from commit `e32c32d`

@@ -27,6 +27,11 @@ Typical flow:
   python3 scripts/qa/pixel_diff.py qa-baselines/screenshots screenshots \\
       --report-json screenshots/pixel-diff.json \\
       --report-md screenshots/pixel-diff.md
+  # gate the committed baseline set itself (no candidate, no
+  # emulator, no Pillow): manifest must exist, parse, carry its
+  # schema/provenance fields, and match the frames on disk exactly
+  python3 scripts/qa/pixel_diff.py qa-baselines/screenshots \\
+      --verify-manifest
 
 Every --update-baseline also stamps <baseline-dir>/manifest.json
 (schema knowly-pixel-baseline-manifest/1: provenance, per-image
@@ -36,6 +41,16 @@ and report drift (missing/extra/hash-mismatched frames, malformed
 manifest) alongside the pixel report; drift counts as bad under
 --fail-on-diff. A baseline set predating manifests reports
 "absent" and never fails for that alone.
+
+--verify-manifest is the strict standalone gate for the committed
+baseline set: no candidate dir, exits 1 on a missing/unparseable
+manifest, missing schema/provenance fields, zero frames, a listed
+frame absent on disk, an unlisted PNG present, a sha256/bytes/
+dimensions mismatch, or inconsistent duplicate groups. It proves
+manifest integrity only -- that the committed frames are exactly
+the set the manifest describes -- not that the frames are current
+or that fresh captures will match them; the pixel comparison
+stays report-only until it has proven stable.
 
 Decoding uses Pillow when importable (fast, handles every PNG
 variant) and falls back to a stdlib decoder covering what
@@ -373,6 +388,200 @@ def verify_baseline_manifest(baseline_dir):
     return result
 
 
+def _is_positive_int(value):
+    return isinstance(value, int) and not isinstance(value, bool) \
+        and value > 0
+
+
+def verify_manifest_gate(baseline_dir):
+    """Strict manifest-integrity gate for a committed baseline set.
+
+    Unlike verify_baseline_manifest (compare-mode reporting, where
+    an absent manifest is tolerated for pre-manifest sets), every
+    inconsistency here is an error: manifest missing/unparseable,
+    schema/generated_at/provenance/image_count/images fields
+    missing or malformed, zero frames, a listed frame absent, a
+    PNG on disk the manifest does not list, per-frame sha256/
+    bytes/dimensions not matching the file, and -- when recorded --
+    duplicate_groups that do not exactly match the byte-identical
+    groups implied by the per-frame hashes. All errors are
+    collected, not fail-fast, so one CI run names every problem.
+
+    Returns {"status": "ok"|"fail", "errors": [...], ...}; the
+    missing/extra/hash_mismatch lists mirror the compare-mode
+    report keys when non-empty.
+    """
+    baseline_dir = Path(baseline_dir)
+    errors = []
+    result = {"status": "fail", "baseline_dir": str(baseline_dir),
+              "errors": errors}
+    if not baseline_dir.is_dir():
+        errors.append(f"baseline dir {baseline_dir} does not exist")
+        return result
+    manifest_path = baseline_dir / MANIFEST_NAME
+    if not manifest_path.is_file():
+        errors.append(f"manifest missing: {manifest_path} "
+                      "(refresh baselines with --update-baseline "
+                      "to stamp one)")
+        return result
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        errors.append(f"manifest unparseable: {manifest_path}: {exc}")
+        return result
+    if not isinstance(manifest, dict):
+        errors.append("manifest is not a JSON object")
+        return result
+
+    if manifest.get("schema") != MANIFEST_SCHEMA:
+        errors.append(
+            f"manifest schema missing or unexpected: "
+            f"{manifest.get('schema')!r} (want {MANIFEST_SCHEMA!r})")
+    generated_at = manifest.get("generated_at")
+    if not isinstance(generated_at, str) or not generated_at:
+        errors.append("manifest generated_at missing")
+    else:
+        try:
+            datetime.strptime(generated_at, "%Y-%m-%dT%H:%M:%SZ")
+        except ValueError:
+            errors.append(f"manifest generated_at malformed: "
+                          f"{generated_at!r} "
+                          "(want YYYY-MM-DDTHH:MM:SSZ)")
+    provenance = manifest.get("provenance")
+    if not isinstance(provenance, dict) or not provenance:
+        errors.append("manifest provenance missing or empty "
+                      "(stamp it with --provenance KEY=VALUE, e.g. "
+                      "source_commit=<sha>)")
+        provenance = {}
+    else:
+        for key, value in sorted(provenance.items()):
+            if not key or not isinstance(value, str) or not value:
+                errors.append(f"manifest provenance entry malformed: "
+                              f"{key!r}={value!r}")
+    result["provenance"] = provenance
+    result["generated_at"] = generated_at
+
+    listed = manifest.get("images")
+    if not isinstance(listed, dict):
+        errors.append("manifest images missing or not an object")
+        return result
+    if not listed:
+        errors.append("manifest lists zero frames")
+    image_count = manifest.get("image_count")
+    if not _is_positive_int(image_count) and image_count != 0:
+        errors.append(f"manifest image_count missing or malformed: "
+                      f"{image_count!r}")
+    elif image_count != len(listed):
+        errors.append(f"manifest image_count {image_count} does not "
+                      f"match {len(listed)} listed frame(s)")
+    result["image_count"] = len(listed)
+
+    for name in sorted(listed):
+        parts = Path(name).parts
+        if not name.endswith(".png") or Path(name).is_absolute() \
+                or ".." in parts or "\\" in name:
+            errors.append(f"manifest frame name malformed: {name!r} "
+                          "(want a relative *.png path)")
+
+    on_disk = {p.relative_to(baseline_dir).as_posix(): p
+               for p in sorted(baseline_dir.rglob("*"))
+               if p.is_file() and p.suffix.lower() == ".png"}
+    missing = sorted(set(listed) - set(on_disk))
+    extra = sorted(set(on_disk) - set(listed))
+    if missing:
+        result["missing"] = missing
+        errors.append("listed frame(s) absent on disk: "
+                      + ", ".join(missing))
+    if extra:
+        result["extra"] = extra
+        errors.append("PNG(s) on disk not listed in manifest: "
+                      + ", ".join(extra))
+
+    mismatched = []
+    for name in sorted(set(listed) & set(on_disk)):
+        record = listed[name]
+        if not isinstance(record, dict):
+            errors.append(f"{name}: manifest record is not an object")
+            continue
+        sha = record.get("sha256")
+        if not isinstance(sha, str) or len(sha) != 64 \
+                or any(c not in "0123456789abcdef" for c in sha):
+            errors.append(f"{name}: manifest sha256 missing or "
+                          f"malformed: {sha!r}")
+            sha = None
+        for field in ("bytes", "width", "height"):
+            if not _is_positive_int(record.get(field)):
+                errors.append(f"{name}: manifest {field} missing or "
+                              f"malformed: {record.get(field)!r}")
+        try:
+            actual = _image_record(on_disk[name].read_bytes())
+        except OSError as exc:
+            errors.append(f"{name}: unreadable: {exc}")
+            continue
+        if sha is not None and actual["sha256"] != sha:
+            mismatched.append(name)
+            errors.append(f"{name}: sha256 mismatch (manifest {sha}, "
+                          f"on disk {actual['sha256']})")
+        if _is_positive_int(record.get("bytes")) \
+                and actual["bytes"] != record["bytes"]:
+            errors.append(f"{name}: bytes mismatch (manifest "
+                          f"{record['bytes']}, on disk "
+                          f"{actual['bytes']})")
+        if actual["width"] is None:
+            errors.append(f"{name}: on-disk file is not a PNG "
+                          "(no IHDR dimensions)")
+        elif _is_positive_int(record.get("width")) \
+                and _is_positive_int(record.get("height")) \
+                and (actual["width"], actual["height"]) \
+                != (record["width"], record["height"]):
+            errors.append(f"{name}: dimensions mismatch (manifest "
+                          f"{record['width']}x{record['height']}, "
+                          f"on disk {actual['width']}x"
+                          f"{actual['height']})")
+    if mismatched:
+        result["hash_mismatch"] = mismatched
+
+    # Duplicate groups are validated when recorded: they must be
+    # exactly the byte-identical groups implied by the listed
+    # hashes -- no missing group, no invented group, no frame in
+    # two groups. Absent is tolerated (older stamps); a refresh
+    # re-stamps them.
+    if "duplicate_groups" in manifest:
+        recorded = manifest["duplicate_groups"]
+        by_hash = {}
+        for name, record in listed.items():
+            if isinstance(record, dict) \
+                    and isinstance(record.get("sha256"), str):
+                by_hash.setdefault(record["sha256"], []).append(name)
+        implied = {frozenset(group) for group in by_hash.values()
+                   if len(group) > 1}
+        if not isinstance(recorded, list) or any(
+                not isinstance(group, list)
+                or len(group) < 2
+                or len(set(group)) != len(group)
+                or any(not isinstance(n, str) or n not in listed
+                       for n in group)
+                for group in recorded):
+            errors.append("manifest duplicate_groups malformed: "
+                          f"{recorded!r} (want a list of groups of "
+                          ">=2 distinct listed frames)")
+        else:
+            recorded_sets = [frozenset(group) for group in recorded]
+            if len(set(recorded_sets)) != len(recorded_sets):
+                errors.append("manifest duplicate_groups repeats a "
+                              "group")
+            if set(recorded_sets) != implied:
+                errors.append(
+                    "manifest duplicate_groups inconsistent with "
+                    "per-frame sha256 values: recorded "
+                    f"{sorted(sorted(g) for g in recorded_sets)}, "
+                    f"implied {sorted(sorted(g) for g in implied)}")
+
+    if not errors:
+        result["status"] = "ok"
+    return result
+
+
 def compare_dirs(baseline_dir, candidate_dir, threshold=0.002,
                  tolerance=8, ignore_top=0, excludes=DEFAULT_EXCLUDES,
                  use_pillow=None):
@@ -560,7 +769,19 @@ def update_baseline(baseline_dir, candidate_dir, excludes=DEFAULT_EXCLUDES,
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("baseline_dir")
-    parser.add_argument("candidate_dir")
+    parser.add_argument("candidate_dir", nargs="?", default=None,
+                        help="candidate screenshot dir (required "
+                             "unless --verify-manifest)")
+    parser.add_argument("--verify-manifest", action="store_true",
+                        help="strict standalone gate on the baseline "
+                             "dir alone (no candidate): exit 1 if "
+                             "manifest.json is missing/unparseable, "
+                             "schema/provenance fields are missing, "
+                             "zero frames are listed, a listed frame "
+                             "is absent, an unlisted PNG is present, "
+                             "a sha256/bytes/dimensions record does "
+                             "not match the file, or recorded "
+                             "duplicate groups are inconsistent")
     parser.add_argument("--threshold", type=float, default=0.002,
                         help="max changed-pixel ratio counted as ok "
                              "(default 0.002 = 0.2%%)")
@@ -595,6 +816,36 @@ def main(argv=None):
     parser.add_argument("--no-pillow", action="store_true",
                         help="force the stdlib PNG decoder")
     args = parser.parse_args(argv)
+
+    if args.verify_manifest:
+        conflicts = [flag for flag, given in (
+            ("candidate_dir", args.candidate_dir is not None),
+            ("--update-baseline", args.update_baseline),
+            ("--prune-stale", args.prune_stale),
+            ("--provenance", bool(args.provenance)),
+            ("--fail-on-diff", args.fail_on_diff),
+            ("--report-json", bool(args.report_json)),
+            ("--report-md", bool(args.report_md)),
+        ) if given]
+        if conflicts:
+            parser.error("--verify-manifest takes only the baseline "
+                         "dir; do not combine it with "
+                         + ", ".join(conflicts))
+        gate = verify_manifest_gate(args.baseline_dir)
+        if gate["status"] != "ok":
+            for error in gate["errors"]:
+                print(f"::error::pixel-diff: baseline manifest: "
+                      f"{error}", file=sys.stderr)
+            return 1
+        provenance = ", ".join(
+            f"{k}={v}" for k, v in sorted(gate["provenance"].items()))
+        print(f"pixel-diff: baseline manifest OK "
+              f"({gate['image_count']} frame(s) in "
+              f"{args.baseline_dir}, provenance {provenance})")
+        return 0
+    if args.candidate_dir is None:
+        parser.error("candidate_dir is required unless "
+                     "--verify-manifest is given")
 
     excludes = DEFAULT_EXCLUDES + tuple(args.exclude or ())
     if args.update_baseline:

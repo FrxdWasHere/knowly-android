@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.onRoot
@@ -386,6 +387,7 @@ class PrintQaTest {
                 )
             }
         }
+        rule.onNodeWithTag("print-save-shelf").assertExists()
         click("Save to paper shelf")
         rule.waitUntil(timeoutMillis = 10_000) { savedWith != null }
         assertEquals(2, savedWith!!.columns)

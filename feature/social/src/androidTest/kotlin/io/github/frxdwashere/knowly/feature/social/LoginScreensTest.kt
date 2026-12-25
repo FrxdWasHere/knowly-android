@@ -198,7 +198,9 @@ class LoginScreensTest {
             }
         }
         rule.onNodeWithTag("login_hero").assertExists()
+        rule.onNodeWithTag("login_hero_tagline").assertExists()
         rule.onNodeWithTag("login_sheet").assertExists()
+        rule.onNodeWithTag("login_account_form").assertExists()
         rule.onNodeWithText("Keep the flame going.").assertExists()
         // Gated: banner says why, account CTA cannot fire.
         rule.onNodeWithTag("account_gated_banner").performScrollTo()

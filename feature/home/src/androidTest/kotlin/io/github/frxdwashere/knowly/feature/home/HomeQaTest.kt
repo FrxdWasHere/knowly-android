@@ -488,6 +488,7 @@ class HomeQaTest {
             }
         }
         assertShown("Exam readiness")
+        rule.onNodeWithTag("exam-readiness-planner").assertExists()
         // 2 cards over 8 study days = 1/day: the plurals one-form
         // ("1 card a day", not "1 cards a day"); deck workload 2
         // keeps the other-form.
@@ -596,6 +597,11 @@ class HomeQaTest {
                 )
             }
         }
+        // Binder-labels chip opens the picker; this fixture has no
+        // labels yet, so the picker shows its empty state.
+        clickNode(rule.onNodeWithTag("deck-labels-picker"))
+        assertShown("No labels yet", substring = true)
+        click("Cancel")
         // Favourite chip via chipClick: this routing passed in
         // CI 51326203213 (failure had moved to Suspend, line 578).
         chipClick("Mark favourite")

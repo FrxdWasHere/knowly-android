@@ -6,7 +6,9 @@ colour types adb screencap emits, palette) so the stdlib decoder is
 proven without Pillow, then exercises diff ratios, thresholds,
 tolerance, ignore-top cropping, missing/new/size-mismatch handling,
 report rendering, baseline update (stale pruning, provenance
-manifest stamping/verification), and CLI exit codes. Run in CI
+manifest stamping/verification), the strict --verify-manifest
+gate (planted fixtures per failure class), and CLI exit codes.
+Run in CI
 before the emulator job so a broken diff tool fails in seconds.
 """
 
@@ -383,6 +385,187 @@ with tempfile.TemporaryDirectory() as tmp:
                                 "--provenance", "no-equals-sign"],
                          capture_output=True, text=True)
     check("malformed --provenance exit 1", run.returncode == 1)
+
+# -------------------------------------- strict --verify-manifest gate
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    cli = [sys.executable, str(Path(__file__).with_name("pixel_diff.py"))]
+    counter = [0]
+
+    def stamped():
+        """Fresh baseline dir stamped by update_baseline itself:
+        100/101 byte-identical (one duplicate group), 102 distinct."""
+        counter[0] += 1
+        cand = root / f"cand{counter[0]}"
+        cand.mkdir()
+        (cand / "100-home.png").write_bytes(base)
+        (cand / "101-home-again.png").write_bytes(base)
+        (cand / "102-more.png").write_bytes(nudged)
+        dest = root / f"base{counter[0]}"
+        pd.update_baseline(dest, cand,
+                           provenance={"source_commit": "abc1234"})
+        return dest
+
+    def mutate(dest, fn):
+        manifest = json.loads((dest / "manifest.json").read_text())
+        fn(manifest)
+        (dest / "manifest.json").write_text(json.dumps(manifest))
+
+    def gate_fails(name, dest, needle):
+        gate = pd.verify_manifest_gate(dest)
+        check(name, gate["status"] == "fail"
+              and any(needle in e for e in gate["errors"]),
+              str(gate["errors"]))
+
+    # Happy path: function and CLI (no candidate arg) both pass.
+    dest = stamped()
+    gate = pd.verify_manifest_gate(dest)
+    check("gate passes stamped set", gate["status"] == "ok"
+          and gate["image_count"] == 3 and gate["errors"] == [],
+          str(gate))
+    run = subprocess.run(cli + [str(dest), "--verify-manifest"],
+                         capture_output=True, text=True)
+    check("CLI --verify-manifest exit 0 without candidate",
+          run.returncode == 0 and "manifest OK" in run.stdout,
+          run.stderr)
+
+    # Manifest missing / baseline dir missing / unparseable.
+    dest = stamped()
+    (dest / "manifest.json").unlink()
+    gate_fails("gate: manifest missing", dest, "manifest missing")
+    gate_fails("gate: baseline dir missing", root / "nope",
+               "does not exist")
+    dest = stamped()
+    (dest / "manifest.json").write_text("{not json")
+    gate_fails("gate: manifest unparseable", dest, "unparseable")
+    dest = stamped()
+    (dest / "manifest.json").write_text("[1, 2]")
+    gate_fails("gate: manifest not an object", dest, "not a JSON object")
+
+    # Schema / provenance / stamp fields missing or malformed.
+    dest = stamped()
+    mutate(dest, lambda m: m.pop("schema"))
+    gate_fails("gate: schema missing", dest, "schema")
+    dest = stamped()
+    mutate(dest, lambda m: m.update(schema="other/9"))
+    gate_fails("gate: schema unexpected", dest, "schema")
+    dest = stamped()
+    mutate(dest, lambda m: m.pop("provenance"))
+    gate_fails("gate: provenance missing", dest, "provenance")
+    dest = stamped()
+    mutate(dest, lambda m: m.update(provenance={}))
+    gate_fails("gate: provenance empty", dest, "provenance")
+    dest = stamped()
+    mutate(dest, lambda m: m.update(provenance={"source_commit": ""}))
+    gate_fails("gate: provenance value empty", dest, "provenance")
+    dest = stamped()
+    mutate(dest, lambda m: m.pop("generated_at"))
+    gate_fails("gate: generated_at missing", dest, "generated_at")
+    dest = stamped()
+    mutate(dest, lambda m: m.pop("image_count"))
+    gate_fails("gate: image_count missing", dest, "image_count")
+    dest = stamped()
+    mutate(dest, lambda m: m.update(image_count=99))
+    gate_fails("gate: image_count mismatch", dest, "image_count")
+
+    # Zero frames (manifest otherwise well-formed).
+    dest = root / "zero"
+    dest.mkdir()
+    (dest / "manifest.json").write_text(json.dumps({
+        "schema": pd.MANIFEST_SCHEMA,
+        "generated_at": "2026-12-25T14:15:28Z",
+        "provenance": {"source_commit": "abc1234"},
+        "image_count": 0, "duplicate_groups": [], "images": {}}))
+    gate_fails("gate: zero frames", dest, "zero frames")
+
+    # Frame listed but absent; PNG present but unlisted (incl.
+    # an unverified diagnostic, which is never baseline material).
+    dest = stamped()
+    (dest / "101-home-again.png").unlink()
+    gate_fails("gate: listed frame absent", dest,
+               "absent on disk: 101-home-again.png")
+    dest = stamped()
+    (dest / "103-extra.png").write_bytes(base)
+    gate_fails("gate: unlisted PNG present", dest,
+               "not listed in manifest: 103-extra.png")
+    dest = stamped()
+    (dest / "103-x-unverified.png").write_bytes(base)
+    gate_fails("gate: unlisted unverified PNG present", dest,
+               "103-x-unverified.png")
+
+    # Tampered frame bytes; per-frame record fields wrong/missing.
+    dest = stamped()
+    (dest / "102-more.png").write_bytes(base)
+    gate = pd.verify_manifest_gate(dest)
+    check("gate: sha256 mismatch", gate["status"] == "fail"
+          and gate.get("hash_mismatch") == ["102-more.png"]
+          and any("sha256 mismatch" in e for e in gate["errors"]),
+          str(gate["errors"]))
+    dest = stamped()
+    mutate(dest, lambda m: m["images"]["100-home.png"].pop("sha256"))
+    gate_fails("gate: frame sha256 missing", dest, "sha256 missing")
+    dest = stamped()
+    mutate(dest, lambda m: m["images"]["100-home.png"]
+           .update(width=m["images"]["100-home.png"]["width"] + 1))
+    gate_fails("gate: dimensions mismatch", dest, "dimensions mismatch")
+    dest = stamped()
+    mutate(dest, lambda m: m["images"]["100-home.png"]
+           .update(bytes=m["images"]["100-home.png"]["bytes"] + 1))
+    gate_fails("gate: bytes mismatch", dest, "bytes mismatch")
+
+    # Duplicate-group inconsistency, both directions; absent
+    # duplicate_groups is tolerated (older stamps).
+    dest = stamped()
+    mutate(dest, lambda m: m.update(duplicate_groups=[]))
+    gate_fails("gate: duplicate group dropped", dest, "duplicate_groups")
+    dest = stamped()
+    mutate(dest, lambda m: m.update(
+        duplicate_groups=[["100-home.png", "102-more.png"]]))
+    gate_fails("gate: duplicate group invented", dest, "duplicate_groups")
+    dest = stamped()
+    mutate(dest, lambda m: m.update(
+        duplicate_groups=[["100-home.png", "101-home-again.png"],
+                          ["100-home.png", "101-home-again.png"]]))
+    gate_fails("gate: duplicate group repeated", dest, "duplicate_groups")
+    dest = stamped()
+    mutate(dest, lambda m: m.pop("duplicate_groups"))
+    check("gate: duplicate_groups absent tolerated",
+          pd.verify_manifest_gate(dest)["status"] == "ok")
+
+    # Multiple problems are all named in one run (no fail-fast).
+    dest = stamped()
+    (dest / "101-home-again.png").unlink()
+    (dest / "103-extra.png").write_bytes(base)
+    gate = pd.verify_manifest_gate(dest)
+    check("gate: collects all errors", gate["status"] == "fail"
+          and gate.get("missing") == ["101-home-again.png"]
+          and gate.get("extra") == ["103-extra.png"], str(gate))
+
+    # CLI: tampered set exits 1 naming the frame; mode conflicts
+    # and a missing candidate (without --verify-manifest) exit
+    # nonzero; the two-positional compare CLI is unchanged.
+    dest = stamped()
+    (dest / "102-more.png").write_bytes(base)
+    run = subprocess.run(cli + [str(dest), "--verify-manifest"],
+                         capture_output=True, text=True)
+    check("CLI --verify-manifest tampered exit 1",
+          run.returncode == 1 and "102-more.png" in run.stderr,
+          run.stderr)
+    run = subprocess.run(cli + [str(dest), str(dest),
+                                "--verify-manifest"],
+                         capture_output=True, text=True)
+    check("CLI --verify-manifest rejects candidate arg",
+          run.returncode != 0)
+    run = subprocess.run(cli + [str(dest), "--verify-manifest",
+                                "--update-baseline"],
+                         capture_output=True, text=True)
+    check("CLI --verify-manifest rejects --update-baseline",
+          run.returncode != 0)
+    run = subprocess.run(cli + [str(dest)],
+                         capture_output=True, text=True)
+    check("CLI missing candidate without gate exit nonzero",
+          run.returncode != 0)
 
 if FAILURES:
     print(f"\n{len(FAILURES)} failure(s): {FAILURES}")

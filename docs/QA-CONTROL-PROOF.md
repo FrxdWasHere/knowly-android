@@ -58,7 +58,7 @@ keep the two in sync when status changes.
   the code), which says nothing about whether each one works —
   that proof is the UI-tested count below and the CI crawl.
 - UI-tested (tapped/typed in a Compose or instrumentation test):
-  **241** androidTest `@Test`s in 24 files across 8 modules
+  **247** androidTest `@Test`s in 24 files across 8 modules
   (`:app` + home/reader/create/study-systems/notebooks/print/
   social), counted by
   `scripts/qa/check_instrumentation_coverage.py`, which also
@@ -79,10 +79,10 @@ keep the two in sync when status changes.
 - JVM unit tests: 1,245 `@Test`s across 154 files under
   `src/test`, spanning all 16 modules (recounted 2026-12-25;
   per-module table in `docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`).
-  Instrumentation by module: `:app` 30, `:feature:home` 78,
+  Instrumentation by module: `:app` 30, `:feature:home` 81,
   `:feature:reader` 24, `:feature:create` 14,
-  `:feature:study-systems` 45, `:feature:social` 32,
-  `:feature:notebooks` 10, `:feature:print` 8 (sum 241).
+  `:feature:study-systems` 45, `:feature:social` 35,
+  `:feature:notebooks` 10, `:feature:print` 8 (sum 247).
   These are source counts; a green CI run for the commit in
   question is the tested proof, and device proof stays
   separate (see blockers below).
@@ -94,19 +94,18 @@ keep the two in sync when status changes.
   expressions), plus 22 `fieldTestTag` literals (21 static + 1
   template). 123 distinct static definition literals (102
   `.testTag` + 21 `fieldTestTag`, no overlap). androidTest
-  references tags by literal at 287 sites / 123 distinct values,
-  87 of which match a definition literal; the other 36 are
+  references tags by literal at 335 sites / 159 distinct values,
+  123 of which match a definition literal; the other 36 are
   template-expanded instance tags (e.g. `chat_message_m1` from a
   `"chat_message_$id"` site) or non-literal definition sites.
   (Reference counting covers every selector form — `onNodeWithTag`,
   `hasTestTag`, and the `clickTag`/`typeInto`/… helpers; the
   earlier 132-site figure counted `onNodeWithTag` only.) The
-  remaining 36 defined static tags are never selected by literal
-  (reached by semantics, or unreferenced markers);
+  remaining 0 defined static tags are never selected by literal
+  (every static marker is selected by at least one test);
   `control_inventory.py` now names them and CI ratchets the count
-  at 36 (`--max-unreferenced=36`) so new dead markers fail CI
-  instead of accumulating — lower the ratchet as they gain tests
-  or are deleted. Coverage is
+  at 0 (`--max-unreferenced=0`) so any new dead marker fails CI
+  instead of accumulating. Coverage is
   concentrated in
   `:feature:social` account/social/moderation screens,
   `:feature:home` hub/labels/papers/import, onboarding, and the
@@ -167,9 +166,16 @@ keep the two in sync when status changes.
    frames a renumbered crawl left behind instead of letting them
    report missing forever; the committed set's manifest is
    stamped source_commit=e32c32d and verified every compare). The
-   emulator job runs it report-only (`continue-on-error`, summary
-   + artifact) and it is deliberately
-   not a gate. Baselines committed 2026-12-25:
+   emulator job runs the pixel comparison report-only
+   (`continue-on-error`, summary + artifact) and the comparison
+   is deliberately not a gate; manifest integrity is a gate —
+   the build job runs
+   `pixel_diff.py qa-baselines/screenshots --verify-manifest`
+   (no emulator/Pillow), failing on any missing/extra/tampered
+   baseline frame or stale manifest. Doc counts are gated the
+   same way: `scripts/qa/check_doc_counts.py` recounts tests,
+   testTags, strings, and control sites from source and fails
+   when a doc claim in its registry drifts (199 claims). Baselines committed 2026-12-25:
    `qa-baselines/screenshots/` holds the 69 PNGs from the known-good
    `e32c32d` CI crawl (provenance + known noisy frames in
    `qa-baselines/README.md`), so CI now publishes a real per-image

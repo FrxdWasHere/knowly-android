@@ -184,6 +184,8 @@ class OnboardingScreensTest {
             }
         }
         rule.onNodeWithTag("ob_intro_art").assertExists()
+        // Skip/Next stay pinned in the intro footer.
+        rule.onNodeWithTag("ob_footer").assertExists()
         rule.onNodeWithText("Study anything.").assertExists()
         captureNonBlank()
         clickTag("ob_primary")
@@ -225,6 +227,11 @@ class OnboardingScreensTest {
         clickTag("ob_primary")
         clickTag("ob_option_some")
         clickTag("ob_primary")
+        // Minutes step also carries the optional exam-date field,
+        // above the pinned Continue footer.
+        rule.onNodeWithTag("ob_exam_date").performScrollTo()
+            .assertExists()
+        rule.onNodeWithTag("ob_footer").assertExists()
         clickTag("ob_option_15")
         clickTag("ob_primary")
         clickTag("ob_option_review")
