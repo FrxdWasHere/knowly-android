@@ -433,7 +433,7 @@ class HomeQaTest {
                 .fetchSemanticsNodes().isEmpty(),
         )
         assertTrue(
-            rule.onAllNodesWithText("0 due ·", substring = true)
+            rule.onAllNodesWithText("0 due · 0 new · 0 decks with work", substring = true)
                 .fetchSemanticsNodes().isEmpty(),
         )
     }
