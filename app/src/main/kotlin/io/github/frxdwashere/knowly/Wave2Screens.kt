@@ -1721,10 +1721,10 @@ internal fun AccountRoute(
                     style = MaterialTheme.typography.titleMedium,
                 )
                 if (auth.diagnosticsLine.isNotEmpty()) {
-                    Text(auth.diagnosticsLine, style = MaterialTheme.typography.bodySmall)
+                    Text(auth.diagnosticsLine, style = MaterialTheme.typography.bodySmall, maxLines = 2)
                 }
                 auth.liveProofLines.forEach { line ->
-                    Text(line, style = MaterialTheme.typography.bodySmall)
+                    Text(line, style = MaterialTheme.typography.bodySmall, maxLines = 2)
                 }
                 Spacer(Modifier.height(KnowlySpacing.Sm))
                 KnowlySecondaryButton(
