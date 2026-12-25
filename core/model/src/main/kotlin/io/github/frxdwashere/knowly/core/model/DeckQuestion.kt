@@ -172,3 +172,52 @@ fun Question.toDeckQuestion(): DeckQuestion = DeckQuestion.ofNative(this)
  */
 fun ExamQuestion.toDeckQuestionOrNull(): DeckQuestion? =
     DeckQuestion.ofPreservedOrNull(this)
+
+/**
+ * Merge a split deck pool back into authored order: [native] in
+ * authored order (null placeholders count toward positions, e.g.
+ * export-filtered questions), each [preserved] pair carrying its
+ * authored position or null for legacy unpositioned entries.
+ * Positioned entries land at their authored index (clamped,
+ * duplicate positions keep input order); unpositioned append.
+ * This is the one merge every pool consumer shares — deck-wire
+ * export delegates here instead of re-deriving it — while storage
+ * stays split (native rows + preserved blob) until the deliberate
+ * storage-unification step.
+ */
+fun <T> mergeAuthoredPool(
+    native: List<T?>,
+    preserved: List<Pair<Int?, T>>,
+): List<T> {
+    val merged = native.toMutableList()
+    val positioned = preserved.filter { it.first != null }
+        .sortedBy { it.first }
+    var lastInsertedAt = -1
+    for ((position, item) in positioned) {
+        val at = maxOf(
+            position!!.coerceIn(0, merged.size),
+            minOf(lastInsertedAt + 1, merged.size),
+        )
+        merged.add(at, item)
+        lastInsertedAt = at
+    }
+    for ((position, item) in preserved) {
+        if (position == null) merged += item
+    }
+    return merged.filterNotNull()
+}
+
+/**
+ * The unified 29-type deck pool in authored order. Native-typed
+ * preserved entries are dropped (they belong in the native pool,
+ * never coerced through the side-channel door).
+ */
+fun deckQuestionPool(
+    native: List<Question>,
+    preserved: List<Pair<Int?, ExamQuestion>>,
+): List<DeckQuestion> = mergeAuthoredPool(
+    native.map { it.toDeckQuestion() },
+    preserved.mapNotNull { (position, question) ->
+        question.toDeckQuestionOrNull()?.let { position to it }
+    },
+)

@@ -106,14 +106,14 @@
     <string name="sync_status_off_body">Sync is off. Your library stays on this device.</string>
     <string name="social_blocked_label">Blocked</string>
     <string name="login_headline">Keep the flame going.</string>
-    <string name="login_sub">Your decks, streak and progress — on this device today, synced when accounts switch on.</string>
+    <string name="login_sub">Your decks, streak and progress — sign in to pick up where you left off, or keep everything on this device.</string>
     <string name="login_email_label">Email</string>
     <string name="login_email_placeholder">Your email</string>
     <string name="login_password_label">Password</string>
     <string name="login_password_placeholder">Your password</string>
     <string name="login_connect">Connect</string>
     <string name="login_gated_note">Sign-in is not switched on yet, so these fields stay disabled — nothing is sent anywhere.</string>
-    <string name="login_terms">By signing in when accounts open, you agree to the Terms of Use. See the Privacy policy for how your data is handled.</string>
+    <string name="login_terms">By signing in, you agree to the Terms of Use. See the Privacy policy for how your data is handled.</string>
     <string name="login_demo_cta">Explore the demo</string>
     <string name="login_local_cta">Continue with a local account</string>
     <string name="login_no_social">No Google or Facebook sign-in — Knowly only offers sign-in it actually supports.</string>

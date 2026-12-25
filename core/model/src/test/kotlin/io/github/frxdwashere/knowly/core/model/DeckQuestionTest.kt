@@ -166,4 +166,36 @@ class DeckQuestionTest {
             // expected
         }
     }
+    @Test fun authoredPoolMergeInterleavesAndAppendsLegacy() {
+        val pool = deckQuestionPool(
+            native = listOf(
+                native(QuestionType.FLASHCARD),
+                native(QuestionType.TRUE_FALSE),
+            ),
+            preserved = listOf(
+                1 to preserved(ExamQuestionType.ESSAY),
+                null to preserved(ExamQuestionType.COMPUTATION),
+                // Native-typed preserved entries never enter.
+                0 to preserved(ExamQuestionType.MULTIPLE_CHOICE),
+            ),
+        )
+        assertEquals(
+            listOf("flashcard", "essay", "true-false", "computation"),
+            pool.map { it.wireName },
+        )
+    }
+
+    @Test fun authoredPoolMergeClampsAndKeepsDuplicateOrder() {
+        assertEquals(
+            listOf("a", "x", "y", "b", "z"),
+            mergeAuthoredPool(
+                native = listOf("a", null, "b"),
+                preserved = listOf(
+                    1 to "x",
+                    1 to "y",
+                    99 to "z",
+                ),
+            ),
+        )
+    }
 }

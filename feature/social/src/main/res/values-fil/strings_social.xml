@@ -106,14 +106,14 @@
     <string name="sync_status_off_body">Naka-off ang sync. Nananatili ang aklatan mo sa device na ito.</string>
     <string name="social_blocked_label">Naka-block</string>
     <string name="login_headline">Panatilihing nagliliyab.</string>
-    <string name="login_sub">Ang iyong mga deck, streak at progreso — sa device na ito ngayon, ma-si-sync kapag naka-on na ang mga account.</string>
+    <string name="login_sub">Ang iyong mga deck, streak at progreso — mag-sign in para magpatuloy kung saan ka huminto, o panatilihin ang lahat sa device na ito.</string>
     <string name="login_email_label">Email</string>
     <string name="login_email_placeholder">Ang iyong email</string>
     <string name="login_password_label">Password</string>
     <string name="login_password_placeholder">Ang iyong password</string>
     <string name="login_connect">Kumonekta</string>
     <string name="login_gated_note">Hindi pa naka-on ang sign-in, kaya naka-disable ang mga field na ito — walang ipinapadala kahit saan.</string>
-    <string name="login_terms">Sa pag-sign in kapag bukas na ang mga account, sumasang-ayon ka sa Terms of Use. Tingnan ang Privacy policy kung paano hinahawakan ang iyong data.</string>
+    <string name="login_terms">Sa pag-sign in, sumasang-ayon ka sa Terms of Use. Tingnan ang Privacy policy kung paano hinahawakan ang iyong data.</string>
     <string name="login_demo_cta">Subukan ang demo</string>
     <string name="login_local_cta">Magpatuloy gamit ang local account</string>
     <string name="login_no_social">Walang Google o Facebook sign-in — ang iniaalok lang ng Knowly ay sign-in na tunay nitong sinusuportahan.</string>

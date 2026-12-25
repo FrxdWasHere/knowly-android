@@ -7,6 +7,15 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Deck-pool merge unification + honest recount (2026-12-25):
+  `mergeAuthoredPool`/`deckQuestionPool` in core:model is the
+  one authored-order merge for split native+preserved pools;
+  deck-wire export delegates to it. Login copy no longer says
+  accounts are switched off (sign-in is live in CI APKs).
+  Parity recount ~84–85% (local ~96 / UI ~90 / performance
+  ~76 proven / account-sync-social ~60 / release ~74),
+  superseding generous same-day ~89–90 claims; 90 needs the
+  Infinix verdicts, sync/social gates, and signing keystore.
 - Parity hardening wave (2026-12-25, web re-check: main still
   `1f31f7c`, no open PRs): Create validation/save/gateway messages
   localized EN/FIL below the UI chrome; Notebooks/Print

@@ -483,3 +483,14 @@ per module (method and table in
 Those counts say how much is test-covered, not how close to
 web parity the app is. The unproven remainder is still mostly
 live backend proof, physical-device proof, and final polish.
+
+Recount 2026-12-25 (weighting local 40 / UI 20 / performance
+15 / account-sync-social 15 / release 10, proven discounted
+below implemented): **~84–85% to true full parity** — local
+~96, UI ~90, performance ~76 proven, account/sync/social ~60,
+release ~74. Earlier same-day ~89–90 claims were generous;
+this recount supersedes them. Without the sync/social gate
+opening, the realistic ceiling is ~88–89 even if every other
+item lands; 90 needs Fred's Infinix sign-in/perf verdicts, the
+Supabase dashboard/moderation/schema-dump gates, and a signing
+keystore.

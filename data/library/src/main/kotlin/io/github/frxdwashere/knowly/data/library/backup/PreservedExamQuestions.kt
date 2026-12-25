@@ -2,6 +2,7 @@ package io.github.frxdwashere.knowly.data.library.backup
 
 import io.github.frxdwashere.knowly.core.contracts.ExamImportParser
 import io.github.frxdwashere.knowly.core.model.DeckQuestion
+import io.github.frxdwashere.knowly.core.model.mergeAuthoredPool
 import io.github.frxdwashere.knowly.core.model.ExamQuestion
 import io.github.frxdwashere.knowly.data.library.mapping.overlay
 import io.github.frxdwashere.knowly.data.library.mapping.stringOrNull
@@ -243,27 +244,7 @@ private fun withPosition(entry: JsonObject, position: Int): JsonObject {
 fun interleaveByAuthoredPosition(
     native: List<JsonObject?>,
     preserved: List<Pair<Int?, JsonObject>>,
-): List<JsonObject> {
-    val merged = native.toMutableList()
-    val positioned = preserved.filter { it.first != null }
-        .sortedBy { it.first }
-    // Duplicate authored positions (corrupt/merged pools) keep
-    // their input order: inserting each at the same index would
-    // reverse them.
-    var lastInsertedAt = -1
-    for ((position, question) in positioned) {
-        val at = maxOf(
-            position!!.coerceIn(0, merged.size),
-            minOf(lastInsertedAt + 1, merged.size),
-        )
-        merged.add(at, question)
-        lastInsertedAt = at
-    }
-    for ((position, question) in preserved) {
-        if (position == null) merged += question
-    }
-    return merged.filterNotNull()
-}
+): List<JsonObject> = mergeAuthoredPool(native, preserved)
 
 /**
  * Parse the preserved-questions blob (a JSON array of

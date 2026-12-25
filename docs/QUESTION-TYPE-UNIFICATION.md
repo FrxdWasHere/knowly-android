@@ -142,3 +142,11 @@ serializer for deck + structured export (authored-position
 interleave, mirror strip, id-collision suffix avoiding native
 and preserved ids — fixing a structured-export duplicate-id
 bug). Storage split and `QuestionType` widening remain.
+
+Pool-merge step 2026-12-25: `mergeAuthoredPool` /
+`deckQuestionPool` (core:model) is the one authored-order merge
+for split pools (positioned interleave, legacy append, clamped,
+duplicate positions keep input order); deck-wire export's
+`interleaveByAuthoredPosition` now delegates to it instead of
+carrying its own copy. Storage split and `QuestionType`
+widening remain the deliberate later steps.
