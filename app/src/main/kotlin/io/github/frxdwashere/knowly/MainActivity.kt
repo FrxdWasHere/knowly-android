@@ -1631,27 +1631,35 @@ private fun KnowlyShellContent(
                                 var examGradeIds by remember(
                                     key.deckId, profile,
                                 ) { mutableStateOf<Set<QuestionId>>(emptySet()) }
-                                LaunchedEffect(key.deckId, profile) {
-                                    examGradeIds = try {
-                                        // Single-snapshot pool seam:
-                                        // preserved ids only. The
-                                        // preserved parse already drops
-                                        // native-typed entries, so the
-                                        // seam dropping them too does
-                                        // not change this set; a missing
-                                        // deck reads as no exam-grade
-                                        // ids, as an orphan pool did not
-                                        // surface on a missing deck.
-                                        repository.deckQuestions(
-                                            profile, key.deckId,
-                                        )?.mapNotNull { it.preserved }
-                                            ?.mapTo(HashSet()) {
-                                                QuestionId(it.id)
-                                            } ?: emptySet()
+                                // Live, not one-shot: the deck below
+                                // is observed, so an edit/replace
+                                // landing while detail stays open
+                                // must refresh the exam-grade
+                                // counts/practice entry too — a
+                                // preserved-only edit may not even
+                                // change the Deck value, which is
+                                // why this collects the repository's
+                                // dedicated ids flow rather than
+                                // re-reading on deck emissions.
+                                // deckRetry resubscribes it with
+                                // the deck load, so Retry refreshes
+                                // both. A missing deck reads as no
+                                // exam-grade ids; a failed flow
+                                // reads empty, as the old one-shot
+                                // load did, until Retry.
+                                LaunchedEffect(
+                                    key.deckId, profile, deckRetry,
+                                ) {
+                                    try {
+                                        repository
+                                            .observeDeckExamGradeIds(
+                                                profile, key.deckId,
+                                            )
+                                            .collect { examGradeIds = it }
                                     } catch (e: CancellationException) {
                                         throw e
                                     } catch (e: Exception) {
-                                        emptySet()
+                                        examGradeIds = emptySet()
                                     }
                                 }
                                 LaunchedEffect(key.deckId, profile, deckRetry) {

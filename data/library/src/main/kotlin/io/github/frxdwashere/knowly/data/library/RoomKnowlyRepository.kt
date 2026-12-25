@@ -572,6 +572,64 @@ class RoomKnowlyRepository(
             .flowOn(Dispatchers.Default)
 
     /**
+     * Live exam-grade ids for deck detail. Tracks only the two
+     * tables the set depends on — the deck row (existence) and
+     * the preserved-questions blob — instead of piggybacking on
+     * [observeDeck], whose distinct-suppressed [Deck] can stay
+     * equal across a preserved-only edit and would leave the
+     * detail counts/practice entry stale. Deck row + blob are
+     * read in one transaction (a concurrent replace/import can
+     * never pair a deck from one state with a blob from
+     * another); the blob parse is the cached
+     * [preservedDeckQuestions], so unrelated table writes only
+     * re-read the row/blob text and [distinctUntilChanged]
+     * suppresses equal sets before they can recompose readers.
+     * A missing deck or generation reads as the empty set.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observeDeckExamGradeIds(
+        profile: AppProfile,
+        deckId: String,
+    ): Flow<Set<QuestionId>> =
+        database.profileDao().observePointer(profile.profileId)
+            .distinctActiveGenerationIds()
+            .flatMapLatest { generationId ->
+                if (generationId == null) {
+                    flowOf<Set<QuestionId>>(emptySet())
+                } else {
+                    database.invalidationTracker.createFlow(
+                        "decks", "opaque_blobs",
+                    )
+                        .map {
+                            // Null covers both "deck missing"
+                            // and "no preserved blob": either
+                            // way the id set is empty.
+                            val blobJson = database.withTransaction {
+                                if (
+                                    database.deckDao().deck(
+                                        generationId, deckId,
+                                    ) == null
+                                ) {
+                                    null
+                                } else {
+                                    database.settingsDao().opaqueBlob(
+                                        generationId,
+                                        "state:$PRESERVED_QUESTIONS_KEY",
+                                    )?.blobJson
+                                }
+                            }
+                            examGradeIdsOf(
+                                preservedDeckQuestions(blobJson),
+                                deckId,
+                            )
+                        }
+                        .distinctUntilChanged()
+                }
+            }
+            // Blob parsing stays off the collector's thread.
+            .flowOn(Dispatchers.Default)
+
+    /**
      * Lossless editor save. Validation first (nothing written on
      * refusal), existence checked under the write mutex, then the
      * edit is staged as a same-id deck replace and applied through

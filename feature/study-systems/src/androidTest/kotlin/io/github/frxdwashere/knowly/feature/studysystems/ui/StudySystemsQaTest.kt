@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -1342,6 +1343,61 @@ class StudySystemsQaTest {
 
     // -- variants ---------------------------------------------------------
 
+    /**
+     * Separate single-variant captures for the pending baseline
+     * frames study-systems-dark / -potato / -filipino / -200pct
+     * (PENDING_VARIANT_FRAMES in scripts/qa/
+     * check_variant_coverage.py). Filipino is capturable here
+     * because the hub takes a StudyStrings catalogue, unlike
+     * the string-resource surfaces.
+     */
+    @Test
+    fun hub_separateDarkPotatoFilipino200Percent_capturesEach() {
+        var variant by mutableStateOf("dark")
+        val lib = library()
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(
+                    density.density,
+                    fontScale = if (variant == "200pct") 2f else 1f,
+                ),
+            ) {
+                KnowlyTheme(
+                    darkTheme = variant == "dark",
+                    potato = variant == "potato",
+                    reducedMotion = true,
+                ) {
+                    StudySystemsHub(
+                        lib,
+                        if (variant == "filipino") {
+                            StudyStrings.FIL
+                        } else {
+                            en
+                        },
+                        now,
+                        onOpen = {},
+                    )
+                }
+            }
+        }
+        assertShown("Study systems")
+        val darkColors = captureVariantColors()
+        rule.runOnIdle { variant = "potato" }
+        assertShown("Study systems")
+        val potatoColors = captureVariantColors()
+        assertTrue(
+            "dark and Potato captures are identical",
+            darkColors != potatoColors,
+        )
+        rule.runOnIdle { variant = "filipino" }
+        assertShown("Sistema ng pag-aaral")
+        captureVariantColors()
+        rule.runOnIdle { variant = "200pct" }
+        assertShown("Study systems")
+        captureVariantColors()
+    }
+
     @Test
     fun sitting_darkPotatoFilipino200Percent_checkStillWorks() {
         setSitting(
@@ -1353,5 +1409,35 @@ class StudySystemsQaTest {
         click("Suriin")
         assertShown("Tama")
         captureNonBlank()
+    }
+
+    /**
+     * Sampled colours of the current capture: proves the frame is
+     * not blank (>= 4 distinct colours, as in
+     * OnboardingScreensTest) and lets a variant test prove dark
+     * and Potato actually rendered differently instead of
+     * trusting the theme flags it passed in.
+     */
+    @OptIn(ExperimentalTestApi::class)
+    private fun captureVariantColors(): Set<Int> {
+        val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
+        val colors = mutableSetOf<Int>()
+        val stepX = maxOf(1, bitmap.width / 64)
+        val stepY = maxOf(1, bitmap.height / 64)
+        var y = 0
+        while (y < bitmap.height) {
+            var x = 0
+            while (x < bitmap.width) {
+                colors += bitmap.getPixel(x, y)
+                x += stepX
+            }
+            y += stepY
+        }
+        assertTrue(
+            "variant capture looks blank: only ${colors.size} " +
+                "distinct sampled colour(s)",
+            colors.size >= 4,
+        )
+        return colors
     }
 }

@@ -4,7 +4,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -1258,5 +1262,91 @@ class ReaderQaTest {
         setRoot(dark = true, potato = true, fontScale = 2f)
         waitShown("Biology Course")
         captureNonBlank()
+    }
+
+    /**
+     * Separate single-variant captures for the pending baseline
+     * frames reader-dark / reader-potato / reader-200pct
+     * (PENDING_VARIANT_FRAMES in scripts/qa/
+     * check_variant_coverage.py): the combined test above cannot
+     * prove any one variant, because dark+Potato+200% together
+     * mask a broken single variant. Filipino is not captured
+     * here: Reader copy is string resources, and swapping
+     * LocalContext for a Filipino configuration context in a
+     * fixture would hide the activity owners MainActivity
+     * carries across explicitly; reader-filipino comes from the
+     * real-app crawl's language switch instead.
+     */
+    @Test
+    fun library_separateDarkPotato200Percent_capturesEach() {
+        var variant by mutableStateOf("dark")
+        val repo = FakeRepo()
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(
+                    density.density,
+                    fontScale = if (variant == "200pct") 2f else 1f,
+                ),
+            ) {
+                KnowlyTheme(
+                    darkTheme = variant == "dark",
+                    potato = variant == "potato",
+                    reducedMotion = true,
+                ) {
+                    ReaderRoot(
+                        repository = repo,
+                        profile = AppProfile.LOCAL,
+                        onExit = {},
+                        onOpenDeck = {},
+                        onShareExport = {},
+                        initialDestination =
+                            ReaderDestination.Library,
+                    )
+                }
+            }
+        }
+        waitShown("Biology Course")
+        val darkColors = captureVariantColors()
+        rule.runOnIdle { variant = "potato" }
+        waitShown("Biology Course")
+        val potatoColors = captureVariantColors()
+        assertTrue(
+            "dark and Potato captures are identical",
+            darkColors != potatoColors,
+        )
+        rule.runOnIdle { variant = "200pct" }
+        waitShown("Biology Course")
+        captureVariantColors()
+    }
+
+    /**
+     * Sampled colours of the current capture: proves the frame is
+     * not blank (>= 4 distinct colours, as in
+     * OnboardingScreensTest) and lets a variant test prove dark
+     * and Potato actually rendered differently instead of
+     * trusting the theme flags it passed in.
+     */
+    @OptIn(ExperimentalTestApi::class)
+    private fun captureVariantColors(): Set<Int> {
+        val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
+        val colors = mutableSetOf<Int>()
+        val stepX = maxOf(1, bitmap.width / 64)
+        val stepY = maxOf(1, bitmap.height / 64)
+        var y = 0
+        while (y < bitmap.height) {
+            var x = 0
+            while (x < bitmap.width) {
+                colors += bitmap.getPixel(x, y)
+                x += stepX
+            }
+            y += stepY
+        }
+        assertTrue(
+            "variant capture looks blank: only ${colors.size} " +
+                "distinct sampled colour(s)",
+            colors.size >= 4,
+        )
+        return colors
     }
 }

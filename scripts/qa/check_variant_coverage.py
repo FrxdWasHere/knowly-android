@@ -25,6 +25,19 @@ renumbering does not trip it):
   printed as known gaps (informational, not a failure): closing
   them needs new qa-crawl captures, and each new frame then joins
   the ratchet above.
+- PENDING_VARIANT_FRAMES are the next captures already proven in
+  androidTest as separate single-variant compositions (Reader,
+  Create, Study Systems, Notebooks, Exams, Login in dark / Potato
+  / Filipino / 200%): report-only while their PNGs do not exist,
+  because requiring a frame before the CI crawl has produced it
+  would fail every build until a baseline refresh lands. The
+  moment a pending PNG appears in the baseline set this gate
+  FAILS until the entry is promoted into REQUIRED_VARIANT_FRAMES
+  in the same commit, so new coverage can never land unratcheted
+  and the ratchet rises exactly with the committed frames
+  (dark 7 -> 14, Potato 3 -> 10, Filipino 3 -> 10,
+  200% 4 -> 11 once all 28 pending frames are captured and
+  promoted).
 
 Names only -- no PNG decoding, no Pillow, no emulator -- so it
 runs in the CI build job beside the manifest gate.
@@ -72,6 +85,29 @@ REQUIRED_VARIANT_FRAMES = {
     ),
 }
 
+# Pending variant frames: single-variant captures for the six
+# surfaces that only had combined dark+Potato+200% androidTest
+# compositions and no per-variant baseline PNG. Each surface now
+# has a separate-variant androidTest capture (dark-only,
+# Potato-only, 200%-only, plus Filipino-only where the surface
+# takes a strings catalogue: Study Systems, Exams; the
+# string-resource surfaces get Filipino from the real-app crawl's
+# language switch, already proven on More). The PNGs themselves
+# must come from a CI qa-crawl run -- never fabricate them. Until
+# then these are report-only; a pending frame found in the
+# baseline set is an error demanding promotion (see docstring).
+# Exams contributes both light surfaces: the Proper Exams list
+# (exams-*, crawl-only; no androidTest harness composes the app
+# list screen) and the simulated paper (exam-paper-*, proven by
+# ExamPaperQaTest's separate-variant capture).
+_PENDING_SURFACES = ("reader", "create", "study-systems",
+                     "notebooks", "exams", "exam-paper", "login")
+PENDING_VARIANT_FRAMES = {
+    variant: tuple(f"{surface}-{variant}"
+                   for surface in _PENDING_SURFACES)
+    for variant in RATCHET_VARIANTS
+}
+
 _SEQUENCE_PREFIX = re.compile(r"^\d+-")
 
 
@@ -112,7 +148,8 @@ def check_variant_coverage(baseline_dir):
     baseline_dir = Path(baseline_dir)
     errors = []
     result = {"status": "fail", "baseline_dir": str(baseline_dir),
-              "errors": errors, "counts": {}, "gaps": {}}
+              "errors": errors, "counts": {}, "gaps": {},
+              "pending": {}, "pending_present": []}
     if not baseline_dir.is_dir():
         errors.append(f"baseline dir {baseline_dir} does not exist")
         return result
@@ -156,10 +193,41 @@ def check_variant_coverage(baseline_dir):
                     f"{required}.png classifies as "
                     f"{classify(required)}, not {variant}")
 
+    # Pending frames: validate the declaration itself, report the
+    # still-missing ones, and refuse to let a captured pending
+    # frame sit in the baselines unratcheted.
+    for variant in RATCHET_VARIANTS:
+        missing = []
+        for pending in PENDING_VARIANT_FRAMES[variant]:
+            if classify(pending) != variant:
+                errors.append(
+                    f"pending frame {pending}.png classifies as "
+                    f"{classify(pending)}, not {variant}")
+            if pending in REQUIRED_VARIANT_FRAMES[variant]:
+                errors.append(
+                    f"pending frame {pending}.png is already in "
+                    "the ratchet; remove it from "
+                    "PENDING_VARIANT_FRAMES")
+            if pending in present:
+                result["pending_present"].append(pending)
+                errors.append(
+                    f"pending {variant} variant frame {pending}.png "
+                    "is now in the baseline set: promote it from "
+                    "PENDING_VARIANT_FRAMES to "
+                    "REQUIRED_VARIANT_FRAMES in "
+                    "check_variant_coverage.py in the same commit "
+                    "so the ratchet rises with the committed frame")
+            else:
+                missing.append(pending)
+        result["pending"][variant] = missing
+
     light_surfaces = surfaces.get("light", set())
     for variant in RATCHET_VARIANTS:
+        pending_surfaces = {surface(p)
+                            for p in PENDING_VARIANT_FRAMES[variant]}
         result["gaps"][variant] = sorted(
-            light_surfaces - surfaces.get(variant, set()))
+            light_surfaces - surfaces.get(variant, set())
+            - pending_surfaces)
 
     if not errors:
         result["status"] = "ok"
@@ -176,10 +244,20 @@ def render(result):
         required = len(REQUIRED_VARIANT_FRAMES[variant])
         lines.append(f"  {variant}: {counts.get(variant, 0)} frame(s), "
                      f"ratchet requires {required}")
+        pending = result.get("pending", {}).get(variant, [])
+        if pending:
+            eventual = required + len(
+                PENDING_VARIANT_FRAMES[variant])
+            lines.append(
+                f"    pending captures ({len(pending)}, "
+                f"report-only until their PNGs are committed, "
+                f"then ratchet {required} -> {eventual}): "
+                + ", ".join(pending))
         gaps = result["gaps"].get(variant, [])
         if gaps:
             lines.append(f"    light surfaces with no {variant} "
-                         f"frame yet ({len(gaps)}): "
+                         f"frame or pending capture yet "
+                         f"({len(gaps)}): "
                          + ", ".join(gaps))
     if result.get("unverified"):
         lines.append("  unverified diagnostics (never count as "

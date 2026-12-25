@@ -14,8 +14,13 @@ import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.core.model.SrsCard
 import io.github.frxdwashere.knowly.data.library.backup.PreservedExamQuestion
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -261,11 +266,96 @@ class DeckQuestionsTest {
             assertEquals(pool.deck, batch.deck)
         }
 
+    /**
+     * The live ids set is exactly the pool's preserved half:
+     * other decks/containers and native-typed entries never
+     * widen it, duplicates collapse.
+     */
+    @Test fun examGradeIdsAreExactlyThePoolsPreservedHalf() {
+        val preserved = listOf(
+            preserved("e1", position = 0),
+            preserved("e1", position = 1),
+            preserved("e-other-deck", containerId = "deck-b"),
+            preserved("e-lesson", container = "lesson"),
+            preserved(
+                "e-native-typed",
+                type = ExamQuestionType.MULTIPLE_CHOICE,
+            ),
+        )
+        assertEquals(
+            setOf(QuestionId("e1")),
+            examGradeIdsOf(preserved, "deck-a"),
+        )
+        assertEquals(
+            assembleDeckQuestions(emptyList(), preserved, "deck-a")
+                .mapNotNull { it.preserved }
+                .mapTo(HashSet()) { QuestionId(it.id) },
+            examGradeIdsOf(preserved, "deck-a"),
+        )
+        assertTrue(examGradeIdsOf(emptyList(), "deck-a").isEmpty())
+    }
+
+    /**
+     * Regression (deck-detail stale examGradeIds): the live seam
+     * must re-emit when the preserved pool changes under an open
+     * reader, not just load once — and a deck that goes missing
+     * reads empty again. Equal consecutive sets are suppressed,
+     * so an unrelated deck emission cannot churn readers. (The
+     * Room override tracks the blob table directly, covering
+     * preserved-only edits whose Deck value stays equal; that
+     * invalidation path needs a device, so this pins the seam
+     * contract every implementation feeds.)
+     */
+    @Test fun observeExamGradeIdsReEmitsOnPoolChange() = runBlocking {
+        val deck = Deck(
+            id = DeckId("deck-a"),
+            title = "A",
+            questions = listOf(native("n1")),
+        )
+        val deckFlow = MutableStateFlow<Deck?>(deck)
+        val repo = FakeRepository(
+            deck = deck,
+            preserved = listOf(preserved("e1", position = 0)),
+            deckFlow = deckFlow,
+        )
+        val emissions = async(Dispatchers.Unconfined) {
+            repo.observeDeckExamGradeIds(AppProfile.LOCAL, "deck-a")
+                .take(3)
+                .toList()
+        }
+        // Edit/replace lands while detail is open: e1 swapped
+        // for e2. The re-read must surface the new set.
+        repo.preserved = listOf(preserved("e2", position = 0))
+        deckFlow.value = deck.copy(title = "A edited")
+        // Unrelated emission, same ids: suppressed, so the next
+        // collected value is the missing-deck empty set below,
+        // not a duplicate {e2}.
+        deckFlow.value = deck.copy(title = "A edited again")
+        deckFlow.value = null
+        assertEquals(
+            listOf(
+                setOf(QuestionId("e1")),
+                setOf(QuestionId("e2")),
+                emptySet<QuestionId>(),
+            ),
+            emissions.await(),
+        )
+        // Missing from the start: empty, never an error.
+        assertEquals(
+            listOf(emptySet<QuestionId>()),
+            FakeRepository(deck = null, preserved = emptyList())
+                .observeDeckExamGradeIds(AppProfile.LOCAL, "deck-a")
+                .take(1)
+                .toList(),
+        )
+    }
+
     /** Only the seam's two composed reads carry fixtures. */
     private class FakeRepository(
         private val deck: Deck?,
-        private val preserved: List<PreservedExamQuestion>,
+        var preserved: List<PreservedExamQuestion>,
         private val ignorePreservedFilter: Boolean = false,
+        private val deckFlow: Flow<Deck?> = flowOf(null),
     ) : KnowlyRepository {
         override fun observeLibrary(
             profile: AppProfile,
@@ -285,7 +375,7 @@ class DeckQuestionsTest {
         override fun observeDeck(
             profile: AppProfile,
             deckId: String,
-        ): Flow<Deck?> = flowOf(null)
+        ): Flow<Deck?> = deckFlow
 
         override suspend fun reviewQueue(
             profile: AppProfile,

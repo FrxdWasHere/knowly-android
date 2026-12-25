@@ -3,6 +3,10 @@ package io.github.frxdwashere.knowly.feature.create
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -613,6 +617,90 @@ class CreateQaTest {
         setRoute(dark = true, potato = true, fontScale = 2f, isDemo = true)
         assertShown("New deck")
         captureNonBlank()
+    }
+
+    /**
+     * Separate single-variant captures for the pending baseline
+     * frames create-dark / create-potato / create-200pct
+     * (PENDING_VARIANT_FRAMES in scripts/qa/
+     * check_variant_coverage.py); see ReaderQaTest for why the
+     * combined capture above is not per-variant proof and why
+     * Filipino (string resources) comes from the crawl's
+     * language switch, not a fixture locale swap.
+     */
+    @Test
+    fun hub_separateDarkPotato200Percent_capturesEach() {
+        var variant by mutableStateOf("dark")
+        val repository = QaFakeRepository()
+        val draftStore = InMemoryDraftStore()
+        val productivityStore = InMemoryProductivityStore()
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(
+                    density.density,
+                    fontScale = if (variant == "200pct") 2f else 1f,
+                ),
+            ) {
+                KnowlyTheme(
+                    darkTheme = variant == "dark",
+                    potato = variant == "potato",
+                    reducedMotion = true,
+                ) {
+                    CreateRoute(
+                        repository = repository,
+                        profile = AppProfile.LOCAL,
+                        isDemo = false,
+                        draftStore = draftStore,
+                        productivityStore = productivityStore,
+                        onBack = {},
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+        assertShown("New deck")
+        val darkColors = captureVariantColors()
+        rule.runOnIdle { variant = "potato" }
+        assertShown("New deck")
+        val potatoColors = captureVariantColors()
+        assertTrue(
+            "dark and Potato captures are identical",
+            darkColors != potatoColors,
+        )
+        rule.runOnIdle { variant = "200pct" }
+        assertShown("New deck")
+        captureVariantColors()
+    }
+
+    /**
+     * Sampled colours of the current capture: proves the frame is
+     * not blank (>= 4 distinct colours, as in
+     * OnboardingScreensTest) and lets a variant test prove dark
+     * and Potato actually rendered differently instead of
+     * trusting the theme flags it passed in.
+     */
+    @OptIn(ExperimentalTestApi::class)
+    private fun captureVariantColors(): Set<Int> {
+        val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
+        val colors = mutableSetOf<Int>()
+        val stepX = maxOf(1, bitmap.width / 64)
+        val stepY = maxOf(1, bitmap.height / 64)
+        var y = 0
+        while (y < bitmap.height) {
+            var x = 0
+            while (x < bitmap.width) {
+                colors += bitmap.getPixel(x, y)
+                x += stepX
+            }
+            y += stepY
+        }
+        assertTrue(
+            "variant capture looks blank: only ${colors.size} " +
+                "distinct sampled colour(s)",
+            colors.size >= 4,
+        )
+        return colors
     }
 }
 

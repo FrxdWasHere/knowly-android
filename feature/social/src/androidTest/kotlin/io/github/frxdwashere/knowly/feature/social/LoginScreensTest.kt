@@ -1,5 +1,11 @@
 package io.github.frxdwashere.knowly.feature.social
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -21,6 +27,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.Density
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
 import io.github.frxdwashere.knowly.core.sync.ConflictChoice
 import org.junit.Assert.assertEquals
@@ -545,5 +552,84 @@ class LoginScreensTest {
             ),
             choices,
         )
+    }
+
+    /**
+     * Separate single-variant captures for the pending baseline
+     * frames login-dark / login-potato / login-200pct
+     * (PENDING_VARIANT_FRAMES in scripts/qa/
+     * check_variant_coverage.py): the dark+Potato captures above
+     * cannot prove either variant alone. Filipino is not
+     * captured here: login copy is string resources, and
+     * swapping LocalContext for a Filipino configuration
+     * context in a fixture would hide the activity owners
+     * MainActivity carries across explicitly; login-filipino
+     * needs the real app with the language already switched.
+     */
+    @Test
+    fun gatedLogin_separateDarkPotato200Percent_capturesEach() {
+        var variant by mutableStateOf("dark")
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(
+                    density.density,
+                    fontScale = if (variant == "200pct") 2f else 1f,
+                ),
+            ) {
+                KnowlyTheme(
+                    darkTheme = variant == "dark",
+                    potato = variant == "potato",
+                    reducedMotion = true,
+                ) {
+                    LoginScreen(
+                        state = AccountUiState(gateOpen = false),
+                    )
+                }
+            }
+        }
+        rule.onNodeWithTag("login_hero").assertExists()
+        rule.onNodeWithText("Keep the flame going.").assertExists()
+        val darkColors = captureVariantColors()
+        rule.runOnIdle { variant = "potato" }
+        rule.onNodeWithTag("login_hero").assertExists()
+        val potatoColors = captureVariantColors()
+        assertTrue(
+            "dark and Potato captures are identical",
+            darkColors != potatoColors,
+        )
+        rule.runOnIdle { variant = "200pct" }
+        rule.onNodeWithTag("login_hero").assertExists()
+        captureVariantColors()
+    }
+
+    /**
+     * Sampled colours of the current capture: proves the frame is
+     * not blank (>= 4 distinct colours, as in
+     * OnboardingScreensTest) and lets a variant test prove dark
+     * and Potato actually rendered differently instead of
+     * trusting the theme flags it passed in.
+     */
+    @OptIn(ExperimentalTestApi::class)
+    private fun captureVariantColors(): Set<Int> {
+        val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
+        val colors = mutableSetOf<Int>()
+        val stepX = maxOf(1, bitmap.width / 64)
+        val stepY = maxOf(1, bitmap.height / 64)
+        var y = 0
+        while (y < bitmap.height) {
+            var x = 0
+            while (x < bitmap.width) {
+                colors += bitmap.getPixel(x, y)
+                x += stepX
+            }
+            y += stepY
+        }
+        assertTrue(
+            "variant capture looks blank: only ${colors.size} " +
+                "distinct sampled colour(s)",
+            colors.size >= 4,
+        )
+        return colors
     }
 }

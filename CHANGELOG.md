@@ -7,6 +7,24 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Deck-detail live exam-grade ids + variant captures + print
+  bold/italic math (2026-12-25, web re-check: main still
+  `1f31f7c`, no open PRs): deck detail now collects a live
+  `observeDeckExamGradeIds` seam (Room invalidation on
+  decks/opaque_blobs, one transaction, cached parse) instead
+  of a one-shot load, so edits while detail is open refresh
+  counts/practice and Retry refreshes ids too. Six new
+  androidTest variant captures (Reader/Create/Study/
+  Notebooks/Exam paper/Login, dark/Potato/200% separately,
+  Filipino where fixture-safe) with 28 pending baseline
+  frames declared report-only until a crawl refresh lands
+  them, then the ratchet promotes them (dark 7->14, Potato
+  3->10, Filipino 3->10, 200% 4->11). Print PDF bold/italic
+  math now synthesizes weight/oblique (2 Tr stroke, sheared
+  matrix) instead of printing regular beside bold Latin.
+  JVM tests 1,251; 253 instrumentation tests. Honest
+  recount unchanged ~84-85% (correctness/proof, not new
+  surface; ceiling ~88-89% without sync/social gate).
 - Deck-pool assembly unification + variant-frame ratchet +
   exam-paper TalkBack fix (2026-12-25, web re-check: main
   still `1f31f7c`, no open PRs): all three `DeckPoolSnapshot`
@@ -216,6 +234,16 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
   `1f31f7c`, no open PRs.
 
 ### Fixed
+- Deck detail exam-grade counts/practice no longer go stale:
+  the preserved exam-grade ids were loaded once when detail
+  opened while the deck itself was observed live, so an
+  edit/replace landing under an open detail (and Retry) left
+  the counts and exam-grade practice entry on the old pool.
+  New live `observeDeckExamGradeIds` repository seam (Room
+  tracks the deck row + preserved-questions blob in one
+  transaction, cached parse, equal sets suppressed — a
+  preserved-only edit whose Deck value stays equal still
+  re-emits); deck detail collects it keyed on Retry too.
 - Notebook initial contrast + chip wrapping: the row initial ink
   now follows the stored colour (black/white, WCAG AA >=4.5:1 on
   any colour; white was 2.0-3.5:1 on every NOTE_COLORS entry),

@@ -676,8 +676,10 @@ object PdfGenerator {
             }
             // Mixed line: WinAnsi runs in the core font, Greek/math
             // runs in the embedded subset (F5, 2-byte glyph ids).
-            // The subset has one weight, so bold/italic math prints
-            // in the regular face rather than transliterating.
+            // The subset has one weight/style, so bold/italic math
+            // is synthesized below (fill+stroke / sheared matrix)
+            // instead of dropping to the regular face while the
+            // Latin runs beside it keep F2/F3/F4.
             data class Run(val math: Boolean, val text: String, val widthPt: Double)
             val runs = mutableListOf<Run>()
             var i = 0
@@ -714,10 +716,31 @@ object PdfGenerator {
             }
             for (run in runs) {
                 if (run.text.isNotEmpty()) {
+                    // Synthetic faces for the single-weight math
+                    // subset: bold = fill+stroke (Tr 2) in the
+                    // text colour at ~1/30em, italic = oblique
+                    // shear (tan 12°) in the text matrix. Advance
+                    // widths are unchanged, so run positioning and
+                    // alignment match the regular face. Tr is text
+                    // state that outlives BT/ET, so it is reset to
+                    // 0 right after a stroked run — later runs and
+                    // pages must not inherit the stroke.
+                    val synthBold = run.math && text.bold
+                    val shear = if (run.math && text.italic) {
+                        "0.21"
+                    } else {
+                        "0"
+                    }
                     sb.append("BT /${if (run.math) "F5" else font} ")
                     sb.append("${fmt(text.fontSizePt)} Tf ")
                     sb.append("${fmt(r)} ${fmt(g)} ${fmt(b)} rg ")
-                    sb.append("1 0 0 1 ${fmt(x)} ${fmt(baseline)} Tm ")
+                    if (synthBold) {
+                        sb.append(
+                            "2 Tr ${fmt(text.fontSizePt / 30.0)} w " +
+                                "${fmt(r)} ${fmt(g)} ${fmt(b)} RG ",
+                        )
+                    }
+                    sb.append("1 0 $shear 1 ${fmt(x)} ${fmt(baseline)} Tm ")
                     if (run.math) {
                         val hex = buildString {
                             for (ch in run.text) {
@@ -728,10 +751,12 @@ object PdfGenerator {
                                 )
                             }
                         }
-                        sb.append("<$hex> Tj ET\n")
+                        sb.append("<$hex> Tj ")
                     } else {
-                        sb.append("(${escapePdfText(run.text)}) Tj ET\n")
+                        sb.append("(${escapePdfText(run.text)}) Tj ")
                     }
+                    if (synthBold) sb.append("0 Tr ")
+                    sb.append("ET\n")
                 }
                 x += run.widthPt
             }

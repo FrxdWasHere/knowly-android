@@ -34,10 +34,23 @@ class PrintMathFontTest {
         rules = emptyList(),
     )
 
-    private fun line(text: String, yPt: Double = 42.0) = PlacedText(
+    private fun line(
+        text: String,
+        yPt: Double = 42.0,
+        bold: Boolean = false,
+        italic: Boolean = false,
+    ) = PlacedText(
         text = text,
         xPt = 42.0, yPt = yPt, widthPt = 400.0, fontSizePt = 11.0,
+        bold = bold, italic = italic,
     )
+
+    private fun render(vararg texts: PlacedText): String =
+        PdfGenerator.render(
+            listOf(page(texts.toList())),
+            "Math",
+            PrintOptions(),
+        ).toString(Charsets.ISO_8859_1)
 
     @Test
     fun `bundled subset covers exactly the declared charset`() {
@@ -114,6 +127,58 @@ class PrintMathFontTest {
         assertFalse(pdf.contains("(pi"))
         assertFalse(pdf.contains("alpha"))
         assertTrue(Regex("<[0-9A-F]{4,}> Tj").containsMatchIn(pdf))
+    }
+
+    @Test
+    fun `bold math synthesizes fill and stroke then resets`() {
+        // The subset is single-weight: a bold heading's math run
+        // must not drop to regular beside bold Latin (F2). Tr 2
+        // (fill+stroke) at fontSize/30, reset to Tr 0 after the
+        // run so later text does not inherit the stroke.
+        val pdf = render(
+            line("Area π r", bold = true),
+            line("plain after", yPt = 70.0),
+        )
+        assertTrue(pdf.contains("/F2 "))
+        assertTrue(pdf.contains("/F5 "))
+        assertTrue(
+            Regex("2 Tr 0\\.37 w [0-9.]+ [0-9.]+ [0-9.]+ RG")
+                .containsMatchIn(pdf),
+        )
+        assertTrue(Regex("<[0-9A-F]+> Tj 0 Tr ET").containsMatchIn(pdf))
+        // The following regular line is untouched vector text.
+        assertTrue(pdf.contains("(plain after) Tj ET"))
+        assertEquals(1, Regex("2 Tr").findAll(pdf).count())
+    }
+
+    @Test
+    fun `italic math synthesizes oblique shear`() {
+        val pdf = render(line("angle θ grows", italic = true))
+        assertTrue(pdf.contains("/F3 "))
+        assertTrue(pdf.contains("/F5 "))
+        // Sheared text matrix on the math run only; no stroke.
+        assertTrue(
+            Regex("1 0 0\\.21 1 [0-9.]+ [0-9.]+ Tm <[0-9A-F]+> Tj")
+                .containsMatchIn(pdf),
+        )
+        assertFalse(pdf.contains("2 Tr"))
+    }
+
+    @Test
+    fun `bold italic math gets both syntheses, regular gets none`() {
+        val both = render(line("sum ∑ n", bold = true, italic = true))
+        assertTrue(both.contains("/F4 "))
+        assertTrue(both.contains("2 Tr"))
+        assertTrue(both.contains("1 0 0.21 1 "))
+        assertTrue(Regex("<[0-9A-F]+> Tj 0 Tr ET").containsMatchIn(both))
+
+        val regular = render(line("sum ∑ n"))
+        assertFalse(regular.contains("2 Tr"))
+        assertFalse(regular.contains("1 0 0.21 1"))
+        assertTrue(
+            Regex("1 0 0 1 [0-9.]+ [0-9.]+ Tm <[0-9A-F]+> Tj ET")
+                .containsMatchIn(regular),
+        )
     }
 
     @Test

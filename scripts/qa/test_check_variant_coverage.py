@@ -5,8 +5,10 @@ Proves the ratchet passes on the full variant set, fails naming
 the frame when any dark/Potato/Filipino/200% frame is dropped,
 ignores crawl sequence numbers, never lets an *-unverified.png
 diagnostic satisfy coverage, classifies the dark paper-light
-proofs as dark (not light), and reports light-only surfaces as
-gaps without failing. Run in CI before the checker itself so a
+proofs as dark (not light), reports light-only surfaces as gaps
+without failing, and keeps the pending Reader/Create/Study/
+Notebooks/Exams/Login captures report-only until a pending PNG
+lands -- then fails until it is promoted into the ratchet. Run in CI before the checker itself so a
 broken ratchet cannot silently pass everything.
 """
 
@@ -80,6 +82,56 @@ def main():
               and "print-preview" not in result["gaps"]["dark"])
         check("more not a filipino gap",
               "more" not in result["gaps"]["filipino"])
+        # Pending captures: 7 surfaces x 4 variants, report-only
+        # while absent, excluded from the known-gaps list, and
+        # disjoint from the ratchet they will join on promotion.
+        check("pending counts per variant",
+              all(len(result["pending"][v]) == 7
+                  for v in vc.RATCHET_VARIANTS),
+              str(result["pending"]))
+        check("pending surfaces are the six named areas",
+              {vc.surface(f) for f in
+               vc.PENDING_VARIANT_FRAMES["dark"]}
+              == {"reader", "create", "study-systems",
+                  "notebooks", "exams", "exam-paper", "login"})
+        check("pending disjoint from ratchet",
+              all(not set(vc.PENDING_VARIANT_FRAMES[v])
+                  & set(vc.REQUIRED_VARIANT_FRAMES[v])
+                  for v in vc.RATCHET_VARIANTS))
+        check("pending classify as their variant",
+              all(vc.classify(f) == v
+                  for v in vc.RATCHET_VARIANTS
+                  for f in vc.PENDING_VARIANT_FRAMES[v]))
+        check("eventual ratchet totals",
+              {v: len(vc.REQUIRED_VARIANT_FRAMES[v])
+               + len(vc.PENDING_VARIANT_FRAMES[v])
+               for v in vc.RATCHET_VARIANTS}
+              == {"dark": 14, "potato": 10, "filipino": 10,
+                  "200pct": 11})
+        light_pending = make_frames(
+            tmp / "pending-gaps",
+            light + ["reader-light", "login-light"]
+            + all_required())
+        result = vc.check_variant_coverage(light_pending)
+        check("pending surface not a known gap, still passes",
+              result["status"] == "ok"
+              and "reader" not in result["gaps"]["dark"]
+              and "reader-dark" in result["pending"]["dark"],
+              str(result["gaps"]["dark"]))
+        # A pending PNG landing unratcheted fails, naming the
+        # promotion; the same frame promoted (simulated by the
+        # extra-frame case below with a non-pending name) passes.
+        for landed in ("reader-dark", "login-filipino",
+                       "exam-paper-200pct"):
+            case = make_frames(tmp / f"landed-{landed}",
+                               light + all_required() + [landed])
+            result = vc.check_variant_coverage(case)
+            check(f"landed pending {landed} demands promotion",
+                  result["status"] == "fail"
+                  and result["pending_present"] == [landed]
+                  and any(landed in e and "promote" in e
+                          for e in result["errors"]),
+                  str(result["errors"]))
 
         # Dropping any single ratcheted frame fails, naming it.
         for dropped in ("home-potato", "more-filipino",

@@ -1,9 +1,14 @@
 package io.github.frxdwashere.knowly.feature.studysystems.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -18,6 +23,7 @@ import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.Density
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
 import io.github.frxdwashere.knowly.feature.studysystems.ExamSittingState
 import io.github.frxdwashere.knowly.feature.studysystems.buildSampleExam
@@ -177,5 +183,122 @@ class ExamPaperQaTest {
         clickNode(rule.onNodeWithText("Retake"))
         rule.onNodeWithText("Submit exam").assertIsDisplayed()
         assertTrue(true)
+    }
+
+    /**
+     * Separate single-variant captures for the pending baseline
+     * frames exam-paper-dark / -potato / -filipino / -200pct
+     * (PENDING_VARIANT_FRAMES in scripts/qa/
+     * check_variant_coverage.py; the exams-* list frames are
+     * crawl-only, no androidTest harness composes the app list
+     * screen). Filipino is capturable here because the paper
+     * takes an ExamPaperStrings catalogue.
+     */
+    @Test
+    fun paper_separateDarkPotatoFilipino200Percent_capturesEach() {
+        var variant by mutableStateOf("dark")
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(
+                    density.density,
+                    fontScale = if (variant == "200pct") 2f else 1f,
+                ),
+            ) {
+                KnowlyTheme(
+                    darkTheme = variant == "dark",
+                    potato = variant == "potato",
+                    reducedMotion = true,
+                ) {
+                    var state by remember {
+                        mutableStateOf(
+                            ExamSittingState(
+                                buildSampleExam(nowMs = 0),
+                                seed = 42,
+                                startedAt = 0,
+                            ),
+                        )
+                    }
+                    ExamPaperScreen(
+                        state = state,
+                        nowMsProvider = { 0L },
+                        onAnswer = { id, given ->
+                            state = state.answer(id, given)
+                        },
+                        onFlag = { id ->
+                            state = state.toggleFlag(id)
+                        },
+                        onSubmit = {
+                            state = state.submit(
+                                nowMs = 60_000,
+                                attemptId = "exa-qa",
+                            )
+                        },
+                        onSelfMark = { id, fraction ->
+                            state = state.selfMark(id, fraction)
+                        },
+                        onRetake = {
+                            state = state.retake(
+                                nowMs = 120_000,
+                                newSeed = 7,
+                            )
+                        },
+                        onDone = {},
+                        strings = if (variant == "filipino") {
+                            ExamPaperStrings.Filipino
+                        } else {
+                            ExamPaperStrings.English
+                        },
+                    )
+                }
+            }
+        }
+        rule.onNodeWithText("Sample Proper Exam — Science & Maths")
+            .assertExists()
+        rule.onNodeWithText("Submit exam").assertExists()
+        val darkColors = captureVariantColors()
+        rule.runOnIdle { variant = "potato" }
+        rule.onNodeWithText("Submit exam").assertExists()
+        val potatoColors = captureVariantColors()
+        assertTrue(
+            "dark and Potato captures are identical",
+            darkColors != potatoColors,
+        )
+        rule.runOnIdle { variant = "filipino" }
+        rule.onNodeWithText("I-submit ang exam").assertExists()
+        captureVariantColors()
+        rule.runOnIdle { variant = "200pct" }
+        rule.onNodeWithText("Submit exam").assertExists()
+        captureVariantColors()
+    }
+
+    /**
+     * Sampled colours of the current capture: proves the frame is
+     * not blank (>= 4 distinct colours, as in
+     * OnboardingScreensTest) and lets a variant test prove dark
+     * and Potato actually rendered differently instead of
+     * trusting the theme flags it passed in.
+     */
+    @OptIn(ExperimentalTestApi::class)
+    private fun captureVariantColors(): Set<Int> {
+        val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
+        val colors = mutableSetOf<Int>()
+        val stepX = maxOf(1, bitmap.width / 64)
+        val stepY = maxOf(1, bitmap.height / 64)
+        var y = 0
+        while (y < bitmap.height) {
+            var x = 0
+            while (x < bitmap.width) {
+                colors += bitmap.getPixel(x, y)
+                x += stepX
+            }
+            y += stepY
+        }
+        assertTrue(
+            "variant capture looks blank: only ${colors.size} " +
+                "distinct sampled colour(s)",
+            colors.size >= 4,
+        )
+        return colors
     }
 }

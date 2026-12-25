@@ -32,7 +32,9 @@ import io.github.frxdwashere.knowly.data.library.backup.PreservedExamQuestion
 import io.github.frxdwashere.knowly.data.library.generation.GenerationInfo
 import io.github.frxdwashere.knowly.data.library.importing.ImportImpact
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 
 /**
  * Wave 3 shared contract (coordinator-frozen before fan-out).
@@ -427,6 +429,42 @@ interface KnowlyRepository {
             deckPool(profile, deckId)?.let { put(deckId, it) }
         }
     }
+
+    /**
+     * Live set of [deckId]'s preserved exam-grade question ids —
+     * exactly the preserved half of [deckQuestions], as ids.
+     * Emits the current set on subscription and again whenever
+     * that set changes (deck edited/replaced/split/merged or a
+     * generation swap while a reader such as deck detail stays
+     * open); a missing deck (or profile generation) reads as the
+     * empty set, never an error, matching the one-shot seam.
+     * Equal consecutive sets are suppressed.
+     *
+     * This must NOT be derived from [observeDeck] alone in a real
+     * implementation: a preserved-only edit can leave the [Deck]
+     * value equal, so its distinct-suppressed flow may never
+     * re-emit even though the exam-grade pool changed. The
+     * default below re-reads [deckQuestions] on each
+     * [observeDeck] emission for test doubles (whose deck flow
+     * reflects their writes); Room overrides it by tracking the
+     * deck row and the preserved-questions blob directly.
+     */
+    fun observeDeckExamGradeIds(
+        profile: AppProfile,
+        deckId: String,
+    ): Flow<Set<QuestionId>> =
+        observeDeck(profile, deckId)
+            .map { deck ->
+                if (deck == null) {
+                    emptySet()
+                } else {
+                    deckQuestions(profile, deckId)
+                        ?.mapNotNull { it.preserved }
+                        ?.mapTo(HashSet()) { QuestionId(it.id) }
+                        ?: emptySet()
+                }
+            }
+            .distinctUntilChanged()
 
     /**
      * Replace an existing deck's editable content in place (same id),

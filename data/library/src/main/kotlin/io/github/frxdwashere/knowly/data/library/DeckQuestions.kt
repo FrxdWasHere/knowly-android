@@ -3,6 +3,7 @@ package io.github.frxdwashere.knowly.data.library
 import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.DeckQuestion
 import io.github.frxdwashere.knowly.core.model.Question
+import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.deckQuestionPool
 import io.github.frxdwashere.knowly.data.library.backup.PreservedExamQuestion
 
@@ -72,3 +73,23 @@ internal fun assembleDeckPool(
         preserved = own,
     )
 }
+
+/**
+ * Ids of [deckId]'s preserved exam-grade pool: exactly the
+ * preserved half of [assembleDeckQuestions] for the same inputs,
+ * as a set (duplicate entries collapse). Other decks' and other
+ * containers' entries never widen it, and native-typed entries
+ * drop — the Room blob parse already drops those, so filtering
+ * here too keeps every read path (one-shot pool, live
+ * `observeDeckExamGradeIds`) on the identical set.
+ */
+internal fun examGradeIdsOf(
+    preserved: List<PreservedExamQuestion>,
+    deckId: String,
+): Set<QuestionId> = preserved
+    .filter {
+        it.container == "deck" &&
+            it.containerId == deckId &&
+            it.question.type.examGrade
+    }
+    .mapTo(HashSet()) { QuestionId(it.question.id) }
