@@ -6,8 +6,8 @@ the frame when any dark/Potato/Filipino/200% frame is dropped,
 ignores crawl sequence numbers, never lets an *-unverified.png
 diagnostic satisfy coverage, classifies the dark paper-light
 proofs as dark (not light), reports light-only surfaces as gaps
-without failing, and keeps the pending Reader/Create/Study/
-Notebooks/Exams/Login captures report-only until a pending PNG
+without failing, and keeps the pending Login captures
+report-only until a pending PNG
 lands -- then fails until it is promoted into the ratchet. Run in CI before the checker itself so a
 broken ratchet cannot silently pass everything.
 """
@@ -55,7 +55,7 @@ def main():
     check("200pct classified", vc.classify("home-200pct") == "200pct")
     check("unsuffixed is default", vc.classify("home") == "default")
     check("sequence prefix stripped",
-          vc.frame_stem("147-library-200pct.png") == "library-200pct")
+          vc.frame_stem("165-library-200pct.png") == "library-200pct")
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -68,10 +68,10 @@ def main():
         check("full set passes", result["status"] == "ok",
               str(result["errors"]))
         check("counts per variant",
-              result["counts"]["dark"] == 7
-              and result["counts"]["potato"] == 3
-              and result["counts"]["filipino"] == 3
-              and result["counts"]["200pct"] == 4,
+              result["counts"]["dark"] == 13
+              and result["counts"]["potato"] == 9
+              and result["counts"]["filipino"] == 9
+              and result["counts"]["200pct"] == 10,
               str(result["counts"]))
         check("review is a dark gap, home is not",
               "review" in result["gaps"]["dark"]
@@ -82,18 +82,27 @@ def main():
               and "print-preview" not in result["gaps"]["dark"])
         check("more not a filipino gap",
               "more" not in result["gaps"]["filipino"])
-        # Pending captures: 7 surfaces x 4 variants, report-only
-        # while absent, excluded from the known-gaps list, and
-        # disjoint from the ratchet they will join on promotion.
+        # Pending captures: Login x 4 variants (Reader, Create,
+        # Notebooks, Exams, Exam Paper and Study Systems were
+        # promoted into the ratchet from the 12b9808 crawl),
+        # report-only while absent, excluded from the known-gaps
+        # list, and disjoint from the ratchet they will join on
+        # promotion.
         check("pending counts per variant",
-              all(len(result["pending"][v]) == 7
+              all(len(result["pending"][v]) == 1
                   for v in vc.RATCHET_VARIANTS),
               str(result["pending"]))
-        check("pending surfaces are the six named areas",
+        check("pending surface is login only",
               {vc.surface(f) for f in
                vc.PENDING_VARIANT_FRAMES["dark"]}
-              == {"reader", "create", "study-systems",
-                  "notebooks", "exams", "exam-paper", "login"})
+              == {"login"})
+        check("promoted surfaces are ratcheted in every variant",
+              all(f"{surface}-{v}"
+                  in vc.REQUIRED_VARIANT_FRAMES[v]
+                  for v in vc.RATCHET_VARIANTS
+                  for surface in ("reader", "create", "notebooks",
+                                  "exams", "exam-paper",
+                                  "study-systems")))
         check("pending disjoint from ratchet",
               all(not set(vc.PENDING_VARIANT_FRAMES[v])
                   & set(vc.REQUIRED_VARIANT_FRAMES[v])
@@ -116,13 +125,14 @@ def main():
         check("pending surface not a known gap, still passes",
               result["status"] == "ok"
               and "reader" not in result["gaps"]["dark"]
-              and "reader-dark" in result["pending"]["dark"],
+              and "login" not in result["gaps"]["dark"]
+              and "login-dark" in result["pending"]["dark"],
               str(result["gaps"]["dark"]))
         # A pending PNG landing unratcheted fails, naming the
         # promotion; the same frame promoted (simulated by the
         # extra-frame case below with a non-pending name) passes.
-        for landed in ("reader-dark", "login-filipino",
-                       "exam-paper-200pct"):
+        for landed in ("login-dark", "login-filipino",
+                       "login-200pct"):
             case = make_frames(tmp / f"landed-{landed}",
                                light + all_required() + [landed])
             result = vc.check_variant_coverage(case)
@@ -135,7 +145,11 @@ def main():
 
         # Dropping any single ratcheted frame fails, naming it.
         for dropped in ("home-potato", "more-filipino",
-                        "library-200pct", "social-gated-dark"):
+                        "library-200pct", "social-gated-dark",
+                        "reader-dark", "create-potato",
+                        "notebooks-filipino", "exams-200pct",
+                        "exam-paper-dark",
+                        "study-systems-filipino"):
             stems = [s for s in light + all_required() if s != dropped]
             case = make_frames(tmp / f"drop-{dropped}", stems)
             result = vc.check_variant_coverage(case)

@@ -55,37 +55,44 @@ python3 scripts/qa/check_variant_coverage.py qa-baselines/screenshots
 ```
 
 It fails, naming the frame, if any ratcheted frame is missing —
-currently dark 7 (More, More tiles, Home, Library, Print +
-Print-preview paper-light proofs, Social gated), Potato 3 (More,
-More tiles, Home), Filipino 3 (More, More-top, More tiles), 200%
-font 4 (Home, More, More tiles, Library) — and prints the light
-surfaces still missing each variant as known gaps (dark 19,
-Potato 23, Filipino 24, 200% 22 of 25 light surfaces; gaps are
-informational, closing them needs new qa-crawl captures). When a
-refresh adds variant frames, extend `REQUIRED_VARIANT_FRAMES` in
-the checker in the same commit; never lower the ratchet to silence
-a dropped frame.
+currently dark 13 (More, More tiles, Home, Library, Print +
+Print-preview paper-light proofs, Social gated, Reader, Create,
+Notebooks, Exams, Exam Paper, Study Systems), Potato 9 (More,
+More tiles, Home, Reader, Create, Notebooks, Exams, Exam Paper,
+Study Systems), Filipino 9 (More, More-top, More tiles, Reader,
+Create, Notebooks, Exams, Exam Paper, Study Systems), 200% font
+10 (Home, More, More tiles, Library, Reader, Create, Notebooks,
+Exams, Exam Paper, Study Systems) — and prints the light
+surfaces still missing each variant as known gaps (dark 13,
+Potato 17, Filipino 18, 200% 16 of 25 light surfaces; gaps are
+informational, closing them needs new qa-crawl captures). Login
+dark/Potato/Filipino/200% remain pending captures (report-only
+until their PNGs are committed, then they must be promoted into
+the ratchet in the same commit). When a refresh adds variant
+frames, extend `REQUIRED_VARIANT_FRAMES` in the checker in the
+same commit; never lower the ratchet to silence a dropped frame.
 
 ## Provenance of this baseline set
 
-- Source: known-good CI screenshot artifact from commit `e32c32d`
-  (2026-12-25), the `knowly-screenshots` artifact contents:
-  22 study-smoke frames (`00-`–`15-`, `.github/scripts/study-smoke.py`)
-  plus 47 qa-crawl frames (`101-`–`147-`, `.github/scripts/qa-crawl.py`),
-  69 PNGs total. The baseline mirrors the whole candidate
+- Source: known-good CI screenshot artifact from commit `12b9808`
+  (CI run `51833283721`), the `knowly-screenshots` artifact
+  contents: 22 study-smoke frames (`00-`–`15-`,
+  `.github/scripts/study-smoke.py`) plus 71 qa-crawl frames
+  (`101-`–`171-`, `.github/scripts/qa-crawl.py`), 93 PNGs total.
+  The baseline mirrors the whole candidate
   `screenshots/` directory, so no frame reports as perpetually
   `new-in-candidate`.
 - Capture environment: CI API 26 emulator, Nexus 5X profile,
   1080×1920, 8-bit RGBA PNG via `adb screencap`. Baselines are only
   comparable against the same profile; a profile/resolution change
   requires a full baseline refresh.
-- qa-crawl inventory for the source run: 47/47 screenshots
+- qa-crawl inventory for the source run: 71/71 screenshots
   non-blank, no failures, no `*-unverified.png` frames.
 - Copied verbatim with the tool's own refresh path:
-  `python3 scripts/qa/pixel_diff.py qa-baselines/screenshots <artifact-dir> --update-baseline`
+  `python3 scripts/qa/pixel_diff.py qa-baselines/screenshots <artifact-dir> --update-baseline --prune-stale --provenance source_commit=12b9808 --provenance source_run=51833283721`
 - `screenshots/manifest.json` is stamped for this set
-  (source_commit=e32c32d, per-frame sha256/dimensions, duplicate
-  groups); every CI report verifies the committed frames against
+  (source_commit=12b9808, source_run=51833283721, per-frame
+  sha256/dimensions, duplicate groups); every CI report verifies the committed frames against
   it (missing/extra/hash-mismatched frames report as manifest
   drift).
 
@@ -99,15 +106,21 @@ excluded by the tool.
 ## Known noisy frames (expected small diffs, not regressions)
 
 - Status-bar clock on every frame — cropped by `--ignore-top-pixels 80`.
-- `107-exam-paper-light.png` — live countdown ("19:55 left").
+- Exam-paper frames (`107-exam-paper-light.png`,
+  `142-exam-paper-dark.png`, `151-exam-paper-potato.png`,
+  `160-exam-paper-filipino.png`, `170-exam-paper-200pct.png`) —
+  live countdown (e.g. "19:55 left" on the light frame).
 - `11-exam-sitting.png` — live countdown ("Time left 29:56").
 - `121-notebooks-create-dialog-light.png` — soft keyboard up over
   the dialog, including the IME "Suggest contact names?" banner;
   keyboard state/banner may vary between runs.
 - `115-more-light.png` (and More variants) — search field keeps
   focus (red focus ring, no keyboard); focus state may vary.
-- `101-home-light.png` / `102-bottom-bar-light.png` are byte-identical
-  in the source run (same Home frame captured twice by design).
+- `01-home-final.png` / `101-home-light.png` /
+  `102-bottom-bar-light.png` are byte-identical in the source run
+  (same Home frame captured by the smoke and twice by the crawl
+  by design), as are `00-login-after-demo-tap.png` /
+  `00-onboarding-intro.png`.
 - Scroll-settle frames (More tiles, 200% font variants) may land a
   few pixels apart between runs.
 - Filenames carry sequence numbers: adding/removing a crawl or

@@ -142,11 +142,7 @@ internal fun LightDeckRow(
     ).joinToString(". ")
     val deckColor = deckColorIndex?.let { palette.deckColor(it) }
         ?: palette.primary
-    val subtitleCap = if (LocalDensity.current.fontScale > 1.3f) {
-        Int.MAX_VALUE
-    } else {
-        2
-    }
+    val subtitleCap = homeCardLineCap(LocalDensity.current.fontScale)
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

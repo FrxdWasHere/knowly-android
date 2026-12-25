@@ -14,8 +14,8 @@ qa-baselines/screenshots (sequence numbers ignored, so a crawl
 renumbering does not trip it):
 
 - every frame in REQUIRED_VARIANT_FRAMES must be present -- the
-  exact variant set captured today (dark 7, Potato 3, Filipino 3,
-  200% 4). Adding variant frames is welcome: extend the ratchet
+  exact variant set captured today (dark 13, Potato 9, Filipino 9,
+  200% 10). Adding variant frames is welcome: extend the ratchet
   in the same commit so the new coverage cannot silently regress.
   Never remove an entry to silence a failure; a dropped frame
   means the crawl stopped proving that surface in that variant.
@@ -26,18 +26,19 @@ renumbering does not trip it):
   them needs new qa-crawl captures, and each new frame then joins
   the ratchet above.
 - PENDING_VARIANT_FRAMES are the next captures already proven in
-  androidTest as separate single-variant compositions (Reader,
-  Create, Study Systems, Notebooks, Exams, Login in dark / Potato
-  / Filipino / 200%): report-only while their PNGs do not exist,
-  because requiring a frame before the CI crawl has produced it
-  would fail every build until a baseline refresh lands. The
-  moment a pending PNG appears in the baseline set this gate
-  FAILS until the entry is promoted into REQUIRED_VARIANT_FRAMES
-  in the same commit, so new coverage can never land unratcheted
-  and the ratchet rises exactly with the committed frames
-  (dark 7 -> 14, Potato 3 -> 10, Filipino 3 -> 10,
-  200% 4 -> 11 once all 28 pending frames are captured and
-  promoted).
+  androidTest as separate single-variant compositions (Login in
+  dark / Potato / Filipino / 200%; the Reader, Create, Notebooks,
+  Exams, Exam Paper and Study Systems frames were captured by
+  the CI crawl at 12b9808 and promoted into the ratchet):
+  report-only while their PNGs do not exist, because requiring a
+  frame before the CI crawl has produced it would fail every
+  build until a baseline refresh lands. The moment a pending PNG
+  appears in the baseline set this gate FAILS until the entry is
+  promoted into REQUIRED_VARIANT_FRAMES in the same commit, so
+  new coverage can never land unratcheted and the ratchet rises
+  exactly with the committed frames (dark 13 -> 14, Potato
+  9 -> 10, Filipino 9 -> 10, 200% 10 -> 11 once all 4 pending
+  Login frames are captured and promoted).
 
 Names only -- no PNG decoding, no Pillow, no emulator -- so it
 runs in the CI build job beside the manifest gate.
@@ -66,42 +67,60 @@ REQUIRED_VARIANT_FRAMES = {
         "print-dark-paper-light",
         "print-preview-dark-paper-light",
         "social-gated-dark",
+        "reader-dark",
+        "create-dark",
+        "notebooks-dark",
+        "exams-dark",
+        "exam-paper-dark",
+        "study-systems-dark",
     ),
     "potato": (
         "more-potato",
         "more-tiles-potato",
         "home-potato",
+        "reader-potato",
+        "create-potato",
+        "notebooks-potato",
+        "exams-potato",
+        "exam-paper-potato",
+        "study-systems-potato",
     ),
     "filipino": (
         "more-filipino",
         "more-filipino-top",
         "more-tiles-filipino",
+        "reader-filipino",
+        "create-filipino",
+        "notebooks-filipino",
+        "exams-filipino",
+        "exam-paper-filipino",
+        "study-systems-filipino",
     ),
     "200pct": (
         "home-200pct",
         "more-200pct",
         "more-tiles-200pct",
         "library-200pct",
+        "reader-200pct",
+        "create-200pct",
+        "notebooks-200pct",
+        "exams-200pct",
+        "exam-paper-200pct",
+        "study-systems-200pct",
     ),
 }
 
-# Pending variant frames: single-variant captures for the six
-# surfaces that only had combined dark+Potato+200% androidTest
-# compositions and no per-variant baseline PNG. Each surface now
-# has a separate-variant androidTest capture (dark-only,
-# Potato-only, 200%-only, plus Filipino-only where the surface
-# takes a strings catalogue: Study Systems, Exams; the
-# string-resource surfaces get Filipino from the real-app crawl's
-# language switch, already proven on More). The PNGs themselves
-# must come from a CI qa-crawl run -- never fabricate them. Until
-# then these are report-only; a pending frame found in the
-# baseline set is an error demanding promotion (see docstring).
-# Exams contributes both light surfaces: the Proper Exams list
-# (exams-*, crawl-only; no androidTest harness composes the app
-# list screen) and the simulated paper (exam-paper-*, proven by
-# ExamPaperQaTest's separate-variant capture).
-_PENDING_SURFACES = ("reader", "create", "study-systems",
-                     "notebooks", "exams", "exam-paper", "login")
+# Pending variant frames: Login is the remaining surface with
+# only combined dark+Potato+200% androidTest compositions and no
+# per-variant baseline PNG. The other pending surfaces (Reader,
+# Create, Notebooks, Exams, Exam Paper, Study Systems) were
+# captured per-variant by the CI qa-crawl at 12b9808
+# (run 51833283721) and are promoted into
+# REQUIRED_VARIANT_FRAMES above. Login's PNGs must come from a
+# CI qa-crawl run -- never fabricate them. Until then these are
+# report-only; a pending frame found in the baseline set is an
+# error demanding promotion (see docstring).
+_PENDING_SURFACES = ("login",)
 PENDING_VARIANT_FRAMES = {
     variant: tuple(f"{surface}-{variant}"
                    for surface in _PENDING_SURFACES)

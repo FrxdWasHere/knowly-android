@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyBorder
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
@@ -958,11 +959,7 @@ private fun DeckGridCard(
     // At 200% text the grid is one column; a fixed 2-line cap would
     // clip long titles/meta instead of wrapping (same rule as
     // LightDeckRow's subtitleCap).
-    val lineCap = if (LocalDensity.current.fontScale > 1.3f) {
-        Int.MAX_VALUE
-    } else {
-        2
-    }
+    val lineCap = homeCardLineCap(LocalDensity.current.fontScale)
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(KnowlyRadius.Card))
@@ -1010,6 +1007,7 @@ private fun DeckGridCard(
                 style = MaterialTheme.typography.titleMedium,
                 color = palette.foreground,
                 maxLines = lineCap,
+                overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(KnowlySpacing.Xxs))
             Text(
@@ -1026,6 +1024,7 @@ private fun DeckGridCard(
                 style = KnowlyTextStyles.Description,
                 color = palette.mutedForeground,
                 maxLines = lineCap,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -1177,6 +1176,7 @@ private fun QuickAction(
                 style = MaterialTheme.typography.titleSmall,
                 color = palette.foreground,
                 maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

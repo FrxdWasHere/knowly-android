@@ -83,11 +83,7 @@ fun FeatureEntriesCard(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalKnowlyPalette.current
-    val lineCap = if (LocalDensity.current.fontScale > 1.3f) {
-        Int.MAX_VALUE
-    } else {
-        2
-    }
+    val lineCap = homeCardLineCap(LocalDensity.current.fontScale)
     Column(modifier = modifier.fillMaxWidth()) {
         CalmSectionHeader(stringResource(R.string.w2_explore_title))
         Spacer(Modifier.height(KnowlySpacing.Xs))

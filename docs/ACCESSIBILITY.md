@@ -59,8 +59,14 @@ semantics state (`selected` / `toggleableState`) all carry it.
   it runs in the CI instrumentation matrix — implemented, CI
   proof pending its first green run.
 - The one `maxLines = 1` header title (notebook editor) now allows
-  two lines. Remaining truncation risk is long user content in
-  single-line rows, which TalkBack still reads in full via semantics.
+  two lines. Home card/row text (deck grid, light rows, explore
+  entries) caps at two lines at normal text via the shared
+  `homeCardLineCap`, lifting past 1.3x font scale, and capped text
+  ellipsizes rather than clipping mid-glyph (the deck-grid card
+  and quick-action label previously clipped with no truncation
+  cue; fixed 2026-12-26). Remaining truncation risk is long user
+  content in single-line rows, which TalkBack still reads in full
+  via semantics.
 - Unverified: a full 200% + Filipino screenshot pass on every screen
   on a real device. QA instrumentation covers selected surfaces
   (e.g. notebooks dark/Potato/200% compose test); that is not a

@@ -7,6 +7,21 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Pixel baselines refreshed + variant ratchet promoted +
+  Home truncation fix (2026-12-26, web re-check: main still
+  `1f31f7c`, no open PRs): baselines now hold the 93 PNGs
+  from the known-good `12b9808` CI crawl (run 51833283721,
+  manifest-stamped, stale renumbered frames pruned); the 24
+  reader/create/notebooks/exams/exam-paper/study-systems
+  variant frames are promoted into the coverage ratchet
+  (dark 13, Potato 9, Filipino 9, 200% 10; Login's 4 frames
+  remain pending). Home Continue-grid deck title/meta and
+  quick-action labels now ellipsize at their 2-line cap
+  instead of clipping mid-glyph, via one shared
+  `homeCardLineCap` rule (200% still wraps in full). JVM
+  tests 1,254; 253 instrumentation tests. Honest recount
+  unchanged ~84-85% (proof/a11y, not new surface; ceiling
+  ~88-89% without sync/social gate).
 - Crawl variant extension + reader link parsing
   (2026-12-25, web re-check: main still `1f31f7c`, no open
   PRs): the QA crawl now captures reader/create/notebooks/

@@ -34,6 +34,17 @@ fun todayTileOrder(dueCount: Int): List<TodayTile> =
         listOf(TodayTile.CONTINUE, TodayTile.DUE)
     }
 
+/**
+ * Line cap for Home card/row text (deck grid, light rows, explore
+ * entries): two lines at normal text so rows stay scannable, lifted
+ * at large text (>1.3x) so 200% font scale wraps instead of
+ * clipping. Capped text must ellipsize (TextOverflow.Ellipsis) —
+ * the Compose default clips mid-glyph with no truncation cue; the
+ * full text still rides in the merged semantics.
+ */
+fun homeCardLineCap(fontScale: Float): Int =
+    if (fontScale > 1.3f) Int.MAX_VALUE else 2
+
 /** Sections Home renders, in reading order. Today needs decks. */
 fun dashboardSections(hasDecks: Boolean): List<DashboardSection> =
     if (hasDecks) {

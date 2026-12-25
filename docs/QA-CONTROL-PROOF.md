@@ -165,7 +165,7 @@ keep the two in sync when status changes.
    groups) that every compare verifies, and `--prune-stale` deletes
    frames a renumbered crawl left behind instead of letting them
    report missing forever; the committed set's manifest is
-   stamped source_commit=e32c32d and verified every compare). The
+   stamped source_commit=12b9808 and verified every compare). The
    emulator job runs the pixel comparison report-only
    (`continue-on-error`, summary + artifact) and the comparison
    is deliberately not a gate; manifest integrity is a gate —
@@ -175,9 +175,9 @@ keep the two in sync when status changes.
    baseline frame or stale manifest. Doc counts are gated the
    same way: `scripts/qa/check_doc_counts.py` recounts tests,
    testTags, strings, and control sites from source and fails
-   when a doc claim in its registry drifts (199 claims). Baselines committed 2026-12-25:
-   `qa-baselines/screenshots/` holds the 69 PNGs from the known-good
-   `e32c32d` CI crawl (provenance + known noisy frames in
+   when a doc claim in its registry drifts (199 claims). Baselines refreshed 2026-12-26:
+   `qa-baselines/screenshots/` holds the 93 PNGs from the known-good
+   `12b9808` CI crawl (run 51833283721) (provenance + known noisy frames in
    `qa-baselines/README.md`), so CI now publishes a real per-image
    diff report every run. Remaining proof: watch the report across several runs
    for clock/animation/renumbering noise (crawl filenames carry a
@@ -185,19 +185,19 @@ keep the two in sync when status changes.
    tune threshold/tolerance from that data, and only then consider
    `--fail-on-diff` as a gate. Variant coverage is ratcheted by
    `scripts/qa/check_variant_coverage.py` over the committed
-   frame names (dark 7, Potato 3, Filipino 3, 200% 4). Reader,
+   frame names (dark 13, Potato 9, Filipino 9, 200% 10). Reader,
    Create, Study Systems, Notebooks, Exams (list + paper) and
    Login now have separate single-variant androidTest captures
    (dark-only / Potato-only / 200%-only, plus Filipino-only for
    Study Systems and the exam paper, which take strings
    catalogues; the string-resource surfaces get Filipino from
-   the crawl's language switch), and their 28 baseline frames
-   are declared pending in that checker: report-only until a CI
-   crawl produces the PNGs, then the gate fails until each
-   landed frame is promoted into the ratchet in the same commit
-   (eventual dark 14, Potato 10, Filipino 10, 200% 11). No
-   pending PNG exists yet, so the committed set is still the
-   69 frames above.
+   the crawl's language switch), and 24 of their 28 baseline frames
+   (all but Login) were produced by the `12b9808` crawl and
+   promoted into the ratchet with this refresh. Login's 4
+   frames remain declared pending in that checker: report-only
+   until a crawl can reach it, then the gate fails until each
+   landed frame is promoted in the same commit (eventual dark
+   14, Potato 10, Filipino 10, 200% 11).
 
 ## Rules
 
