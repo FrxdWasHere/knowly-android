@@ -7,6 +7,17 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Print authored-pool merge unified (2026-12-25): print builders
+  held the last private copy of the native+preserved interleave
+  and reversed duplicate authored positions vs export; they now
+  delegate to core:model `mergeAuthoredPool`, pinned by a new
+  duplicate-position print test (JVM tests 1,236; QA docs
+  resynced).
+- Pixel baselines committed (2026-12-25): `qa-baselines/screenshots/`
+  holds the 69 PNGs from the known-good `e32c32d` CI crawl, with
+  provenance/noisy-frame notes in `qa-baselines/README.md`; CI
+  pixel-diff now reports real per-image diffs, still report-only
+  (not a gate) until stable across several runs.
 - Pixel/control/deck P2 gaps (2026-12-25, web re-check: main
   still `1f31f7c`, no open PRs): pixel-diff tooling
   (`scripts/qa/pixel_diff.py`, report-only CI step, baselines

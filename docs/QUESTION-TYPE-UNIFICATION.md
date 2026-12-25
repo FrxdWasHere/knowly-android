@@ -177,3 +177,14 @@ crashed; they now branch on which half is present, pinned by
 `DeckQuestionTest.nullNullableFieldsReadAsNullOnBothHalves`.
 Storage split and `QuestionType` widening remain the deliberate
 later steps.
+
+Print-merge step 2026-12-25: Print Studio's builders carried the
+last private copy of the authored-pool interleave, and it had
+drifted — duplicate authored positions inserted at the same index
+and printed in reverse pool order, while export
+(`mergeAuthoredPool`) keeps pool order. `interleaveAuthored` in
+`PrintDocumentBuilders` now delegates to `mergeAuthoredPool`
+(deck, assessment, module/course and deck-as-exam print all flow
+through it), pinned by
+`DeckExamGradePrintTest.duplicateAuthoredPositionsKeepPoolOrder`.
+Storage split and `QuestionType` widening remain.

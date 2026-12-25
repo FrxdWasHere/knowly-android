@@ -15,6 +15,7 @@ import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.core.model.StudyModule
+import io.github.frxdwashere.knowly.core.model.mergeAuthoredPool
 import io.github.frxdwashere.knowly.feature.print.model.DeckPrintMode
 import io.github.frxdwashere.knowly.feature.print.model.ExamHeader
 import io.github.frxdwashere.knowly.feature.print.model.PaperBreaks
@@ -67,10 +68,12 @@ object PrintDocumentBuilders {
 
     /**
      * Interleave preserved items into a native pool at their
-     * authored positions — same algorithm as the data layer's
-     * export interleave, so print order matches exported order.
-     * [native] carries null placeholders for native items a
-     * filter dropped (suspended, subset/type filters), so an
+     * authored positions via the one shared authored-pool merge
+     * ([mergeAuthoredPool], the same merge deck-wire export
+     * delegates to), so print order matches exported order —
+     * including duplicate authored positions, which keep pool
+     * order. [native] carries null placeholders for native items
+     * a filter dropped (suspended, subset/type filters), so an
      * authored position still counts them and the surviving
      * items keep their authored relative order. Positioned
      * items land at their authored index (clamped, never
@@ -80,18 +83,7 @@ object PrintDocumentBuilders {
     private fun <T> interleaveAuthored(
         native: List<T?>,
         preserved: List<Pair<Int?, T>>,
-    ): List<T> {
-        val merged = native.toMutableList()
-        val positioned = preserved.filter { it.first != null }
-            .sortedBy { it.first }
-        for ((position, item) in positioned) {
-            merged.add(position!!.coerceIn(0, merged.size), item)
-        }
-        for ((position, item) in preserved) {
-            if (position == null) merged += item
-        }
-        return merged.filterNotNull()
-    }
+    ): List<T> = mergeAuthoredPool(native, preserved)
 
     /**
      * The deck's preserved exam-grade pool as print items.

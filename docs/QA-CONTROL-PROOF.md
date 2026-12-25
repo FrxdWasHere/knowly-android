@@ -76,7 +76,7 @@ keep the two in sync when status changes.
   nine-type Check matrix. Plus the CI real-app QA crawl with
   dark/Potato/Filipino/200% screenshots. Live social/sync and
   system surfaces remain gated (see Wave 3 doc).
-- JVM unit tests: 1,235 `@Test`s across 152 files under
+- JVM unit tests: 1,236 `@Test`s across 152 files under
   `src/test`, spanning all 16 modules (recounted 2026-12-25;
   per-module table in `docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`).
   Instrumentation by module: `:app` 30, `:feature:home` 78,
@@ -155,10 +155,11 @@ keep the two in sync when status changes.
    `--update-baseline` to refresh baselines from a known-good crawl
    artifact). The emulator job runs it report-only
    (`continue-on-error`, summary + artifact) and it is deliberately
-   not a gate. What is still absent: the baselines themselves — no
-   `qa-baselines/screenshots/` is committed yet, so CI currently
-   only records that absence. Remaining proof: commit baselines
-   from a known-good crawl, watch the report across several runs
+   not a gate. Baselines committed 2026-12-25:
+   `qa-baselines/screenshots/` holds the 69 PNGs from the known-good
+   `e32c32d` CI crawl (provenance + known noisy frames in
+   `qa-baselines/README.md`), so CI now publishes a real per-image
+   diff report every run. Remaining proof: watch the report across several runs
    for clock/animation/renumbering noise (crawl filenames carry a
    sequence number, so crawl-step changes renumber later frames),
    tune threshold/tolerance from that data, and only then consider

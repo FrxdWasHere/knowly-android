@@ -447,6 +447,35 @@ class DeckExamGradePrintTest {
     }
 
     @Test
+    fun duplicateAuthoredPositionsKeepPoolOrder() {
+        // Corrupt/legacy pools can carry two preserved items at
+        // the same authored position. Export keeps their pool
+        // order (mergeAuthoredPool); print must match, not
+        // reverse them by inserting each at the same index.
+        val doc = PrintDocumentBuilders.deck(
+            deck(), PrintOptions(),
+            examGradeEntries = listOf(
+                PreservedPrintQuestion(computation, position = 1),
+                PreservedPrintQuestion(essay, position = 1),
+            ),
+        )
+        val questions = doc.blocks
+            .filterIsInstance<PrintBlock.QuestionBlock>()
+        assertEquals(
+            listOf(
+                "Native 1?", "6 * 7?", "Discuss cells.", "Native 2?",
+            ),
+            questions.map { it.prompt },
+        )
+        assertEquals(listOf(1, 2, 3, 4), questions.map { it.number })
+        val key = doc.blocks.filterIsInstance<PrintBlock.AnswerKeyEntry>()
+        assertEquals(
+            listOf("Yes 1", "42 (±0.5)", "Model answer", "Yes 2"),
+            key.map { it.answer },
+        )
+    }
+
+    @Test
     fun flashcardsPoolAndRangeFollowAuthoredOrder() {
         // Authored pool: n1, computation, n2, essay, then the
         // legacy unpositioned table card appends.
