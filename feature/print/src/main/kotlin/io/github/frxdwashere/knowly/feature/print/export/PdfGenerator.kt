@@ -1,6 +1,7 @@
 package io.github.frxdwashere.knowly.feature.print.export
 
 import io.github.frxdwashere.knowly.feature.print.layout.ApproxTextMeasurer
+import io.github.frxdwashere.knowly.feature.print.layout.MonoApproxTextMeasurer
 import io.github.frxdwashere.knowly.feature.print.layout.PlacedAlign
 import io.github.frxdwashere.knowly.feature.print.layout.PlacedText
 import io.github.frxdwashere.knowly.feature.print.layout.PrintPage
@@ -615,6 +616,10 @@ object PdfGenerator {
                     "${fmt(rule.x2Pt)} ${fmt(height - rule.y2Pt)} l S\n",
             )
         }
+        // Alignment widths must match the face actually drawn:
+        // Courier advances 0.6em/glyph, not proportional widths.
+        val measurer =
+            if (mono) MonoApproxTextMeasurer else ApproxTextMeasurer
         for (text in page.texts) {
             if (text.text.isEmpty()) continue
             val run = rasterText[text]
@@ -652,7 +657,7 @@ object PdfGenerator {
                 readable.any { font.glyphId(it) != null }
             }
             if (mf == null) {
-                val textWidth = ApproxTextMeasurer.widthPt(
+                val textWidth = measurer.widthPt(
                     text.text, text.fontSizePt, text.bold, serif,
                 )
                 val x = when (text.align) {
@@ -694,7 +699,7 @@ object PdfGenerator {
                     val plain = transliterateForPdf(slice).first
                     runs += Run(
                         false, plain,
-                        ApproxTextMeasurer.widthPt(
+                        measurer.widthPt(
                             plain, text.fontSizePt, text.bold, serif,
                         ),
                     )

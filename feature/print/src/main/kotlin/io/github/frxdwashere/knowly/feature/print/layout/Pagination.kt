@@ -5,6 +5,7 @@ import io.github.frxdwashere.knowly.feature.print.model.FlashcardSheetLayout
 import io.github.frxdwashere.knowly.feature.print.model.HeaderAlign
 import io.github.frxdwashere.knowly.feature.print.model.MAX_IMAGE_DISPLAY_HEIGHT_PT
 import io.github.frxdwashere.knowly.feature.print.model.PaperGeometry
+import io.github.frxdwashere.knowly.feature.print.model.PaperTypeface
 import io.github.frxdwashere.knowly.feature.print.model.PreparedPrintImage
 import io.github.frxdwashere.knowly.feature.print.model.fitImageDisplayPt
 import io.github.frxdwashere.knowly.feature.print.model.PrintBlock
@@ -30,21 +31,40 @@ interface PrintTextMeasurer {
     fun widthPt(text: String, fontSizePt: Double, bold: Boolean, serif: Boolean): Double
 }
 
-/** Per-character width factors (em fractions), Helvetica-like. */
-object ApproxTextMeasurer : PrintTextMeasurer {
-    override fun widthPt(text: String, fontSizePt: Double, bold: Boolean, serif: Boolean): Double {
+/**
+ * A measurer whose width is exactly additive over characters,
+ * which is what lets [wrapText] run in linear time (see there).
+ */
+internal interface AdditiveTextMeasurer : PrintTextMeasurer {
+    fun charEm(ch: Char): Double
+    fun factor(bold: Boolean, serif: Boolean): Double
+
+    override fun widthPt(
+        text: String,
+        fontSizePt: Double,
+        bold: Boolean,
+        serif: Boolean,
+    ): Double {
         var em = 0.0
         for (ch in text) em += charEm(ch)
         return em * fontSizePt * factor(bold, serif)
     }
+}
 
+/** Wide scripts (CJK, kana, hangul, fullwidth): a full em advance. */
+internal fun isWideScript(ch: Char): Boolean =
+    ch.code in 0x1100..0x11FF || ch.code in 0x2E80..0x9FFF ||
+        ch.code in 0xA000..0xA4CF || ch.code in 0xAC00..0xD7A3 ||
+        ch.code in 0xF900..0xFAFF || ch.code in 0xFE30..0xFE6F ||
+        ch.code in 0xFF00..0xFF60
+
+/** Per-character width factors (em fractions), Helvetica-like. */
+object ApproxTextMeasurer : AdditiveTextMeasurer {
     /**
-     * Em width of one character. Width is exactly additive over
-     * characters, which is what lets [wrapText] run in linear time
-     * for this measurer (see there). Check order matters: `M`/`W`
+     * Em width of one character. Check order matters: `M`/`W`
      * are wide before they are uppercase.
      */
-    internal fun charEm(ch: Char): Double = when {
+    override fun charEm(ch: Char): Double = when {
         ch == ' ' -> 0.28
         ch in "iljtf.,:;!'|()[]" -> 0.32
         ch in "mwMW" -> 0.86
@@ -52,19 +72,31 @@ object ApproxTextMeasurer : PrintTextMeasurer {
         ch.isDigit() -> 0.56
         ch == '—' || ch == '–' -> 0.56
         ch == '→' -> 0.72
-        // Wide scripts (CJK, kana, hangul, fullwidth) advance a
-        // full em in device fonts; measuring them at the Latin
-        // default wrapped lines that then overflowed the column
-        // in preview, flattened, and device-raster PDF alike.
-        ch.code in 0x1100..0x11FF || ch.code in 0x2E80..0x9FFF ||
-            ch.code in 0xA000..0xA4CF || ch.code in 0xAC00..0xD7A3 ||
-            ch.code in 0xF900..0xFAFF || ch.code in 0xFE30..0xFE6F ||
-            ch.code in 0xFF00..0xFF60 -> 1.0
+        // Wide scripts advance a full em in device fonts;
+        // measuring them at the Latin default wrapped lines that
+        // then overflowed the column in preview, flattened, and
+        // device-raster PDF alike.
+        isWideScript(ch) -> 1.0
         else -> 0.52
     }
 
-    internal fun factor(bold: Boolean, serif: Boolean): Double =
+    override fun factor(bold: Boolean, serif: Boolean): Double =
         (if (bold) 1.04 else 1.0) * (if (serif) 0.98 else 1.0)
+}
+
+/**
+ * Monospace faces (explicit MONO typeface; lab-report/blueprint/
+ * terminal themes): Courier in vector PDF and Typeface.MONOSPACE
+ * in preview/flattened/raster advance every glyph 0.6em, bold and
+ * italic included. Measuring them with [ApproxTextMeasurer]
+ * priced `i`/space at ~0.3em, so mono lines wrapped far too late
+ * and overflowed their column on every surface.
+ */
+object MonoApproxTextMeasurer : AdditiveTextMeasurer {
+    override fun charEm(ch: Char): Double =
+        if (isWideScript(ch)) 1.0 else 0.6
+
+    override fun factor(bold: Boolean, serif: Boolean): Double = 1.0
 }
 
 enum class PlacedAlign { LEFT, CENTER, RIGHT }
@@ -131,10 +163,10 @@ data class PrintPage(
 /**
  * Word-wrap [text] to [maxWidthPt]; long words are hard-split.
  *
- * With [ApproxTextMeasurer] (the only measurer the app ships) this
- * runs in linear time: its width is additive per character, so the
- * running line width is accumulated character by character in the
- * same left-to-right order [ApproxTextMeasurer.widthPt] sums a
+ * With an [AdditiveTextMeasurer] (the only measurers the app
+ * ships) this runs in linear time: its width is additive per
+ * character, so the running line width is accumulated character
+ * by character in the same left-to-right order its widthPt sums a
  * candidate line — the floating-point sums, and therefore every
  * line break, are identical to re-measuring each candidate whole.
  * The previous implementation re-measured the whole candidate for
@@ -157,10 +189,11 @@ fun wrapText(
     // The linear path relies on positive, monotonic widths; anything
     // degenerate (negative size, NaN bound) keeps the old algorithm
     // and its exact edge behaviour.
-    if (measurer !== ApproxTextMeasurer || fontSizePt < 0.0 || maxWidthPt.isNaN()) {
+    val additive = measurer as? AdditiveTextMeasurer
+    if (additive == null || fontSizePt < 0.0 || maxWidthPt.isNaN()) {
         return wrapTextMeasured(text, maxWidthPt, fontSizePt, bold, serif, measurer)
     }
-    val scale = fontSizePt * ApproxTextMeasurer.factor(bold, serif)
+    val scale = fontSizePt * additive.factor(bold, serif)
     val lines = mutableListOf<String>()
     for (paragraph in text.split("\n")) {
         if (paragraph.isBlank()) {
@@ -182,9 +215,9 @@ fun wrapText(
             while (index < paragraph.length && !paragraph[index].isPrintSpace()) index++
             val wordEnd = index
             var candidateEm = currentEm
-            if (current.isNotEmpty()) candidateEm += ApproxTextMeasurer.charEm(' ')
+            if (current.isNotEmpty()) candidateEm += additive.charEm(' ')
             for (i in wordStart until wordEnd) {
-                candidateEm += ApproxTextMeasurer.charEm(paragraph[i])
+                candidateEm += additive.charEm(paragraph[i])
             }
             when {
                 candidateEm * scale <= maxWidthPt -> {
@@ -196,11 +229,13 @@ fun wrapText(
                     lines += current.toString()
                     current.setLength(0)
                     currentEm = splitLongWordApprox(
-                        paragraph, wordStart, wordEnd, maxWidthPt, scale, lines, current,
+                        paragraph, wordStart, wordEnd, maxWidthPt, scale,
+                        additive, lines, current,
                     )
                 }
                 else -> currentEm = splitLongWordApprox(
-                    paragraph, wordStart, wordEnd, maxWidthPt, scale, lines, current,
+                    paragraph, wordStart, wordEnd, maxWidthPt, scale,
+                    additive, lines, current,
                 )
             }
         }
@@ -215,8 +250,8 @@ private fun Char.isPrintSpace(): Boolean =
         this == '\u000B' || this == '\u000C' || this == '\r'
 
 /**
- * Hard-split the word at [start]..[end] of [paragraph] for
- * [ApproxTextMeasurer]: full chunks go to [lines], the remainder is
+ * Hard-split the word at [start]..[end] of [paragraph] for an
+ * [AdditiveTextMeasurer]: full chunks go to [lines], the remainder is
  * appended to [current] and its em sum returned. Each chunk is
  * found by accumulating em left to right until the bound is
  * exceeded — the same sums, in the same order, that measuring
@@ -229,6 +264,7 @@ private fun splitLongWordApprox(
     end: Int,
     maxWidthPt: Double,
     scale: Double,
+    additive: AdditiveTextMeasurer,
     lines: MutableList<String>,
     current: StringBuilder,
 ): Double {
@@ -237,7 +273,7 @@ private fun splitLongWordApprox(
         var em = 0.0
         var cut = chunkStart
         while (cut < end) {
-            val nextEm = em + ApproxTextMeasurer.charEm(paragraph[cut])
+            val nextEm = em + additive.charEm(paragraph[cut])
             if (nextEm * scale > maxWidthPt) break
             em = nextEm
             cut++
@@ -363,9 +399,21 @@ object PrintPaginator {
         val geometry = options.geometry()
         val theme = options.effectiveDocTheme(document.themeId)
         val accent = options.effectiveAccentHex(document.themeId)
-        val serif = options.typeface.name == "SERIF" ||
-            (options.typeface.name == "THEME" &&
-                theme.typeface.name == "SERIF")
+        val serif = options.typeface == PaperTypeface.SERIF ||
+            (options.typeface == PaperTypeface.THEME &&
+                theme.typeface == PaperTypeface.SERIF)
+        val mono = options.typeface == PaperTypeface.MONO ||
+            (options.typeface == PaperTypeface.THEME &&
+                theme.typeface == PaperTypeface.MONO)
+        // A mono face must be measured at its fixed advance, not
+        // proportionally, or every line overflows its column. A
+        // caller-injected measurer owns its own measurement.
+        val effectiveMeasurer =
+            if (mono && measurer === ApproxTextMeasurer) {
+                MonoApproxTextMeasurer
+            } else {
+                measurer
+            }
 
         // Flashcard sheets (#116): in flashcard mode the cards are
         // cut cards on an N-up grid — fronts sheet, then its
@@ -387,12 +435,12 @@ object PrintPaginator {
             if (leading.isNotEmpty()) {
                 builders += flowPages(
                     document.copy(blocks = leading),
-                    options, geometry, measurer, serif, theme, accent,
+                    options, geometry, effectiveMeasurer, serif, theme, accent,
                     images, pendingImageSources,
                 )
             }
             builders += flashcardSheets(
-                cards, options, geometry, measurer, serif, theme, accent,
+                cards, options, geometry, effectiveMeasurer, serif, theme, accent,
                 images,
             )
             return finishPages(
@@ -401,7 +449,7 @@ object PrintPaginator {
         }
 
         val builders = flowPages(
-            document, options, geometry, measurer, serif, theme, accent,
+            document, options, geometry, effectiveMeasurer, serif, theme, accent,
             images, pendingImageSources,
         )
         return finishPages(
@@ -424,7 +472,9 @@ object PrintPaginator {
         val pages = mutableListOf<PageBuilder>()
 
         if (options.includeCover && options.coverAsPage) {
-            pages += coverPage(document, options, geometry, measurer, theme, accent)
+            pages += coverPage(
+                document, options, geometry, measurer, serif, theme, accent,
+            )
         }
 
         val headerReserve = if (options.runningHeader) 26.0 else 0.0
@@ -824,11 +874,11 @@ object PrintPaginator {
         options: PrintOptions,
         geometry: PaperGeometry,
         measurer: PrintTextMeasurer,
+        serif: Boolean,
         theme: PrintDocTheme,
         accent: String,
     ): PageBuilder {
         val builder = PageBuilder(geometry, isCover = true)
-        val serif = options.typeface.name == "SERIF"
         val x = geometry.marginLeftPt
         val width = geometry.contentWidthPt
         var y = geometry.heightPt * 0.30
