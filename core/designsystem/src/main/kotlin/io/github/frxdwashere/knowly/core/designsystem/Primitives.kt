@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
@@ -841,6 +842,11 @@ fun KnowlySegmented(
                     style = MaterialTheme.typography.labelMedium,
                     color = content,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    // Never break mid-word (FIL "Maliwanag" wrapped
+                    // as Maliwana/g at 100%): one line, ellipsis.
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

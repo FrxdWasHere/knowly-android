@@ -148,4 +148,14 @@ class QuestionTypeRegistryTest {
             assertFalse(info.wireName, info.labelFil == info.wireName)
         }
     }
+    @Test fun nativeFromWireNameGuardsExamGradeAndUnknown() {
+        for (type in QuestionType.entries) {
+            assertEquals(type, QuestionTypeRegistry.nativeFromWireName(type.wireName))
+        }
+        for (info in QuestionTypeRegistry.examGradeTypes) {
+            assertEquals(info.wireName, null,
+                QuestionTypeRegistry.nativeFromWireName(info.wireName))
+        }
+        assertEquals(null, QuestionTypeRegistry.nativeFromWireName("nope"))
+    }
 }

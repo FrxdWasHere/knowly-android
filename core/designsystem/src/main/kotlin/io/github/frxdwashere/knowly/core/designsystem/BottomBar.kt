@@ -185,7 +185,7 @@ private fun BottomBarItem(
         // No fontScale cap: capping at 1.3x (the old behaviour)
         // silently defeated the user's 200% font-size setting on
         // the app's only navigation chrome. Labels now scale with
-        // the system setting and wrap to two lines instead; the
+        // the system setting and ellipsize on one line instead; the
         // item's heightIn(min = KnowlyBottomBarHeight) lets the bar
         // grow taller rather than clip, and the merged semantics
         // still announce the full label. Proven at fontScale 2.0
@@ -195,7 +195,10 @@ private fun BottomBarItem(
             style = MaterialTheme.typography.labelMedium,
             color = content,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            maxLines = 2,
+            // One line, never mid-word ("Revie/w" at 200%);
+            // merged semantics still announce the full label.
+            maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
         )

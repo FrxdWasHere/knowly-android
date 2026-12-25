@@ -1,6 +1,7 @@
 package io.github.frxdwashere.knowly.data.library.importing
 
 import io.github.frxdwashere.knowly.core.model.Exam
+import io.github.frxdwashere.knowly.core.model.QuestionTypeRegistry
 import io.github.frxdwashere.knowly.core.model.ExamAttempt
 import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.data.library.backup.ParsedBackupSections
@@ -263,7 +264,7 @@ fun validateStagedImport(staged: StagedImport): List<String> {
         if (!questionKeys.add(question.deckId to question.questionId)) {
             problems += "duplicate question id ${question.questionId} in deck ${question.deckId}"
         }
-        if (QuestionType.fromWireName(question.type) == null) {
+        if (QuestionTypeRegistry.nativeFromWireName(question.type) == null) {
             problems += "question ${question.questionId} has unknown type: ${question.type}"
         }
         if (question.payloadJson.isBlank()) {

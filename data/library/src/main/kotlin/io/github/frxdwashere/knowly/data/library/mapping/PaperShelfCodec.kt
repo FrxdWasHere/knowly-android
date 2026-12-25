@@ -3,6 +3,7 @@ package io.github.frxdwashere.knowly.data.library.mapping
 import io.github.frxdwashere.knowly.data.library.PaperSittingSummary
 import io.github.frxdwashere.knowly.core.contracts.ExamImportParser
 import io.github.frxdwashere.knowly.core.model.Question
+import io.github.frxdwashere.knowly.core.model.QuestionTypeRegistry
 import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.data.library.PaperExamGradeQuestion
 import io.github.frxdwashere.knowly.data.library.PaperPrintConfig
@@ -297,7 +298,7 @@ object PaperShelfCodec {
                 ?.takeIf { it.isNotBlank() } ?: return null
             val questionId = questionObj.stringOrNull("id")
                 ?.takeIf { it.isNotBlank() } ?: "paper-q-${index + 1}"
-            if (QuestionType.fromWireName(typeWire) != null) {
+            if (QuestionTypeRegistry.nativeFromWireName(typeWire) != null) {
                 val dto = questionJsonToDto(questionObj) ?: return null
                 questions += questionDtoToModel(dto, questionId)
             } else {

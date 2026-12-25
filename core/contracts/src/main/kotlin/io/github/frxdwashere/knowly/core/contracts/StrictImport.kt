@@ -718,7 +718,7 @@ object StrictImportParser {
     ): QuestionDto? {
         unknownFields(obj, questionFields, path, bag)
         val typeName = reqString(obj, "type", path, bag)
-        val type = typeName?.let { QuestionType.fromWireName(it) }
+        val type = typeName?.let { QuestionTypeRegistry.nativeFromWireName(it) }
         if (typeName != null && type == null) {
             bag.err(ContractCodes.ENUM_VALUE, "$path.type", "Unknown question type '$typeName'.")
             return null

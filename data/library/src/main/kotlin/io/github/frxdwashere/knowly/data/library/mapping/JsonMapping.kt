@@ -5,6 +5,7 @@ import io.github.frxdwashere.knowly.core.contracts.QuestionDto
 import io.github.frxdwashere.knowly.core.contracts.TutorDto
 import io.github.frxdwashere.knowly.core.contracts.WhyWrongDto
 import io.github.frxdwashere.knowly.core.model.ConceptStat
+import io.github.frxdwashere.knowly.core.model.QuestionTypeRegistry
 import io.github.frxdwashere.knowly.core.model.Difficulty
 import io.github.frxdwashere.knowly.core.model.MatchPair
 import io.github.frxdwashere.knowly.core.model.Progress
@@ -255,7 +256,7 @@ fun questionSearchBodyText(dto: QuestionDto): String = listOf(
 
 /** Tolerant DTO read of a stored question payload (backup/demo shapes). */
 fun questionJsonToDto(obj: JsonObject): QuestionDto? {
-    val type = obj.stringOrNull("type")?.let { QuestionType.fromWireName(it) } ?: return null
+    val type = obj.stringOrNull("type")?.let { QuestionTypeRegistry.nativeFromWireName(it) } ?: return null
     val question = obj.stringOrNull("question") ?: return null
     val options = obj.stringList("options")
     val correctOptions = obj.stringList("correctOptions")
@@ -368,7 +369,7 @@ fun questionPayloadToModel(
     if (dto != null) return questionDtoToModel(dto, questionId)
     return Question(
         id = QuestionId(questionId),
-        type = QuestionType.fromWireName(typeWireName) ?: QuestionType.FLASHCARD,
+        type = QuestionTypeRegistry.nativeFromWireName(typeWireName) ?: QuestionType.FLASHCARD,
         question = promptText,
         answer = answerText ?: "",
         difficulty = Difficulty.fromWireName(difficultyWireName) ?: Difficulty.MEDIUM,

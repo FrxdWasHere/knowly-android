@@ -7,6 +7,7 @@ import io.github.frxdwashere.knowly.core.domain.SessionMode
 import io.github.frxdwashere.knowly.core.domain.SessionPhase
 import io.github.frxdwashere.knowly.core.domain.SessionState
 import io.github.frxdwashere.knowly.core.model.Difficulty
+import io.github.frxdwashere.knowly.core.model.QuestionTypeRegistry
 import io.github.frxdwashere.knowly.core.model.MatchPair
 import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.QuestionId
@@ -378,7 +379,7 @@ private fun encodeAnswer(answer: CommittedAnswer): String = listOf(
 private fun decodeAnswer(record: String): CommittedAnswer? {
     val parts = record.split(FIELD)
     if (parts.size != 12) return null
-    val type = QuestionType.fromWireName(parts[2]) ?: return null
+    val type = QuestionTypeRegistry.nativeFromWireName(parts[2]) ?: return null
     val difficulty = Difficulty.fromWireName(parts[3]) ?: return null
     return CommittedAnswer(
         eventId = unesc(parts[0]),
@@ -453,7 +454,7 @@ private fun decodeAnswerCompact(
     return CommittedAnswer(
         eventId = unesc(parts[0]),
         questionId = questionId,
-        type = parts.getOrNull(11)?.let { QuestionType.fromWireName(it) }
+        type = parts.getOrNull(11)?.let { QuestionTypeRegistry.nativeFromWireName(it) }
             ?: question?.type ?: QuestionType.MULTIPLE_CHOICE,
         difficulty = parts.getOrNull(12)?.let { Difficulty.fromWireName(it) }
             ?: question?.difficulty ?: Difficulty.MEDIUM,

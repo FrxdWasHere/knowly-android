@@ -7,6 +7,14 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Widening guard + pixel label fixes (2026-12-25):
+  `QuestionTypeRegistry.nativeFromWireName` is now the only
+  native-pool wire lookup in main code (exam-grade wires route
+  to the preserved channel even after a future `QuestionType`
+  widening); segmented and bottom-bar labels ellipsize on one
+  line instead of breaking mid-word in Filipino / at 200%.
+  QA counts resynced: 1,231 JVM + 241 instrumentation tests,
+  136 testTag call sites.
 - Deck-pool merge unification + honest recount (2026-12-25):
   `mergeAuthoredPool`/`deckQuestionPool` in core:model is the
   one authored-order merge for split native+preserved pools;
@@ -27,7 +35,7 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
   Keep-both copy ids never collide, corrupt-state repair
   saturates instead of wrapping, backup preview counts deduped);
   shell/onboarding instrumentation extended. Exact recount:
-  1,228 JVM + 241 instrumentation `@Test`s, 2,282 string entries
+  1,231 JVM + 241 instrumentation `@Test`s, 2,282 string entries
   per locale with EN/FIL parity exact. Live sync/social, Infinix
   device verdict, signed release and Filipino native review
   remain unverified/gated — not claimed by this wave.

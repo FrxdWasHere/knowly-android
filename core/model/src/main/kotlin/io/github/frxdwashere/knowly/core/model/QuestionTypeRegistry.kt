@@ -151,7 +151,7 @@ object QuestionTypeRegistry {
     val all: List<QuestionTypeInfo> = ExamQuestionType.entries.map { exam ->
         QuestionTypeInfo(
             wireName = exam.wireName,
-            native = QuestionType.fromWireName(exam.wireName),
+            native = if (exam.examGrade) null else QuestionType.fromWireName(exam.wireName),
             exam = exam,
             labelEn = exam.label,
             labelFil = filLabels.getValue(exam.wireName),
@@ -169,6 +169,17 @@ object QuestionTypeRegistry {
      */
     fun routeForWireName(wireName: String): DeckWireRoute? =
         byWire[wireName]?.deckWireRoute
+
+    /**
+     * The native nine-type model for a wire name, or null for
+     * exam-grade and unknown wires. This is the widening guard:
+     * when [QuestionType] widens to 29 entries, exam-grade wires
+     * must still route to the preserved channel, never silently
+     * enter the native pool — so native-pool readers ask here,
+     * not [QuestionType.fromWireName].
+     */
+    fun nativeFromWireName(wireName: String): QuestionType? =
+        byWire[wireName]?.native
 
     fun of(native: QuestionType): QuestionTypeInfo = byWire.getValue(native.wireName)
 

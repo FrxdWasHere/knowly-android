@@ -1023,7 +1023,7 @@ object BackupParser {
     private fun tolerantQuestion(
         q: JsonObject, path: String, bag: ErrorBag, repairs: Repairs,
     ): QuestionDto? {
-        val type = q.stringOrNull("type")?.let { QuestionType.fromWireName(it) }
+        val type = q.stringOrNull("type")?.let { QuestionTypeRegistry.nativeFromWireName(it) }
         if (type == null) {
             bag.warn(ContractCodes.ENTRY_DROPPED, "$path.type", "Unknown or missing question type.")
             return null

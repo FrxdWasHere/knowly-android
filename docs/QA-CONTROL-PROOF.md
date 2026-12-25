@@ -19,7 +19,7 @@ keep the two in sync when status changes.
   effect: **0** (More → Potato mode feeds KnowlyTheme's
   motion/flattening path, with system reduced-motion).
 - UI-tested (tapped/typed in a Compose or instrumentation test):
-  **235** androidTest `@Test`s in 23 files across 8 modules
+  **241** androidTest `@Test`s in 24 files across 8 modules
   (`:app` + home/reader/create/study-systems/notebooks/print/
   social), counted by
   `scripts/qa/check_instrumentation_coverage.py`, which also
@@ -27,7 +27,7 @@ keep the two in sync when status changes.
   and that no raw `.performClick()` remains outside a guarded
   `clickNode` helper (2026-12-23 sweep: last 41 raw sites routed
   through fail-fast + not-fully-visible semantics fallback;
-  helper now in 19 files). Includes shell/bottom-bar navigation
+  helper now in 20 files). Includes shell/bottom-bar navigation
   (`ShellNavigationTest`, `BottomBarTest`,
   `KnowlyShellComposeTest` composing the real shell, incl. a
   configured-gateway live login form), login-first entry,
@@ -37,19 +37,19 @@ keep the two in sync when status changes.
   nine-type Check matrix. Plus the CI real-app QA crawl with
   dark/Potato/Filipino/200% screenshots. Live social/sync and
   system surfaces remain gated (see Wave 3 doc).
-- JVM unit tests: 1,228 `@Test`s across 152 files under
+- JVM unit tests: 1,231 `@Test`s across 152 files under
   `src/test`, spanning all 16 modules (recounted 2026-12-25;
   per-module table in `docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`).
-  Instrumentation by module: `:app` 30, `:feature:home` 72,
+  Instrumentation by module: `:app` 30, `:feature:home` 78,
   `:feature:reader` 24, `:feature:create` 14,
   `:feature:study-systems` 45, `:feature:social` 32,
-  `:feature:notebooks` 10, `:feature:print` 8 (sum 235).
+  `:feature:notebooks` 10, `:feature:print` 8 (sum 241).
   These are source counts; a green CI run for the commit in
   question is the tested proof, and device proof stays
   separate (see blockers below).
-- testTags: 126 `.testTag(` call sites in 16 main-source files
+- testTags: 136 `.testTag(` call sites in 16 main-source files
   across 6 modules (recounted 2026-12-25: `:app` 13,
-  `:core:designsystem` 8, `:feature:home` 37, `:feature:reader`
+  `:core:designsystem` 8, `:feature:home` 47, `:feature:reader`
   1, `:feature:social` 66, `:feature:print` 1), plus 22
   `fieldTestTag` literals. 117 distinct static tag literals sit
   at definition sites (incl. field/prefix params) and 79 of them

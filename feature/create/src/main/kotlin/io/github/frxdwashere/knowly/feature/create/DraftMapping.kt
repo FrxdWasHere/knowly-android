@@ -559,7 +559,7 @@ val WHY_CORRECT_TYPES: Set<String> =
  * is re-derived from the structured fields by the model.
  */
 fun QuestionDraft.toModel(): Question {
-    val questionType = QuestionType.fromWireName(type)
+    val questionType = QuestionTypeRegistry.nativeFromWireName(type)
         ?: QuestionType.FLASHCARD
     val tutor = TutorNotes(
         simple = tutorSimple.takeIf { it.isNotBlank() },

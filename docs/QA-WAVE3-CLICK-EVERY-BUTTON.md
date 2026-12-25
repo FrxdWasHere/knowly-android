@@ -6,7 +6,7 @@ The suites and crawl below were authored 2026-12-20; since then
 the CI API 26 emulator job runs all eight modules'
 `connectedDebugAndroidTest` tasks (`:app` plus the seven
 features) plus the crawl, behind an instrumentation-coverage
-gate (`scripts/qa/check_instrumentation_coverage.py`: 235
+gate (`scripts/qa/check_instrumentation_coverage.py`: 241
 `@Test`s at the 2026-12-25 recount, every androidTest module
 compiled and run). The matrix below is the Wave 3 record with
 per-suite counts updated at that recount; newer coverage
@@ -71,7 +71,7 @@ for a commit still comes from CI running them (see status line).
 | Module | JVM `@Test` | Instrumentation `@Test` |
 |---|---:|---:|
 | `:app` | 40 | 30 |
-| `:core:model` | 27 | — |
+| `:core:model` | 30 | — |
 | `:core:contracts` | 106 | — |
 | `:core:domain` | 109 | — |
 | `:core:designsystem` | 54 | — |
@@ -86,7 +86,7 @@ for a commit still comes from CI running them (see status line).
 | `:feature:social` | 14 | 32 |
 | `:feature:notebooks` | 48 | 10 |
 | `:feature:print` | 156 | 8 |
-| **Total** | **1,228** | **241** |
+| **Total** | **1,231** | **241** |
 
 Instrumentation lives in 24 files across 8 modules. `:app`'s 30
 are `ShellNavigationTest` 8, `KnowlyShellComposeTest` 9 (the real
@@ -110,8 +110,8 @@ slices landed): Android resources hold 2,211 `<string>` + 71
 every module and no duplicate keys. That excludes
 `:feature:study-systems`' hardcoded EN/FIL catalogue
 (`StudyStrings` and friends, compile-checked parity by
-construction). `testTag(` call sites in `src/main`: 126
-(`:app` 13, `:core:designsystem` 8, `:feature:home` 37,
+construction). `testTag(` call sites in `src/main`: 136
+(`:app` 13, `:core:designsystem` 8, `:feature:home` 47,
 `:feature:reader` 1, `:feature:social` 66, `:feature:print` 1).
 
 ## Question Check matrix (nine deck types × three surfaces)
