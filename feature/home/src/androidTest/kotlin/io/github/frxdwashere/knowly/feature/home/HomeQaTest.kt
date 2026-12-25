@@ -403,6 +403,7 @@ class HomeQaTest {
                 HomeScreen(
                     state = LibraryState(
                         profile = AppProfile.LOCAL,
+                        isDemo = false,
                         decks = listOf(
                             DeckSummary(
                                 id = DeckId("bio"),
