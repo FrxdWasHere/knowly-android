@@ -62,7 +62,9 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextField
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.feature.create.DraftIssue
 import io.github.frxdwashere.knowly.feature.create.DraftIssueCode
+import io.github.frxdwashere.knowly.feature.create.IssueLocator
 import io.github.frxdwashere.knowly.feature.create.IssueSeverity
+import io.github.frxdwashere.knowly.feature.create.LocatorKind
 import io.github.frxdwashere.knowly.feature.create.R
 
 /**
@@ -591,18 +593,270 @@ internal fun IssueList(issues: List<DraftIssue>) {
 @Composable
 internal fun issueLine(issue: DraftIssue): String {
     val message = issueMessage(issue)
-    return "${issue.path}: $message"
+    return "${locatorText(issue.path)}: $message"
 }
+/**
+ * Localised rendering of a structured validation locator. A
+ * parent locator prefixes its child ("Module 2 Lesson 1
+ * Checkpoint 3"), except the kinds whose template already takes
+ * the parent text as an argument (minimum / range / line value).
+ */
+@Composable
+internal fun locatorText(locator: IssueLocator): String {
+    val number = locator.number ?: 0
+    val number2 = locator.number2 ?: 0
+    val number3 = locator.number3 ?: 0
+    val raw = locator.raw ?: ""
+    val parentText = locator.parent?.let { locatorText(it) } ?: ""
+    val own = when (locator.kind) {
+        LocatorKind.TITLE ->
+            stringResource(R.string.cr_loc_title)
+        LocatorKind.QUESTIONS ->
+            stringResource(R.string.cr_loc_questions)
+        LocatorKind.QUESTION ->
+            stringResource(R.string.cr_loc_question, number)
+        LocatorKind.EXAM_QUESTION ->
+            stringResource(R.string.cr_loc_exam_question, number)
+        LocatorKind.CHECKPOINT ->
+            stringResource(R.string.cr_loc_checkpoint, number)
+        LocatorKind.EXAM_CHECKPOINT ->
+            stringResource(R.string.cr_loc_exam_checkpoint, number)
+        LocatorKind.BLOCK ->
+            stringResource(R.string.cr_loc_block, number)
+        LocatorKind.BLOCKS ->
+            stringResource(R.string.cr_loc_blocks)
+        LocatorKind.DIFFICULTY ->
+            stringResource(R.string.cr_loc_difficulty)
+        LocatorKind.ESTIMATED_MINUTES ->
+            stringResource(R.string.cr_loc_estimated_minutes)
+        LocatorKind.MODULES ->
+            stringResource(R.string.cr_loc_modules)
+        LocatorKind.MODULE ->
+            stringResource(R.string.cr_loc_module, number)
+        LocatorKind.LESSON ->
+            stringResource(R.string.cr_loc_lesson, number)
+        LocatorKind.QUIZ ->
+            stringResource(R.string.cr_loc_quiz)
+        LocatorKind.FINAL_EXAM ->
+            stringResource(R.string.cr_loc_final_exam)
+        LocatorKind.SECTIONS ->
+            stringResource(R.string.cr_loc_sections)
+        LocatorKind.SECTION ->
+            stringResource(R.string.cr_loc_section, number)
+        LocatorKind.PASSING_SCORE ->
+            stringResource(R.string.cr_loc_passing_score)
+        LocatorKind.TIME_LIMIT ->
+            stringResource(R.string.cr_loc_time_limit)
+        LocatorKind.THEME ->
+            stringResource(R.string.cr_loc_theme)
+        LocatorKind.EVENTS ->
+            stringResource(R.string.cr_loc_events)
+        LocatorKind.EVENT_DATE ->
+            stringResource(R.string.cr_loc_event_date, number)
+        LocatorKind.EVENT_LABEL ->
+            stringResource(R.string.cr_loc_event_label, number)
+        LocatorKind.PROBLEM ->
+            stringResource(R.string.cr_loc_problem)
+        LocatorKind.STEPS ->
+            stringResource(R.string.cr_loc_steps)
+        LocatorKind.STEP ->
+            stringResource(R.string.cr_loc_step, number)
+        LocatorKind.COLUMNS_RANGE ->
+            stringResource(
+                R.string.cr_loc_columns_range, number, number2, number3,
+            )
+        LocatorKind.COLUMN ->
+            stringResource(R.string.cr_loc_column, number)
+        LocatorKind.ROWS ->
+            stringResource(R.string.cr_loc_rows)
+        LocatorKind.ROW_LABEL ->
+            stringResource(R.string.cr_loc_row_label, number)
+        LocatorKind.ROW_CELLS ->
+            stringResource(R.string.cr_loc_row_cells, number)
+        LocatorKind.STEP_LABEL ->
+            stringResource(R.string.cr_loc_step_label, number)
+        LocatorKind.PASSAGE ->
+            stringResource(R.string.cr_loc_passage)
+        LocatorKind.ENTRIES ->
+            stringResource(R.string.cr_loc_entries)
+        LocatorKind.ENTRY_WORD ->
+            stringResource(R.string.cr_loc_entry_word, number)
+        LocatorKind.ENTRY_DEFINITION ->
+            stringResource(R.string.cr_loc_entry_definition, number)
+        LocatorKind.FORMULA ->
+            stringResource(R.string.cr_loc_formula)
+        LocatorKind.VARIABLE_SYMBOL ->
+            stringResource(R.string.cr_loc_variable_symbol, number)
+        LocatorKind.VARIABLE_MEANING ->
+            stringResource(R.string.cr_loc_variable_meaning, number)
+        LocatorKind.CENTER_TOPIC ->
+            stringResource(R.string.cr_loc_center_topic)
+        LocatorKind.BRANCHES ->
+            stringResource(R.string.cr_loc_branches)
+        LocatorKind.BRANCH_LABEL ->
+            stringResource(R.string.cr_loc_branch_label, number)
+        LocatorKind.BRANCH_DETAIL ->
+            stringResource(R.string.cr_loc_branch_detail, number, number2)
+        LocatorKind.SITUATION ->
+            stringResource(R.string.cr_loc_situation)
+        LocatorKind.CHOICES ->
+            stringResource(R.string.cr_loc_choices)
+        LocatorKind.CHOICE_LABEL ->
+            stringResource(R.string.cr_loc_choice_label, number)
+        LocatorKind.CHOICE_OUTCOME ->
+            stringResource(R.string.cr_loc_choice_outcome, number)
+        LocatorKind.CHART_POINTS ->
+            stringResource(R.string.cr_loc_chart_points)
+        LocatorKind.POINT_LABEL ->
+            stringResource(R.string.cr_loc_point_label, number)
+        LocatorKind.POINT_VALUE ->
+            stringResource(R.string.cr_loc_point_value, number, raw)
+        LocatorKind.PIE_TOTAL ->
+            stringResource(R.string.cr_loc_pie_total)
+        LocatorKind.OPTIONS_RANGE ->
+            stringResource(
+                R.string.cr_loc_options_range, number, number2, number3,
+            )
+        LocatorKind.OPTION ->
+            stringResource(R.string.cr_loc_option, number)
+        LocatorKind.ANSWER ->
+            stringResource(R.string.cr_loc_answer)
+        LocatorKind.LINE_START ->
+            stringResource(R.string.cr_loc_line_start)
+        LocatorKind.LINE_END ->
+            stringResource(R.string.cr_loc_line_end)
+        LocatorKind.LINES_RANGE ->
+            stringResource(R.string.cr_loc_lines_range, number, number2)
+        LocatorKind.LINE_OF ->
+            stringResource(R.string.cr_loc_line_of, number, number2)
+        LocatorKind.LINE_VALUE ->
+            stringResource(R.string.cr_loc_line_value, parentText, raw)
+        LocatorKind.MARKS ->
+            stringResource(R.string.cr_loc_marks)
+        LocatorKind.DIFFICULTY_VALUE ->
+            stringResource(R.string.cr_loc_difficulty_value, raw)
+        LocatorKind.OPTIONS ->
+            stringResource(R.string.cr_loc_options)
+        LocatorKind.PARTS ->
+            stringResource(R.string.cr_loc_parts)
+        LocatorKind.STIMULUS ->
+            stringResource(R.string.cr_loc_stimulus)
+        LocatorKind.PART_LABEL ->
+            stringResource(R.string.cr_loc_part_label, raw)
+        LocatorKind.PART_QUESTION ->
+            stringResource(R.string.cr_loc_part_question, raw)
+        LocatorKind.PART_ANSWER ->
+            stringResource(R.string.cr_loc_part_answer, raw)
+        LocatorKind.PART_OPTIONS ->
+            stringResource(R.string.cr_loc_part_options, raw)
+        LocatorKind.PART_MARKS ->
+            stringResource(R.string.cr_loc_part_marks, raw)
+        LocatorKind.PAIRS ->
+            stringResource(R.string.cr_loc_pairs)
+        LocatorKind.PAIR ->
+            stringResource(R.string.cr_loc_pair, number)
+        LocatorKind.PAIR_LEFT ->
+            stringResource(R.string.cr_loc_pair_left, number)
+        LocatorKind.PAIR_RIGHT ->
+            stringResource(R.string.cr_loc_pair_right, number)
+        LocatorKind.ITEMS ->
+            stringResource(R.string.cr_loc_items)
+        LocatorKind.ITEM ->
+            stringResource(R.string.cr_loc_item, number)
+        LocatorKind.PLACEHOLDER_COUNTS ->
+            stringResource(R.string.cr_loc_placeholder_counts, number, number2)
+        LocatorKind.BLANK ->
+            stringResource(R.string.cr_loc_blank, number)
+        LocatorKind.TABLE_COLUMNS ->
+            stringResource(R.string.cr_loc_table_columns)
+        LocatorKind.TABLE_COLUMN ->
+            stringResource(R.string.cr_loc_table_column, number)
+        LocatorKind.TABLE_ROWS ->
+            stringResource(R.string.cr_loc_table_rows)
+        LocatorKind.TABLE_ROW_CELLS ->
+            stringResource(
+                R.string.cr_loc_table_row_cells, number, number2, number3,
+            )
+        LocatorKind.CHART_TYPE_VALUE ->
+            stringResource(R.string.cr_loc_chart_type_value, raw)
+        LocatorKind.CHART_LABELS ->
+            stringResource(R.string.cr_loc_chart_labels)
+        LocatorKind.CHART_LABELS_VALUES ->
+            stringResource(R.string.cr_loc_chart_labels_values, number, number2)
+        LocatorKind.CHART_VALUE ->
+            stringResource(R.string.cr_loc_chart_value, number)
+        LocatorKind.NUMERIC_VALUE ->
+            stringResource(R.string.cr_loc_numeric_value)
+        LocatorKind.TOLERANCE ->
+            stringResource(R.string.cr_loc_tolerance)
+        LocatorKind.ASSERTION ->
+            stringResource(R.string.cr_loc_assertion)
+        LocatorKind.REASON ->
+            stringResource(R.string.cr_loc_reason)
+        LocatorKind.VERDICT ->
+            stringResource(R.string.cr_loc_verdict)
+        LocatorKind.TIER2_QUESTION ->
+            stringResource(R.string.cr_loc_tier2_question)
+        LocatorKind.TIER2_OPTIONS ->
+            stringResource(R.string.cr_loc_tier2_options)
+        LocatorKind.TIER2_ANSWER ->
+            stringResource(R.string.cr_loc_tier2_answer)
+        LocatorKind.GRID_ROWS ->
+            stringResource(R.string.cr_loc_grid_rows)
+        LocatorKind.GRID_COLUMNS ->
+            stringResource(R.string.cr_loc_grid_columns)
+        LocatorKind.GRID_ROW ->
+            stringResource(R.string.cr_loc_grid_row, number)
+        LocatorKind.GRID_COLUMN ->
+            stringResource(R.string.cr_loc_grid_column, number)
+        LocatorKind.GRID_CELLS ->
+            stringResource(R.string.cr_loc_grid_cells)
+        LocatorKind.RUBRIC ->
+            stringResource(R.string.cr_loc_rubric)
+        LocatorKind.RUBRIC_CRITERION ->
+            stringResource(R.string.cr_loc_rubric_criterion, number)
+        LocatorKind.RUBRIC_MARKS ->
+            stringResource(R.string.cr_loc_rubric_marks, number)
+        LocatorKind.CHECKLIST ->
+            stringResource(R.string.cr_loc_checklist)
+        LocatorKind.CHECKLIST_STEP ->
+            stringResource(R.string.cr_loc_checklist_step, number)
+        LocatorKind.CHECKLIST_MARKS ->
+            stringResource(R.string.cr_loc_checklist_marks, number)
+        LocatorKind.MINIMUM ->
+            stringResource(R.string.cr_loc_minimum, parentText, number)
+        LocatorKind.RANGE_0_1000 ->
+            stringResource(R.string.cr_loc_range_0_1000, parentText)
+        LocatorKind.COUNT_MAX ->
+            stringResource(R.string.cr_loc_count_max, number, number2)
+        LocatorKind.MINUTES ->
+            stringResource(R.string.cr_loc_minutes)
+    }
+    val parentInTemplate = locator.kind == LocatorKind.MINIMUM ||
+        locator.kind == LocatorKind.RANGE_0_1000 ||
+        locator.kind == LocatorKind.LINE_VALUE
+    return if (parentText.isEmpty() || parentInTemplate) {
+        own
+    } else {
+        "$parentText $own"
+    }
+}
+
 
 @Composable
 internal fun issueMessage(issue: DraftIssue): String {
-    val detail = issue.detail ?: ""
+    val detail = issue.detailLocator?.let { locatorText(it) }
+        ?: issue.detail ?: ""
     return when (issue.code) {
         DraftIssueCode.TITLE_BLANK -> stringResource(R.string.cr_issue_title_blank)
         DraftIssueCode.NO_QUESTIONS -> stringResource(R.string.cr_issue_no_questions)
         DraftIssueCode.QUESTION_BLANK -> stringResource(R.string.cr_issue_question_blank)
         DraftIssueCode.DUPLICATE_QUESTION ->
             stringResource(R.string.cr_issue_duplicate_question, detail)
+        DraftIssueCode.DUPLICATE_QUESTION_ID ->
+            stringResource(
+                R.string.cr_issue_duplicate_question_id, detail,
+            )
         DraftIssueCode.ANSWER_BLANK -> stringResource(R.string.cr_issue_answer_blank)
         DraftIssueCode.OPTIONS_TOO_FEW ->
             stringResource(R.string.cr_issue_options_too_few, detail)

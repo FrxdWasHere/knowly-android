@@ -9,37 +9,57 @@ package io.github.frxdwashere.knowly.feature.create
  * choice, flowchart decision without branch text, formula $ delimiters,
  * duplicate vocabulary word) stay warnings here too.
  *
- * [DraftIssue.detail] carries a short locator/value (e.g. "Event 2",
- * the offending value) the UI interpolates into localised text.
+ * Field locators are structured [IssueLocator]s; the UI renders
+ * them from string resources (EN/FIL), never English built here.
  */
 
-private class ContentIssues(private val path: String) {
+private class ContentIssues(private val path: IssueLocator) {
     val issues = mutableListOf<DraftIssue>()
 
     fun err(code: DraftIssueCode, detail: String? = null) {
         issues += DraftIssue(IssueSeverity.ERROR, code, path, detail)
     }
 
+    fun errLoc(code: DraftIssueCode, locator: IssueLocator) {
+        issues += DraftIssue(
+            IssueSeverity.ERROR, code, path, detailLocator = locator,
+        )
+    }
+
     fun warn(code: DraftIssueCode, detail: String? = null) {
         issues += DraftIssue(IssueSeverity.WARNING, code, path, detail)
     }
 
-    fun requireText(value: String, locator: String) {
-        if (value.isBlank()) err(DraftIssueCode.CONTENT_FIELD_BLANK, locator)
+    fun warnLoc(code: DraftIssueCode, locator: IssueLocator) {
+        issues += DraftIssue(
+            IssueSeverity.WARNING, code, path, detailLocator = locator,
+        )
     }
 
-    fun requireMin(size: Int, min: Int, locator: String) {
+    fun requireText(value: String, locator: IssueLocator) {
+        if (value.isBlank()) {
+            errLoc(DraftIssueCode.CONTENT_FIELD_BLANK, locator)
+        }
+    }
+
+    fun requireMin(size: Int, min: Int, locator: IssueLocator) {
         if (size < min) {
-            err(DraftIssueCode.CONTENT_TOO_FEW, "$locator (min $min)")
+            errLoc(
+                DraftIssueCode.CONTENT_TOO_FEW,
+                loc(LocatorKind.MINIMUM, min, parent = locator),
+            )
         }
     }
 
     /** Non-blank + normalized-unique list, as strict stringList checks. */
-    fun checkUniqueTexts(values: List<String>, locator: (Int) -> String) {
+    fun checkUniqueTexts(
+        values: List<String>,
+        locator: (Int) -> IssueLocator,
+    ) {
         val seen = mutableSetOf<String>()
         values.forEachIndexed { index, value ->
             if (value.isBlank()) {
-                err(DraftIssueCode.CONTENT_FIELD_BLANK, locator(index))
+                errLoc(DraftIssueCode.CONTENT_FIELD_BLANK, locator(index))
             } else if (!seen.add(normalizeContentKey(value))) {
                 err(DraftIssueCode.CONTENT_DUPLICATE, value.trim().take(64))
             }
@@ -56,47 +76,69 @@ private fun normalizeContentKey(value: String): String =
 fun validateBlockContent(
     type: String,
     content: BlockContentDraft,
-    path: String,
+    path: IssueLocator,
 ): List<DraftIssue> {
     val check = ContentIssues(path)
     when (type) {
         "timeline" -> {
-            check.requireMin(content.timelineEvents.size, 2, "Events")
+            check.requireMin(
+                content.timelineEvents.size, 2,
+                loc(LocatorKind.EVENTS),
+            )
             content.timelineEvents.forEachIndexed { i, event ->
-                check.requireText(event.date, "Event ${i + 1} date")
-                check.requireText(event.label, "Event ${i + 1} label")
+                check.requireText(
+                    event.date, loc(LocatorKind.EVENT_DATE, i + 1),
+                )
+                check.requireText(
+                    event.label, loc(LocatorKind.EVENT_LABEL, i + 1),
+                )
             }
         }
         "worked-problem" -> {
-            check.requireText(content.problem, "Problem")
-            check.requireMin(content.workedSteps.size, 1, "Steps")
+            check.requireText(content.problem, loc(LocatorKind.PROBLEM))
+            check.requireMin(
+                content.workedSteps.size, 1, loc(LocatorKind.STEPS),
+            )
             content.workedSteps.forEachIndexed { i, step ->
-                check.requireText(step.body, "Step ${i + 1}")
+                check.requireText(step.body, loc(LocatorKind.STEP, i + 1))
             }
         }
         "comparison-table" -> {
             if (content.tableColumns.size !in 2..5) {
-                check.err(
+                check.errLoc(
                     DraftIssueCode.CONTENT_TOO_FEW,
-                    "Columns (2-5, now ${content.tableColumns.size})",
+                    loc(
+                        LocatorKind.COLUMNS_RANGE, 2, 5,
+                        content.tableColumns.size,
+                    ),
                 )
             }
-            check.checkUniqueTexts(content.tableColumns) { "Column ${it + 1}" }
-            check.requireMin(content.tableRows.size, 1, "Rows")
+            check.checkUniqueTexts(content.tableColumns) {
+                loc(LocatorKind.COLUMN, it + 1)
+            }
+            check.requireMin(
+                content.tableRows.size, 1, loc(LocatorKind.ROWS),
+            )
             content.tableRows.forEachIndexed { i, row ->
-                check.requireText(row.label, "Row ${i + 1} label")
+                check.requireText(
+                    row.label, loc(LocatorKind.ROW_LABEL, i + 1),
+                )
                 if (row.cells.size > content.tableColumns.size) {
-                    check.err(
+                    check.errLoc(
                         DraftIssueCode.CONTENT_TOO_MANY,
-                        "Row ${i + 1} cells",
+                        loc(LocatorKind.ROW_CELLS, i + 1),
                     )
                 }
             }
         }
         "flowchart" -> {
-            check.requireMin(content.flowSteps.size, 1, "Steps")
+            check.requireMin(
+                content.flowSteps.size, 1, loc(LocatorKind.STEPS),
+            )
             content.flowSteps.forEachIndexed { i, step ->
-                check.requireText(step.label, "Step ${i + 1} label")
+                check.requireText(
+                    step.label, loc(LocatorKind.STEP_LABEL, i + 1),
+                )
                 if (step.kind.isNotBlank() &&
                     step.kind !in setOf("start", "step", "decision", "end")
                 ) {
@@ -106,16 +148,16 @@ fun validateBlockContent(
                     )
                 }
                 if (step.kind == "decision" && step.branch.isBlank()) {
-                    check.warn(
+                    check.warnLoc(
                         DraftIssueCode.CONTENT_BRANCH_MISSING,
-                        "Step ${i + 1}",
+                        loc(LocatorKind.STEP, i + 1),
                     )
                 }
             }
         }
         "chart" -> validateChart(content, check)
         "reading-passage" -> {
-            check.requireText(content.passage, "Passage")
+            check.requireText(content.passage, loc(LocatorKind.PASSAGE))
             if (content.lineOffset.isNotBlank()) {
                 val offset = content.lineOffset.trim().toIntOrNull()
                 if (offset == null || offset < 0) {
@@ -136,12 +178,18 @@ fun validateBlockContent(
             )
         }
         "vocabulary" -> {
-            check.requireMin(content.vocabEntries.size, 1, "Entries")
+            check.requireMin(
+                content.vocabEntries.size, 1,
+                loc(LocatorKind.ENTRIES),
+            )
             val seenWords = mutableSetOf<String>()
             content.vocabEntries.forEachIndexed { i, entry ->
-                check.requireText(entry.word, "Entry ${i + 1} word")
                 check.requireText(
-                    entry.definition, "Entry ${i + 1} definition",
+                    entry.word, loc(LocatorKind.ENTRY_WORD, i + 1),
+                )
+                check.requireText(
+                    entry.definition,
+                    loc(LocatorKind.ENTRY_DEFINITION, i + 1),
                 )
                 if (entry.word.isNotBlank() &&
                     !seenWords.add(normalizeContentKey(entry.word))
@@ -154,34 +202,61 @@ fun validateBlockContent(
             }
         }
         "formula" -> {
-            check.requireText(content.latex, "Formula")
+            check.requireText(content.latex, loc(LocatorKind.FORMULA))
             if (content.latex.contains('$')) {
                 check.warn(DraftIssueCode.CONTENT_FORMULA_DELIMITERS)
             }
             content.formulaVariables.forEachIndexed { i, variable ->
-                check.requireText(variable.symbol, "Variable ${i + 1} symbol")
                 check.requireText(
-                    variable.meaning, "Variable ${i + 1} meaning",
+                    variable.symbol,
+                    loc(LocatorKind.VARIABLE_SYMBOL, i + 1),
+                )
+                check.requireText(
+                    variable.meaning,
+                    loc(LocatorKind.VARIABLE_MEANING, i + 1),
                 )
             }
         }
         "mind-map" -> {
-            check.requireText(content.mindMapCenter, "Center topic")
-            check.requireMin(content.mindMapBranches.size, 1, "Branches")
+            check.requireText(
+                content.mindMapCenter, loc(LocatorKind.CENTER_TOPIC),
+            )
+            check.requireMin(
+                content.mindMapBranches.size, 1,
+                loc(LocatorKind.BRANCHES),
+            )
             content.mindMapBranches.forEachIndexed { i, branch ->
-                check.requireText(branch.label, "Branch ${i + 1} label")
+                check.requireText(
+                    branch.label,
+                    loc(LocatorKind.BRANCH_LABEL, i + 1),
+                )
                 check.checkUniqueTexts(branch.children) { child ->
-                    "Branch ${i + 1} detail ${child + 1}"
+                    loc(
+                        LocatorKind.BRANCH_DETAIL,
+                        i + 1, child + 1,
+                    )
                 }
             }
         }
         "scenario" -> {
-            check.requireText(content.scenarioSituation, "Situation")
-            check.requireMin(content.scenarioChoices.size, 2, "Choices")
+            check.requireText(
+                content.scenarioSituation,
+                loc(LocatorKind.SITUATION),
+            )
+            check.requireMin(
+                content.scenarioChoices.size, 2,
+                loc(LocatorKind.CHOICES),
+            )
             var hasBest = false
             content.scenarioChoices.forEachIndexed { i, choice ->
-                check.requireText(choice.label, "Choice ${i + 1} label")
-                check.requireText(choice.outcome, "Choice ${i + 1} outcome")
+                check.requireText(
+                    choice.label,
+                    loc(LocatorKind.CHOICE_LABEL, i + 1),
+                )
+                check.requireText(
+                    choice.outcome,
+                    loc(LocatorKind.CHOICE_OUTCOME, i + 1),
+                )
                 if (choice.verdict.isNotBlank() &&
                     choice.verdict !in setOf("best", "okay", "poor")
                 ) {
@@ -207,22 +282,31 @@ private fun validateChart(content: BlockContentDraft, check: ContentIssues) {
             content.chartType.take(64),
         )
     }
-    check.requireMin(content.chartPoints.size, 2, "Chart points")
+    check.requireMin(
+        content.chartPoints.size, 2,
+        loc(LocatorKind.CHART_POINTS),
+    )
     check.checkUniqueTexts(content.chartPoints.map { it.label }) {
-        "Point ${it + 1} label"
+        loc(LocatorKind.POINT_LABEL, it + 1)
     }
     var pieTotal = 0.0
     content.chartPoints.forEachIndexed { i, point ->
         val value = point.value.trim().toDoubleOrNull()
         if (value == null || !value.isFinite()) {
-            check.err(
+            check.errLoc(
                 DraftIssueCode.CONTENT_VALUE_INVALID,
-                "Point ${i + 1}: ${point.value.trim().take(32)}",
+                loc(
+                    LocatorKind.POINT_VALUE, i + 1,
+                    raw = point.value.trim().take(32),
+                ),
             )
         } else if (content.chartType == "pie" && value < 0) {
-            check.err(
+            check.errLoc(
                 DraftIssueCode.CONTENT_VALUE_INVALID,
-                "Point ${i + 1}: ${point.value.trim().take(32)}",
+                loc(
+                    LocatorKind.POINT_VALUE, i + 1,
+                    raw = point.value.trim().take(32),
+                ),
             )
         } else {
             pieTotal += value
@@ -231,7 +315,10 @@ private fun validateChart(content: BlockContentDraft, check: ContentIssues) {
     if (content.chartType == "pie" && content.chartPoints.isNotEmpty() &&
         pieTotal <= 0.0
     ) {
-        check.err(DraftIssueCode.CONTENT_VALUE_INVALID, "Pie total")
+        check.errLoc(
+            DraftIssueCode.CONTENT_VALUE_INVALID,
+            loc(LocatorKind.PIE_TOTAL),
+        )
     }
     validateChoiceQuestions(
         content.chartQuestions, check,
@@ -246,17 +333,25 @@ private fun validateChoiceQuestions(
     passageLines: Int,
 ) {
     questions.forEachIndexed { i, q ->
-        val locator = "Question ${i + 1}"
+        val locator = loc(LocatorKind.QUESTION, i + 1)
         check.requireText(q.question, locator)
         if (q.options.size !in 2..6) {
-            check.err(
+            check.errLoc(
                 DraftIssueCode.CONTENT_TOO_FEW,
-                "$locator options (2-6, now ${q.options.size})",
+                loc(
+                    LocatorKind.OPTIONS_RANGE, 2, 6, q.options.size,
+                    parent = locator,
+                ),
             )
         }
-        check.checkUniqueTexts(q.options) { "$locator option ${it + 1}" }
+        check.checkUniqueTexts(q.options) {
+            locator.child(LocatorKind.OPTION, it + 1)
+        }
         if (q.answer.isBlank()) {
-            check.err(DraftIssueCode.CONTENT_FIELD_BLANK, "$locator answer")
+            check.errLoc(
+                DraftIssueCode.CONTENT_FIELD_BLANK,
+                locator.child(LocatorKind.ANSWER),
+            )
         } else if (q.options.isNotEmpty() && q.answer !in q.options) {
             check.err(
                 DraftIssueCode.CONTENT_ANSWER_NOT_IN_OPTIONS,
@@ -264,25 +359,40 @@ private fun validateChoiceQuestions(
             )
         }
         if (withLines) {
-            val start = parseLine(q.lineStart, "$locator line start", check)
-            val end = parseLine(q.lineEnd, "$locator line end", check)
+            val start = parseLine(
+                q.lineStart,
+                locator.child(LocatorKind.LINE_START), check,
+            )
+            val end = parseLine(
+                q.lineEnd,
+                locator.child(LocatorKind.LINE_END), check,
+            )
             if (start != null && end != null && start > end) {
-                check.err(
+                check.errLoc(
                     DraftIssueCode.CONTENT_VALUE_INVALID,
-                    "$locator lines $start-$end",
+                    loc(
+                        LocatorKind.LINES_RANGE, start, end,
+                        parent = locator,
+                    ),
                 )
             }
             if (passageLines > 0) {
                 if (start != null && start > passageLines) {
-                    check.err(
+                    check.errLoc(
                         DraftIssueCode.CONTENT_VALUE_INVALID,
-                        "$locator line $start of $passageLines",
+                        loc(
+                            LocatorKind.LINE_OF, start, passageLines,
+                            parent = locator,
+                        ),
                     )
                 }
                 if (end != null && end > passageLines) {
-                    check.err(
+                    check.errLoc(
                         DraftIssueCode.CONTENT_VALUE_INVALID,
-                        "$locator line $end of $passageLines",
+                        loc(
+                            LocatorKind.LINE_OF, end, passageLines,
+                            parent = locator,
+                        ),
                     )
                 }
             }
@@ -292,15 +402,18 @@ private fun validateChoiceQuestions(
 
 private fun parseLine(
     raw: String,
-    locator: String,
+    locator: IssueLocator,
     check: ContentIssues,
 ): Int? {
     if (raw.isBlank()) return null
     val value = raw.trim().toIntOrNull()
     if (value == null || value < 1) {
-        check.err(
+        check.errLoc(
             DraftIssueCode.CONTENT_VALUE_INVALID,
-            "$locator: ${raw.trim().take(32)}",
+            loc(
+                LocatorKind.LINE_VALUE,
+                raw = raw.trim().take(32), parent = locator,
+            ),
         )
         return null
     }

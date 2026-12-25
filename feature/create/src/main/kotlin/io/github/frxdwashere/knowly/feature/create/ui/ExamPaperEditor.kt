@@ -27,12 +27,14 @@ import io.github.frxdwashere.knowly.feature.create.ExamPaperDraft
 import io.github.frxdwashere.knowly.feature.create.ExamQuestionDraft
 import io.github.frxdwashere.knowly.feature.create.ExamSectionDraft
 import io.github.frxdwashere.knowly.feature.create.R
+import io.github.frxdwashere.knowly.feature.create.SaveFailure
 import io.github.frxdwashere.knowly.feature.create.SaveResult
 import io.github.frxdwashere.knowly.feature.create.errors
 import io.github.frxdwashere.knowly.feature.create.examNumberText
 import io.github.frxdwashere.knowly.feature.create.isSavedSuccess
 import io.github.frxdwashere.knowly.feature.create.moveExamQuestion
 import io.github.frxdwashere.knowly.feature.create.newLocalId
+import io.github.frxdwashere.knowly.feature.create.nextExamSectionLabel
 import io.github.frxdwashere.knowly.feature.create.parsedExamNumber
 import io.github.frxdwashere.knowly.feature.create.seededExamPayload
 import io.github.frxdwashere.knowly.feature.create.toEnvelope
@@ -58,6 +60,7 @@ internal fun ExamPaperEditor(
 ) {
     var draft by remember(session.draftId) { mutableStateOf(initial) }
     val (busy, saved, saveError) = rememberSaveState()
+    val failureTexts = rememberSaveFailureTexts()
     val scope = rememberCoroutineScope()
     LaunchedEffect(draft) {
         delay(700)
@@ -436,13 +439,18 @@ internal fun ExamPaperEditor(
             }
         }
         item(key = "add-section", contentType = "add-section") {
+            val nextSectionTitle = stringResource(
+                R.string.cr_section_letter_title,
+                nextExamSectionLabel(
+                    draft.sections.map { it.title },
+                ),
+            )
             AddButton(
                 text = stringResource(R.string.cr_add_section),
                 onClick = {
                     draft = draft.copy(
                         sections = draft.sections + ExamSectionDraft(
-                            title = "Section " +
-                                ('A' + draft.sections.size),
+                            title = nextSectionTitle,
                         ),
                     )
                 },
@@ -473,7 +481,7 @@ internal fun ExamPaperEditor(
                             )
                         }.getOrElse {
                             SaveResult.Failed(
-                                listOf(it.message ?: "Save failed"),
+                                failure = SaveFailure.SAVE_FAILED,
                             )
                         }
                         busy.value = false
@@ -483,7 +491,7 @@ internal fun ExamPaperEditor(
                             draft = draft.copy(isExisting = true)
                             session.onSaved()
                         } else {
-                            saveError.value = result.errorText()
+                            saveError.value = result.errorText(failureTexts)
                         }
                     }
                 },

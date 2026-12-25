@@ -116,6 +116,8 @@ internal fun ForgeScreen(
     var building by remember { mutableStateOf(false) }
     var buildError by remember { mutableStateOf<String?>(null) }
     val sourceLoadFailed = stringResource(R.string.cr_forge_source_load_failed)
+    val actionFailed =
+        stringResource(R.string.cr_forge_action_failed)
 
     LaunchedEffect(gateway, profile, notebookSources) {
         // Each source family fails independently: a broken notebook
@@ -189,7 +191,7 @@ internal fun ForgeScreen(
                     }
                 }
             } catch (e: Exception) {
-                error = e.message ?: readFailed
+                error = readFailed
             } finally {
                 busy = false
             }
@@ -447,7 +449,7 @@ internal fun ForgeScreen(
                                         copied = false
                                     }
                                 } catch (e: Exception) {
-                                    buildError = e.message ?: sourceLoadFailed
+                                    buildError = sourceLoadFailed
                                 } finally {
                                     building = false
                                 }
@@ -499,7 +501,7 @@ internal fun ForgeScreen(
                                         Intent.createChooser(send, shareTitle),
                                     )
                                 } catch (e: ActivityNotFoundException) {
-                                    error = e.message
+                                    error = actionFailed
                                 }
                             },
                             variant = KnowlyButtonVariant.Secondary,
@@ -570,7 +572,7 @@ internal fun ForgeScreen(
                                     ),
                                 )
                             } catch (e: ActivityNotFoundException) {
-                                error = e.message
+                                error = actionFailed
                             }
                         },
                         variant = KnowlyButtonVariant.Secondary,
@@ -648,7 +650,7 @@ internal fun ForgeScreen(
                                     extracted.jsonText,
                                 )
                             } catch (e: Exception) {
-                                error = e.message
+                                error = actionFailed
                             } finally {
                                 busy = false
                             }
@@ -677,7 +679,7 @@ internal fun ForgeScreen(
                                     staged = null
                                 }
                             } catch (e: Exception) {
-                                error = e.message
+                                error = actionFailed
                             } finally {
                                 busy = false
                             }

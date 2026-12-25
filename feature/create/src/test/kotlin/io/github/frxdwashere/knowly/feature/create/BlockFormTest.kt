@@ -108,7 +108,9 @@ class BlockFormRoundTripTest {
         STRUCTURED_BLOCK_TYPES.forEach { type ->
             val seed = defaultBlockContent(type)
             assertNotNull("$type seed", seed)
-            val issues = validateBlockContent(type, seed!!, "block")
+            val issues = validateBlockContent(
+                type, seed!!, IssueLocator(LocatorKind.BLOCK, 1),
+            )
             assertTrue(
                 "$type seed issues: $issues",
                 issues.errors().isEmpty(),
@@ -348,7 +350,9 @@ class BlockFormRoundTripTest {
 class BlockFormValidationTest {
 
     private fun codes(type: String, content: BlockContentDraft) =
-        validateBlockContent(type, content, "block")
+        validateBlockContent(
+            type, content, IssueLocator(LocatorKind.BLOCK, 1),
+        )
 
     @Test
     fun everyStructuredTypeRejectsBlankRequiredContent() {

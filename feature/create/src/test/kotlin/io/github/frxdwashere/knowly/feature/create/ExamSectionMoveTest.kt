@@ -135,7 +135,7 @@ class ExamSectionMoveTest {
         assertTrue(
             issues.warnings().any {
                 it.code == DraftIssueCode.NO_QUESTIONS &&
-                    it.path == "Section 2"
+                    it.path == IssueLocator(LocatorKind.SECTION, 2)
             },
         )
     }
@@ -229,7 +229,8 @@ class ExamSectionMoveTest {
         assertTrue(
             validateExamPaper(moved).errors().any {
                 it.code == DraftIssueCode.CONTENT_VALUE_INVALID &&
-                    it.path.startsWith("Section 2")
+                    it.path.parent ==
+                        IssueLocator(LocatorKind.SECTION, 2)
             },
         )
         // A duplicate id across sections is still an error, and
@@ -258,7 +259,7 @@ class ExamSectionMoveTest {
         )
         assertTrue(
             validateExamPaper(movedDuplicate).errors().any {
-                it.code == DraftIssueCode.DUPLICATE_QUESTION
+                it.code == DraftIssueCode.DUPLICATE_QUESTION_ID
             },
         )
     }

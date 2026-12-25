@@ -379,6 +379,23 @@ class GatewayTest {
                 "$failure must fail honestly",
                 result is SaveResult.Failed,
             )
+            // Gateway-owned reasons are typed codes the UI
+            // localises; repository problems pass through verbatim.
+            val failed = result as SaveResult.Failed
+            when (failure) {
+                DeckUpdateResult.NotFound -> assertEquals(
+                    SaveFailure.DECK_NOT_FOUND, failed.failure,
+                )
+                DeckUpdateResult.DemoReadOnly -> assertEquals(
+                    SaveFailure.DEMO_CANNOT_SAVE, failed.failure,
+                )
+                is DeckUpdateResult.Invalid ->
+                    assertEquals(listOf("bad"), failed.problems)
+                is DeckUpdateResult.Failed ->
+                    assertEquals(listOf("boom"), failed.problems)
+                is DeckUpdateResult.Updated ->
+                    throw AssertionError("not a failure fixture")
+            }
             assertFalse(result.isSavedSuccess)
             assertNull(repo.previewedJson)
         }
@@ -432,6 +449,11 @@ class GatewayTest {
         val gateway = RepositoryCreateGateway(repo)
         val result = gateway.saveDeck(AppProfile.DEMO, validDeck())
         assertTrue(result is SaveResult.Failed)
+        assertEquals(
+            SaveFailure.DEMO_CANNOT_SAVE,
+            (result as SaveResult.Failed).failure,
+        )
+        assertTrue(result.problems.isEmpty())
         assertNull(repo.previewedJson)
     }
 
@@ -882,6 +904,10 @@ class GatewayTest {
         // Demo cannot save a paper.
         val demo = gateway.saveExam(AppProfile.DEMO, edited, 101L)
         assertTrue(demo is SaveResult.Failed)
+        assertEquals(
+            SaveFailure.DEMO_CANNOT_SAVE,
+            (demo as SaveResult.Failed).failure,
+        )
         assertNull(repo.savedExam)
     }
 }

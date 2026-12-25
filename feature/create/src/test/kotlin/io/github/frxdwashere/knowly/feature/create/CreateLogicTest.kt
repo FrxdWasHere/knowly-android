@@ -837,7 +837,7 @@ class ExamQuestionDraftTest {
         assertTrue(
             validateDeck(deck).any {
                 it.code == DraftIssueCode.QUESTION_BLANK &&
-                    it.path.startsWith("Exam-grade")
+                    it.path.kind == LocatorKind.EXAM_QUESTION
             },
         )
     }
@@ -906,7 +906,7 @@ class ExamQuestionDraftTest {
         assertTrue(
             issues.any {
                 it.code == DraftIssueCode.QUESTION_BLANK &&
-                    it.path.contains("exam-grade")
+                    it.path.kind == LocatorKind.EXAM_CHECKPOINT
             },
         )
         assertTrue(
@@ -936,7 +936,7 @@ class ExamQuestionDraftTest {
         )
         assertTrue(
             validateModule(module).any {
-                it.code == DraftIssueCode.DUPLICATE_QUESTION
+                it.code == DraftIssueCode.DUPLICATE_QUESTION_ID
             },
         )
     }
@@ -1061,7 +1061,7 @@ class ExamQuestionDraftTest {
         assertTrue(
             validateCourse(courseWith(native)).any {
                 it.code == DraftIssueCode.CONTENT_VALUE_INVALID &&
-                    it.path.contains("exam-grade")
+                    it.path.kind == LocatorKind.EXAM_CHECKPOINT
             },
         )
         // A freshly seeded but unfilled payload is refused, not
@@ -1081,7 +1081,7 @@ class ExamQuestionDraftTest {
         )
         assertTrue(
             validateCourse(courseWith(duplicate)).any {
-                it.code == DraftIssueCode.DUPLICATE_QUESTION
+                it.code == DraftIssueCode.DUPLICATE_QUESTION_ID
             },
         )
     }

@@ -40,8 +40,31 @@ sealed interface SaveResult {
     data class InvalidDraft(val issues: List<DraftIssue>) : SaveResult
     /** Repository validation refused the authored JSON. */
     data class InvalidImport(val errors: List<ValidationError>) : SaveResult
-    /** Confirm ran but did not apply (stale preview, demo, ...). */
-    data class Failed(val problems: List<String>, val stale: Boolean = false) : SaveResult
+    /**
+     * Confirm ran but did not apply (stale preview, demo, ...).
+     * [failure] is a gateway-owned reason the UI localises (EN/FIL);
+     * [problems] are repository-owned messages passed through
+     * verbatim (their wording belongs to the data layer).
+     */
+    data class Failed(
+        val problems: List<String> = emptyList(),
+        val stale: Boolean = false,
+        val failure: SaveFailure? = null,
+    ) : SaveResult
+}
+
+/** Gateway-owned save failures; the UI maps each to EN/FIL text. */
+enum class SaveFailure {
+    EXAM_EDITING_UNAVAILABLE,
+    SAVE_DECK_FIRST,
+    DEMO_CANNOT_SAVE,
+    DECK_EXAM_QUESTION_NOT_SAVED,
+    DECK_NOT_FOUND,
+    MODULE_EXAM_QUESTION_NOT_SAVED,
+    COURSE_EXAM_QUESTION_NOT_SAVED,
+    EXAM_PAPER_NOT_SAVED,
+    /** Unexpected exception during save (detail stays in logs). */
+    SAVE_FAILED,
 }
 
 /** True only when the repository confirmed the save applied. */
@@ -93,7 +116,7 @@ interface CreateGateway {
         draft: ExamPaperDraft,
         nowMs: Long,
     ): SaveResult = SaveResult.Failed(
-        listOf("Exam editing is not available in this profile."),
+        failure = SaveFailure.EXAM_EDITING_UNAVAILABLE,
     )
 
     /** Forge import handoff: stage a preview the user reviews. */
@@ -212,10 +235,7 @@ class RepositoryCreateGateway(
             // Exam-grade questions attach to a saved deck; never
             // silently drop them on a new-deck save.
             return SaveResult.Failed(
-                listOf(
-                    "Save the deck first, then add exam-grade " +
-                        "questions from Edit deck.",
-                ),
+                failure = SaveFailure.SAVE_DECK_FIRST,
             )
         }
         if (existingDeckId == null) {
@@ -232,10 +252,7 @@ class RepositoryCreateGateway(
         // stored deck; the authored format could not carry them.
         if (profile == AppProfile.DEMO) {
             return SaveResult.Failed(
-                listOf(
-                    "The demo profile cannot save. " +
-                        "Exit demo to create your own content.",
-                ),
+                failure = SaveFailure.DEMO_CANNOT_SAVE,
             )
         }
         return when (
@@ -264,25 +281,16 @@ class RepositoryCreateGateway(
                     SaveResult.UpdatedDeck(result)
                 } else {
                     SaveResult.Failed(
-                        listOf(
-                            "Deck saved, but an exam-grade question " +
-                                "did not validate and was not saved. " +
-                                "Check its answer/options and save again.",
-                        ),
+                        failure =
+                            SaveFailure.DECK_EXAM_QUESTION_NOT_SAVED,
                     )
                 }
             }
             is DeckUpdateResult.NotFound -> SaveResult.Failed(
-                listOf(
-                    "That deck is no longer in this profile; " +
-                        "it may have been removed or replaced by an import.",
-                ),
+                failure = SaveFailure.DECK_NOT_FOUND,
             )
             is DeckUpdateResult.DemoReadOnly -> SaveResult.Failed(
-                listOf(
-                    "The demo profile cannot save. " +
-                        "Exit demo to create your own content.",
-                ),
+                failure = SaveFailure.DEMO_CANNOT_SAVE,
             )
             is DeckUpdateResult.Invalid -> SaveResult.Failed(result.problems)
             is DeckUpdateResult.Failed -> SaveResult.Failed(result.problems)
@@ -309,7 +317,9 @@ class RepositoryCreateGateway(
                 profile, container = "module", containerId = draft.id,
                 rawQuestions = draft.examQuestions.map { it.toRawJson() },
             )
-            if (!saved) return examSaveFailed("Module")
+            if (!saved) return examSaveFailed(
+                SaveFailure.MODULE_EXAM_QUESTION_NOT_SAVED,
+            )
         }
         return result
     }
@@ -386,18 +396,15 @@ class RepositoryCreateGateway(
                 profile, container = container,
                 containerId = containerId, rawQuestions = raw,
             )
-            if (!saved) return examSaveFailed("Course")
+            if (!saved) return examSaveFailed(
+                SaveFailure.COURSE_EXAM_QUESTION_NOT_SAVED,
+            )
         }
         return result
     }
 
-    private fun examSaveFailed(kind: String): SaveResult = SaveResult.Failed(
-        listOf(
-            "$kind saved, but an exam-grade question did not " +
-                "validate and was not saved. Check its " +
-                "answer/options and save again.",
-        ),
-    )
+    private fun examSaveFailed(failure: SaveFailure): SaveResult =
+        SaveResult.Failed(failure = failure)
 
     override suspend fun saveCheatSheet(
         profile: AppProfile,
@@ -433,10 +440,7 @@ class RepositoryCreateGateway(
         }
         if (profile == AppProfile.DEMO) {
             return SaveResult.Failed(
-                listOf(
-                    "The demo profile cannot save. " +
-                        "Exit demo to create your own content.",
-                ),
+                failure = SaveFailure.DEMO_CANNOT_SAVE,
             )
         }
         // saveExam itself only refuses a blank id / empty paper;
@@ -447,10 +451,7 @@ class RepositoryCreateGateway(
             SaveResult.SavedExam
         } else {
             SaveResult.Failed(
-                listOf(
-                    "The exam paper was not saved. " +
-                        "Check it has at least one question and save again.",
-                ),
+                failure = SaveFailure.EXAM_PAPER_NOT_SAVED,
             )
         }
     }
@@ -464,7 +465,7 @@ class RepositoryCreateGateway(
     ): SaveResult {
         if (profile == AppProfile.DEMO) {
             return SaveResult.Failed(
-                listOf("The demo profile cannot save. Exit demo to create your own content."),
+                failure = SaveFailure.DEMO_CANNOT_SAVE,
             )
         }
         val preview = repository.previewImport(

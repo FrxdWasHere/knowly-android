@@ -445,7 +445,7 @@ class ExamPaperValidationTest {
         )
         assertTrue(
             validateExamPaper(duplicate).errors().any {
-                it.code == DraftIssueCode.DUPLICATE_QUESTION
+                it.code == DraftIssueCode.DUPLICATE_QUESTION_ID
             },
         )
     }

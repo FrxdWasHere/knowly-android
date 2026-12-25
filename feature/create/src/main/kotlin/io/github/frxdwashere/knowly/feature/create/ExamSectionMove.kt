@@ -58,3 +58,29 @@ fun ExamPaperDraft.moveExamQuestion(
         },
     )
 }
+
+/**
+ * Label for a newly added exam section: the first letter A-Z not
+ * already ending an existing section title ("Section A"), so
+ * deleting a middle section never duplicates a later label and
+ * a 27th section never runs past 'Z' into punctuation. When every
+ * letter is taken the section count + 1 is used instead. The UI
+ * wraps the label in its localised section-title template.
+ */
+fun nextExamSectionLabel(existingTitles: List<String>): String {
+    val used = existingTitles.mapNotNull { raw ->
+        val title = raw.trim()
+        val last = title.lastOrNull()?.uppercaseChar()
+            ?.takeIf { it in 'A'..'Z' } ?: return@mapNotNull null
+        // "A" or "... A" counts; a word ending in a letter does not.
+        if (title.length == 1 ||
+            title[title.length - 2].isWhitespace()
+        ) {
+            last
+        } else {
+            null
+        }
+    }.toSet()
+    val free = ('A'..'Z').firstOrNull { it !in used }
+    return free?.toString() ?: (existingTitles.size + 1).toString()
+}

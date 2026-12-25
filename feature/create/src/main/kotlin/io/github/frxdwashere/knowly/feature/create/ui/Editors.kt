@@ -47,6 +47,7 @@ import io.github.frxdwashere.knowly.feature.create.ModuleDraft
 import io.github.frxdwashere.knowly.feature.create.QuestionDraft
 import io.github.frxdwashere.knowly.feature.create.R
 import io.github.frxdwashere.knowly.feature.create.STRUCTURED_BLOCK_TYPES
+import io.github.frxdwashere.knowly.feature.create.SaveFailure
 import io.github.frxdwashere.knowly.feature.create.SaveResult
 import io.github.frxdwashere.knowly.feature.create.SourceDraft
 import io.github.frxdwashere.knowly.feature.create.ValidationDebouncer
@@ -183,7 +184,48 @@ internal fun <T> rememberDebouncedIssues(
     return state
 }
 
-internal fun SaveResult.errorText(): String? = when (this) {
+/**
+ * Localised text for every gateway-owned [SaveFailure], resolved
+ * in composition and captured by the save coroutine (which cannot
+ * call stringResource). Repository-owned problem strings and
+ * import-validation messages pass through verbatim: their wording
+ * belongs to the data/contracts layers, outside this module.
+ */
+@Composable
+internal fun rememberSaveFailureTexts(): Map<SaveFailure, String> =
+    mapOf(
+        SaveFailure.EXAM_EDITING_UNAVAILABLE to stringResource(
+            R.string.cr_save_failure_exam_editing_unavailable,
+        ),
+        SaveFailure.SAVE_DECK_FIRST to stringResource(
+            R.string.cr_save_failure_save_deck_first,
+        ),
+        SaveFailure.DEMO_CANNOT_SAVE to stringResource(
+            R.string.cr_save_failure_demo,
+        ),
+        SaveFailure.DECK_EXAM_QUESTION_NOT_SAVED to stringResource(
+            R.string.cr_save_failure_deck_exam_question,
+        ),
+        SaveFailure.DECK_NOT_FOUND to stringResource(
+            R.string.cr_save_failure_deck_not_found,
+        ),
+        SaveFailure.MODULE_EXAM_QUESTION_NOT_SAVED to stringResource(
+            R.string.cr_save_failure_module_exam_question,
+        ),
+        SaveFailure.COURSE_EXAM_QUESTION_NOT_SAVED to stringResource(
+            R.string.cr_save_failure_course_exam_question,
+        ),
+        SaveFailure.EXAM_PAPER_NOT_SAVED to stringResource(
+            R.string.cr_save_failure_exam_paper_not_saved,
+        ),
+        SaveFailure.SAVE_FAILED to stringResource(
+            R.string.cr_save_failed_body,
+        ),
+    )
+
+internal fun SaveResult.errorText(
+    failureTexts: Map<SaveFailure, String>,
+): String? = when (this) {
     is SaveResult.Saved -> null
     is SaveResult.UpdatedDeck -> null
     is SaveResult.SavedExam -> null
@@ -191,7 +233,9 @@ internal fun SaveResult.errorText(): String? = when (this) {
     is SaveResult.InvalidImport -> errors.joinToString("\n") {
         "${it.path}: ${it.message}"
     }
-    is SaveResult.Failed -> problems.joinToString("\n")
+    is SaveResult.Failed -> listOfNotNull(
+        failure?.let { failureTexts[it] },
+    ).plus(problems).joinToString("\n").ifEmpty { null }
 }
 
 
@@ -358,6 +402,7 @@ internal fun DeckEditor(
 ) {
     var draft by remember(session.draftId) { mutableStateOf(initial) }
     val (busy, saved, saveError) = rememberSaveState()
+    val failureTexts = rememberSaveFailureTexts()
     val scope = rememberCoroutineScope()
     LaunchedEffect(draft) {
         delay(700)
@@ -494,7 +539,9 @@ internal fun DeckEditor(
                         val result = runCatching {
                             session.gateway.saveDeck(session.profile, draft)
                         }.getOrElse {
-                            SaveResult.Failed(listOf(it.message ?: "Save failed"))
+                            SaveResult.Failed(
+                                failure = SaveFailure.SAVE_FAILED,
+                            )
                         }
                         busy.value = false
                         if (result.isSavedSuccess) {
@@ -502,7 +549,7 @@ internal fun DeckEditor(
                             saved.value = true
                             session.onSaved()
                         } else {
-                            saveError.value = result.errorText()
+                            saveError.value = result.errorText(failureTexts)
                         }
                     }
                 },
@@ -851,6 +898,7 @@ internal fun ModuleEditor(
 ) {
     var draft by remember(session.draftId) { mutableStateOf(initial) }
     val (busy, saved, saveError) = rememberSaveState()
+    val failureTexts = rememberSaveFailureTexts()
     val scope = rememberCoroutineScope()
     LaunchedEffect(draft) {
         delay(700)
@@ -1014,7 +1062,9 @@ internal fun ModuleEditor(
                                 session.profile, draft, session.nowMs(),
                             )
                         }.getOrElse {
-                            SaveResult.Failed(listOf(it.message ?: "Save failed"))
+                            SaveResult.Failed(
+                                failure = SaveFailure.SAVE_FAILED,
+                            )
                         }
                         busy.value = false
                         if (result.isSavedSuccess) {
@@ -1023,7 +1073,7 @@ internal fun ModuleEditor(
                             draft = draft.copy(isExisting = true)
                             session.onSaved()
                         } else {
-                            saveError.value = result.errorText()
+                            saveError.value = result.errorText(failureTexts)
                         }
                     }
                 },
@@ -1041,6 +1091,7 @@ internal fun CourseEditor(
 ) {
     var draft by remember(session.draftId) { mutableStateOf(initial) }
     val (busy, saved, saveError) = rememberSaveState()
+    val failureTexts = rememberSaveFailureTexts()
     val scope = rememberCoroutineScope()
     LaunchedEffect(draft) {
         delay(700)
@@ -1182,10 +1233,15 @@ internal fun CourseEditor(
                     }
                     }
                 }
+                val sourceTitle =
+                    stringResource(R.string.cr_source_default_title)
                 AddButton(
                     text = stringResource(R.string.cr_add_source),
                     onClick = {
-                        draft = draft.copy(sources = draft.sources + SourceDraft())
+                        draft = draft.copy(
+                            sources = draft.sources +
+                                SourceDraft(title = sourceTitle),
+                        )
                     },
                 )
             }
@@ -1232,14 +1288,16 @@ internal fun CourseEditor(
             )
         }
         item(key = "final-exam", contentType = "final-exam") {
-            SectionCard(title = stringResource(R.string.cr_final_exam)) {
+            val finalExamTitle =
+                stringResource(R.string.cr_final_exam)
+            SectionCard(title = finalExamTitle) {
                 if (draft.finalExam == null) {
                     AddButton(
                         text = stringResource(R.string.cr_add_final_exam),
                         onClick = {
                             draft = draft.copy(
                                 finalExam = AssessmentDraft(
-                                    title = "Final exam",
+                                    title = finalExamTitle,
                                     // Fresh id: the empty exam-grade
                                     // pool is authoritative, so new
                                     // questions may be authored now.
@@ -1279,7 +1337,9 @@ internal fun CourseEditor(
                                 session.profile, draft, session.nowMs(),
                             )
                         }.getOrElse {
-                            SaveResult.Failed(listOf(it.message ?: "Save failed"))
+                            SaveResult.Failed(
+                                failure = SaveFailure.SAVE_FAILED,
+                            )
                         }
                         busy.value = false
                         if (result.isSavedSuccess) {
@@ -1288,7 +1348,7 @@ internal fun CourseEditor(
                             draft = draft.copy(isExisting = true)
                             session.onSaved()
                         } else {
-                            saveError.value = result.errorText()
+                            saveError.value = result.errorText(failureTexts)
                         }
                     }
                 },
@@ -1388,13 +1448,14 @@ private fun CourseModuleEditor(
             },
         )
         if (module.quiz == null) {
+            val quizTitle = stringResource(R.string.cr_module_quiz)
             AddButton(
                 text = stringResource(R.string.cr_add_module_quiz),
                 onClick = {
                     onChange(
                         module.copy(
                             quiz = AssessmentDraft(
-                                title = "Module quiz",
+                                title = quizTitle,
                                 // Fresh id: see final-exam creation.
                                 examQuestionsLoaded = true,
                             ),
@@ -1580,6 +1641,7 @@ internal fun CheatSheetEditor(
 ) {
     var draft by remember(session.draftId) { mutableStateOf(initial) }
     val (busy, saved, saveError) = rememberSaveState()
+    val failureTexts = rememberSaveFailureTexts()
     val scope = rememberCoroutineScope()
     LaunchedEffect(draft) {
         delay(700)
@@ -1775,7 +1837,9 @@ internal fun CheatSheetEditor(
                                 session.profile, draft, session.nowMs(),
                             )
                         }.getOrElse {
-                            SaveResult.Failed(listOf(it.message ?: "Save failed"))
+                            SaveResult.Failed(
+                                failure = SaveFailure.SAVE_FAILED,
+                            )
                         }
                         busy.value = false
                         if (result.isSavedSuccess) {
@@ -1784,7 +1848,7 @@ internal fun CheatSheetEditor(
                             draft = draft.copy(isExisting = true)
                             session.onSaved()
                         } else {
-                            saveError.value = result.errorText()
+                            saveError.value = result.errorText(failureTexts)
                         }
                     }
                 },

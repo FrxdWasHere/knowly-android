@@ -265,6 +265,10 @@ internal fun CreateRouteContent(
     }
 }
 
+/** Hub load failures; rendered from string resources, never
+ * raw exception text (which also vanished when message was null). */
+private enum class CreateLoadError { NOT_FOUND, FAILED }
+
 @Composable
 private fun CreateHub(
     gateway: CreateGateway,
@@ -284,13 +288,15 @@ private fun CreateHub(
             emptyList(),
         )
     }
-    var loadError by remember { mutableStateOf<String?>(null) }
+    var loadError by remember {
+        mutableStateOf<CreateLoadError?>(null)
+    }
     var opening by remember { mutableStateOf(false) }
 
     LaunchedEffect(profile, refreshToken) {
         loadError = null
         library = runCatching { gateway.library(profile) }
-            .onFailure { loadError = it.message }
+            .onFailure { loadError = CreateLoadError.FAILED }
             .getOrNull()
         structured = runCatching { gateway.structuredLibrary(profile) }
             .getOrNull()
@@ -339,10 +345,10 @@ private fun CreateHub(
                 if (destination != null) {
                     onOpen(destination)
                 } else {
-                    loadError = "not-found"
+                    loadError = CreateLoadError.NOT_FOUND
                 }
             } catch (e: Exception) {
-                loadError = e.message
+                loadError = CreateLoadError.FAILED
             } finally {
                 opening = false
             }
@@ -385,11 +391,13 @@ private fun CreateHub(
             item(key = "error") {
                 StatusMessage(
                     title = stringResource(R.string.cr_load_failed_title),
-                    body = if (loadError == "not-found") {
-                        stringResource(R.string.cr_not_found_body)
-                    } else {
-                        loadError
-                    },
+                    body = stringResource(
+                        if (loadError == CreateLoadError.NOT_FOUND) {
+                            R.string.cr_not_found_body
+                        } else {
+                            R.string.cr_load_failed_body
+                        },
+                    ),
                     status = KnowlyStatus.Destructive,
                 )
             }

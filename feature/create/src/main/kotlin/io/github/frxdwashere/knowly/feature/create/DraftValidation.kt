@@ -11,10 +11,12 @@ package io.github.frxdwashere.knowly.feature.create
  * must not be unsavable just because explanations come later. Forge
  * output is held to the strict bar separately (see ForgeReturn).
  *
- * [DraftIssue.path] is a human locator ("Question 3", "Block 2") built
- * from 1-based positions the caller supplies via [label] prefixes;
- * [DraftIssue.detail] carries the offending value when useful. The UI
- * maps [DraftIssueCode] to localised text (EN/FIL).
+ * [DraftIssue.path] is a structured locator (kind + 1-based
+ * positions, optionally nested under a parent locator) and
+ * [DraftIssue.detailLocator] the same for a field-level locator;
+ * [DraftIssue.detail] carries a raw offending value when useful.
+ * No user-facing English is built here: the UI maps
+ * [DraftIssueCode] and [LocatorKind] to localised text (EN/FIL).
  */
 
 enum class IssueSeverity { ERROR, WARNING }
@@ -24,6 +26,8 @@ enum class DraftIssueCode {
     NO_QUESTIONS,
     QUESTION_BLANK,
     DUPLICATE_QUESTION,
+    /** Blank or duplicate question id (detail: the id). */
+    DUPLICATE_QUESTION_ID,
     ANSWER_BLANK,
     OPTIONS_TOO_FEW,
     OPTION_BLANK,
@@ -96,13 +100,75 @@ enum class DraftIssueCode {
     DIFFICULTY_INVALID,
 }
 
+/**
+ * What a validation locator points at. The UI renders each kind
+ * from string resources; [IssueLocator.number] / number2 / number3
+ * are 1-based positions or counts, [IssueLocator.raw] a user value
+ * (part label, offending text), [IssueLocator.parent] the enclosing
+ * locator ("Module 2" + "Lesson 1" + "Checkpoint 3").
+ */
+enum class LocatorKind {
+    TITLE, QUESTIONS, QUESTION, EXAM_QUESTION, CHECKPOINT,
+    EXAM_CHECKPOINT, BLOCK, BLOCKS, DIFFICULTY, ESTIMATED_MINUTES,
+    MODULES, MODULE, LESSON, QUIZ, FINAL_EXAM, SECTIONS, SECTION,
+    PASSING_SCORE, TIME_LIMIT, THEME,
+    EVENTS, EVENT_DATE, EVENT_LABEL, PROBLEM, STEPS, STEP,
+    COLUMNS_RANGE, COLUMN, ROWS, ROW_LABEL, ROW_CELLS, STEP_LABEL,
+    PASSAGE, ENTRIES, ENTRY_WORD, ENTRY_DEFINITION, FORMULA,
+    VARIABLE_SYMBOL, VARIABLE_MEANING, CENTER_TOPIC, BRANCHES,
+    BRANCH_LABEL, BRANCH_DETAIL, SITUATION, CHOICES, CHOICE_LABEL,
+    CHOICE_OUTCOME, CHART_POINTS, POINT_LABEL, POINT_VALUE,
+    PIE_TOTAL, OPTIONS_RANGE, OPTION, ANSWER, LINE_START, LINE_END,
+    LINES_RANGE, LINE_OF, LINE_VALUE,
+    MARKS, DIFFICULTY_VALUE, OPTIONS, PARTS, STIMULUS, PART_LABEL,
+    PART_QUESTION, PART_ANSWER, PART_OPTIONS, PART_MARKS, PAIRS,
+    PAIR, PAIR_LEFT, PAIR_RIGHT, ITEMS, ITEM, PLACEHOLDER_COUNTS,
+    BLANK, TABLE_COLUMNS, TABLE_COLUMN, TABLE_ROWS,
+    TABLE_ROW_CELLS, CHART_TYPE_VALUE, CHART_LABELS,
+    CHART_LABELS_VALUES, CHART_VALUE, NUMERIC_VALUE, TOLERANCE,
+    ASSERTION, REASON, VERDICT, TIER2_QUESTION, TIER2_OPTIONS,
+    TIER2_ANSWER, GRID_ROWS, GRID_COLUMNS, GRID_ROW, GRID_COLUMN,
+    GRID_CELLS, RUBRIC, RUBRIC_CRITERION, RUBRIC_MARKS, CHECKLIST,
+    CHECKLIST_STEP, CHECKLIST_MARKS,
+    MINIMUM, RANGE_0_1000, COUNT_MAX, MINUTES,
+}
+
+data class IssueLocator(
+    val kind: LocatorKind,
+    val number: Int? = null,
+    val number2: Int? = null,
+    val number3: Int? = null,
+    val raw: String? = null,
+    val parent: IssueLocator? = null,
+) {
+    fun child(
+        kind: LocatorKind,
+        number: Int? = null,
+        raw: String? = null,
+    ): IssueLocator = IssueLocator(
+        kind, number = number, raw = raw, parent = this,
+    )
+}
+
+internal fun loc(
+    kind: LocatorKind,
+    number: Int? = null,
+    number2: Int? = null,
+    number3: Int? = null,
+    raw: String? = null,
+    parent: IssueLocator? = null,
+): IssueLocator = IssueLocator(kind, number, number2, number3, raw, parent)
+
 data class DraftIssue(
     val severity: IssueSeverity,
     val code: DraftIssueCode,
-    /** Human locator, e.g. "Question 3" (already localised by caller
-     * when it passes a label; pure callers get the English default). */
-    val path: String,
+    /** Structured locator; the UI localises it (EN/FIL). */
+    val path: IssueLocator,
+    /** Raw offending value, shown verbatim when present. */
     val detail: String? = null,
+    /** Field-level locator detail, localised by the UI. Takes
+     * precedence over [detail] when both are set. */
+    val detailLocator: IssueLocator? = null,
 ) {
     val isError: Boolean get() = severity == IssueSeverity.ERROR
 }
@@ -124,9 +190,11 @@ private fun placeholderCount(text: String): Int =
 /** Validate one question pool; [label] names the pool for paths. */
 fun validateQuestions(
     questions: List<QuestionDraft>,
-    label: (Int) -> String = { "Question ${it + 1}" },
+    label: (Int) -> IssueLocator = {
+        loc(LocatorKind.QUESTION, it + 1)
+    },
     requireNonEmpty: Boolean = true,
-    poolPath: String = "Questions",
+    poolPath: IssueLocator = loc(LocatorKind.QUESTIONS),
 ): List<DraftIssue> {
     val issues = mutableListOf<DraftIssue>()
     if (requireNonEmpty && questions.isEmpty()) {
@@ -152,7 +220,7 @@ fun validateQuestions(
 
 private fun validateQuestion(
     q: QuestionDraft,
-    path: String,
+    path: IssueLocator,
     issues: MutableList<DraftIssue>,
 ) {
     fun err(code: DraftIssueCode, detail: String? = null) {
@@ -229,9 +297,14 @@ private fun validateQuestion(
             q.blanks.forEach { if (it.isBlank()) err(DraftIssueCode.BLANK_BLANK) }
             val placeholders = placeholderCount(q.question)
             if (placeholders != q.blanks.size) {
-                err(
+                issues += DraftIssue(
+                    IssueSeverity.ERROR,
                     DraftIssueCode.PLACEHOLDER_MISMATCH,
-                    "$placeholders/${q.blanks.size}",
+                    path,
+                    detailLocator = loc(
+                        LocatorKind.PLACEHOLDER_COUNTS,
+                        placeholders, q.blanks.size,
+                    ),
                 )
             }
             val pool = q.wordBank.map { normalizeKey(it) }.toSet()
@@ -283,7 +356,7 @@ private fun validateQuestion(
 
 private fun checkOptions(
     options: List<String>,
-    path: String,
+    path: IssueLocator,
     issues: MutableList<DraftIssue>,
     min: Int,
 ) {
@@ -298,7 +371,7 @@ private fun checkOptions(
 
 private fun checkOptionValues(
     options: List<String>,
-    path: String,
+    path: IssueLocator,
     issues: MutableList<DraftIssue>,
 ) = checkUniqueNonBlank(
     options, path, issues,
@@ -307,7 +380,7 @@ private fun checkOptionValues(
 
 private fun checkUniqueNonBlank(
     values: List<String>,
-    path: String,
+    path: IssueLocator,
     issues: MutableList<DraftIssue>,
     blankCode: DraftIssueCode,
     duplicateCode: DraftIssueCode,
@@ -328,7 +401,7 @@ private fun checkUniqueNonBlank(
 fun validateBlocks(
     blocks: List<BlockDraft>,
     pool: List<QuestionDraft>,
-    label: (Int) -> String = { "Block ${it + 1}" },
+    label: (Int) -> IssueLocator = { loc(LocatorKind.BLOCK, it + 1) },
     examPool: List<ExamQuestionDraft> = emptyList(),
 ): List<DraftIssue> {
     val issues = mutableListOf<DraftIssue>()
@@ -415,7 +488,7 @@ private fun isSafeMediaUrl(url: String): Boolean =
 
 private fun checkMinutes(
     value: String,
-    path: String,
+    path: IssueLocator,
     issues: MutableList<DraftIssue>,
 ) {
     if (value.isBlank()) return
@@ -441,7 +514,9 @@ private fun checkMinutes(
  */
 fun validateExamQuestions(
     examQuestions: List<ExamQuestionDraft>,
-    label: (Int) -> String = { "Exam-grade question ${it + 1}" },
+    label: (Int) -> IssueLocator = {
+        loc(LocatorKind.EXAM_QUESTION, it + 1)
+    },
     siblingIds: Set<String> = emptySet(),
 ): List<DraftIssue> {
     val issues = mutableListOf<DraftIssue>()
@@ -464,7 +539,7 @@ fun validateExamQuestions(
         if (exam.id.isBlank() || !seen.add(exam.id)) {
             issues += DraftIssue(
                 IssueSeverity.ERROR,
-                DraftIssueCode.DUPLICATE_QUESTION,
+                DraftIssueCode.DUPLICATE_QUESTION_ID,
                 path,
                 exam.id.take(64),
             )
@@ -479,7 +554,10 @@ fun validateExamQuestions(
 fun validateDeck(draft: DeckDraft): List<DraftIssue> {
     val issues = mutableListOf<DraftIssue>()
     if (draft.title.isBlank()) {
-        issues += DraftIssue(IssueSeverity.ERROR, DraftIssueCode.TITLE_BLANK, "Title")
+        issues += DraftIssue(
+            IssueSeverity.ERROR, DraftIssueCode.TITLE_BLANK,
+            loc(LocatorKind.TITLE),
+        )
     }
     issues += validateQuestions(draft.questions)
     issues += validateExamQuestions(
@@ -492,25 +570,35 @@ fun validateDeck(draft: DeckDraft): List<DraftIssue> {
 fun validateModule(draft: ModuleDraft): List<DraftIssue> {
     val issues = mutableListOf<DraftIssue>()
     if (draft.title.isBlank()) {
-        issues += DraftIssue(IssueSeverity.ERROR, DraftIssueCode.TITLE_BLANK, "Title")
+        issues += DraftIssue(
+            IssueSeverity.ERROR, DraftIssueCode.TITLE_BLANK,
+            loc(LocatorKind.TITLE),
+        )
     }
     if (draft.difficulty !in 1..3) {
         issues += DraftIssue(
-            IssueSeverity.ERROR, DraftIssueCode.DIFFICULTY_INVALID, "Difficulty",
+            IssueSeverity.ERROR, DraftIssueCode.DIFFICULTY_INVALID,
+            loc(LocatorKind.DIFFICULTY),
         )
     }
-    checkMinutes(draft.estimatedMinutes, "Estimated minutes", issues)
+    checkMinutes(
+        draft.estimatedMinutes,
+        loc(LocatorKind.ESTIMATED_MINUTES), issues,
+    )
     if (draft.blocks.isEmpty()) {
-        issues += DraftIssue(IssueSeverity.WARNING, DraftIssueCode.NO_BLOCKS, "Blocks")
+        issues += DraftIssue(
+            IssueSeverity.WARNING, DraftIssueCode.NO_BLOCKS,
+            loc(LocatorKind.BLOCKS),
+        )
     }
     issues += validateQuestions(
         draft.questions,
-        label = { "Checkpoint ${it + 1}" },
+        label = { loc(LocatorKind.CHECKPOINT, it + 1) },
         requireNonEmpty = false,
     )
     issues += validateExamQuestions(
         draft.examQuestions,
-        label = { "Exam-grade checkpoint ${it + 1}" },
+        label = { loc(LocatorKind.EXAM_CHECKPOINT, it + 1) },
         siblingIds = draft.questions.map { it.id }.toSet(),
     )
     issues += validateBlocks(
@@ -521,7 +609,7 @@ fun validateModule(draft: ModuleDraft): List<DraftIssue> {
 
 private fun validateAssessment(
     assessment: AssessmentDraft,
-    path: String,
+    path: IssueLocator,
     issues: MutableList<DraftIssue>,
 ) {
     val passing = assessment.passingScore.trim().toDoubleOrNull()
@@ -533,12 +621,12 @@ private fun validateAssessment(
     checkMinutes(assessment.timeLimitMinutes, path, issues)
     issues += validateQuestions(
         assessment.questions,
-        label = { "$path question ${it + 1}" },
+        label = { path.child(LocatorKind.QUESTION, it + 1) },
         requireNonEmpty = false,
     )
     issues += validateExamQuestions(
         assessment.examQuestions,
-        label = { "$path exam-grade question ${it + 1}" },
+        label = { path.child(LocatorKind.EXAM_QUESTION, it + 1) },
         siblingIds = assessment.questions.map { it.id }.toSet(),
     )
 }
@@ -546,14 +634,23 @@ private fun validateAssessment(
 fun validateCourse(draft: CourseDraft): List<DraftIssue> {
     val issues = mutableListOf<DraftIssue>()
     if (draft.title.isBlank()) {
-        issues += DraftIssue(IssueSeverity.ERROR, DraftIssueCode.TITLE_BLANK, "Title")
+        issues += DraftIssue(
+            IssueSeverity.ERROR, DraftIssueCode.TITLE_BLANK,
+            loc(LocatorKind.TITLE),
+        )
     }
-    checkMinutes(draft.estimatedMinutes, "Estimated minutes", issues)
+    checkMinutes(
+        draft.estimatedMinutes,
+        loc(LocatorKind.ESTIMATED_MINUTES), issues,
+    )
     if (draft.modules.isEmpty()) {
-        issues += DraftIssue(IssueSeverity.ERROR, DraftIssueCode.NO_MODULES, "Modules")
+        issues += DraftIssue(
+            IssueSeverity.ERROR, DraftIssueCode.NO_MODULES,
+            loc(LocatorKind.MODULES),
+        )
     }
     draft.modules.forEachIndexed { mi, module ->
-        val modulePath = "Module ${mi + 1}"
+        val modulePath = loc(LocatorKind.MODULE, mi + 1)
         if (module.title.isBlank()) {
             issues += DraftIssue(
                 IssueSeverity.ERROR, DraftIssueCode.MODULE_TITLE_BLANK, modulePath,
@@ -565,7 +662,7 @@ fun validateCourse(draft: CourseDraft): List<DraftIssue> {
             )
         }
         module.lessons.forEachIndexed { li, lesson ->
-            val lessonPath = "$modulePath lesson ${li + 1}"
+            val lessonPath = modulePath.child(LocatorKind.LESSON, li + 1)
             if (lesson.title.isBlank()) {
                 issues += DraftIssue(
                     IssueSeverity.ERROR, DraftIssueCode.LESSON_TITLE_BLANK, lessonPath,
@@ -574,44 +671,57 @@ fun validateCourse(draft: CourseDraft): List<DraftIssue> {
             checkMinutes(lesson.estimatedMinutes, lessonPath, issues)
             issues += validateQuestions(
                 lesson.questions,
-                label = { "$lessonPath checkpoint ${it + 1}" },
+                label = { lessonPath.child(LocatorKind.CHECKPOINT, it + 1) },
                 requireNonEmpty = false,
             )
             issues += validateExamQuestions(
                 lesson.examQuestions,
                 label = {
-                    "$lessonPath exam-grade checkpoint ${it + 1}"
+                    lessonPath.child(
+                        LocatorKind.EXAM_CHECKPOINT, it + 1,
+                    )
                 },
                 siblingIds = lesson.questions.map { it.id }.toSet(),
             )
             issues += validateBlocks(
                 lesson.blocks, lesson.questions,
-                label = { "$lessonPath block ${it + 1}" },
+                label = { lessonPath.child(LocatorKind.BLOCK, it + 1) },
                 examPool = lesson.examQuestions,
             )
         }
-        module.quiz?.let { validateAssessment(it, "$modulePath quiz", issues) }
+        module.quiz?.let { validateAssessment(
+                it, modulePath.child(LocatorKind.QUIZ), issues,
+            ) }
     }
-    draft.finalExam?.let { validateAssessment(it, "Final exam", issues) }
+    draft.finalExam?.let {
+        validateAssessment(it, loc(LocatorKind.FINAL_EXAM), issues)
+    }
     return issues
 }
 
 fun validateCheatSheet(draft: CheatSheetDraft): List<DraftIssue> {
     val issues = mutableListOf<DraftIssue>()
     if (draft.title.isBlank()) {
-        issues += DraftIssue(IssueSeverity.ERROR, DraftIssueCode.TITLE_BLANK, "Title")
+        issues += DraftIssue(
+            IssueSeverity.ERROR, DraftIssueCode.TITLE_BLANK,
+            loc(LocatorKind.TITLE),
+        )
     }
     if (draft.sections.isEmpty()) {
-        issues += DraftIssue(IssueSeverity.ERROR, DraftIssueCode.NO_SECTIONS, "Sections")
+        issues += DraftIssue(
+            IssueSeverity.ERROR, DraftIssueCode.NO_SECTIONS,
+            loc(LocatorKind.SECTIONS),
+        )
     }
     if (draft.sections.size > 20) {
         issues += DraftIssue(
-            IssueSeverity.ERROR, DraftIssueCode.TOO_MANY_SECTIONS, "Sections",
+            IssueSeverity.ERROR, DraftIssueCode.TOO_MANY_SECTIONS,
+            loc(LocatorKind.SECTIONS),
             draft.sections.size.toString(),
         )
     }
     draft.sections.forEachIndexed { si, section ->
-        val path = "Section ${si + 1}"
+        val path = loc(LocatorKind.SECTION, si + 1)
         if (section.title.isBlank()) {
             issues += DraftIssue(
                 IssueSeverity.ERROR, DraftIssueCode.SECTION_TITLE_BLANK, path,
