@@ -1,6 +1,8 @@
 package io.github.frxdwashere.knowly.feature.studysystems
 
+import io.github.frxdwashere.knowly.core.model.ConceptStat
 import io.github.frxdwashere.knowly.core.model.Difficulty
+import io.github.frxdwashere.knowly.core.model.Progress
 import io.github.frxdwashere.knowly.core.model.QuestionType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -50,6 +52,54 @@ class EnginesTest {
         assertEquals(20.0, spots.first().accuracyPercent, 0.001)
         assertEquals(2, spots.first().weakCards)
         assertTrue(spots.none { it.concept == "Tiny" })
+    }
+
+    @Test fun weakSpotsMergePaddedConceptStatKeys() {
+        // Writers record the authored concept verbatim, so attempts
+        // on " Cells " land under a padded key while cards group
+        // under "Cells". The measured stat must join (and split
+        // "Cells" / " Cells " keys merge), in both engines, or the
+        // concept reads as unmeasured and Repair/Path ignore it.
+        val progress = Progress(
+            conceptStats = mapOf(
+                " Cells " to ConceptStat(correct = 1, total = 4),
+                "Cells" to ConceptStat(correct = 1, total = 6),
+                "  " to ConceptStat(correct = 0, total = 9),
+            ),
+        )
+        val spots = weakSpots(progress, cards)
+        val cells = spots.single { it.concept == "Cells" }
+        assertEquals(2, cells.correct)
+        assertEquals(10, cells.total)
+        assertEquals(20.0, cells.accuracyPercent, 0.001)
+        assertTrue(spots.none { it.concept.isBlank() })
+        val poolSpots = poolWeakSpots(
+            progress,
+            StudyLibrary(library, progress)
+                .questionBankEntries(includeSearchHaystack = false),
+        )
+        assertEquals(
+            cells,
+            poolSpots.single { it.concept == "Cells" },
+        )
+        // Learning Path ordering joins the same merged stat: the
+        // measured-weak concept leads the unmeasured one.
+        val path = deriveLearningPath(
+            "path", "Path",
+            listOf(
+                deck(
+                    questions = listOf(
+                        mc("a", concept = "Atoms"),
+                        mc("b", concept = " Cells "),
+                    ),
+                ),
+            ).toStudyCards(),
+            progress,
+        )
+        assertEquals(
+            listOf("Cells", "Atoms"),
+            path.nodes.map { it.title },
+        )
     }
 
     @Test fun tagStatsMergeDeckAndQuestionTags() {

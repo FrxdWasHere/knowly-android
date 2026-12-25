@@ -94,6 +94,7 @@ import io.github.frxdwashere.knowly.feature.notebooks.model.PEN_COLORS
 import io.github.frxdwashere.knowly.feature.notebooks.model.PageTemplate
 import io.github.frxdwashere.knowly.feature.notebooks.model.ShapeKind
 import io.github.frxdwashere.knowly.feature.notebooks.model.newNotebookId
+import io.github.frxdwashere.knowly.feature.notebooks.model.useDarkInkOn
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -260,6 +261,7 @@ fun NotebookLibraryScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NotebookRow(
     meta: NotebookMeta,
@@ -288,7 +290,14 @@ private fun NotebookRow(
                 Text(
                     text = meta.emoji.ifBlank { meta.title.take(1).uppercase() },
                     style = MaterialTheme.typography.titleMedium,
-                    color = androidx.compose.ui.graphics.Color.White,
+                    // Ink follows the arbitrary fill colour: white
+                    // on NOTE_COLORS is only 2.0-3.5:1. Unparseable
+                    // colours fall back to primary/onPrimary above.
+                    color = when (useDarkInkOn(meta.color)) {
+                        true -> androidx.compose.ui.graphics.Color.Black
+                        false -> androidx.compose.ui.graphics.Color.White
+                        null -> palette.onPrimary
+                    },
                 )
             }
             Spacer(Modifier.width(KnowlySpacing.Sm))
@@ -311,9 +320,12 @@ private fun NotebookRow(
             )
         }
         Spacer(Modifier.height(KnowlySpacing.Xs))
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
+        // FlowRow, not a scroll row: all five actions stay
+        // discoverable at 200% text / Filipino label lengths
+        // instead of hiding past the card edge with no affordance.
+        FlowRow(
             horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
         ) {
             KnowlyChip(text = stringResource(R.string.nb_rename), onClick = onRename)
             KnowlyChip(text = stringResource(R.string.nb_duplicate), onClick = onDuplicate)
@@ -455,6 +467,7 @@ private fun ColorSwatch(
 
 // ------------------------------------------------------------ editor
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NotebookEditorScreen(
     controller: NotebookController,
@@ -835,12 +848,13 @@ fun NotebookEditorScreen(
         // Selected-element actions.
         val selected = page?.element(state.selectedElementId ?: "")
         if (selected != null) {
-            Row(
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
                     .padding(horizontal = KnowlySpacing.Sm),
                 horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
+                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     stringResource(R.string.nb_selected),
@@ -865,13 +879,13 @@ fun NotebookEditorScreen(
         }
 
         // Page + media actions.
-        Row(
+        FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = KnowlySpacing.Sm, vertical = KnowlySpacing.Xxs),
             horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             KnowlyIconButton(
                 icon = KnowlyIcons.ChevronLeft,
@@ -982,13 +996,13 @@ fun NotebookEditorScreen(
         }
 
         // Template row.
-        Row(
+        FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = KnowlySpacing.Sm, vertical = KnowlySpacing.Xxs),
             horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 stringResource(R.string.nb_template),

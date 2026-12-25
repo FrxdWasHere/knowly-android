@@ -78,13 +78,13 @@ fun poolWeakSpots(
         if (weak) bucket[0]++
         if (leech) bucket[1]++
     }
+    // Stats join by trimmed concept (see trimmedConceptStats):
+    // padded authored keys merge instead of vanishing.
+    val stats = trimmedConceptStats(progress)
     val concepts = HashSet<String>(counts.keys)
-    for (key in progress.conceptStats.keys) {
-        val concept = key.trim()
-        if (concept.isNotEmpty()) concepts += concept
-    }
+    concepts += stats.keys
     return concepts.mapNotNull { concept ->
-        val stat = progress.conceptStats[concept]
+        val stat = stats[concept]
         val bucket = counts[concept]
         val weak = bucket?.get(0) ?: 0
         val leeches = bucket?.get(1) ?: 0

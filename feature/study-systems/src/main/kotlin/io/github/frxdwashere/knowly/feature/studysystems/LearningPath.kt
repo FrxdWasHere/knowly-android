@@ -118,11 +118,15 @@ private fun buildPath(
 ): LearningPath {
     if (items.isEmpty()) return LearningPath(id, id, title, emptyList())
     val grouped = items.groupBy { it.group }
+    // Node groups are trimmed concepts; stats join trimmed too
+    // (see trimmedConceptStats), or a padded authored concept
+    // orders as unmeasured.
+    val stats = trimmedConceptStats(progress)
     // Weakest measured concept first, then most weak cards, then name:
     // the path attacks what is actually dragging the learner.
     val ordered = grouped.entries.sortedWith(
         compareBy<Map.Entry<String, List<PathItem>>> { entry ->
-            val stat = progress.conceptStats[entry.key]
+            val stat = stats[entry.key]
             if (stat != null && stat.total >= 3)
                 stat.correct.coerceIn(0, stat.total).toDouble() / stat.total else 1.0
         }.thenByDescending { entry -> entry.value.count { isWeak(it.srs) } }

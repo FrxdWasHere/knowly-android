@@ -177,6 +177,18 @@ internal fun knowlyBannerFill(palette: KnowlyPalette, status: KnowlyStatus): Col
 }
 
 /**
+ * Widest a chip label may lay out on one line before wrapping.
+ * Inside a horizontal-scroll row a chip is measured with infinite
+ * width, so an uncapped label never wraps: at 200% text the
+ * longest Filipino chip labels (~24 mono chars, ~375dp) exceed a
+ * 360dp viewport and are never fully visible at once. Capping
+ * the label (not the chip, so fillMaxWidth option chips keep
+ * their width) wraps it instead; 264dp + padding/icon stays
+ * inside a 320dp viewport. Pure token so it is unit-tested.
+ */
+internal val KnowlyChipLabelMaxWidth = 264.dp
+
+/**
  * Quiet meta pill (web `chip`): surface-2 fill, hairline, 12 semibold
  * muted. [selected] switches to the primary wash; [onClick] makes it a
  * 48dp-target toggle chip. Solid accent fills belong to [KnowlyBadge].
@@ -259,6 +271,10 @@ fun KnowlyChip(
             text = text,
             style = KnowlyTextStyles.MonoCount,
             color = content,
+            // Wrap long labels (200% text / Filipino expansion in
+            // scroll rows) instead of running past the viewport.
+            modifier = Modifier.widthIn(max = KnowlyChipLabelMaxWidth),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
     }
 }

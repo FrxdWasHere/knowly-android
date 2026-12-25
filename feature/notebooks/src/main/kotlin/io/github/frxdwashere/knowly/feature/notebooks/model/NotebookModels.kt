@@ -484,6 +484,25 @@ fun hexLuminance(hex: String): Double? {
     return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
 }
 
+/**
+ * True when black ink beats white ink on [hex] by WCAG contrast.
+ * The notebook-row initial sits on an arbitrary stored colour
+ * (NOTE_COLORS are all mid/light: white on them is only
+ * 2.0-3.5:1), so the ink must follow the fill. Picking the
+ * better of pure black/white guarantees >= 4.5:1 on any colour
+ * (crossover luminance ~0.179, where both are ~4.58:1); a
+ * near-black ink would leave a mid-luminance band under 4.5:1.
+ * Null when [hex] is unparseable (caller falls back to its
+ * on-colour); an `#aarrggbb` alpha prefix is ignored, matching
+ * the row fill, which paints the colour as stored.
+ */
+fun useDarkInkOn(hex: String): Boolean? {
+    val raw = hex.trim().removePrefix("#")
+    val rgb = if (raw.length == 8) "#" + raw.drop(2) else hex
+    val luminance = hexLuminance(rgb) ?: return null
+    return (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05)
+}
+
 /** Near-black ink is invisible on dark paper (web `isDarkHex`). */
 fun isDarkHex(hex: String): Boolean {
     val luminance = hexLuminance(hex) ?: return false

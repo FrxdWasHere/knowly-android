@@ -7,6 +7,11 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Real-shell instrumentation: `KnowlyShellComposeTest` composes
+  the actual shell (login-first entry, local onboarding, all
+  five bottom-bar tabs, sign-out return, settings/library load
+  failure + retry), closing the QA doc's shell-composing gap.
+  Web re-check 2026-12-25: main still `1f31f7c`, no open PRs.
 - Home tile layout: reorder/show-hide six Home tiles with
   device-local persistence and a Customize sheet on Home/More
   (web dashboard-layout parity, EN/FIL).
@@ -79,6 +84,15 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
   `1f31f7c`, no open PRs.
 
 ### Fixed
+- Notebook initial contrast + chip wrapping: the row initial ink
+  now follows the stored colour (black/white, WCAG AA >=4.5:1 on
+  any colour; white was 2.0-3.5:1 on every NOTE_COLORS entry),
+  `KnowlyChip` labels cap/wrap instead of running past a 360dp
+  viewport at 200% text in scroll rows, and notebook
+  action/template/page rows flow instead of hiding chips.
+- Weak Spots / Repair / Learning Path concept stats join by
+  trimmed concept: padded authored keys (" Cells ") merge with
+  "Cells" instead of silently reading as unmeasured.
 - Reader checkpoint counts span the preserved pool: course-detail
   lesson rows counted only native checkpoints (an exam-grade-only
   lesson showed no count at all), and course/module summary

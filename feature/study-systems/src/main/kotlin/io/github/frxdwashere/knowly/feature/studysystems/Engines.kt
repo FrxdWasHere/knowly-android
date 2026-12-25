@@ -4,6 +4,7 @@ import io.github.frxdwashere.knowly.core.domain.Mulberry32
 import io.github.frxdwashere.knowly.core.domain.isDue
 import io.github.frxdwashere.knowly.core.domain.normalizeAnswerText
 import io.github.frxdwashere.knowly.core.domain.seededShuffled
+import io.github.frxdwashere.knowly.core.model.ConceptStat
 import io.github.frxdwashere.knowly.core.model.DeckId
 import io.github.frxdwashere.knowly.core.model.Difficulty
 import io.github.frxdwashere.knowly.core.model.Progress
@@ -60,13 +61,44 @@ data class WeakSpot(
  * attempts yet still surface (accuracy = -1 sentinel is avoided;
  * they sort after measured spots and report total = 0).
  */
+/**
+ * Lifetime concept stats keyed by trimmed concept, merging keys
+ * that differ only by padding. Writers record the authored concept
+ * verbatim (" Cells " from an imported deck), while every reader
+ * groups cards by trimmed concept — an untrimmed lookup silently
+ * dropped the measured stat, and "Cells" / " Cells " split one
+ * concept's attempts across two rows. Blank concepts carry no
+ * identity and are dropped, as the card grouping drops them.
+ * Case stays distinct, matching concept-row identity elsewhere.
+ */
+internal fun trimmedConceptStats(
+    progress: Progress,
+): Map<String, ConceptStat> {
+    val merged = LinkedHashMap<String, ConceptStat>()
+    for ((concept, stat) in progress.conceptStats) {
+        val key = concept.trim()
+        if (key.isEmpty()) continue
+        val previous = merged[key]
+        merged[key] = if (previous == null) {
+            stat
+        } else {
+            ConceptStat(
+                correct = previous.correct + stat.correct,
+                total = previous.total + stat.total,
+            )
+        }
+    }
+    return merged
+}
+
 fun weakSpots(progress: Progress, cards: List<StudyCard>, limit: Int = 20): List<WeakSpot> {
     val byConcept = cards.filter { !it.suspended }
         .groupBy { it.question.concept?.trim().orEmpty() }
-    val concepts = (progress.conceptStats.keys + byConcept.keys)
-        .map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    val stats = trimmedConceptStats(progress)
+    val concepts = (stats.keys + byConcept.keys)
+        .filter { it.isNotEmpty() }.toSet()
     return concepts.mapNotNull { concept ->
-        val stat = progress.conceptStats[concept]
+        val stat = stats[concept]
         val group = byConcept[concept].orEmpty()
         val weak = group.count { isWeak(it.srs) }
         val leeches = group.count { (it.srs?.lapses ?: 0) >= LEECH_THRESHOLD }

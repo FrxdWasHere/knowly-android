@@ -312,7 +312,7 @@ private fun ShellError(
 }
 
 @Composable
-private fun KnowlyShell(
+internal fun KnowlyShell(
     repository: KnowlyRepository,
     settingsStore: DeviceSettingsStore,
     database: KnowlyDatabase,
