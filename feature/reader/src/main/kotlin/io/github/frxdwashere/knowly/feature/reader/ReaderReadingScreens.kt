@@ -958,9 +958,10 @@ private fun AssessmentCountdown(
             } else {
                 LocalKnowlyPalette.current.mutedForeground
             },
-            modifier = Modifier.semantics {
-                liveRegion = LiveRegionMode.Polite
-            },
+            // No liveRegion: the text changes every second, so a
+            // polite live region made TalkBack announce the
+            // countdown continuously over the questions. It stays
+            // readable on demand by focusing it.
         )
     }
 }
@@ -985,6 +986,11 @@ fun AssessmentScreen(
         },
     )
     val assessment = viewModel.assessment
+    // Filtered once per (pool, answers), not on every recomposition
+    // and twice per self-mark render (items + finish enabled check).
+    val selfMarkQuestions = remember(
+        viewModel.examQuestions, viewModel.examAnswers,
+    ) { viewModel.selfMarkQuestions }
     var confirmSubmit by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
 
@@ -1238,7 +1244,7 @@ fun AssessmentScreen(
                         }
                     }
                     itemsIndexed(
-                        viewModel.selfMarkQuestions,
+                        selfMarkQuestions,
                         key = { _, q -> "self-mark:${q.id}" },
                         contentType = { _, _ -> "self-mark-row" },
                     ) { _, question ->
@@ -1305,7 +1311,7 @@ fun AssessmentScreen(
                             text = stringResource(
                                 R.string.reader_self_mark_finish,
                             ),
-                            enabled = viewModel.selfMarkQuestions.all {
+                            enabled = selfMarkQuestions.all {
                                 it.id in viewModel.selfMarks
                             },
                             onClick = viewModel::finishSelfMark,

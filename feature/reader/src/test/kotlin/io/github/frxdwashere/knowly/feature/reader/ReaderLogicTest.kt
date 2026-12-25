@@ -521,4 +521,35 @@ class ReaderLogicTest {
             ).hasDisplayableContent(),
         )
     }
+
+    @Test
+    fun wordBankAvailabilityCountsDuplicates() {
+        // Nothing placed: every slot usable, duplicates included.
+        assertEquals(
+            listOf(true, true, true),
+            wordBankAvailability(listOf("a", "b", "a"), emptyList()),
+        )
+        // One "a" placed of two in the pool: both "a" slots stay
+        // usable (matches the old per-chip count comparison).
+        assertEquals(
+            listOf(true, true, true),
+            wordBankAvailability(listOf("a", "b", "a"), listOf("a")),
+        )
+        // Both copies placed: "a" slots exhausted, "b" untouched.
+        assertEquals(
+            listOf(false, true, false),
+            wordBankAvailability(
+                listOf("a", "b", "a"), listOf("a", "a"),
+            ),
+        )
+        // Blank slots in the placed sequence never exhaust a word.
+        assertEquals(
+            listOf(true),
+            wordBankAvailability(listOf("a"), listOf("", "")),
+        )
+        assertEquals(
+            emptyList<Boolean>(),
+            wordBankAvailability(emptyList(), listOf("a")),
+        )
+    }
 }

@@ -496,3 +496,21 @@ fun ContentBlock.hasDisplayableContent(): Boolean = when (type) {
 /** Estimated minutes as a whole number for display, or null. */
 fun wholeMinutes(minutes: Double?): Int? =
     minutes?.takeIf { it.isFinite() && it > 0 }?.roundToInt()?.coerceAtLeast(1)
+
+/**
+ * Per-pool-slot availability for word-bank chips: a slot is usable
+ * while fewer copies of its word are placed than the pool holds.
+ * One counting pass each for pool/placed — the chip loop previously
+ * ran two count{} scans per chip (O(pool x (pool + sequence)) on
+ * every recomposition, i.e. every tap).
+ */
+fun wordBankAvailability(
+    pool: List<String>,
+    placed: List<String>,
+): List<Boolean> {
+    val poolCounts = pool.groupingBy { it }.eachCount()
+    val placedCounts = placed.groupingBy { it }.eachCount()
+    return pool.map { word ->
+        (placedCounts[word] ?: 0) < (poolCounts[word] ?: 0)
+    }
+}

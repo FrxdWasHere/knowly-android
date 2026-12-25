@@ -417,7 +417,21 @@ fun HomeScreen(
     }
     val context = LocalContext.current
     HomeLayoutStore.ensureLoaded(context)
-    val layout = decodeHomeLayout(HomeLayoutStore.encoded, summary.due)
+    // Decode (split + enum lookup per tile) once per stored value,
+    // not on every recomposition of the dashboard root.
+    val encodedLayout = HomeLayoutStore.encoded
+    val layout = remember(encodedLayout, summary.due) {
+        decodeHomeLayout(encodedLayout, summary.due)
+    }
+    val visibleTiles = remember(layout, state.isEmpty) {
+        layout.visibleTiles().filter {
+            !state.isEmpty ||
+                (it != HomeTile.DUE && it != HomeTile.CONTINUE)
+        }
+    }
+    val decksWithWork = remember(state.decks) {
+        state.decks.count { it.dueCount + it.newCount > 0 }
+    }
     var showLayoutEditor by rememberSaveable { mutableStateOf(false) }
     ScreenScaffold(
         title = stringResource(
@@ -470,10 +484,6 @@ fun HomeScreen(
             // due featured first when anything is due, otherwise
             // Continue leads). With no decks the Today tiles have
             // nothing to show and the empty card above stands in.
-            val visibleTiles = layout.visibleTiles().filter {
-                !state.isEmpty ||
-                    (it != HomeTile.DUE && it != HomeTile.CONTINUE)
-            }
             if (visibleTiles.isEmpty() && !state.isEmpty) {
                 item(key = "all-hidden", contentType = "empty") {
                     EmptyStateCard(
@@ -599,12 +609,8 @@ fun HomeScreen(
                                 summary.newAvailable,
                                 pluralStringResource(
                                     R.plurals.home_count_decks_with_work,
-                                    state.decks.count {
-                                        it.dueCount + it.newCount > 0
-                                    },
-                                    state.decks.count {
-                                        it.dueCount + it.newCount > 0
-                                    },
+                                    decksWithWork,
+                                    decksWithWork,
                                 ),
                             ),
                         )
@@ -651,7 +657,10 @@ fun HomeScreen(
                                     KnowlySpacing.Md,
                                 ),
                             ) {
-                                continueOrdered.chunked(columns).forEach { row ->
+                                val rows = remember(
+                                    continueOrdered, columns,
+                                ) { continueOrdered.chunked(columns) }
+                                rows.forEach { row ->
                                     Row(
                                         horizontalArrangement =
                                             Arrangement.spacedBy(KnowlySpacing.Md),
@@ -943,6 +952,14 @@ private fun DeckGridCard(
     val cover = palette.blockColors[
         Math.floorMod(deckColorIndexFor(deck.id.value), palette.blockColors.size)
     ]
+    // At 200% text the grid is one column; a fixed 2-line cap would
+    // clip long titles/meta instead of wrapping (same rule as
+    // LightDeckRow's subtitleCap).
+    val lineCap = if (LocalDensity.current.fontScale > 1.3f) {
+        Int.MAX_VALUE
+    } else {
+        2
+    }
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(KnowlyRadius.Card))
@@ -989,7 +1006,7 @@ private fun DeckGridCard(
                 text = deck.title,
                 style = MaterialTheme.typography.titleMedium,
                 color = palette.foreground,
-                maxLines = 2,
+                maxLines = lineCap,
             )
             Spacer(Modifier.height(KnowlySpacing.Xxs))
             Text(
@@ -1005,11 +1022,18 @@ private fun DeckGridCard(
                 ),
                 style = KnowlyTextStyles.Description,
                 color = palette.mutedForeground,
-                maxLines = 2,
+                maxLines = lineCap,
             )
         }
     }
 }
+
+private data class ActivityStats(
+    val total: Int,
+    val activeDays: Int,
+    val max: Int,
+    val values: List<Float>,
+)
 
 /**
  * Last-7-days activity bars from `progress.studyDays` (answered per
@@ -1025,7 +1049,16 @@ private fun ActivityChart(studyDays: Map<String, Int>) {
             date to (studyDays[date.toString()] ?: 0)
         }
     }
-    val total = days.sumOf { it.second }
+    val (total, activeDays, max, values) = remember(days) {
+        ActivityStats(
+            total = days.sumOf { it.second },
+            activeDays = days.count { it.second > 0 },
+            max = days.maxOf { it.second }.coerceAtLeast(1),
+            values = days.map { it.second.toFloat() },
+        )
+    }
+    val locale = androidx.compose.ui.platform.LocalConfiguration
+        .current.locales[0]
     if (total == 0) {
         BodyText(stringResource(R.string.w6_activity_empty))
         return
@@ -1034,15 +1067,14 @@ private fun ActivityChart(studyDays: Map<String, Int>) {
     // Index Edition sparkline (web #117/#120): the same real 7-day
     // series as the bars below, shown only with 2+ active days —
     // never an invented trend.
-    if (days.count { it.second > 0 } >= 2) {
+    if (activeDays >= 2) {
         Spacer(Modifier.height(KnowlySpacing.Sm))
         KnowlySparkline(
-            values = days.map { it.second.toFloat() },
+            values = values,
             contentDescription = pluralStringResource(R.plurals.w6_activity_body, total, total),
         )
     }
     Spacer(Modifier.height(KnowlySpacing.Sm))
-    val max = days.maxOf { it.second }.coerceAtLeast(1)
     Row(
         horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
         verticalAlignment = Alignment.Bottom,
@@ -1081,7 +1113,7 @@ private fun ActivityChart(studyDays: Map<String, Int>) {
                 Text(
                     text = date.dayOfWeek.getDisplayName(
                         java.time.format.TextStyle.SHORT,
-                        androidx.compose.ui.platform.LocalConfiguration.current.locales[0],
+                        locale,
                     ),
                     style = KnowlyTextStyles.Description,
                     color = palette.mutedForeground,

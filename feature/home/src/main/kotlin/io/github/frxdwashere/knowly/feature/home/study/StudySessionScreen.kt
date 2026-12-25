@@ -1307,17 +1307,25 @@ private fun QuestionControls(
                     modifier = Modifier.selectableGroup(),
                     verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
                 ) {
+                // Paired sides as sets once, not an any{} scan of
+                // matchPairs per row (twice for lefts) per recomposition.
+                val pairedLefts = remember(draft.matchPairs) {
+                    draft.matchPairs.mapTo(HashSet()) { it.left }
+                }
+                val pairedRights = remember(draft.matchPairs) {
+                    draft.matchPairs.mapTo(HashSet()) { it.right }
+                }
                 presented.matchingLefts.forEach { left ->
                     KnowlyOptionRow(
                         text = left,
                         selected = draft.matchSelectedLeft == left ||
-                            draft.matchPairs.any { it.left == left },
+                            left in pairedLefts,
                         enabled = enabled,
                         // Chosen vs already-paired are distinct states (M15).
                         stateDescription = when {
                             draft.matchSelectedLeft == left ->
                                 stringResource(R.string.w4s_matching_chosen)
-                            draft.matchPairs.any { it.left == left } ->
+                            left in pairedLefts ->
                                 stringResource(R.string.w4s_matching_paired)
                             else -> null
                         },
@@ -1333,7 +1341,7 @@ private fun QuestionControls(
                 presented.matchingRights.forEach { right ->
                     KnowlyOptionRow(
                         text = right,
-                        selected = draft.matchPairs.any { it.right == right },
+                        selected = right in pairedRights,
                         enabled = enabled && draft.matchSelectedLeft != null,
                         onClick = { onDraftChange(matchingPairWithRight(draft, right)) },
                     )

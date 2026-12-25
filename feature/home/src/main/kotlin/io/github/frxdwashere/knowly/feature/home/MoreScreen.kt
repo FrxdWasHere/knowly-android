@@ -102,7 +102,10 @@ fun MoreScreen(
     HomeLayoutStore.ensureLoaded(layoutContext)
     // dueCount only seeds the shipped default's featured tile; a
     // saved order is shown as-is.
-    val homeLayout = decodeHomeLayout(HomeLayoutStore.encoded, dueCount)
+    val encodedLayout = HomeLayoutStore.encoded
+    val homeLayout = remember(encodedLayout, dueCount) {
+        decodeHomeLayout(encodedLayout, dueCount)
+    }
     var showEraseConfirm by remember { mutableStateOf(false) }
     var erasing by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -129,7 +132,10 @@ fun MoreScreen(
                 stringResource(tile.subtitleRes))
         }
     }
-    val resolved = remember(tileTexts, locale) {
+    // Keyed on groups/locale, NOT tileTexts: tileTexts is rebuilt
+    // (fresh list identity) on every recomposition, so keying on it
+    // re-lowercased all tiles on every search keystroke.
+    val resolved = remember(groups, locale) {
         tileTexts.map { (group, tiles) ->
             group to tiles.map { (tile, text) ->
                 tile to text.lowercase(locale)
@@ -166,6 +172,11 @@ fun MoreScreen(
                 1 + (it.tiles.size + columns - 1) / columns
             } +
             (if (visibleGroups.isEmpty()) 1 else 0) + 2
+        // Row chunking memoised: the LazyColumn DSL re-runs on every
+        // search keystroke and must not re-chunk every group.
+        val groupRows = remember(visibleGroups, columns) {
+            visibleGroups.map { it to it.tiles.chunked(columns) }
+        }
         LazyColumn(
             state = listState,
             // 16dp between rows/cards; section headers add 16dp
@@ -215,7 +226,7 @@ fun MoreScreen(
                     BodyText(stringResource(R.string.qa_no_matches))
                 }
             }
-            visibleGroups.forEach { group ->
+            groupRows.forEach { (group, rows) ->
                 item(key = "group:" + group.titleRes, contentType = "header") {
                     CalmSectionHeader(
                         stringResource(group.titleRes),
@@ -223,7 +234,7 @@ fun MoreScreen(
                     )
                 }
                 items(
-                    group.tiles.chunked(columns),
+                    rows,
                     key = { row -> row.joinToString(":") { it.titleRes.toString() } },
                     contentType = { "quick-row" },
                 ) { row ->

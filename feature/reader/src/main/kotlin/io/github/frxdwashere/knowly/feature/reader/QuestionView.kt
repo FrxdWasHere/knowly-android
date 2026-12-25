@@ -409,13 +409,18 @@ fun QuestionAnswerView(
                     horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
                     verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
                 ) {
-                    presented.wordBankPool.forEach { word ->
-                        val usedCount = draft.sequence.count { it == word }
-                        val poolCount = presented.wordBankPool.count { it == word }
+                    val availability = remember(
+                        presented.wordBankPool, draft.sequence,
+                    ) {
+                        wordBankAvailability(
+                            presented.wordBankPool, draft.sequence,
+                        )
+                    }
+                    presented.wordBankPool.forEachIndexed { slot, word ->
                         KnowlyChip(
                             text = word,
                             selected = false,
-                            enabled = enabled && usedCount < poolCount,
+                            enabled = enabled && availability[slot],
                             onClick = {
                                 val blank = draft.sequence
                                     .indexOfFirst { it.isBlank() }

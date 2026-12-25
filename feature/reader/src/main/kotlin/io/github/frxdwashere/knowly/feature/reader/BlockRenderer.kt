@@ -1050,15 +1050,21 @@ private fun ChartCanvas(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalKnowlyPalette.current
-    val colors = data.indices.map { palette.deckColor(it) }
+    // Memoised: colours/flags were rebuilt on every recomposition
+    // and the share scan re-ran inside the draw lambda.
+    val colors = remember(data, palette) {
+        data.indices.map { palette.deckColor(it) }
+    }
     val axisColor = palette.border
-    val hasNegative = data.any { it.value < 0 }
+    val (hasNegative, hasPositiveShare) = remember(data) {
+        data.any { it.value < 0 } to data.any { it.shareOfTotal > 0 }
+    }
     Canvas(modifier = modifier) {
         val width = size.width
         val height = size.height
         when {
             chartType == "pie" && !hasNegative &&
-                data.any { it.shareOfTotal > 0 } -> {
+                hasPositiveShare -> {
                 val diameter = minOf(width, height)
                 val topLeft = Offset((width - diameter) / 2f, 0f)
                 var startAngle = -90f

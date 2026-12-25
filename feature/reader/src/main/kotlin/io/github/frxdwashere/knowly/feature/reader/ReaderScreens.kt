@@ -183,6 +183,14 @@ fun ReaderLibraryScreen(
                     maxWidth >= 620.dp && fontScale <= 1.15f -> 3
                     else -> 2
                 }
+                // Chunked once per (courses, expanded, columns): the
+                // LazyColumn DSL re-runs on every search keystroke.
+                val courseRows = remember(
+                    courses, showAllCourses, courseColumns,
+                ) {
+                    (if (showAllCourses) courses else courses.take(4))
+                        .chunked(courseColumns)
+                }
                 LazyColumn(
                     verticalArrangement =
                         Arrangement.spacedBy(KnowlySpacing.Md),
@@ -434,13 +442,8 @@ fun ReaderLibraryScreen(
                                 }
                             }
                         }
-                        val visibleCourses = if (showAllCourses) {
-                            courses
-                        } else {
-                            courses.take(4)
-                        }
                         items(
-                            visibleCourses.chunked(courseColumns),
+                            courseRows,
                             key = { row -> row.joinToString(":") { it.id.value } },
                             contentType = { "course-row" },
                         ) { row ->
@@ -585,7 +588,9 @@ private fun CourseGridCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(88.dp)
+                // Min, not fixed: the emoji is sp-sized and at 200%
+                // text exceeds an 88dp cover and clips.
+                .heightIn(min = 88.dp)
                 .background(
                     cover,
                     RoundedCornerShape(
@@ -1132,6 +1137,9 @@ fun CheatSheetScreen(
                 val sections = remember(sheet, filter) {
                     filterCheatSections(sheet.sections, filter)
                 }
+                val pointCount = remember(sheet) {
+                    sheet.sections.sumOf { it.points.size }
+                }
                 val bulletColor = remember(sheet.color) {
                     parseHexColor(sheet.color)
                 } ?: LocalKnowlyPalette.current.primary
@@ -1157,12 +1165,8 @@ fun CheatSheetScreen(
                                         ),
                                         pluralStringResource(
                                             R.plurals.reader_count_points,
-                                            sheet.sections.sumOf {
-                                                it.points.size
-                                            },
-                                            sheet.sections.sumOf {
-                                                it.points.size
-                                            },
+                                            pointCount,
+                                            pointCount,
                                         ),
                                     ),
                                 ),

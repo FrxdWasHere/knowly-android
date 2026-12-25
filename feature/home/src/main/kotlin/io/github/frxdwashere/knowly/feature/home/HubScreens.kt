@@ -176,8 +176,12 @@ fun BookmarksNotesScreen(
     val entries = remember(decks, preserved) {
         bookmarkEntries(decks, preserved)
     }
-    val starred = entries.filter { it.bookmarked }
-    val noted = entries.filter { it.note.isNotBlank() }
+    // One pass, memoised: tab/expanded/undo recompositions must not
+    // re-filter the whole bookmark pool twice.
+    val (starred, noted) = remember(entries) {
+        entries.filter { it.bookmarked } to
+            entries.filter { it.note.isNotBlank() }
+    }
     var tab by remember { mutableStateOf(HubTab.STARRED) }
     var expandedKey by remember { mutableStateOf<String?>(null) }
     // Undo affordance (web toast Undo): last removed bookmark/note.
@@ -431,6 +435,57 @@ private fun BookmarkEntryCard(
     }
 }
 
+/** Ms until the next wall-clock minute boundary, in (0, 60_000]. */
+internal fun minuteBoundaryDelayMs(nowMs: Long): Long =
+    60_000L - (nowMs % 60_000L).let { if (it < 0) it + 60_000L else it }
+
+/**
+ * "Happening now / next up" leaf: the minute clock lives here, so a
+ * minute passing recomposes only this Text — previously nowMs sat at
+ * the TimetableScreen root and recomposed the whole screen (header,
+ * LazyColumn DSL, every visible day column) once a minute. Wakes on
+ * minute boundaries only, never polls.
+ */
+@Composable
+private fun TimetableComingUp(sorted: List<TimetableSlot>) {
+    val palette = LocalKnowlyPalette.current
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(minuteBoundaryDelayMs(System.currentTimeMillis()))
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    val current = remember(sorted, nowMs) {
+        val now = Calendar.getInstance().apply { timeInMillis = nowMs }
+        TimetableLogic.currentSlot(
+            sorted,
+            TimetableLogic.mondayIndex(now.get(Calendar.DAY_OF_WEEK)),
+            now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE),
+        )
+    } ?: return
+    Spacer(Modifier.height(KnowlySpacing.Sm))
+    val room = current.slot.room?.let { " · $it" }.orEmpty()
+    Text(
+        text = if (current.kind == TimetableLogic.CurrentKind.NOW) {
+            stringResource(
+                R.string.hub_happening_now,
+                current.slot.title + room,
+            )
+        } else {
+            stringResource(
+                R.string.hub_next_up,
+                current.slot.title + room,
+                TimetableLogic.DAY_SHORT[current.slot.day],
+                TimetableLogic.prettyTime(current.slot.start),
+            )
+        },
+        style = MaterialTheme.typography.titleMedium,
+        color = palette.foreground,
+        modifier = Modifier.testTag("hub-coming-up"),
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TimetableScreen(
@@ -443,24 +498,6 @@ fun TimetableScreen(
 ) {
     val palette = LocalKnowlyPalette.current
     val sorted = remember(slots) { TimetableLogic.sortSlots(slots) }
-    // Clock state advances only on minute boundaries: "happening
-    // now / next up" stays true while the screen sits open, without
-    // a per-second recomposition tick.
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(60_000L - (System.currentTimeMillis() % 60_000L))
-            nowMs = System.currentTimeMillis()
-        }
-    }
-    val now = remember(nowMs) {
-        Calendar.getInstance().apply { timeInMillis = nowMs }
-    }
-    val todayIndex = TimetableLogic.mondayIndex(now.get(Calendar.DAY_OF_WEEK))
-    val nowMinutes = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
-    val comingUp = remember(sorted, todayIndex, nowMinutes) {
-        TimetableLogic.currentSlot(sorted, todayIndex, nowMinutes)
-    }
     val totalHours = remember(sorted) { TimetableLogic.totalHours(sorted) }
     val slotsByDay = remember(sorted) {
         (0..6).map { day -> TimetableLogic.slotsForDay(sorted, day) }
@@ -481,7 +518,12 @@ fun TimetableScreen(
                     onClick = {
                         draft = TimetableSlot(
                             id = "",
-                            day = todayIndex,
+                            // Today at tap time, not captured from a
+                            // ticking root clock (see below).
+                            day = TimetableLogic.mondayIndex(
+                                Calendar.getInstance()
+                                    .get(Calendar.DAY_OF_WEEK),
+                            ),
                             start = "09:00",
                             end = "10:00",
                             title = "",
@@ -503,30 +545,7 @@ fun TimetableScreen(
                 style = MaterialTheme.typography.labelLarge,
                 color = palette.mutedForeground,
             )
-            comingUp?.let { current ->
-                Spacer(Modifier.height(KnowlySpacing.Sm))
-                val room = current.slot.room?.let { " · $it" }.orEmpty()
-                Text(
-                    text = if (current.kind ==
-                        TimetableLogic.CurrentKind.NOW
-                    ) {
-                        stringResource(
-                            R.string.hub_happening_now,
-                            current.slot.title + room,
-                        )
-                    } else {
-                        stringResource(
-                            R.string.hub_next_up,
-                            current.slot.title + room,
-                            TimetableLogic.DAY_SHORT[current.slot.day],
-                            TimetableLogic.prettyTime(current.slot.start),
-                        )
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    color = palette.foreground,
-                    modifier = Modifier.testTag("hub-coming-up"),
-                )
-            }
+            TimetableComingUp(sorted)
             if (readOnly) {
                 Spacer(Modifier.height(KnowlySpacing.Sm))
                 Text(

@@ -94,4 +94,17 @@ class HubEntriesTest {
         assertEquals(emptyList<BookmarkEntry>(), bookmarkEntries(listOf(deck)))
         assertEquals(emptyList<BookmarkEntry>(), bookmarkEntries(emptyList()))
     }
+
+    @Test fun minuteBoundaryDelayWakesOnTheMinute() {
+        // Exactly on a boundary: wait the full minute, never 0
+        // (a 0 delay would busy-loop the timetable clock leaf).
+        assertEquals(60_000L, minuteBoundaryDelayMs(0L))
+        assertEquals(60_000L, minuteBoundaryDelayMs(120_000L))
+        assertEquals(59_999L, minuteBoundaryDelayMs(1L))
+        assertEquals(30_000L, minuteBoundaryDelayMs(90_000L))
+        assertEquals(1L, minuteBoundaryDelayMs(59_999L))
+        // Pre-epoch timestamps still land in (0, 60_000].
+        assertEquals(1L, minuteBoundaryDelayMs(-1L))
+        assertEquals(60_000L, minuteBoundaryDelayMs(-60_000L))
+    }
 }
