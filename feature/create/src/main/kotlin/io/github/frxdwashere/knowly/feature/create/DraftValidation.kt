@@ -626,7 +626,7 @@ private fun validateAssessment(
     )
     issues += validateExamQuestions(
         assessment.examQuestions,
-        label = { path.child(LocatorKind.EXAM_QUESTION, it + 1) },
+        label = { path.child(LocatorKind.EXAM_CHECKPOINT, it + 1) },
         siblingIds = assessment.questions.map { it.id }.toSet(),
     )
 }

@@ -602,7 +602,7 @@ class NotebooksQaTest {
             }
         }
         assertShown("Biology notes")
-        rule.onNodeWithContentDescription("Stroke width").assertExists()
+        rule.onNodeWithContentDescription("Stroke width 3").assertExists()
         // No hasSetProgressAction matcher in ui-test; match the
         // semantics property key directly.
         val slider = rule.onNode(
