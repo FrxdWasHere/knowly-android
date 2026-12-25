@@ -25,7 +25,7 @@ import io.github.frxdwashere.knowly.feature.studysystems.buildSampleExam
 import io.github.frxdwashere.knowly.feature.studysystems.startSitting
 import io.github.frxdwashere.knowly.feature.studysystems.toStudyCards
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 
@@ -90,13 +90,13 @@ class CountdownTickRecompositionTest {
             .assertIsDisplayed().fetchSemanticsNode()
         assertEquals(
             LiveRegionMode.Polite,
-            answered.config.getOrNull(SemanticsProperties.LiveRegion),
+            answered.config[SemanticsProperties.LiveRegion],
         )
         val countdown = rule.onNodeWithText("20:00 left")
             .assertIsDisplayed().fetchSemanticsNode()
-        assertNull(
+        assertFalse(
             "countdown must not be a live region",
-            countdown.config.getOrNull(SemanticsProperties.LiveRegion),
+            SemanticsProperties.LiveRegion in countdown.config,
         )
         val baseline = parentCompositions
 
