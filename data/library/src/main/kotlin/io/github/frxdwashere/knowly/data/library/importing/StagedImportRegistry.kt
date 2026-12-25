@@ -82,4 +82,14 @@ class StagedImportRegistry<H>(
     fun clear() {
         entries.clear()
     }
+
+    /**
+     * Drop only [profileId]'s previews (device erase): a staged
+     * preview holds a full copy of incoming content and must not
+     * survive its profile's erase, but another profile's preview
+     * is not the erase's to discard.
+     */
+    fun clearProfile(profileId: String) {
+        entries.values.removeAll { it.binding.profileId == profileId }
+    }
 }

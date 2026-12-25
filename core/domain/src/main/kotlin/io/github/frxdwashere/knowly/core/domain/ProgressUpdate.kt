@@ -108,11 +108,25 @@ fun Progress.applySession(
     xpOnly: Boolean = false,
 ): Progress {
     val token = totals.sessionId.trim()
-    if (token.isNotEmpty() && token in appliedSessionIds) return this
+    // A ledger restored from a damaged backup may carry padded,
+    // blank or duplicate tokens; normalize before the replay check
+    // or a padded stored token fails to block a double grant.
+    val ledger = appliedSessionIds
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+        .takeLast(MAX_APPLIED_SESSION_IDS)
+    if (token.isNotEmpty() && token in ledger) {
+        return if (ledger == appliedSessionIds) {
+            this
+        } else {
+            copy(appliedSessionIds = ledger)
+        }
+    }
     val recordedIds = if (token.isEmpty()) {
-        appliedSessionIds
+        ledger
     } else {
-        (appliedSessionIds + token).takeLast(MAX_APPLIED_SESSION_IDS)
+        (ledger + token).takeLast(MAX_APPLIED_SESSION_IDS)
     }
 
     val answered = totals.answered.coerceAtLeast(0)
@@ -141,9 +155,15 @@ fun Progress.applySession(
         val previous = mergedConcepts[concept] ?: ConceptStat()
         val statTotal = stat.total.coerceAtLeast(0)
         val statCorrect = stat.correct.coerceIn(0, statTotal)
+        val previousTotal = previous.total.coerceAtLeast(0)
         mergedConcepts[concept] = ConceptStat(
-            correct = saturatingAdd(previous.correct.coerceAtLeast(0), statCorrect),
-            total = saturatingAdd(previous.total.coerceAtLeast(0), statTotal),
+            // A corrupt stored tally (correct > total) is repaired,
+            // not carried forward past 100% concept accuracy.
+            correct = saturatingAdd(
+                previous.correct.coerceIn(0, previousTotal),
+                statCorrect,
+            ),
+            total = saturatingAdd(previousTotal, statTotal),
         )
     }
     val accuracy = if (totals.accuracyPercent.isFinite()) {

@@ -221,8 +221,13 @@ private fun commit(
     nowMs: Long,
 ): SessionState {
     if (state.phase != SessionPhase.PRESENTING) return state
-    if (eventId.isBlank()) return state
-    if (state.answers.any { it.eventId == eventId }) return state
+    // Replay identity is the trimmed id: a padded retry of the
+    // same event must not double-count XP/combo/SRS.
+    val trimmedEventId = eventId.trim()
+    if (trimmedEventId.isEmpty()) return state
+    if (state.answers.any { it.eventId.trim() == trimmedEventId }) {
+        return state
+    }
     val question = state.questions.getOrNull(state.index) ?: return state
     val firstAttempt = state.answers.none { it.questionId == question.id }
     val safeTimeMs = timeMs.coerceAtLeast(0L)
@@ -240,10 +245,13 @@ private fun commit(
         reviewGrade != null -> xpForReviewGrade(reviewGrade, question.difficulty)
         else -> xpForAnswer(correct, skipped = false, question.difficulty, state.combo)
     }
-    // Repeats neither farm nor break the combo.
+    // Repeats neither farm nor break the combo. Corrupt combo/XP
+    // values saturate instead of wrapping negative.
+    val comboBefore = state.combo.coerceAtLeast(0)
     val comboAfter = when {
-        !firstAttempt -> state.combo
-        correct && !skipped -> state.combo + 1
+        !firstAttempt -> comboBefore
+        correct && !skipped ->
+            if (comboBefore == Int.MAX_VALUE) comboBefore else comboBefore + 1
         else -> 0
     }
 
@@ -274,7 +282,7 @@ private fun commit(
     }
 
     val committed = CommittedAnswer(
-        eventId = eventId,
+        eventId = trimmedEventId,
         questionId = question.id,
         type = question.type,
         difficulty = question.difficulty,
@@ -293,10 +301,19 @@ private fun commit(
         phase = SessionPhase.FEEDBACK,
         answers = state.answers + committed,
         combo = comboAfter,
-        bestCombo = maxOf(state.bestCombo, comboAfter),
-        xpEarned = state.xpEarned + xp,
+        bestCombo = maxOf(state.bestCombo.coerceAtLeast(0), comboAfter),
+        xpEarned = saturatingXpAdd(state.xpEarned, xp),
         srsCards = updatedCards,
     )
+}
+
+private fun saturatingXpAdd(current: Int, delta: Int): Int {
+    val base = current.coerceAtLeast(0)
+    return if (delta > 0 && base > Int.MAX_VALUE - delta) {
+        Int.MAX_VALUE
+    } else {
+        maxOf(0, base + delta)
+    }
 }
 
 /** Session tallies for the completion screen and [Progress.applySession]. */
@@ -379,7 +396,7 @@ private fun amendLast(state: SessionState, newGrade: SrsGrade, nowMs: Long): Ses
     // when it was correct, else 0 (a miss/skip had already zeroed it).
     val previous = state.answers.dropLast(1).lastOrNull { it.firstAttempt }
     val comboBefore = if (previous != null && previous.correct && !previous.skipped) {
-        previous.comboAfter
+        previous.comboAfter.coerceAtLeast(0)
     } else {
         0
     }
@@ -388,7 +405,8 @@ private fun amendLast(state: SessionState, newGrade: SrsGrade, nowMs: Long): Ses
     } else {
         0
     }
-    val comboAfter = comboBefore + 1
+    val comboAfter =
+        if (comboBefore == Int.MAX_VALUE) comboBefore else comboBefore + 1
     val amended = last.copy(
         correct = true,
         xpEarned = xp,
@@ -399,8 +417,14 @@ private fun amendLast(state: SessionState, newGrade: SrsGrade, nowMs: Long): Ses
     return state.copy(
         answers = state.answers.dropLast(1) + amended,
         combo = comboAfter,
-        bestCombo = maxOf(state.bestCombo, comboAfter),
-        xpEarned = state.xpEarned - last.xpEarned + xp,
+        bestCombo = maxOf(state.bestCombo.coerceAtLeast(0), comboAfter),
+        // A miss earns 0; a hostile negative stored XP must not
+        // inflate the amended total when it is backed out.
+        xpEarned = saturatingXpAdd(
+            state.xpEarned.coerceAtLeast(0) -
+                last.xpEarned.coerceAtLeast(0),
+            xp,
+        ),
         srsCards = state.srsCards + (last.questionId to amendSrsGrade(
             card = card,
             previousGrade = SrsGrade.AGAIN,

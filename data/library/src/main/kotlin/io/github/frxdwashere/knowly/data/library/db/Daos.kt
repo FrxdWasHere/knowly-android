@@ -943,6 +943,55 @@ interface EraseDao {
     )
     suspend fun generationCount(profileId: String): Int
 
-    @Query("SELECT COUNT(*) FROM decks WHERE generation_id IN (:ids)")
-    suspend fun deckCount(ids: List<String>): Int
+    /**
+     * Residual rows across EVERY generation-scoped table above.
+     * Erase verifies this is 0 inside the transaction, so a table
+     * a delete missed (or a future table added to the deletes but
+     * not the check) fails the erase instead of reporting a false
+     * success. `search_fts` is external-content over
+     * `search_documents`; its triggers clear it with that table.
+     */
+    @Query(
+        "SELECT " +
+            "(SELECT COUNT(*) FROM search_documents WHERE generation_id IN (:ids)) + " +
+            "(SELECT COUNT(*) FROM answer_history WHERE generation_id IN (:ids)) + " +
+            "(SELECT COUNT(*) FROM session_summaries WHERE generation_id IN (:ids)) + " +
+            "(SELECT COUNT(*) FROM srs_cards WHERE generation_id IN (:ids)) + " +
+            "(SELECT COUNT(*) FROM questions WHERE generation_id IN (:ids)) + " +
+            "(SELECT COUNT(*) FROM decks WHERE generation_id IN (:ids)) + " +
+            "(SELECT COUNT(*) FROM progress WHERE generation_id IN (:ids)) + " +
+            "(SELECT COUNT(*) FROM settings WHERE generation_id IN (:ids)) + " +
+            "(SELECT COUNT(*) FROM opaque_blobs WHERE generation_id IN (:ids)) + " +
+            "(SELECT COUNT(*) FROM courses WHERE generation_id IN (:ids)) + " +
+            "(SELECT COUNT(*) FROM course_sources WHERE generation_id IN (:ids)) + " +
+            "(SELECT COUNT(*) FROM course_modules WHERE generation_id IN (:ids)) + " +
+            "(SELECT COUNT(*) FROM lessons WHERE generation_id IN (:ids)) + " +
+            "(SELECT COUNT(*) FROM assessments WHERE generation_id IN (:ids)) + " +
+            "(SELECT COUNT(*) FROM modules WHERE generation_id IN (:ids)) + " +
+            "(SELECT COUNT(*) FROM content_blocks WHERE generation_id IN (:ids)) + " +
+            "(SELECT COUNT(*) FROM cheat_sheets WHERE generation_id IN (:ids)) + " +
+            "(SELECT COUNT(*) FROM cheat_sections WHERE generation_id IN (:ids)) + " +
+            "(SELECT COUNT(*) FROM cheat_points WHERE generation_id IN (:ids)) + " +
+            "(SELECT COUNT(*) FROM course_progress WHERE generation_id IN (:ids)) + " +
+            "(SELECT COUNT(*) FROM lesson_progress WHERE generation_id IN (:ids)) + " +
+            "(SELECT COUNT(*) FROM module_progress WHERE generation_id IN (:ids)) + " +
+            "(SELECT COUNT(*) FROM checkpoint_question_stats WHERE generation_id IN (:ids)) + " +
+            "(SELECT COUNT(*) FROM assessment_results WHERE generation_id IN (:ids)) + " +
+            "(SELECT COUNT(*) FROM checkpoint_srs WHERE generation_id IN (:ids))",
+    )
+    suspend fun generationResidualCount(ids: List<String>): Int
+
+    /** Residual rows across every profile-scoped table above. */
+    @Query(
+        "SELECT " +
+            "(SELECT COUNT(*) FROM study_sitting_snapshot WHERE profile = :profile) + " +
+            "(SELECT COUNT(*) FROM exam_attempt WHERE profile = :profile) + " +
+            "(SELECT COUNT(*) FROM learning_path WHERE profile = :profile) + " +
+            "(SELECT COUNT(*) FROM achievement_unlock WHERE profile = :profile) + " +
+            "(SELECT COUNT(*) FROM focus_block WHERE profile = :profile) + " +
+            "(SELECT COUNT(*) FROM backup_recovery_snapshot WHERE profile = :profile) + " +
+            "(SELECT COUNT(*) FROM proper_exam WHERE profile = :profile) + " +
+            "(SELECT COUNT(*) FROM proper_exam_attempt WHERE profile = :profile)",
+    )
+    suspend fun profileResidualCount(profile: String): Int
 }

@@ -325,8 +325,13 @@ fun examReadiness(
     dailyCapacity: Int = 30,
     zoneId: java.time.ZoneId = java.time.ZoneId.systemDefault(),
 ): ExamReadiness {
-    val today = java.time.Instant.ofEpochMilli(nowMs).atZone(zoneId).toLocalDate()
-    val examDay = java.time.Instant.ofEpochMilli(examDateMs).atZone(zoneId).toLocalDate()
+    // Corrupt/extreme epoch values clamp to a representable range
+    // instead of throwing out of the planner.
+    val clampedNowMs = nowMs.coerceIn(-62_167_219_200_000L, 253_402_300_799_999L)
+    val clampedExamMs =
+        examDateMs.coerceIn(-62_167_219_200_000L, 253_402_300_799_999L)
+    val today = java.time.Instant.ofEpochMilli(clampedNowMs).atZone(zoneId).toLocalDate()
+    val examDay = java.time.Instant.ofEpochMilli(clampedExamMs).atZone(zoneId).toLocalDate()
     val daysLeft = maxOf(0L, java.time.temporal.ChronoUnit.DAYS.between(today, examDay)).toInt()
     val capacity = maxOf(1, dailyCapacity)
     val span = daysLeft + 1 // today counts as a study day

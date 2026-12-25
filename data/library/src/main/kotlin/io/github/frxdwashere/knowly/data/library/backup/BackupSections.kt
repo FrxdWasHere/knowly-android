@@ -283,7 +283,12 @@ private fun JsonElement?.objectEntries(
     cap: Int,
     repairs: SectionRepairs,
 ): List<JsonObject> {
-    val array = this as? JsonArray ?: return emptyList()
+    val array = this as? JsonArray ?: run {
+        // Present but not an array: the section is damaged and its
+        // entries restore empty — counted, never silently dropped.
+        if (this != null && this !is JsonNull) repairs.dropped++
+        return emptyList()
+    }
     if (array.size > cap) repairs.dropped += array.size - cap
     val objects = array.take(cap).mapNotNull { it as? JsonObject }
     repairs.dropped += minOf(array.size, cap) - objects.size
@@ -397,6 +402,12 @@ internal fun parseStudySystems(
     val focus = mutableListOf<FocusBlockBackup>()
     val seenFocus = HashSet<String>()
     val focusEntries = root["focusBlocks"].objectEntries(MAX_FOCUS_BLOCKS, repairs)
+    // Authored ids are reserved up front so a derived id never
+    // steals one a later entry authored (stable identity wins).
+    val reservedFocus = focusEntries.mapNotNull {
+        it.stringOrNull("id")?.takeIf { id -> id.isNotBlank() }
+    }.toSet()
+    val seenAuthoredFocus = HashSet<String>()
     focusEntries.forEachIndexed { index, entry ->
         val workMs = entry.longOrNull("workMs").clampedMs()
         val finishedAtMs = entry.longOrNull("finishedAtMs").clampedMs()
@@ -404,13 +415,25 @@ internal fun parseStudySystems(
             repairs.dropped++
             return@forEachIndexed
         }
-        var id = entry.stringOrNull("id")?.takeIf { it.isNotBlank() }
+        val authored = entry.stringOrNull("id")?.takeIf { it.isNotBlank() }
+        var id = authored
             ?: derivedFocusBlockId(finishedAtMs, workMs, index)
-        if (!seenFocus.add(id)) {
+        val keepsAuthored = authored != null && seenAuthoredFocus.add(authored)
+        if (keepsAuthored) {
+            seenFocus += id
+        } else if (id in seenFocus || id in reservedFocus) {
+            val base = id
             var suffix = 2
-            while (!seenFocus.add("$id-$suffix")) suffix++
-            id = "$id-$suffix"
+            while ("$base-$suffix" in seenFocus ||
+                "$base-$suffix" in reservedFocus
+            ) {
+                suffix++
+            }
+            id = "$base-$suffix"
+            seenFocus += id
             repairs.repaired++
+        } else {
+            seenFocus += id
         }
         focus += FocusBlockBackup(id, workMs, finishedAtMs)
     }
@@ -496,19 +519,33 @@ internal fun parseProductivity(
     val entries = journalElement.objectEntries(MAX_JOURNAL_ENTRIES, repairs)
     val journal = mutableListOf<JsonObject>()
     val seen = HashSet<String>()
+    // Minted ids never steal an id a later entry authored.
+    val reserved = entries.mapNotNull {
+        it.stringOrNull("id")?.takeIf { id -> id.isNotBlank() }
+    }.toSet()
+    val seenAuthored = HashSet<String>()
     entries.forEachIndexed { index, entry ->
-        var id = entry.stringOrNull("id")?.takeIf { it.isNotBlank() }
+        val authored = entry.stringOrNull("id")?.takeIf { it.isNotBlank() }
+        var id = authored
         if (id == null) {
             // Journal text is user writing: repair identity instead
             // of dropping the entry.
             id = "journal-restored-${index + 1}"
             repairs.repaired++
         }
-        if (!seen.add(id)) {
+        if (authored != null && seenAuthored.add(authored)) {
+            seen += id
+        } else if (id in seen || id in reserved) {
+            val base = id
             var suffix = 2
-            while (!seen.add("$id-$suffix")) suffix++
-            id = "$id-$suffix"
+            while ("$base-$suffix" in seen || "$base-$suffix" in reserved) {
+                suffix++
+            }
+            id = "$base-$suffix"
+            seen += id
             repairs.repaired++
+        } else {
+            seen += id
         }
         val mood = entry.stringOrNull("mood")
         val normalizedMood = if (mood in journalMoods) mood else "okay"
@@ -612,7 +649,9 @@ internal fun parseNotebooks(
     val repairedNotebooks = notebooks.map { meta ->
         val id = meta.stringOrNull("id")!!
         val owned = pageIdsByNotebook[id].orEmpty()
-        val ordered = meta.stringList("pageIds").filter { it in owned }
+        val ordered = meta.stringList("pageIds")
+            .filter { it in owned }
+            .distinct()
         val rest = pages
             .filter { it.stringOrNull("notebookId") == id }
             .mapNotNull { it.stringOrNull("id") }
@@ -625,6 +664,7 @@ internal fun parseNotebooks(
                 "bookmarkedPageIds" to JsonArray(
                     meta.stringList("bookmarkedPageIds")
                         .filter { it in owned }
+                        .distinct()
                         .map { JsonPrimitive(it) },
                 ),
             ),
@@ -698,15 +738,18 @@ internal fun parseProperExams(
     val seenExams = HashSet<String>()
     for (entry in state["exams"].objectEntries(MAX_PROPER_EXAMS, repairs)) {
         val id = entry.stringOrNull("id")?.takeIf { it.isNotBlank() }
-        if (id == null || !seenExams.add(id)) {
+        if (id == null || id in seenExams) {
             repairs.dropped++
             continue
         }
         val exam = ExamImportParser.parseStored(entry.toJsonText(), id)
         if (exam == null || exam.questions.isEmpty()) {
+            // An invalid first copy does not consume the id: a
+            // later valid copy of the same paper still restores.
             repairs.dropped++
             continue
         }
+        seenExams += id
         exams += exam
     }
     val preservedStamps = HashMap<String, String>()

@@ -1632,8 +1632,10 @@ class RoomKnowlyRepository(
         if (profile == AppProfile.DEMO) return false
         return writeMutex.withLock {
             // A staged import preview holds a full copy of incoming
-            // content; it must not survive the erase (#101).
-            stagedImports.clear()
+            // content; it must not survive the erase (#101). Only
+            // this profile's previews go — another profile's staged
+            // import is not the erase's to discard.
+            stagedImports.clearProfile(profile.profileId)
             val dao = database.eraseDao()
             val erased = database.withTransaction {
                 val ids = dao.generationIds(profile.profileId)
@@ -1676,10 +1678,13 @@ class RoomKnowlyRepository(
                 dao.deletePointer(profile.profileId)
                 dao.deleteProfile(profile.profileId)
                 // Verify absence inside the same transaction; a copy
-                // left behind fails the erase instead of a false
-                // success message.
+                // left behind in ANY generation- or profile-scoped
+                // table fails the erase instead of a false success
+                // message.
                 dao.generationCount(profile.profileId) == 0 &&
-                    (ids.isEmpty() || dao.deckCount(ids) == 0)
+                    dao.profileResidualCount(profile.name) == 0 &&
+                    (ids.isEmpty() ||
+                        dao.generationResidualCount(ids) == 0)
             }
             if (!erased) return@withLock false
             // Re-bootstrap a fresh empty profile so the shell never

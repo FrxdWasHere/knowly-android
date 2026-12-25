@@ -58,11 +58,26 @@ fun mergeKeepBothSnapshots(
     val myDeckIds = myDecks.mapNotNull { it.stringOrNull("id") }.toSet()
     val copiedDecks = mutableListOf<JsonObject>()
     val copiedIdByOriginalId = HashMap<String, String>()
+    // A copy id must never collide with a deck either side already
+    // holds (a repeated merge at the same instant, or a deck that
+    // literally authored the conflict id): duplicate deck ids would
+    // make the merged state unimportable.
+    val takenDeckIds = (myDeckIds +
+        theirDecks.mapNotNull { it.stringOrNull("id") }).toMutableSet()
     theirDecks.forEachIndexed { index, deck ->
-        val id = deck.stringOrNull("id") ?: return@forEachIndexed
+        val id = deck.stringOrNull("id")?.takeIf { it.isNotBlank() }
+            ?: return@forEachIndexed
         if (id in myDeckIds) return@forEachIndexed
-        val newId = "conflict-${nowMs.toString(36)}-$index-$id"
-        copiedIdByOriginalId[id] = newId
+        val base = "conflict-${nowMs.toString(36)}-$index-$id"
+        var newId = base
+        var suffix = 2
+        while (!takenDeckIds.add(newId)) {
+            newId = "$base-$suffix"
+            suffix++
+        }
+        // Duplicate ids on their side: the first copy owns the
+        // preserved-question remap; later copies still land as decks.
+        copiedIdByOriginalId.putIfAbsent(id, newId)
         val title = deck.stringOrNull("title") ?: "Untitled deck"
         copiedDecks += deck.overlay(
             mapOf(
@@ -184,11 +199,25 @@ fun mergeKeepBothExams(
         .toMap()
         .toMutableMap()
     val copyByTheirExamId = HashMap<String, Exam>()
+    // The factory is not trusted to be unique (the snapshot default
+    // is constant within one merge): two divergent papers must land
+    // as two copies, never one id holding two papers with attempts
+    // from both pointing at it.
+    val takenExamIds = (mine.exams.map { it.id } +
+        theirs.exams.map { it.id }).toMutableSet()
 
     fun copyOf(theirExam: Exam): Exam =
         copyByTheirExamId.getOrPut(theirExam.id) {
+            val minted = idFactory("conflict-exam")
+                .takeIf { it.isNotBlank() } ?: "conflict-exam"
+            var newId = minted
+            var suffix = 2
+            while (!takenExamIds.add(newId)) {
+                newId = "$minted-$suffix"
+                suffix++
+            }
             val copy = theirExam.copy(
-                id = idFactory("conflict-exam"),
+                id = newId,
                 title = "${theirExam.title} (from other device)",
             )
             resultExams += copy
@@ -211,8 +240,12 @@ fun mergeKeepBothExams(
         val myExam = myExamById[theirExam.id]
         val theirAttempts = theirAttemptsByExam[theirExam.id].orEmpty()
         if (myExam == null) {
-            // Unseen paper copies as-is; attempts keep pointing at it.
-            resultExams += theirExam
+            // Unseen paper copies as-is; attempts keep pointing at
+            // it. A duplicate id on their side keeps the first copy
+            // instead of landing two papers under one id.
+            if (resultExams.none { it.id == theirExam.id }) {
+                resultExams += theirExam
+            }
             for (attempt in theirAttempts) {
                 val existingIndex = attemptIndexById[attempt.id]
                 if (existingIndex == null) {

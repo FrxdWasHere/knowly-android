@@ -427,7 +427,10 @@ fun conceptStatsFromProgressJson(obj: JsonObject?): Map<String, ConceptStat> {
 }
 
 fun unlockedAchievementsFromProgressJson(obj: JsonObject?): List<String> =
-    obj?.stringList("unlockedAchievements") ?: emptyList()
+    (obj?.stringList("unlockedAchievements") ?: emptyList())
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
 
 /**
  * Full web Progress JSON: unknown fields from [payload] preserved,
@@ -498,7 +501,8 @@ fun progressFromJson(obj: JsonObject?): Progress {
         studyTimeMs = long("studyTimeMs"),
         streak = int("streak"),
         longestStreak = int("longestStreak"),
-        lastStudyDay = obj.stringOrNull("lastStudyDay"),
+        lastStudyDay = obj.stringOrNull("lastStudyDay")
+            ?.trim()?.takeIf { it.isNotEmpty() },
         studyDays = studyDaysFromProgressJson(obj),
         // Legacy web encoded these as "__nightowl"/"__earlybird"
         // studyDays flags; honour either spelling (web #122).
@@ -512,6 +516,7 @@ fun progressFromJson(obj: JsonObject?): Progress {
         bestCombo = int("bestCombo"),
         conceptStats = conceptStatsFromProgressJson(obj),
         appliedSessionIds = (obj.stringList("appliedSessionIds") ?: emptyList())
-            .filter { it.isNotBlank() }.distinct().takeLast(512),
+            .map { it.trim() }.filter { it.isNotEmpty() }
+            .distinct().takeLast(512),
     )
 }

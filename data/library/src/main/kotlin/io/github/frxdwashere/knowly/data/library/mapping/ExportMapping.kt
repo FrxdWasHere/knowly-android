@@ -249,6 +249,14 @@ fun deckToStrictJson(
         },
     )
     val nativeIds = deck.questions.map { it.questionId }.toSet()
+    // Suffixing a preserved id that collides with a native one
+    // must also avoid every other preserved authored id (and ids
+    // already handed out), or the strict export itself carries a
+    // duplicate id and fails re-import.
+    val preservedAuthoredIds = preservedEntries.mapNotNull { entry ->
+        (entry["question"] as? JsonObject)?.stringOrNull("id")
+    }.toSet()
+    val usedPreservedIds = HashSet<String>()
     val preserved = preservedEntries.mapNotNull { entry ->
         val question = entry["question"] as? JsonObject
             ?: return@mapNotNull null
@@ -256,15 +264,22 @@ fun deckToStrictJson(
             stripPreservedPositionMirror(question),
         )
         val id = clean.stringOrNull("id")
-        val resolved = if (id != null && id in nativeIds) {
+        val resolved = if (id != null &&
+            (id in nativeIds || id in usedPreservedIds)
+        ) {
             var candidate = "$id-2"
             var suffix = 3
-            while (candidate in nativeIds) {
+            while (candidate in nativeIds ||
+                candidate in preservedAuthoredIds ||
+                candidate in usedPreservedIds
+            ) {
                 candidate = "$id-$suffix"
                 suffix++
             }
+            usedPreservedIds += candidate
             clean.overlay(mapOf("id" to JsonPrimitive(candidate)))
         } else {
+            if (id != null) usedPreservedIds += id
             clean
         }
         preservedEntryPosition(entry) to resolved

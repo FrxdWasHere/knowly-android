@@ -70,21 +70,28 @@ fun resolveChildIds(deckId: String, authoredIds: List<String?>): List<String> {
  * Deterministically suffix duplicate ids in a flat list (answer-history
  * event ids, session ids): first occurrence keeps the id, later copies
  * get `-2`, `-3`, … avoiding every authored id. Blank ids are replaced
- * by `<fallbackPrefix>-<index+1>` first.
+ * by `<fallbackPrefix>-<index+1>`, suffixed the same way when that
+ * fallback would steal an id some entry authored.
  */
 fun dedupeIds(ids: List<String?>, fallbackPrefix: String): List<String> {
     val reserved = ids.mapNotNull { it?.takeIf { id -> id.isNotBlank() } }.toSet()
     val used = HashSet<String>()
+    val seenAuthored = HashSet<String>()
     return ids.mapIndexed { index, authored ->
-        val base = authored?.takeIf { it.isNotBlank() } ?: "$fallbackPrefix-${index + 1}"
-        if (used.add(base)) {
-            base
+        val id = authored?.takeIf { it.isNotBlank() }
+        if (id != null && seenAuthored.add(id)) {
+            // First authored occurrence keeps its id verbatim, even
+            // when an earlier blank entry's fallback would have
+            // minted the same string (references key on authored ids).
+            used += id
+            id
         } else {
+            val base = id ?: "$fallbackPrefix-${index + 1}"
+            var candidate = base
             var suffix = 2
-            var candidate = "$base-$suffix"
             while (candidate in used || candidate in reserved) {
-                suffix++
                 candidate = "$base-$suffix"
+                suffix++
             }
             used += candidate
             candidate

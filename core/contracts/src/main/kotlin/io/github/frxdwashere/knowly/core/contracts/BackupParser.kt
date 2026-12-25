@@ -106,6 +106,16 @@ object BackupParser {
             bag.err(ContractCodes.NOT_A_BACKUP, "$", "That file is not a Knowly backup.")
             return BackupParseResult(null, bag.report())
         }
+        // Duplicate object keys collapse last-wins in the JSON
+        // reader; tolerant restore keeps the last copy but must
+        // disclose that an earlier copy was shadowed, never drop
+        // it silently (strict import rejects duplicates outright).
+        for ((path, key) in JsonSupport.duplicateKeys(text)) {
+            bag.warn(
+                ContractCodes.DUPLICATE_KEY, JsonSupport.child(path, key),
+                "Duplicate JSON key '$key'; only the last copy was restored.",
+            )
+        }
         return try {
             parseEnvelope(obj, text, bag)
         } catch (e: Exception) {
@@ -629,7 +639,12 @@ object BackupParser {
         return kept to dropped
     }
 
-    /** Keep object entries carrying a string id (notes/pages). */
+    /**
+     * Keep object entries carrying a usable id (notes/pages):
+     * blank ids and duplicate ids (first copy kept) drop here so
+     * preview counts match what restore actually stages, instead
+     * of counting entries the notebooks layer must discard.
+     */
     private fun keepIdentified(
         value: JsonElement?, path: String, bag: ErrorBag,
     ): Pair<List<JsonElement>, Int> {
@@ -643,7 +658,12 @@ object BackupParser {
         } else {
             arr
         }
-        val kept = bounded.filter { (it as? JsonObject)?.stringOrNull("id") != null }
+        val seenIds = HashSet<String>()
+        val kept = bounded.filter { element ->
+            val id = (element as? JsonObject)?.stringOrNull("id")
+                ?.takeIf { it.isNotBlank() }
+            id != null && seenIds.add(id)
+        }
         val dropped = arr.size - kept.size
         if (dropped > 0) {
             bag.warn(ContractCodes.ENTRY_DROPPED, path, "Dropped $dropped malformed entr${if (dropped == 1) "y" else "ies"}.")

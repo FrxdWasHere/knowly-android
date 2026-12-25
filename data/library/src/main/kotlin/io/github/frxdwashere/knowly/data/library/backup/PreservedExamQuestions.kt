@@ -237,8 +237,17 @@ fun interleaveByAuthoredPosition(
     val merged = native.toMutableList()
     val positioned = preserved.filter { it.first != null }
         .sortedBy { it.first }
+    // Duplicate authored positions (corrupt/merged pools) keep
+    // their input order: inserting each at the same index would
+    // reverse them.
+    var lastInsertedAt = -1
     for ((position, question) in positioned) {
-        merged.add(position!!.coerceIn(0, merged.size), question)
+        val at = maxOf(
+            position!!.coerceIn(0, merged.size),
+            minOf(lastInsertedAt + 1, merged.size),
+        )
+        merged.add(at, question)
+        lastInsertedAt = at
     }
     for ((position, question) in preserved) {
         if (position == null) merged += question
@@ -402,10 +411,15 @@ fun replacePreservedEntries(
             raw.overlay(mapOf("id" to JsonPrimitive(candidate)))
         }
     }
-    val existing = blobJson?.takeIf { it.isNotBlank() }?.let {
-        runCatching { Json.parseToJsonElement(it) as? JsonArray }
-            .getOrNull()
-    } ?: JsonArray(emptyList())
+    // A corrupt stored blob is not an empty pool: refusing the save
+    // (null) keeps every other container's entries instead of
+    // silently replacing the whole side channel with this edit.
+    val existing = if (blobJson.isNullOrBlank()) {
+        JsonArray(emptyList())
+    } else {
+        runCatching { Json.parseToJsonElement(blobJson) as? JsonArray }
+            .getOrNull() ?: return null
+    }
     val existingEntries = existing.mapNotNull { it as? JsonObject }
     val oldForContainer = existingEntries.filter { entry ->
         entry.stringOrNull("container") == container &&
@@ -493,10 +507,16 @@ fun mergePreservedEntries(
             ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
         container to containerId
     }.toSet()
-    val existing = existingBlobJson?.takeIf { it.isNotBlank() }?.let {
-        runCatching { Json.parseToJsonElement(it) as? JsonArray }
-            .getOrNull()
-    } ?: JsonArray(emptyList())
+    // A corrupt existing blob is kept verbatim, exactly like
+    // malformed staged input: merging over it would silently drop
+    // every container the blob still carries.
+    val existing = if (existingBlobJson.isNullOrBlank()) {
+        JsonArray(emptyList())
+    } else {
+        runCatching {
+            Json.parseToJsonElement(existingBlobJson) as? JsonArray
+        }.getOrNull() ?: return existingBlobJson
+    }
     val existingEntries = existing.mapNotNull { it as? JsonObject }
     val storedPositionByIdentity = existingEntries.mapNotNull { entry ->
         val container = entry.stringOrNull("container")
@@ -533,8 +553,26 @@ fun mergePreservedEntries(
             entry.stringOrNull("containerId")
         key !in stagedContainers
     }
-    val malformed = (existing + staged).filter { it !is JsonObject }
-    return JsonArray(
-        normalizePreservedEntries(kept + stagedWithSlots) + malformed,
-    ).toString()
+    // Malformed entries carry no identity, so exact copies are
+    // indistinguishable: dedupe them or re-importing the same pool
+    // grows the blob by one copy per import (not idempotent).
+    val malformed = (existing + staged)
+        .filter { it !is JsonObject }
+        .distinct()
+    val normalized = normalizePreservedEntries(kept + stagedWithSlots)
+    // Keep the LAST copy of a malformed object (the staged one):
+    // keeping the first would move it ahead of the staged pool on
+    // re-import, so the merged blob would not be a fixed point.
+    val lastMalformedIndex = HashMap<JsonObject, Int>()
+    normalized.forEachIndexed { index, entry ->
+        val interpretable =
+            !entry.stringOrNull("container").isNullOrBlank() &&
+                !entry.stringOrNull("containerId").isNullOrBlank() &&
+                entry["question"] is JsonObject
+        if (!interpretable) lastMalformedIndex[entry] = index
+    }
+    val deduped = normalized.filterIndexed { index, entry ->
+        lastMalformedIndex[entry]?.let { it == index } ?: true
+    }
+    return JsonArray(deduped + malformed).toString()
 }
