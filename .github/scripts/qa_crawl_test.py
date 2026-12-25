@@ -672,17 +672,31 @@ class QaCrawlVariantSurfaceTest(unittest.TestCase):
             SCREENS.pop("fil_reader", None)
             BACK_TO.pop("fil_reader", None)
 
-    def test_fil_leave_without_back_bar_fails_without_back(self):
-        SCREENS["fil_stranded"] = [node("Walang bumalik dito")]
+    def test_fil_leave_without_back_bar_uses_system_back(self):
+        # Reader hub under Filipino labels composes no Bumalik
+        # bar and no tab bar (CI 51824526334 stranded there).
+        # Not at a root, so system back pops the pushed
+        # destination; it must never be pressed at a FIL root
+        # (covered by the Bumalik test above: zero keyevents).
+        fil_tabs = [node(label, bounds=(i * 200, 1750,
+                                        i * 200 + 180, 1900))
+                    for i, label in enumerate(qa.FIL_TAB_LABELS)]
+        SCREENS["fil_root"] = fil_tabs + [node("Aklatan")]
+        SCREENS["fil_reader_nobar"] = [
+            node("Mga kurso, module at cheat sheet")]
+        BACK_TO["fil_reader_nobar"] = "fil_root"
         try:
-            device = self.install("fil_stranded")
-            self.assertFalse(
+            device = self.install("fil_reader_nobar")
+            self.assertTrue(
                 qa._fil_leave_to_root("leaving variant reader"))
-            self.assertFalse(any("keyevent" in c
-                                 for c in device.commands))
-            self.assertTrue(qa.inventory["failures"])
+            self.assertEqual(device.screen, "fil_root")
+            self.assertTrue(any("keyevent" in c
+                                for c in device.commands))
+            self.assertEqual(qa.inventory["failures"], [])
         finally:
-            SCREENS.pop("fil_stranded", None)
+            SCREENS.pop("fil_root", None)
+            SCREENS.pop("fil_reader_nobar", None)
+            BACK_TO.pop("fil_reader_nobar", None)
 
     def _run_visits(self, variant, lang, tap_results=None):
         shots, roots, leaves = [], [], []

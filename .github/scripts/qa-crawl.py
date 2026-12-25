@@ -1261,8 +1261,10 @@ def _tap_back_bar(lang):
 def _fil_leave_to_root(context):
     """Leave a pushed destination under Filipino labels: hide
     any keyboard (it eats the first back), then tap Bumalik
-    until a tab root composes. Fails loudly rather than ever
-    pressing system back blind."""
+    until a tab root composes; surfaces with no Bumalik bar
+    (Reader hub) fall back to system back, pressed only while
+    the Filipino tab bar is absent so it pops a pushed
+    destination and never exits from a root."""
     hide_keyboard()
     for _ in range(4):
         nodes = dump_nodes()
@@ -1271,8 +1273,16 @@ def _fil_leave_to_root(context):
             return False
         if _fil_at_root(nodes):
             return True
-        if not _tap_back_bar("fil"):
-            break
+        if _tap_back_bar("fil"):
+            continue
+        # No Bumalik bar composed (Reader hub, CI 51824526334:
+        # reader-filipino captured, then stranded -- no back
+        # bar, no tab bar). The tab bar is absent, so this is a
+        # pushed destination, not a root: system back pops it
+        # and cannot exit the app. Only ever pressed after the
+        # _fil_at_root check above, never on a Filipino root.
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        time.sleep(2)
     if _fil_at_root():
         return True
     visible = [n["text"] or n["desc"] for n in dump_nodes()
@@ -1367,9 +1377,15 @@ def _exam_paper_variant_visit(variant, lang):
         # One Bumalik level: paper -> exams list. The caller's
         # leave then takes the list back to the Library root.
         if not _tap_back_bar("fil"):
-            fail(f"variant '{variant}': exam paper has no "
-                 "Bumalik bar to return to the exams list")
-            return False
+            # Same no-back-bar fallback as _fil_leave_to_root:
+            # the paper is a pushed destination (no tab bar),
+            # so system back pops to the exams list.
+            if _fil_at_root():
+                fail(f"variant '{variant}': exam paper has no "
+                     "Bumalik bar to return to the exams list")
+                return False
+            adb("shell", "input", "keyevent", "KEYCODE_BACK")
+            time.sleep(2)
     else:
         back(1)
     return True
