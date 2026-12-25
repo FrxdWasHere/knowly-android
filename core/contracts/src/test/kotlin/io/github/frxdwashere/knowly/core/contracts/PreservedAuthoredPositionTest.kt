@@ -146,6 +146,61 @@ class PreservedAuthoredPositionTest {
         assertFalse(result.isValid)
     }
 
+    @Test
+    fun `learning path references resolve across the whole pool`() {
+        // Pool: n0 (index 1), e1 exam-grade (index 2), n2 (index 3).
+        // Every learning-path reference form — 1-based index, id
+        // string, questionIds, reference object, reinforcement ids
+        // (path- and stage-level) — must resolve against the full
+        // authored pool, not the native nine alone: index 2 is the
+        // exam-grade question, index 3 exists even though only two
+        // native questions do.
+        fun deckWithRefs(refs: String, reinforcement: String = "[]") =
+            """{"title":"D","questions":[
+              ${flash("n0", "First?")},
+              ${comp("e1", "6*7?")},
+              ${flash("n2", "Third?")}],
+             "learningPath":{"title":"Path",
+               "reinforcementQuestionIds":$reinforcement,
+               "stages":[{"title":"S1","purpose":"mastery",
+                 "progress":{"status":"not-started",
+                   "questionsRequiringReinforcement":$reinforcement},
+                 "activities":[{"type":"quiz","title":"Check",
+                   "questions":$refs}]}]}}"""
+        val ok = StrictImportParser.parse(
+            deckWithRefs(
+                """[2,"n2",{"questionId":"n0"}]""",
+                reinforcement = """["e1"]""",
+            ),
+        )
+        assertTrue(ok.report.errors.toString(), ok.isValid)
+        assertEquals(1, ok.deck!!.preservedExamQuestions.size)
+
+        // Index 2 and id "e1" name the same exam-grade question:
+        // duplicate detection must see through both forms (a
+        // native-only pool resolves index 2 to n2 and misses it).
+        val duplicate = StrictImportParser.parse(
+            deckWithRefs("""[2,"e1"]"""),
+        )
+        assertFalse(duplicate.isValid)
+        assertTrue(
+            duplicate.report.errors.any {
+                it.code == ContractCodes.DUPLICATE_ID
+            },
+        )
+
+        // Past the full pool is still dangling.
+        val dangling = StrictImportParser.parse(
+            deckWithRefs("""[4]"""),
+        )
+        assertFalse(dangling.isValid)
+        assertTrue(
+            dangling.report.errors.any {
+                it.code == ContractCodes.LEARNING_PATH_UNRESOLVED
+            },
+        )
+    }
+
     // ---------------------------------------------------------- backup
 
     private fun backup(stateBody: String): String =

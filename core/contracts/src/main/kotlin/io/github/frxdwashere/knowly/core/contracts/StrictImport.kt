@@ -548,10 +548,18 @@ object StrictImportParser {
         "wordBank" to setOf(QuestionType.WORD_BANK),
     )
 
-    /** One pool split by regime: nine-type DTOs + exam-grade raw. */
+    /**
+     * One pool split by regime: nine-type DTOs + exam-grade raw.
+     * [authoredIds] is the full authored pool by position (native
+     * and exam-grade interleaved; null where a question authored
+     * no id or failed validation), so references into the pool —
+     * learning-path indices and ids — resolve against every
+     * question the file authored, not the native nine alone.
+     */
     private data class PoolResult(
         val questions: List<QuestionDto> = emptyList(),
         val preservedExamQuestions: List<JsonObject> = emptyList(),
+        val authoredIds: List<String?> = emptyList(),
     ) {
         val preservedIds: List<String>
             get() = preservedExamQuestions.mapNotNull {
@@ -646,7 +654,13 @@ object StrictImportParser {
                 )
             }
         }
-        return PoolResult(questions, preserved)
+        val authoredIds = MutableList<String?>(limit) { null }
+        questions.forEachIndexed { n, q -> authoredIds[indices[n]] = q.id }
+        preserved.forEachIndexed { n, q ->
+            authoredIds[preservedIndices[n]] =
+                q.stringOrNull("id")?.takeIf { it.isNotBlank() }
+        }
+        return PoolResult(questions, preserved, authoredIds)
     }
 
     private fun isExamGrade(obj: JsonObject): Boolean =
@@ -1866,7 +1880,10 @@ object StrictImportParser {
             else -> validatePool(arr, "$path.questions", bag, budget, requireNonEmpty = true)
         }
         if ("learningPath" in obj) {
-            validateLearningPath(obj["learningPath"], "$path.learningPath", bag, pool.questions)
+            validateLearningPath(
+                obj["learningPath"], "$path.learningPath", bag,
+                pool.authoredIds,
+            )
         }
         val lengthPreset = optString(obj, "lengthPreset", path, bag)
         if (lengthPreset != null &&
@@ -2345,10 +2362,14 @@ object StrictImportParser {
      * mastery, question-reference objects) form one union schema.
      * Unknown fields, wrong types, bad enums, out-of-range numbers and
      * dangling question references are errors — never opaque pass-through.
-     * Question references resolve against this deck's pool only.
+     * Question references resolve against this deck's full authored
+     * pool only: [pool] holds every question's id by authored
+     * position, exam-grade included, so an index or id naming a
+     * preserved exam-grade question resolves exactly like a native
+     * one (and index/id forms of the same question duplicate).
      */
     private fun validateLearningPath(
-        raw: JsonElement?, path: String, bag: ErrorBag, pool: List<QuestionDto>,
+        raw: JsonElement?, path: String, bag: ErrorBag, pool: List<String?>,
     ) {
         val lp = raw as? JsonObject
         if (lp == null) {
@@ -2385,7 +2406,7 @@ object StrictImportParser {
         percentField(lp, "totalMasteryPct", path, bag)
         positiveNumber(lp, "estimatedMinutes", path, bag)
         stringList(lp, "conceptsCovered", path, bag, maxItems = 500, maxLen = 500)
-        val poolIds = pool.mapNotNull { it.id }.toSet()
+        val poolIds = pool.filterNotNull().toSet()
         val reinforcement = stringList(
             lp, "reinforcementQuestionIds", path, bag, maxItems = 10_000, maxLen = 500,
         )
@@ -2450,7 +2471,7 @@ object StrictImportParser {
     /** Returns the number of question references validated in this stage. */
     private fun validateLearningStage(
         stage: JsonObject, sPath: String, position: Int, bag: ErrorBag,
-        pool: List<QuestionDto>, poolIds: Set<String>,
+        pool: List<String?>, poolIds: Set<String>,
         stageIds: MutableList<Pair<String?, String>>,
         activityIds: MutableList<Pair<String?, String>>,
     ): Int {
@@ -2579,7 +2600,7 @@ object StrictImportParser {
     /** Returns the number of question references validated in this activity. */
     private fun validateLearningActivity(
         activity: JsonObject, aPath: String, bag: ErrorBag,
-        pool: List<QuestionDto>, poolIds: Set<String>,
+        pool: List<String?>, poolIds: Set<String>,
         activityIds: MutableList<Pair<String?, String>>,
     ): Int {
         unknownFields(
@@ -2671,7 +2692,7 @@ object StrictImportParser {
      */
     private fun validateQuestionRef(
         el: JsonElement, rPath: String, bag: ErrorBag,
-        pool: List<QuestionDto>, poolIds: Set<String>, seenRefs: MutableSet<String>,
+        pool: List<String?>, poolIds: Set<String>, seenRefs: MutableSet<String>,
     ) {
         fun noteRef(key: String, label: String) {
             if (!seenRefs.add(key)) {
@@ -2711,7 +2732,7 @@ object StrictImportParser {
                         "Question index $index is outside this deck's ${pool.size} question(s) (1-based).",
                     )
                 } else {
-                    val qid = pool[(index - 1).toInt()].id
+                    val qid = pool[(index - 1).toInt()]
                     noteRef(qid?.let { "id:$it" } ?: "index:$index", "at index $index")
                 }
             }
@@ -2745,7 +2766,7 @@ object StrictImportParser {
                                 "Question index $index is outside this deck's ${pool.size} question(s) (1-based).",
                             )
                         } else {
-                            val resolved = pool[(index - 1).toInt()].id
+                            val resolved = pool[(index - 1).toInt()]
                             noteRef(resolved?.let { "id:$it" } ?: "index:$index", "at index $index")
                         }
                     }

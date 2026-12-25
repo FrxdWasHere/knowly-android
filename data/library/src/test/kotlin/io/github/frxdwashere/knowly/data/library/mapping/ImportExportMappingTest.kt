@@ -458,6 +458,55 @@ class ImportExportMappingTest {
         assertEquals(2, reparsed.deck!!.preservedExamQuestions.size)
     }
 
+    @Test fun strictDeckExportWithLearningPathOverExamGradeReimports() {
+        // The exported learningPath rides verbatim while the pool
+        // interleaves native + preserved; its index/id references
+        // into the exam-grade slot must still resolve on re-import
+        // (index 2 = e1, index 3 exists past the native count).
+        val json = deckToStrictJson(
+            ExportDeckInput(
+                deckId = "d1", title = "Mixed", subject = "Math",
+                description = null, colorToken = null, tags = emptyList(),
+                favorite = false, isStem = null, needsEquations = null,
+                needsGraphs = null, createdAtMs = 0L,
+                lastStudiedAtMs = null,
+                payloadJson = """{"title":"Mixed","learningPath":{
+                    "title":"Path","reinforcementQuestionIds":["e1"],
+                    "stages":[{"title":"S1","purpose":"mastery",
+                      "activities":[{"type":"quiz","title":"Check",
+                        "questions":[2,3]}]}]}}""",
+                questions = listOf(
+                    ExportQuestionInput(
+                        "n0",
+                        """{"id":"n0","type":"flashcard",
+                            "question":"First?","answer":"A"}""",
+                    ),
+                    ExportQuestionInput(
+                        "n2",
+                        """{"id":"n2","type":"flashcard",
+                            "question":"Third?","answer":"A"}""",
+                    ),
+                ),
+                srs = emptyList(),
+            ),
+            preservedExamQuestions = listOf(
+                parseJsonObjectOrNull(
+                    """{"container":"deck","containerId":"d1",
+                        "position":1,
+                        "question":{"id":"e1","type":"computation",
+                          "question":"6*7?","answer":"42",
+                          "numeric":{"value":42}}}""",
+                )!!,
+            ),
+        )
+        assertNotNull(json)
+        val reparsed = StrictImportParser.parse(json!!.toPrettyJsonText())
+        assertTrue(reparsed.report.errors.toString(), reparsed.isValid)
+        assertEquals(2, reparsed.deck!!.questions.size)
+        assertEquals(1, reparsed.deck!!.preservedExamQuestions.size)
+        assertNotNull(reparsed.deck!!.learningPathRaw)
+    }
+
     @Test fun backupPreservedBlobBlankIdsDoNotCollapse() {
         // Two distinct blank-id exam-grade questions in the stored
         // side channel, plus an exact duplicate of the first.
