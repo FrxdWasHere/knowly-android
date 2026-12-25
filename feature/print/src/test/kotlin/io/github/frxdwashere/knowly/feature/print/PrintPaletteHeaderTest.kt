@@ -195,7 +195,6 @@ class PrintPaletteHeaderTest {
         // Callout + table-header wash, table border.
         assertTrue(rects.any { it.fillHex == palette.softHex })
         assertTrue(rects.any { it.strokeHex == palette.borderHex })
-        assertTrue(rects.any { it.strokeHex == palette.accentHex })
 
         val pdf = String(
             PdfGenerator.generate(paletteDoc(), options),

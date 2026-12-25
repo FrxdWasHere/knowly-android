@@ -3,6 +3,9 @@ package io.github.frxdwashere.knowly.feature.home
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -10,6 +13,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
 import io.github.frxdwashere.knowly.core.model.DeckId
@@ -129,8 +133,8 @@ class HomeLayoutQaTest {
         clickNode(rule.onNodeWithText("Reset layout"))
         clickNode(rule.onNodeWithText("Done"))
         assertNull(HomeLayoutStore.encoded)
-        rule.onNodeWithText("Last 7 days")
-            .performScrollTo()
-            .assertIsDisplayed()
+        rule.onAllNodes(hasScrollAction())[0]
+            .performScrollToNode(hasText("Last 7 days"))
+        rule.onNodeWithText("Last 7 days").assertIsDisplayed()
     }
 }
