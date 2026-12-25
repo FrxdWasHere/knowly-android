@@ -1244,33 +1244,24 @@ internal fun PrintRoute(
             } else {
                 when (kind) {
                     "deck", "exam", "flashcards" -> {
-                        val deck = repository.deck(profile, id)
-                        if (deck == null) {
+                        // Wider deckPool() seam: deck, unified
+                        // pool, and raw preserved entries from
+                        // one snapshot. Preserved exam-grade
+                        // questions are part of the deck: print
+                        // them too, or every deck surface
+                        // undercounts; save-to-shelf carries
+                        // each entry's verbatim rawJson.
+                        val pool = repository.deckPool(profile, id)
+                        if (pool == null) {
                             loadFailed = true
                         } else {
-                            // Preserved exam-grade questions are
-                            // part of the deck: print them too, or
-                            // every deck surface undercounts.
+                            val deck = pool.deck
                             val examGradeEntries = deckPrintEntries(
-                                repository.deckQuestions(
-                                    profile, id,
-                                ).orEmpty(),
+                                pool.questions,
                                 deckId = id,
                             )
                             if (!isDemo && kind != "flashcards") {
-                                // Save-to-shelf keeps the raw
-                                // preserved read: the shelf
-                                // snapshot carries each entry's
-                                // verbatim rawJson (unknown fields
-                                // survive, blank rawJson refuses
-                                // the save), which DeckQuestion
-                                // does not carry.
-                                val rawPreserved = repository
-                                    .preservedExamQuestions(
-                                        profile,
-                                        container = "deck",
-                                        containerId = id,
-                                    )
+                                val rawPreserved = pool.preserved
                                 saveToShelf = { options ->
                                     repository.savePaperToShelf(
                                         profile = profile,

@@ -453,6 +453,94 @@ class RoomKnowlyRepository(
         )
     }
 
+    override suspend fun deckPool(
+        profile: AppProfile,
+        deckId: String,
+    ): DeckPoolSnapshot? {
+        // Wider seam: deck + card state + unified pool + raw
+        // preserved entries, all from the one transaction
+        // snapshot loadDeckSnapshot already reads.
+        val snapshot = loadDeckSnapshot(
+            profile, deckId, includeCards = true,
+        ) ?: return null
+        val preserved = preservedDeckQuestions(
+            snapshot.preservedBlobJson,
+        ).filter { it.containerId == deckId }
+        return DeckPoolSnapshot(
+            deck = snapshot.toDeck(deckId),
+            questions = assembleDeckQuestions(
+                native = snapshot.questions.map { it.toModel() },
+                preserved = preserved,
+                deckId = deckId,
+            ),
+            preserved = preserved,
+        )
+    }
+
+    override suspend fun deckPools(
+        profile: AppProfile,
+        deckIds: Collection<String>,
+    ): Map<String, DeckPoolSnapshot> {
+        val wanted = deckIds.distinct()
+        if (wanted.isEmpty()) return emptyMap()
+        val wantedSet = wanted.toHashSet()
+        // Batch seam: generation pointer, deck rows, native
+        // questions, card rows, and the preserved blob in ONE
+        // transaction; the blob parses once (cached) after it.
+        // Generation-wide DAO reads already exist, so no
+        // per-deck query fan-out and no cross-deck skew.
+        val raw = database.withTransaction {
+            val generationId = activeGenerationId(profile)
+                ?: return@withTransaction null
+            BatchDeckSnapshot(
+                decks = database.deckDao().decks(generationId)
+                    .filter { it.deckId in wantedSet },
+                questions = database.questionDao()
+                    .questionsForGeneration(generationId)
+                    .filter { it.deckId in wantedSet },
+                cards = database.srsDao().cards(generationId)
+                    .filter { it.deckId in wantedSet },
+                preservedBlobJson = database.settingsDao()
+                    .opaqueBlob(
+                        generationId,
+                        "state:$PRESERVED_QUESTIONS_KEY",
+                    )?.blobJson,
+            )
+        } ?: return emptyMap()
+        val preservedByDeck = preservedDeckQuestions(
+            raw.preservedBlobJson,
+        ).groupBy { it.containerId }
+        val questionsByDeck = raw.questions.groupBy { it.deckId }
+        val cardsByDeck = raw.cards.groupBy { it.deckId }
+        val decksById = raw.decks.associateBy { it.deckId }
+        return buildMap {
+            for (deckId in wanted) {
+                val entity = decksById[deckId] ?: continue
+                val questionRows = questionsByDeck[deckId].orEmpty()
+                val preserved = preservedByDeck[deckId].orEmpty()
+                put(
+                    deckId,
+                    DeckPoolSnapshot(
+                        deck = entity.toModel(
+                            questions = questionRows,
+                            cards = cardsByDeck[deckId].orEmpty(),
+                            preservedQuestionIds =
+                                preservedDeckQuestionIds(
+                                    preserved, deckId,
+                                ),
+                        ),
+                        questions = assembleDeckQuestions(
+                            native = questionRows.map { it.toModel() },
+                            preserved = preserved,
+                            deckId = deckId,
+                        ),
+                        preserved = preserved,
+                    ),
+                )
+            }
+        }
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeDeck(profile: AppProfile, deckId: String): Flow<Deck?> =
         database.profileDao().observePointer(profile.profileId)
@@ -4344,6 +4432,14 @@ private data class LibrarySnapshot(
     val rows: List<DeckLibraryRow>,
     val totalDeckQuestions: Int,
     val progress: Progress,
+    val preservedBlobJson: String?,
+)
+
+/** Raw reads for a batch deck-pool load; see deckPools(). */
+private data class BatchDeckSnapshot(
+    val decks: List<DeckEntity>,
+    val questions: List<QuestionEntity>,
+    val cards: List<SrsCardEntity>,
     val preservedBlobJson: String?,
 )
 

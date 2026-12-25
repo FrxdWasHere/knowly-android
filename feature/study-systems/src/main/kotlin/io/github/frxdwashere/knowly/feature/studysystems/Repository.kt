@@ -176,18 +176,27 @@ class KnowlyStudySystemsRepository(
 
     override suspend fun loadLibrary(profile: AppProfile): StudyLibrary {
         val library = repository.observeLibrary(profile).first()
-        val decks = library.decks.mapNotNull { summary ->
-            repository.deck(profile, summary.id.value)
+        // Batch deckPools() seam: every deck + its exam-grade
+        // pool from one snapshot, instead of N deck reads plus
+        // a separate preserved read that could skew across a
+        // concurrent import/editor save.
+        val pools = repository.deckPools(
+            profile,
+            library.decks.map { it.id.value },
+        )
+        val decks = library.decks.mapNotNull {
+            pools[it.id.value]?.deck
         }
-        val deckIds = decks.mapTo(HashSet()) { it.id }
-        val examGrade = repository.preservedExamQuestions(
-            profile, container = "deck",
-        ).map {
-            ExamGradeCardRef(
-                DeckId(it.containerId), QuestionId(it.question.id),
-                question = it.question, position = it.position,
-            )
-        }.filter { it.deckId in deckIds }
+        val examGrade = decks.flatMap { deck ->
+            pools[deck.id.value]?.preserved.orEmpty().map {
+                ExamGradeCardRef(
+                    DeckId(it.containerId),
+                    QuestionId(it.question.id),
+                    question = it.question,
+                    position = it.position,
+                )
+            }
+        }
         return StudyLibrary(decks, library.progress, examGrade)
     }
 

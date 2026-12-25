@@ -7,6 +7,18 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Wider/batch deck-pool seam (2026-12-25, web re-check: main
+  still `1f31f7c`, no open PRs): `deckPool()` returns deck +
+  card state + unified pool + verbatim raw preserved entries
+  from one snapshot, and `deckPools()` is its batch form
+  (Room: one transaction, generation-wide reads, preserved
+  blob parsed once). Editor draft, Forge deck source, print
+  deck/save-to-shelf, and exam-from-deck migrated to the
+  wider seam; mastered-deck count, bookmarks hub, and
+  study-systems library load migrated to the batch seam —
+  no caller composes `deck()` + `preservedExamQuestions()`
+  for deck pools any more. JVM tests 1,245; honest recount
+  unchanged ~84-85% (data-integrity/perf, not new surface).
 - DeckQuestions callers migrated + control-inventory ratchet
   (2026-12-25, web re-check: main still `1f31f7c`, no open
   PRs): deck exam build, deck-detail exam-grade ids, deck

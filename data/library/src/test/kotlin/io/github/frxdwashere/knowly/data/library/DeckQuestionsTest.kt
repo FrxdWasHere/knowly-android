@@ -48,6 +48,7 @@ class DeckQuestionsTest {
         container = container,
         containerId = containerId,
         question = ExamQuestion(id = id, type = type, question = "Q $id"),
+        rawJson = "{\"id\":\"$id\",\"futureField\":true}",
         position = position,
     )
 
@@ -130,6 +131,62 @@ class DeckQuestionsTest {
                 emptyList<String>(),
                 empty.deckQuestions(AppProfile.LOCAL, "deck-a")
                     ?.map { it.id },
+            )
+        }
+
+    @Test fun widerSeamCarriesDeckPoolAndRawPreserved() =
+        runBlocking {
+            val repo = FakeRepository(
+                deck = Deck(
+                    id = DeckId("deck-a"),
+                    title = "A",
+                    questions = listOf(native("n1")),
+                    masteredIds = setOf(QuestionId("n1")),
+                ),
+                preserved = listOf(
+                    preserved("e1", position = 0),
+                    preserved("e-other", containerId = "deck-b"),
+                ),
+            )
+            assertNull(repo.deckPool(AppProfile.LOCAL, "deck-b"))
+            val pool = repo.deckPool(AppProfile.LOCAL, "deck-a")!!
+            assertEquals("A", pool.deck.title)
+            assertEquals(
+                listOf("e1", "n1"), pool.questions.map { it.id },
+            )
+            // Raw preserved JSON rides the wider seam verbatim;
+            // other decks' entries never widen it.
+            assertEquals(listOf("e1"), pool.preserved.map {
+                it.question.id
+            })
+            assertTrue(
+                pool.preserved.single().rawJson
+                    .contains("\"futureField\""),
+            )
+        }
+
+    @Test fun batchSeamCollapsesDuplicatesAndOmitsMissing() =
+        runBlocking {
+            val repo = FakeRepository(
+                deck = Deck(
+                    id = DeckId("deck-a"),
+                    title = "A",
+                    questions = listOf(native("n1")),
+                ),
+                preserved = listOf(preserved("e1", position = 0)),
+            )
+            val pools = repo.deckPools(
+                AppProfile.LOCAL,
+                listOf("deck-a", "deck-missing", "deck-a"),
+            )
+            assertEquals(listOf("deck-a"), pools.keys.toList())
+            assertEquals(
+                listOf("e1", "n1"),
+                pools.getValue("deck-a").questions.map { it.id },
+            )
+            assertTrue(
+                repo.deckPools(AppProfile.LOCAL, emptyList())
+                    .isEmpty(),
             )
         }
 

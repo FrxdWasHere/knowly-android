@@ -47,22 +47,23 @@ internal fun BookmarksRoute(
     }
     var reloadTick by remember(profile) { mutableIntStateOf(0) }
     LaunchedEffect(profile, deckIds, reloadTick) {
-        decks = try {
-            deckIds.mapNotNull { repository.deck(profile, it) }
+        // Batch deckPools() seam: decks and their exam-grade
+        // pools from one snapshot. Exam-grade questions join
+        // the hub by question id, exactly as native ones;
+        // without this a starred essay was invisible here while
+        // Card Browser showed it bookmarked. Only the requested
+        // decks' pools surface (previously every deck's did).
+        try {
+            val pools = repository.deckPools(profile, deckIds)
+            decks = deckIds.mapNotNull { pools[it]?.deck }
+            preserved = deckIds.flatMap {
+                pools[it]?.preserved.orEmpty()
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            emptyList()
-        }
-        // Exam-grade deck questions join the hub by question id,
-        // exactly as native ones; without this a starred essay was
-        // invisible here while Card Browser showed it bookmarked.
-        preserved = try {
-            repository.preservedExamQuestions(profile, container = "deck")
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            emptyList()
+            decks = emptyList()
+            preserved = emptyList()
         }
     }
     BookmarksNotesScreen(

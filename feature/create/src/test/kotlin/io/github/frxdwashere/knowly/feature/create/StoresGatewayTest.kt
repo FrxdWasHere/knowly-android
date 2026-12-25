@@ -32,6 +32,7 @@ import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.core.model.SrsCard
 import io.github.frxdwashere.knowly.data.library.AppProfile
 import io.github.frxdwashere.knowly.data.library.DeckContentUpdate
+import io.github.frxdwashere.knowly.data.library.DeckPoolSnapshot
 import io.github.frxdwashere.knowly.data.library.DeckSummary
 import io.github.frxdwashere.knowly.data.library.DeckUpdateResult
 import io.github.frxdwashere.knowly.data.library.ExportPayload
@@ -178,6 +179,34 @@ private class FakeRepository(
      * interface default composing deck() + preserved. */
     var seamPools: Map<String, List<DeckQuestion>>? = null
     var deckQuestionsCalls: Int = 0
+    var deckPoolCalls: Int = 0
+    var deckPoolsCalls: Int = 0
+
+    override suspend fun deckPool(
+        profile: AppProfile,
+        deckId: String,
+    ): DeckPoolSnapshot? {
+        deckPoolCalls++
+        val pools = seamPools
+            ?: return super.deckPool(profile, deckId)
+        val questions = pools[deckId] ?: return null
+        val deck = deckFixtures[deckId] ?: return null
+        return DeckPoolSnapshot(
+            deck = deck,
+            questions = questions,
+            preserved = preserved.filter {
+                it.container == "deck" && it.containerId == deckId
+            },
+        )
+    }
+
+    override suspend fun deckPools(
+        profile: AppProfile,
+        deckIds: Collection<String>,
+    ): Map<String, DeckPoolSnapshot> {
+        deckPoolsCalls++
+        return super.deckPools(profile, deckIds)
+    }
 
     override suspend fun deckQuestions(
         profile: AppProfile,
@@ -562,9 +591,9 @@ class GatewayTest {
             2,
             gateway.masteredDeckCount(AppProfile.LOCAL, library),
         )
-        // One preserved read joins every deck; the per-deck
-        // deckQuestions() seam would double the reads (it
-        // carries no mastered state), so it must not fan out.
+        // One batch deckPools() read joins every deck; no
+        // per-deck seam fan-out.
+        assertEquals(1, repo.deckPoolsCalls)
         assertEquals(0, repo.deckQuestionsCalls)
     }
 
@@ -599,7 +628,7 @@ class GatewayTest {
             AppProfile.LOCAL,
             ForgeSourceOption(ForgeSourceKind.DECK, "deck-1", "Math"),
         )!!
-        assertEquals(1, repo.deckQuestionsCalls)
+        assertEquals(1, repo.deckPoolCalls)
         assertTrue(material.text.contains("Deck: Math"))
         // Native block first, then the exam block, one numbering
         // — the pre-seam rendering, fed from the seam pool.
@@ -629,7 +658,7 @@ class GatewayTest {
     }
 
     @Test
-    fun loadDeckDraftKeepsVerbatimRawJsonOffSeam() = runBlocking {
+    fun loadDeckDraftKeepsVerbatimRawJsonThroughWiderSeam() = runBlocking {
         val repo = FakeRepository()
         repo.deckFixtures = mapOf(
             "deck-1" to Deck(id = DeckId("deck-1"), title = "Math"),
@@ -648,13 +677,13 @@ class GatewayTest {
         val draft = gateway.loadDeckDraft(AppProfile.LOCAL, "deck-1")!!
         assertTrue(draft.examQuestionsLoaded)
         // The verbatim blob rides into the draft so unknown
-        // fields survive the next save's overlay; the seam's
-        // DeckQuestion cannot carry it, so this caller must
-        // not migrate.
+        // fields survive the next save's overlay; the wider
+        // deckPool() seam carries it beside the pool.
         assertTrue(
             draft.examQuestions.single().rawJson
                 .contains("\"futureField\""),
         )
+        assertEquals(1, repo.deckPoolCalls)
         assertEquals(0, repo.deckQuestionsCalls)
     }
 

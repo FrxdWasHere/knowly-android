@@ -214,3 +214,15 @@ can migrate to the seam where they need only the pool; those
 needing deck metadata/card state/raw preserved JSON keep their
 reads until a wider snapshot seam is worth it. Storage split
 (P3 shadow rows) and `QuestionType` widening remain.
+
+Wider/batch seam step 2026-12-25: `deckPool()` (deck + card
+state + unified pool + verbatim raw preserved entries, one
+snapshot) and `deckPools()` (batch form; Room reads deck rows,
+native questions, card rows, and the preserved blob in one
+transaction with generation-wide DAO reads, blob parsed once)
+close the remaining hand-composed deck-pool reads. Editor
+draft, Forge deck source, print deck/save-to-shelf, and
+exam-from-deck use the wider seam; mastered-deck count,
+bookmarks hub, and study-systems library load use the batch
+seam. Storage split (P3 shadow rows) and `QuestionType`
+widening remain the deliberate later steps.

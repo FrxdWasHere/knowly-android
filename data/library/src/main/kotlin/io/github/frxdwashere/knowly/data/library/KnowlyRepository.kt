@@ -327,6 +327,21 @@ sealed interface DeckToolsResult {
     data class Failed(val problems: List<String>) : DeckToolsResult
 }
 
+/**
+ * Wider deck-pool snapshot: deck metadata + card state, the
+ * unified authored-order pool, and this deck's preserved
+ * exam-grade entries with verbatim `rawJson`/position intact.
+ * Callers that need raw preserved JSON (editor draft, print
+ * save-to-shelf) or mastered state read this instead of
+ * composing `deck()` + `preservedExamQuestions()` by hand,
+ * whose two reads could skew across a concurrent write.
+ */
+data class DeckPoolSnapshot(
+    val deck: Deck,
+    val questions: List<DeckQuestion>,
+    val preserved: List<PreservedExamQuestion>,
+)
+
 interface KnowlyRepository {
     fun observeLibrary(profile: AppProfile): Flow<LibraryState>
 
@@ -370,6 +385,49 @@ interface KnowlyRepository {
             ),
             deckId = deckId,
         )
+    }
+
+    /**
+     * Wider single-deck seam: [DeckPoolSnapshot] from one
+     * snapshot. Null when the deck does not exist. The default
+     * composes the two reads for test doubles; Room overrides
+     * with a single transaction.
+     */
+    suspend fun deckPool(
+        profile: AppProfile,
+        deckId: String,
+    ): DeckPoolSnapshot? {
+        val deck = deck(profile, deckId) ?: return null
+        val preserved = preservedExamQuestions(
+            profile, container = "deck", containerId = deckId,
+        )
+        return DeckPoolSnapshot(
+            deck = deck,
+            questions = assembleDeckQuestions(
+                native = deck.questions,
+                preserved = preserved,
+                deckId = deckId,
+            ),
+            preserved = preserved,
+        )
+    }
+
+    /**
+     * Batch form of [deckPool] for all-decks callers (mastered
+     * count, bookmarks hub, study-systems library load):
+     * snapshots keyed by deck id, missing decks omitted,
+     * duplicate ids collapsed. Implementations must read every
+     * deck from one snapshot (Room: one transaction, preserved
+     * blob parsed once) instead of fanning out per deck. The
+     * default loops [deckPool] for test doubles.
+     */
+    suspend fun deckPools(
+        profile: AppProfile,
+        deckIds: Collection<String>,
+    ): Map<String, DeckPoolSnapshot> = buildMap {
+        for (deckId in deckIds.distinct()) {
+            deckPool(profile, deckId)?.let { put(deckId, it) }
+        }
     }
 
     /**

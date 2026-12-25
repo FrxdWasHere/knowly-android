@@ -166,25 +166,16 @@ class RepositoryCreateGateway(
         profile: AppProfile,
         deckId: String,
     ): DeckDraft? {
-        // Deliberately NOT the deckQuestions() seam: the editor
-        // draft carries each preserved question's verbatim rawJson
-        // (PreservedExamQuestion.toDraft), and save overlays the
-        // edited fields onto it so unknown/future fields survive
-        // the round-trip. DeckQuestion has no raw/blob field, so
-        // loading through the seam would silently strip them on
-        // the next save. (Position is not the blocker — it is not
-        // in the draft either way; replacePreservedEntries recovers
-        // authored slots from the stored blob by question id. And
-        // the seam's native-typed drop changes nothing here:
-        // parsePreservedExamQuestions already drops non-exam-grade
-        // entries.) The seam also would not remove a read: deck
-        // metadata and the native drafts still come from deck().
-        val draft = repository.deck(profile, deckId)?.toDraft()
+        // Wider deckPool() seam: deck metadata/native drafts and
+        // each preserved question's verbatim rawJson come from
+        // one snapshot, so save's overlay keeps unknown/future
+        // fields and the halves cannot skew across a write.
+        val pool = repository.deckPool(profile, deckId)
             ?: return null
-        val exam = repository.preservedExamQuestions(
-            profile, container = "deck", containerId = deckId,
-        ).map { it.toDraft() }
-        return draft.copy(examQuestions = exam, examQuestionsLoaded = true)
+        return pool.deck.toDraft().copy(
+            examQuestions = pool.preserved.map { it.toDraft() },
+            examQuestionsLoaded = true,
+        )
     }
 
     override suspend fun loadModuleDraft(
@@ -567,30 +558,20 @@ class RepositoryCreateGateway(
         // The preserved exam-grade pool rides along: a picked
         // source carries its whole authored pool, matching the
         // picker counts (deck cardCount already spans it). The
-        // pool reads through the deckQuestions() seam, so the
-        // native and preserved halves come from one snapshot
-        // instead of two reads that could skew across a
-        // concurrent save; deck() still supplies the metadata
-        // (title/subject/description/tags) the seam does not
-        // carry. Prompt text needs no rawJson/position, and the
-        // seam's native-typed drop is a no-op against the real
-        // repository (parsePreservedExamQuestions already drops
-        // non-exam-grade entries), so the rendered set is the
-        // same; only the exam block's internal order becomes
-        // authored-position order instead of blob order. The
-        // halves are split back out for toForgeMaterial so the
-        // rendered format (native block, then exam block, one
-        // numbering) is unchanged. A null pool means the deck
-        // vanished between the two reads: report no source
-        // rather than grounding the prompt in an empty deck.
+        // wider deckPool() seam supplies metadata and pool from
+        // one snapshot; the halves split back out for
+        // toForgeMaterial so the rendered format (native block,
+        // then exam block, one numbering) is unchanged. Null
+        // means no deck: report no source rather than grounding
+        // the prompt in an empty deck.
         ForgeSourceKind.DECK ->
-            repository.deck(profile, option.id)?.let { deck ->
-                val pool = repository.deckQuestions(
-                    profile, option.id,
-                ) ?: return@let null
-                deck.copy(
-                    questions = pool.mapNotNull { it.native },
-                ).toForgeMaterial(pool.mapNotNull { it.preserved })
+            repository.deckPool(profile, option.id)?.let { pool ->
+                pool.deck.copy(
+                    questions = pool.questions
+                        .mapNotNull { it.native },
+                ).toForgeMaterial(
+                    pool.questions.mapNotNull { it.preserved },
+                )
             }
         ForgeSourceKind.MODULE ->
             repository.studyModule(profile, ModuleId(option.id))
@@ -630,34 +611,24 @@ class RepositoryCreateGateway(
         profile: AppProfile,
         library: LibraryState,
     ): Int {
-        // The gate is every question in the deck mastered — native
-        // plus the preserved exam-grade pool, whose mastered flag
-        // rides in the deck's mastered set by question id (the join
-        // deck detail uses). Native-only counting both missed
-        // exam-only decks and unlocked decks whose exam-grade
-        // questions were still unmastered. Summary cardCount
-        // already includes the pool, so it stays the cheap skip.
-        // Deliberately NOT the deckQuestions() seam: it is a
-        // per-deck read with no batch form, and it carries no
-        // mastered state, so every deck would still need its
-        // deck() read for masteredIds — migrating would turn
-        // 1 preserved read + N deck reads into 2N reads (each
-        // seam call re-reads the deck's native rows in its own
-        // transaction) for the same id set. Revisit only if a
-        // batch seam exists.
-        val examIdsByDeck = repository.preservedExamQuestions(
-            profile, container = "deck",
-        ).groupBy({ it.containerId }, { it.question.id })
+        // The gate is every question in the deck mastered —
+        // native plus the preserved exam-grade pool, whose
+        // mastered flag rides in the deck's mastered set by
+        // question id. Summary cardCount already includes the
+        // pool, so it stays the cheap skip. The batch
+        // deckPools() seam reads every candidate deck (metadata,
+        // mastered state, pool ids) from one snapshot instead
+        // of 1 preserved read + N deck reads that could skew.
+        val candidateIds = library.decks
+            .filter { it.cardCount > 0 }
+            .map { it.id.value }
+        val pools = repository.deckPools(profile, candidateIds)
         var mastered = 0
-        for (summary in library.decks) {
-            if (summary.cardCount == 0) continue
-            val deck = repository.deck(profile, summary.id.value) ?: continue
-            val nativeIds = deck.questions.mapTo(HashSet()) { it.id.value }
-            val ids = nativeIds +
-                examIdsByDeck[summary.id.value].orEmpty()
-                    .filter { it !in nativeIds }
+        for (deckId in candidateIds) {
+            val pool = pools[deckId] ?: continue
+            val ids = pool.questions.mapTo(HashSet()) { it.id }
             if (ids.isNotEmpty() &&
-                ids.all { QuestionId(it) in deck.masteredIds }
+                ids.all { QuestionId(it) in pool.deck.masteredIds }
             ) {
                 mastered++
             }
