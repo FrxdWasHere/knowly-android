@@ -7,6 +7,7 @@ import io.github.frxdwashere.knowly.feature.notebooks.model.PageTemplate
 import io.github.frxdwashere.knowly.feature.notebooks.model.newNotebookId
 import io.github.frxdwashere.knowly.feature.notebooks.model.textFromPage
 import java.io.File
+import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,10 +67,55 @@ class FileNotebookStore(
      */
     private val saveMutex = Mutex()
 
+    /**
+     * The file a notebook id is stored in. Generated ids are short
+     * `[A-Za-z0-9_-]` and keep their plain `<id>.json` name, but ids
+     * also arrive authored: backup restore keeps them verbatim
+     * (`remapIds = false`), so an id may contain path separators or
+     * run past the 255-byte filename limit. The old mapping
+     * replaced every unsafe character with `_`, which is many-to-one:
+     * ids `a/b` and `a_b` shared `a_b.json`, so restoring a backup
+     * holding both silently overwrote one notebook with the other,
+     * and an overlong id made save throw. Unsafe/overlong ids now
+     * map to `nb~enc~<sha256(id)>.json` — the `~` keeps that name
+     * unreachable from the plain branch, so the mapping is injective
+     * (up to the hash) and bounded.
+     */
     private fun fileFor(notebookId: String): File {
-        // Ids are ours, but never let one escape the directory.
+        if (notebookId.length in 1..MAX_PLAIN_ID_LENGTH &&
+            notebookId.all { it.isPlainIdChar() }
+        ) {
+            return File(notebooksDir, "$notebookId.json")
+        }
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(notebookId.toByteArray(Charsets.UTF_8))
+        val hex = digest.joinToString("") { byte ->
+            "%02x".format(java.util.Locale.ROOT, byte)
+        }
+        return File(notebooksDir, "nb~enc~$hex.json")
+    }
+
+    /** Pre-fix filename, for notebooks already stored under it. */
+    private fun legacyFileFor(notebookId: String): File {
         val safe = notebookId.replace(Regex("[^A-Za-z0-9_-]"), "_")
         return File(notebooksDir, "$safe.json")
+    }
+
+    /**
+     * Parse [file] and return its notebook only when the stored id
+     * is [notebookId]: a legacy filename may belong to a different
+     * notebook whose id sanitised to the same name, and that sibling
+     * must never be read, migrated, or deleted as this one.
+     */
+    private fun readIfIdMatches(file: File, notebookId: String): Notebook? {
+        if (!file.isFile) return null
+        return try {
+            NotebookBundleCodec.importJson(file.readText(Charsets.UTF_8))
+                .notebook
+                .takeIf { it.meta.id == notebookId }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     override suspend fun list(): List<NotebookMeta> = withContext(ioDispatcher) {
@@ -91,12 +137,10 @@ class FileNotebookStore(
     override suspend fun load(notebookId: String): Notebook? =
         withContext(ioDispatcher) {
             val file = fileFor(notebookId)
-            if (!file.isFile) return@withContext null
-            try {
-                NotebookBundleCodec.importJson(file.readText(Charsets.UTF_8)).notebook
-            } catch (_: Exception) {
-                null
-            }
+            readIfIdMatches(file, notebookId)
+                ?: legacyFileFor(notebookId)
+                    .takeIf { it != file }
+                    ?.let { readIfIdMatches(it, notebookId) }
         }
 
     override suspend fun save(notebook: Notebook) {
@@ -107,6 +151,26 @@ class FileNotebookStore(
 
     private fun saveLocked(notebook: Notebook) {
         notebooksDir.mkdirs()
+        // The target name may still hold a pre-fix sibling whose id
+        // sanitised onto it (legacy a/b in a_b.json, now saving a_b):
+        // move that notebook to its own mapped file first, never
+        // overwrite it.
+        val existingTarget = fileFor(notebook.meta.id)
+        if (existingTarget.isFile) {
+            val occupant = try {
+                NotebookBundleCodec.importJson(
+                    existingTarget.readText(Charsets.UTF_8),
+                ).notebook
+            } catch (_: Exception) {
+                null
+            }
+            if (occupant != null && occupant.meta.id != notebook.meta.id) {
+                val occupantFile = fileFor(occupant.meta.id)
+                if (occupantFile != existingTarget && !occupantFile.isFile) {
+                    existingTarget.copyTo(occupantFile)
+                }
+            }
+        }
         // Stored form keeps media: references (no media store passed, so
         // nothing is inlined); export is the path that inlines.
         val text = NotebookBundleCodec.exportJson(notebook)
@@ -117,12 +181,37 @@ class FileNotebookStore(
             target.writeText(text, Charsets.UTF_8)
             tmp.delete()
         }
+        // Migrate a pre-fix file for this same notebook, or list()
+        // would show it twice. A legacy file holding a different
+        // notebook (the collision this mapping fixes) is left alone.
+        val legacy = legacyFileFor(notebook.meta.id)
+        if (legacy != target && readIfIdMatches(legacy, notebook.meta.id) != null) {
+            legacy.delete()
+        }
     }
 
     override suspend fun delete(notebookId: String) {
-        withContext(ioDispatcher) { fileFor(notebookId).delete() }
+        withContext(ioDispatcher) {
+            val file = fileFor(notebookId)
+            // Guard the primary name too: for a plain id it equals
+            // the legacy name, which may hold a colliding sibling.
+            if (readIfIdMatches(file, notebookId) != null) file.delete()
+            val legacy = legacyFileFor(notebookId)
+            if (legacy != file && readIfIdMatches(legacy, notebookId) != null) {
+                legacy.delete()
+            }
+        }
+    }
+
+    private companion object {
+        /** Plain `<id>.json` names stay well under filename limits. */
+        const val MAX_PLAIN_ID_LENGTH: Int = 128
     }
 }
+
+private fun Char.isPlainIdChar(): Boolean =
+    this in 'a'..'z' || this in 'A'..'Z' || this in '0'..'9' ||
+        this == '_' || this == '-'
 
 /**
  * Media files named `<id>.<ext>`; mime is recovered from the extension.

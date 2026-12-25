@@ -103,6 +103,48 @@ same commit; never lower the ratchet to silence a dropped frame.
 `--channel-tolerance 8`. `*-unverified.png` frames are always
 excluded by the tool.
 
+## Gating readiness (when may `--fail-on-diff` turn on?)
+
+Not yet. The baselines come from a single CI run
+(`51833283721`); no candidate `pixel-diff.json` reports are
+committed or collected in this repo, so there is currently zero
+multi-run stability evidence and the comparison stays
+report-only. Collect `screenshots/pixel-diff.json` from the
+`knowly-screenshots` artifact of at least 5 CI runs (same
+threshold/tolerance/ignore-top settings, baseline manifest `ok`
+in each), then judge them mechanically:
+
+```sh
+python3 scripts/qa/pixel_diff_stability.py run1.json run2.json \
+    run3.json run4.json run5.json \
+    --known-noisy '*-exam-paper-*.png' \
+    --known-noisy '11-exam-sitting.png' \
+    --known-noisy '121-notebooks-create-dialog-light.png'
+```
+
+Exit 0 means `--fail-on-diff` would have been green on every
+supplied run; exit 1 names the blockers (any changed frame not
+declared known-noisy, any missing/new/size-mismatch/error frame
+— never excused, a drifted/absent baseline manifest, mixed
+comparison settings, or a frame set that drifted between runs).
+A known-noisy declaration excuses only `changed` at or below
+`--known-noisy-max-ratio` (default 0.02); above the cap it still
+blocks, so the declaration cannot become a blanket allowlist —
+raising the cap to silence a frame is lowering the bar and
+needs the same review as a baseline refresh. Declare only
+frames whose motion is documented under "Known noisy frames"
+below (More focus-ring / scroll-settle frames are deliberately
+not pre-declared: add them only if the collected reports show
+them changing, with the observed worst ratio recorded here).
+Non-noisy frames over half the threshold are thin-headroom
+warnings. Even on a READY verdict, flipping the CI step to
+`--fail-on-diff` (and dropping `continue-on-error`) is a
+separate deliberate commit; the evaluator never edits CI,
+baselines, or thresholds. Note the gate itself now also fails
+on `new-in-candidate` frames and on a zero-frame comparison,
+so a renumbered crawl or an empty candidate dir cannot pass it
+vacuously.
+
 ## Known noisy frames (expected small diffs, not regressions)
 
 - Status-bar clock on every frame — cropped by `--ignore-top-pixels 80`.

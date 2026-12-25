@@ -7,6 +7,17 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Notebook store id-collision fix (2026-12-26): authored
+  notebook ids kept verbatim by backup restore no longer
+  collide on disk — ids outside short `[A-Za-z0-9_-]` (path
+  separators, overlong) map to a bounded hashed filename
+  instead of the many-to-one `_` sanitisation that let
+  `a/b` and `a_b` overwrite each other during restore;
+  pre-fix files still load and migrate on save, and a
+  legacy file is never read or deleted as its sibling.
+  JVM tests 1,259; 253 instrumentation tests. Honest
+  recount unchanged ~84-85% (correctness, not new
+  surface; ceiling ~88-89% without sync/social gate).
 - Pixel baselines refreshed + variant ratchet promoted +
   Home truncation fix (2026-12-26, web re-check: main still
   `1f31f7c`, no open PRs): baselines now hold the 93 PNGs

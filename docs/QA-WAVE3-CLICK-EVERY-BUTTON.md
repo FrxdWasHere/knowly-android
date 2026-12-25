@@ -84,9 +84,9 @@ for a commit still comes from CI running them (see status line).
 | `:feature:create` | 130 | 15 |
 | `:feature:study-systems` | 97 | 47 |
 | `:feature:social` | 14 | 36 |
-| `:feature:notebooks` | 48 | 11 |
+| `:feature:notebooks` | 53 | 11 |
 | `:feature:print` | 160 | 8 |
-| **Total** | **1,254** | **253** |
+| **Total** | **1,259** | **253** |
 
 Instrumentation lives in 24 files across 8 modules. `:app`'s 30
 are `ShellNavigationTest` 8, `KnowlyShellComposeTest` 9 (the real

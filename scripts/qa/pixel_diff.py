@@ -11,8 +11,11 @@ regression signal.
 
 Report-only by default: exit 0 even when images changed, so CI can
 publish the report without a flaky gate. Pass --fail-on-diff to exit
-1 when any image is changed/missing/size-mismatched (only sensible
-once baselines have proven stable across several CI runs).
+1 when any image is changed/missing/new/size-mismatched/error, when
+zero frames were compared (an empty comparison must never pass a
+gate vacuously), or when the baseline manifest drifted (only
+sensible once baselines have proven stable across several CI runs;
+scripts/qa/pixel_diff_stability.py judges that from the reports).
 
 Typical flow:
   # create/refresh baselines from a known-good crawl artifact
@@ -811,7 +814,9 @@ def main(argv=None):
                              "provenance pair into manifest.json "
                              "(repeatable), e.g. source_commit=<sha>")
     parser.add_argument("--fail-on-diff", action="store_true",
-                        help="exit 1 on changed/missing/size-mismatch/error "
+                        help="exit 1 on changed/missing/new/"
+                             "size-mismatch/error, zero frames "
+                             "compared, or baseline-manifest drift "
                              "(default: report-only, always exit 0)")
     parser.add_argument("--no-pillow", action="store_true",
                         help="force the stdlib PNG decoder")
@@ -846,6 +851,15 @@ def main(argv=None):
     if args.candidate_dir is None:
         parser.error("candidate_dir is required unless "
                      "--verify-manifest is given")
+    # Nonsensical comparison settings must fail loudly, never
+    # silently widen/narrow a future gate: threshold >= 1 could
+    # never flag a change, tolerance > 255 ignores every channel.
+    if not 0.0 <= args.threshold < 1.0:
+        parser.error("--threshold must be in [0, 1)")
+    if not 0 <= args.channel_tolerance <= 255:
+        parser.error("--channel-tolerance must be in [0, 255]")
+    if args.ignore_top_pixels < 0:
+        parser.error("--ignore-top-pixels must be >= 0")
 
     excludes = DEFAULT_EXCLUDES + tuple(args.exclude or ())
     if args.update_baseline:
@@ -893,14 +907,22 @@ def main(argv=None):
         Path(args.report_md).parent.mkdir(parents=True, exist_ok=True)
         Path(args.report_md).write_text(markdown, encoding="utf-8")
     bad = sum(report["counts"].get(s, 0) for s in
-              ("changed", "missing-in-candidate", "size-mismatch", "error"))
+              ("changed", "missing-in-candidate", "new-in-candidate",
+               "size-mismatch", "error"))
     manifest_status = report["baseline_manifest"]["status"]
     if manifest_status in ("drift", "malformed"):
         bad += 1
+    if not report["images"]:
+        # Zero frames compared (empty dirs, or --exclude ate the
+        # whole set): report-only still exits 0, a gate must not
+        # pass on no evidence.
+        bad += 1
+        print("pixel-diff: zero frames compared; nothing was "
+              "actually verified", file=sys.stderr)
     if bad and args.fail_on_diff:
         print(f"::error::pixel-diff: {bad} image(s) changed/missing/"
-              f"mismatched (baseline manifest: {manifest_status})",
-              file=sys.stderr)
+              f"new/mismatched or no evidence (baseline manifest: "
+              f"{manifest_status})", file=sys.stderr)
         return 1
     return 0
 

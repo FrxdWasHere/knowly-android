@@ -5,6 +5,9 @@ Builds PNGs with a stdlib encoder (every scanline filter type, the
 colour types adb screencap emits, palette) so the stdlib decoder is
 proven without Pillow, then exercises diff ratios, thresholds,
 tolerance, ignore-top cropping, missing/new/size-mismatch handling,
+--fail-on-diff gating holes (new frames, zero-frame comparisons,
+nonsensical settings), pixel_diff_stability.py gating-readiness
+judgements over planted reports,
 report rendering, baseline update (stale pruning, provenance
 manifest stamping/verification), the strict --verify-manifest
 gate (planted fixtures per failure class), and CLI exit codes.
@@ -23,6 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import pixel_diff as pd
+import pixel_diff_stability as pds
 
 FAILURES = []
 
@@ -566,6 +570,173 @@ with tempfile.TemporaryDirectory() as tmp:
                          capture_output=True, text=True)
     check("CLI missing candidate without gate exit nonzero",
           run.returncode != 0)
+
+# --------------------------------- --fail-on-diff gating holes
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    cli = [sys.executable, str(Path(__file__).with_name("pixel_diff.py"))]
+    baseline, candidate = root / "base", root / "cand"
+    baseline.mkdir(); candidate.mkdir()
+    (baseline / "100-home.png").write_bytes(base)
+    (candidate / "100-home.png").write_bytes(base)
+    # A new-in-candidate frame alone must fail the gate: a
+    # renumbered/extra crawl frame passing silently would let a
+    # future --fail-on-diff gate bless an unbaselined surface.
+    (candidate / "101-extra.png").write_bytes(base)
+    run = subprocess.run(cli + [str(baseline), str(candidate),
+                                "--no-pillow", "--fail-on-diff"],
+                         capture_output=True, text=True)
+    check("gate: new-in-candidate alone fails", run.returncode == 1,
+          run.stderr)
+    run = subprocess.run(cli + [str(baseline), str(candidate),
+                                "--no-pillow"],
+                         capture_output=True, text=True)
+    check("report-only: new-in-candidate still exit 0",
+          run.returncode == 0)
+    (candidate / "101-extra.png").unlink()
+    run = subprocess.run(cli + [str(baseline), str(candidate),
+                                "--no-pillow", "--fail-on-diff"],
+                         capture_output=True, text=True)
+    check("gate: clean comparison passes", run.returncode == 0,
+          run.stderr)
+    # Zero frames compared must not pass a gate vacuously.
+    empty_a, empty_b = root / "ea", root / "eb"
+    empty_a.mkdir(); empty_b.mkdir()
+    run = subprocess.run(cli + [str(empty_a), str(empty_b),
+                                "--fail-on-diff"],
+                         capture_output=True, text=True)
+    check("gate: zero frames compared fails", run.returncode == 1
+          and "zero frames" in run.stderr, run.stderr)
+    run = subprocess.run(cli + [str(empty_a), str(empty_b)],
+                         capture_output=True, text=True)
+    check("report-only: zero frames exit 0", run.returncode == 0)
+    # Settings that would silently widen/narrow the gate are usage
+    # errors, in both modes.
+    for name, extra in (
+            ("threshold >= 1", ["--threshold", "1"]),
+            ("threshold negative", ["--threshold", "-0.1"]),
+            ("tolerance > 255", ["--channel-tolerance", "256"]),
+            ("ignore-top negative", ["--ignore-top-pixels", "-1"])):
+        run = subprocess.run(cli + [str(baseline), str(candidate)]
+                             + extra, capture_output=True, text=True)
+        check(f"gate settings rejected: {name}",
+              run.returncode != 0, run.stderr)
+
+# --------------------------- pixel_diff_stability readiness judge
+# Planted reports only: no PNGs, no fabricated CI evidence. These
+# prove the judge, not that the real comparison is stable.
+
+def _report(images, threshold=0.002, manifest="ok"):
+    return {"schema": pd.SCHEMA, "threshold": threshold,
+            "channel_tolerance": 8, "ignore_top_pixels": 80,
+            "baseline_manifest": {"status": manifest},
+            "images": images, "_source": "planted.json"}
+
+def _img(name, status, ratio=None):
+    img = {"name": name, "status": status}
+    if ratio is not None:
+        img["diff_ratio"] = ratio
+    return img
+
+_clean = [_img("100-home.png", "identical", 0.0),
+          _img("107-exam-paper-light.png", "ok", 0.0005)]
+check("stability: 5 clean runs ready",
+      pds.analyze([_report(_clean) for _ in range(5)])["ready"])
+check("stability: too few runs not ready",
+      not pds.analyze([_report(_clean) for _ in range(4)])["ready"])
+try:
+    pds.analyze([_report(_clean)], min_runs=1)
+    check("stability: min_runs=1 rejected", False)
+except ValueError:
+    check("stability: min_runs=1 rejected", True)
+
+_changed = [_img("100-home.png", "changed", 0.01),
+            _img("107-exam-paper-light.png", "ok", 0.0005)]
+_result = pds.analyze([_report(_clean)] * 4 + [_report(_changed)])
+check("stability: one changed run blocks, frame named",
+      not _result["ready"]
+      and any("100-home.png" in b for b in _result["blockers"]),
+      str(_result["blockers"]))
+# Known-noisy excuses small motion only, under the cap.
+_result = pds.analyze(
+    [_report(_changed) for _ in range(5)],
+    known_noisy=("*-exam-paper-*.png", "100-home.png"))
+check("stability: known-noisy within cap ready + warned",
+      _result["ready"] and len(_result["warnings"]) == 1,
+      str(_result))
+_big = [_img("100-home.png", "changed", 0.5),
+        _img("107-exam-paper-light.png", "ok", 0.0005)]
+_result = pds.analyze([_report(_big) for _ in range(5)],
+                      known_noisy=("100-home.png",))
+check("stability: known-noisy over cap still blocks",
+      not _result["ready"]
+      and any("exceeds" in b for b in _result["blockers"]))
+# Missing/new are never excused, even for known-noisy frames.
+for _status in ("missing-in-candidate", "new-in-candidate",
+                "size-mismatch", "error"):
+    _bad = [_img("100-home.png", _status),
+            _img("107-exam-paper-light.png", "ok", 0.0005)]
+    _result = pds.analyze([_report(_bad) for _ in range(5)],
+                          known_noisy=("100-home.png",))
+    check(f"stability: {_status} never excused",
+          not _result["ready"])
+# Mixed settings / drifted manifest / vanished frame all block.
+_result = pds.analyze([_report(_clean) for _ in range(4)]
+                      + [_report(_clean, threshold=0.01)])
+check("stability: mixed settings block",
+      not _result["ready"]
+      and any("settings" in b for b in _result["blockers"]))
+_result = pds.analyze([_report(_clean) for _ in range(4)]
+                      + [_report(_clean, manifest="drift")])
+check("stability: manifest drift blocks", not _result["ready"])
+_result = pds.analyze([_report(_clean) for _ in range(4)]
+                      + [_report(_clean[:1])])
+check("stability: frame absent from a report blocks",
+      not _result["ready"]
+      and any("absent from report" in b
+              for b in _result["blockers"]))
+# Thin headroom warns without blocking; worst list is ordered.
+_thin = [_img("100-home.png", "ok", 0.0015),
+         _img("107-exam-paper-light.png", "ok", 0.0005)]
+_result = pds.analyze([_report(_thin) for _ in range(5)])
+check("stability: thin headroom warns, still ready",
+      _result["ready"]
+      and any("thin headroom" in w for w in _result["warnings"])
+      and _result["worst"][0]["name"] == "100-home.png",
+      str(_result))
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    cli = [sys.executable,
+           str(Path(__file__).with_name("pixel_diff_stability.py"))]
+    paths = []
+    for i in range(5):
+        path = root / f"run{i}.json"
+        report = _report(_clean)
+        report.pop("_source")
+        path.write_text(json.dumps(report))
+        paths.append(str(path))
+    run = subprocess.run(cli + paths, capture_output=True, text=True)
+    check("stability CLI: ready exit 0",
+          run.returncode == 0 and "READY" in run.stdout, run.stderr)
+    run = subprocess.run(cli + paths[:2] + ["--json"],
+                         capture_output=True, text=True)
+    check("stability CLI: too few runs exit 1 + json",
+          run.returncode == 1
+          and json.loads(run.stdout)["ready"] is False)
+    (root / "bad.json").write_text("{not json")
+    run = subprocess.run(cli + [str(root / "bad.json")],
+                         capture_output=True, text=True)
+    check("stability CLI: malformed report exit 2",
+          run.returncode == 2)
+    (root / "empty.json").write_text(json.dumps(
+        {**_report([]), "_source": None}))
+    run = subprocess.run(cli + [str(root / "empty.json")],
+                         capture_output=True, text=True)
+    check("stability CLI: zero-frame report exit 2",
+          run.returncode == 2)
+
 
 if FAILURES:
     print(f"\n{len(FAILURES)} failure(s): {FAILURES}")
