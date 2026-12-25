@@ -335,6 +335,10 @@ sealed interface DeckToolsResult {
  * save-to-shelf) or mastered state read this instead of
  * composing `deck()` + `preservedExamQuestions()` by hand,
  * whose two reads could skew across a concurrent write.
+ * [preserved] is exactly the preserved half of [questions]
+ * (this deck's exam-grade entries only); every implementation
+ * builds the snapshot through the one assembly in
+ * `DeckQuestions.kt`, so the halves cannot diverge.
  */
 data class DeckPoolSnapshot(
     val deck: Deck,
@@ -398,17 +402,11 @@ interface KnowlyRepository {
         deckId: String,
     ): DeckPoolSnapshot? {
         val deck = deck(profile, deckId) ?: return null
-        val preserved = preservedExamQuestions(
-            profile, container = "deck", containerId = deckId,
-        )
-        return DeckPoolSnapshot(
+        return assembleDeckPool(
             deck = deck,
-            questions = assembleDeckQuestions(
-                native = deck.questions,
-                preserved = preserved,
-                deckId = deckId,
+            preserved = preservedExamQuestions(
+                profile, container = "deck", containerId = deckId,
             ),
-            preserved = preserved,
         )
     }
 

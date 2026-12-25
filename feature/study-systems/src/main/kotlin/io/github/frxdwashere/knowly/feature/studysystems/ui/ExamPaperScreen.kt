@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -374,11 +375,22 @@ private fun ExamExpiryEffect(
 }
 
 /**
- * Answered count + countdown line. The only header composable
- * that reads the tick, so each second recomposes this one Text
- * instead of the header item (or, as before, the whole screen).
- * Untimed/submitted papers render the answered count without
- * subscribing to the tick.
+ * Answered count + countdown line, as two Texts in a FlowRow.
+ *
+ * They must not share one Text: the answered count is a polite
+ * live region (announced when an answer lands), but the
+ * countdown changes every second, so the old single live-region
+ * Text made TalkBack announce "x of y answered · m:ss left"
+ * continuously over the questions. The countdown carries no
+ * live region and stays readable on demand by focusing it —
+ * the same rule as the reader/drill/sitting clocks.
+ *
+ * Only [ExamPaperCountdownText] reads the tick, so each second
+ * recomposes that one Text instead of the whole status line
+ * (or, as before, the header item). Untimed/submitted papers
+ * render the answered count without subscribing to the tick.
+ * FlowRow so the two parts wrap at 200% text instead of
+ * squeezing onto one line.
  */
 @Composable
 private fun ExamPaperStatusText(
@@ -388,23 +400,42 @@ private fun ExamPaperStatusText(
     strings: ExamPaperStrings,
     nowMsProvider: () -> Long,
 ) {
-    val remaining = if (state.submitted == null &&
+    val timed = state.submitted == null &&
         state.exam.timeLimitMinutes != null
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
     ) {
-        state.remainingMs(nowMsProvider())
-    } else {
-        null
+        Text(
+            strings.answeredOf.format(answeredCount, totalCount),
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.semantics {
+                liveRegion = LiveRegionMode.Polite
+            },
+        )
+        if (timed) {
+            Text(
+                "·",
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.clearAndSetSemantics { },
+            )
+            ExamPaperCountdownText(state, strings, nowMsProvider)
+        }
     }
+}
+
+/** Countdown half of the status line; the only tick reader here. */
+@Composable
+private fun ExamPaperCountdownText(
+    state: ExamSittingState,
+    strings: ExamPaperStrings,
+    nowMsProvider: () -> Long,
+) {
+    val remaining = state.remainingMs(nowMsProvider()) ?: return
     Text(
-        buildString {
-            append(strings.answeredOf.format(answeredCount, totalCount))
-            if (remaining != null) {
-                append(" · ")
-                append(strings.timeLeft.format(formatClock(remaining)))
-            }
-        },
+        strings.timeLeft.format(formatClock(remaining)),
         style = MaterialTheme.typography.labelMedium,
-        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        // No liveRegion: see ExamPaperStatusText.
     )
 }
 

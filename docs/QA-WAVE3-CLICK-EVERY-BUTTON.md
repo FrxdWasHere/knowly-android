@@ -78,7 +78,7 @@ for a commit still comes from CI running them (see status line).
 | `:core:navigation` | 8 | — |
 | `:core:identity` | 63 | — |
 | `:core:sync` | 23 | — |
-| `:data:library` | 197 | — |
+| `:data:library` | 198 | — |
 | `:feature:home` | 120 | 81 |
 | `:feature:reader` | 47 | 24 |
 | `:feature:create` | 130 | 14 |
@@ -86,7 +86,7 @@ for a commit still comes from CI running them (see status line).
 | `:feature:social` | 14 | 35 |
 | `:feature:notebooks` | 48 | 10 |
 | `:feature:print` | 157 | 8 |
-| **Total** | **1,245** | **247** |
+| **Total** | **1,246** | **247** |
 
 Instrumentation lives in 24 files across 8 modules. `:app`'s 30
 are `ShellNavigationTest` 8, `KnowlyShellComposeTest` 9 (the real

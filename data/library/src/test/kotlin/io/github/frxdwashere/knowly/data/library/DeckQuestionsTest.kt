@@ -190,10 +190,82 @@ class DeckQuestionsTest {
             )
         }
 
+    /**
+     * Shadow-read parity pin (deck storage P3 prep): however a
+     * storage read hands over the preserved half — here a double
+     * that ignores the container filter entirely, the widest
+     * possible read — `deckQuestions()`, `deckPool()`, and
+     * `deckPools()` must agree on the pool, and the snapshot's
+     * `preserved` must be exactly that pool's preserved half:
+     * this deck's exam-grade entries only, read order and
+     * verbatim rawJson intact. A shadow-row implementation has
+     * to pass this same shape before it can replace the blob.
+     */
+    @Test fun seamsAgreeAndPreservedIsExactlyThePoolsHalf() =
+        runBlocking {
+            val repo = FakeRepository(
+                deck = Deck(
+                    id = DeckId("deck-a"),
+                    title = "A",
+                    questions = listOf(native("n1"), native("n2")),
+                    masteredIds = setOf(QuestionId("e-mid")),
+                ),
+                preserved = listOf(
+                    preserved("e-mid", position = 1),
+                    preserved("e-other-deck", containerId = "deck-b"),
+                    preserved("e-lesson", container = "lesson"),
+                    // Native-typed: the Room blob parse drops
+                    // these; the snapshot must not resurrect one
+                    // in `preserved` while `questions` drops it.
+                    preserved(
+                        "e-native-typed",
+                        position = 0,
+                        type = ExamQuestionType.MULTIPLE_CHOICE,
+                    ),
+                    preserved("e-legacy"),
+                ),
+                ignorePreservedFilter = true,
+            )
+            val expectedIds = listOf("n1", "e-mid", "n2", "e-legacy")
+            assertEquals(
+                expectedIds,
+                repo.deckQuestions(AppProfile.LOCAL, "deck-a")
+                    ?.map { it.id },
+            )
+            val pool = repo.deckPool(AppProfile.LOCAL, "deck-a")!!
+            assertEquals(expectedIds, pool.questions.map { it.id })
+            assertEquals(
+                listOf("e-mid", "e-legacy"),
+                pool.preserved.map { it.question.id },
+            )
+            assertEquals(
+                pool.questions.mapNotNull { it.preserved?.id },
+                pool.preserved.map { it.question.id },
+            )
+            assertTrue(
+                pool.preserved.all {
+                    it.rawJson.contains("\"futureField\"")
+                },
+            )
+            val batch = repo.deckPools(
+                AppProfile.LOCAL, listOf("deck-a"),
+            ).getValue("deck-a")
+            assertEquals(
+                pool.questions.map { it.id },
+                batch.questions.map { it.id },
+            )
+            assertEquals(
+                pool.preserved.map { it.question.id },
+                batch.preserved.map { it.question.id },
+            )
+            assertEquals(pool.deck, batch.deck)
+        }
+
     /** Only the seam's two composed reads carry fixtures. */
     private class FakeRepository(
         private val deck: Deck?,
         private val preserved: List<PreservedExamQuestion>,
+        private val ignorePreservedFilter: Boolean = false,
     ) : KnowlyRepository {
         override fun observeLibrary(
             profile: AppProfile,
@@ -242,10 +314,16 @@ class DeckQuestionsTest {
             profile: AppProfile,
             container: String?,
             containerId: String?,
-        ): List<PreservedExamQuestion> = preserved.filter {
-            (container == null || it.container == container) &&
-                (containerId == null || it.containerId == containerId)
-        }
+        ): List<PreservedExamQuestion> =
+            if (ignorePreservedFilter) {
+                preserved
+            } else {
+                preserved.filter {
+                    (container == null || it.container == container) &&
+                        (containerId == null ||
+                            it.containerId == containerId)
+                }
+            }
 
         override suspend fun exportBackup(
             profile: AppProfile,

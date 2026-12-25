@@ -94,6 +94,17 @@ jobs:
         # itself stays report-only in the emulator job until the
         # diff report proves stable across runs.
         run: python3 scripts/qa/pixel_diff.py qa-baselines/screenshots --verify-manifest
+      - name: Variant-frame coverage ratchet
+        # Manifest integrity cannot prove coverage: a refresh from
+        # a crawl that stopped capturing dark/Potato/Filipino/200%
+        # variants would re-stamp a consistent manifest and pass.
+        # This ratchets the exact variant frame set (sequence
+        # numbers ignored, *-unverified never counts) and prints
+        # light surfaces still missing each variant as known gaps.
+        # Planted-fixture tests first.
+        run: |
+          python3 scripts/qa/test_check_variant_coverage.py
+          python3 scripts/qa/check_variant_coverage.py qa-baselines/screenshots | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Doc count checker
         # Recounts JVM/instrumentation tests, testTags, strings,
         # and control sites from source and fails when a registered

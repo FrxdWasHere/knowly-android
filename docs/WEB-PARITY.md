@@ -476,7 +476,7 @@ percent would hide exactly the split that matters
 not been recounted feature by feature. What can be stated
 exactly, recounted 2026-12-25 by counting `@Test` declarations
 per module (method and table in
-`docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`): 1,245 JVM `@Test`s and
+`docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`): 1,246 JVM `@Test`s and
 247 instrumentation `@Test`s across 8 androidTest modules
 (the instrumentation total is the one
 `scripts/qa/check_instrumentation_coverage.py` verifies).

@@ -463,17 +463,15 @@ class RoomKnowlyRepository(
         val snapshot = loadDeckSnapshot(
             profile, deckId, includeCards = true,
         ) ?: return null
-        val preserved = preservedDeckQuestions(
-            snapshot.preservedBlobJson,
-        ).filter { it.containerId == deckId }
-        return DeckPoolSnapshot(
+        // One assembly for every deckPool()/deckPools() path:
+        // it narrows the whole deck-container parse to this
+        // deck's exam-grade entries, so `preserved` is exactly
+        // the preserved half of `questions`.
+        return assembleDeckPool(
             deck = snapshot.toDeck(deckId),
-            questions = assembleDeckQuestions(
-                native = snapshot.questions.map { it.toModel() },
-                preserved = preserved,
-                deckId = deckId,
+            preserved = preservedDeckQuestions(
+                snapshot.preservedBlobJson,
             ),
-            preserved = preserved,
         )
     }
 
@@ -520,7 +518,7 @@ class RoomKnowlyRepository(
                 val preserved = preservedByDeck[deckId].orEmpty()
                 put(
                     deckId,
-                    DeckPoolSnapshot(
+                    assembleDeckPool(
                         deck = entity.toModel(
                             questions = questionRows,
                             cards = cardsByDeck[deckId].orEmpty(),
@@ -528,11 +526,6 @@ class RoomKnowlyRepository(
                                 preservedDeckQuestionIds(
                                     preserved, deckId,
                                 ),
-                        ),
-                        questions = assembleDeckQuestions(
-                            native = questionRows.map { it.toModel() },
-                            preserved = preserved,
-                            deckId = deckId,
                         ),
                         preserved = preserved,
                     ),

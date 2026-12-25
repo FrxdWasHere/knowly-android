@@ -7,6 +7,19 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Deck-pool assembly unification + variant-frame ratchet +
+  exam-paper TalkBack fix (2026-12-25, web re-check: main
+  still `1f31f7c`, no open PRs): all three `DeckPoolSnapshot`
+  builders now delegate to one pure `assembleDeckPool`, so
+  `preserved` is exactly the preserved half of `questions`
+  by construction (P3 shadow-read parity pin; production
+  behaviour unchanged). CI gains a variant-frame coverage
+  ratchet (dark 7 / Potato 3 / Filipino 3 / 200% 4 frames
+  must persist in the pixel baselines). Exam-paper status
+  split so TalkBack announces answered-count changes but
+  not the per-second countdown. JVM tests 1,246; 247
+  instrumentation tests. Honest recount unchanged
+  ~84-85% (proof/a11y/data-integrity, not new surface).
 - Control-tag burn-down + pixel manifest gate + doc count
   checker (2026-12-25, web re-check: main still `1f31f7c`, no
   open PRs): every static testTag is now selected by a real

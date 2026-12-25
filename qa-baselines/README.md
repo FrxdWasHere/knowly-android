@@ -42,6 +42,30 @@ captures will match the baselines. Pixel stability is the
 comparison's job and stays report-only as described above; this
 gate never compares pixels.
 
+## Variant-frame coverage ratchet
+
+Manifest integrity alone cannot prove coverage: a refresh from a
+crawl that stopped capturing a variant would re-stamp a consistent
+manifest and pass, and the report-only comparison would never flag
+frames absent from both sides. So the variant set is ratcheted by
+name (sequence numbers ignored, `*-unverified.png` never counts):
+
+```sh
+python3 scripts/qa/check_variant_coverage.py qa-baselines/screenshots
+```
+
+It fails, naming the frame, if any ratcheted frame is missing —
+currently dark 7 (More, More tiles, Home, Library, Print +
+Print-preview paper-light proofs, Social gated), Potato 3 (More,
+More tiles, Home), Filipino 3 (More, More-top, More tiles), 200%
+font 4 (Home, More, More tiles, Library) — and prints the light
+surfaces still missing each variant as known gaps (dark 19,
+Potato 23, Filipino 24, 200% 22 of 25 light surfaces; gaps are
+informational, closing them needs new qa-crawl captures). When a
+refresh adds variant frames, extend `REQUIRED_VARIANT_FRAMES` in
+the checker in the same commit; never lower the ratchet to silence
+a dropped frame.
+
 ## Provenance of this baseline set
 
 - Source: known-good CI screenshot artifact from commit `e32c32d`

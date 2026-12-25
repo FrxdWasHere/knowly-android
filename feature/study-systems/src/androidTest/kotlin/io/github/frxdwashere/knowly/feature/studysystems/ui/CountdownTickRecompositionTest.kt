@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -23,6 +25,7 @@ import io.github.frxdwashere.knowly.feature.studysystems.buildSampleExam
 import io.github.frxdwashere.knowly.feature.studysystems.startSitting
 import io.github.frxdwashere.knowly.feature.studysystems.toStudyCards
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 
@@ -80,12 +83,27 @@ class CountdownTickRecompositionTest {
         }
         rule.waitForIdle()
         // Sample paper: 6 questions, 20-minute limit from t=0.
-        rule.onNodeWithText("0 of 6 answered · 20:00 left").assertIsDisplayed()
+        // Answered count and countdown are separate nodes: the
+        // count is a polite live region, the per-second countdown
+        // must not be, or TalkBack announces it continuously.
+        val answered = rule.onNodeWithText("0 of 6 answered")
+            .assertIsDisplayed().fetchSemanticsNode()
+        assertEquals(
+            LiveRegionMode.Polite,
+            answered.config.getOrNull(SemanticsProperties.LiveRegion),
+        )
+        val countdown = rule.onNodeWithText("20:00 left")
+            .assertIsDisplayed().fetchSemanticsNode()
+        assertNull(
+            "countdown must not be a live region",
+            countdown.config.getOrNull(SemanticsProperties.LiveRegion),
+        )
         val baseline = parentCompositions
 
         tick.longValue = 60_000L
         rule.waitForIdle()
-        rule.onNodeWithText("0 of 6 answered · 19:00 left").assertIsDisplayed()
+        rule.onNodeWithText("0 of 6 answered").assertIsDisplayed()
+        rule.onNodeWithText("19:00 left").assertIsDisplayed()
         assertEquals(
             "tick must not recompose the hosting parent",
             baseline,

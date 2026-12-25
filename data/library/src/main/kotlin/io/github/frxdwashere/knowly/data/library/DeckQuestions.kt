@@ -1,5 +1,6 @@
 package io.github.frxdwashere.knowly.data.library
 
+import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.DeckQuestion
 import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.deckQuestionPool
@@ -31,3 +32,43 @@ internal fun assembleDeckQuestions(
         .filter { it.container == "deck" && it.containerId == deckId }
         .map { it.position to it.question },
 )
+
+/**
+ * Assemble the wider [DeckPoolSnapshot] for [deck] from a
+ * preserved-entries read, however wide that read was: the whole
+ * blob, one container, or one deck's pre-grouped entries all
+ * converge here. [DeckPoolSnapshot.preserved] is exactly the
+ * preserved half of [DeckPoolSnapshot.questions] — this deck's
+ * `deck`-container, exam-grade entries, in read order, verbatim
+ * `rawJson`/position intact. Other decks'/containers' entries
+ * and native-typed entries (which the Room blob parse already
+ * drops, and [assembleDeckQuestions] drops from the pool) never
+ * surface in `preserved` either, so editor-draft / print-save /
+ * mastered-count consumers cannot resurrect an entry the pool
+ * itself excluded.
+ *
+ * This is the one snapshot builder every `deckPool()` /
+ * `deckPools()` implementation feeds — interface default, Room
+ * single, Room batch — so the three cannot drift apart, and a
+ * future shadow-row read (deck storage P3) only has to produce
+ * the same two halves to inherit the seam's exact shape.
+ */
+internal fun assembleDeckPool(
+    deck: Deck,
+    preserved: List<PreservedExamQuestion>,
+): DeckPoolSnapshot {
+    val own = preserved.filter {
+        it.container == "deck" &&
+            it.containerId == deck.id.value &&
+            it.question.type.examGrade
+    }
+    return DeckPoolSnapshot(
+        deck = deck,
+        questions = assembleDeckQuestions(
+            native = deck.questions,
+            preserved = own,
+            deckId = deck.id.value,
+        ),
+        preserved = own,
+    )
+}
