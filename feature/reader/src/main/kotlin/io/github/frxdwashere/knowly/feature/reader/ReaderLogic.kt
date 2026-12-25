@@ -152,8 +152,20 @@ fun AnswerDraft.submission(question: Question): AnswerSubmission? {
     }
 }
 
-/** Human-readable correct answer for feedback/review (never re-parsed). */
-fun correctAnswerText(question: Question): String = when (question.type) {
+/**
+ * Human-readable correct answer for feedback/review (never
+ * re-parsed). True/false reads the caller's localized
+ * [trueLabel]/[falseLabel], never the lowercase wire values
+ * `true`/`false` (QA SS-D3 residual on the reader surface).
+ */
+fun correctAnswerText(
+    question: Question, trueLabel: String, falseLabel: String,
+): String = when (question.type) {
+    QuestionType.TRUE_FALSE -> when (question.answer.trim().lowercase()) {
+        "true" -> trueLabel
+        "false" -> falseLabel
+        else -> question.answer
+    }
     QuestionType.MULTIPLE_SELECT -> question.correctOptions.joinToString(", ")
     QuestionType.ORDERING -> question.items.joinToString(" → ")
     QuestionType.WORD_BANK -> question.blanks.joinToString(", ")
@@ -164,9 +176,17 @@ fun correctAnswerText(question: Question): String = when (question.type) {
 }
 
 /** Human-readable form of what the learner answered (assessment review). */
-fun draftAnswerText(question: Question, draft: AnswerDraft): String? =
+fun draftAnswerText(
+    question: Question, draft: AnswerDraft,
+    trueLabel: String, falseLabel: String,
+): String? =
     when (question.type) {
-        QuestionType.MULTIPLE_CHOICE, QuestionType.TRUE_FALSE,
+        QuestionType.TRUE_FALSE -> when (draft.text.trim().lowercase()) {
+            "true" -> trueLabel
+            "false" -> falseLabel
+            else -> draft.text.trim().takeIf { it.isNotEmpty() }
+        }
+        QuestionType.MULTIPLE_CHOICE,
         QuestionType.FILL_BLANK, QuestionType.SHORT_ANSWER,
         -> draft.text.trim().takeIf { it.isNotEmpty() }
         QuestionType.MULTIPLE_SELECT ->

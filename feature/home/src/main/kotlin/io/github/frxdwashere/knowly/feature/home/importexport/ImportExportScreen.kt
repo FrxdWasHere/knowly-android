@@ -120,7 +120,6 @@ import kotlinx.coroutines.withContext
  * is prepared and reviewed (file name, counts, profile) before any
  * picker or share sheet opens, and sharing needs its own confirmation.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ImportExportScreen(
     repository: KnowlyRepository,
@@ -130,12 +129,55 @@ fun ImportExportScreen(
     onImported: () -> Unit,
     existingDeckTitles: Map<String, String> = emptyMap(),
 ) {
+    ImportExportScreen(
+        repository = repository,
+        profile = profile,
+        isDemo = isDemo,
+        onBack = onBack,
+        onImported = onImported,
+        existingDeckTitles = existingDeckTitles,
+        stagedPreview = null,
+    )
+}
+
+/**
+ * QA seam overload: [stagedPreview] is staged into the screen's
+ * ViewModel when it is first created, exactly as if the system file
+ * picker had returned it, so the preview/confirm/replace/leave
+ * dialogs can be instrumented without launching the picker
+ * (docs/QA-WAVE3-CLICK-EVERY-BUTTON.md). Internal only — production
+ * callers use the public overload above and always stage through
+ * the picker. The seam is applied in the ViewModel factory, so it
+ * runs once per ViewModel: rotation and navigating away/back keep
+ * the staged preview (or its cancellation/outcome) instead of
+ * re-staging it. Demo, busy, already-staged, and restored-state
+ * guards live in [ImportExportViewModel.applyStagedPreviewSeam].
+ * No JSON text is rendered or edited here; the preview is the same
+ * summary card the picker path shows.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ImportExportScreen(
+    repository: KnowlyRepository,
+    profile: AppProfile,
+    isDemo: Boolean,
+    onBack: () -> Unit,
+    onImported: () -> Unit,
+    existingDeckTitles: Map<String, String> = emptyMap(),
+    stagedPreview: StagedImportPreview?,
+) {
     val demo = isDemo || profile == AppProfile.DEMO
     val context = LocalContext.current
     val vm: ImportExportViewModel = viewModel(
         key = "importExport:${profile.name}",
         factory = viewModelFactory {
-            initializer { ImportExportViewModel(createSavedStateHandle()) }
+            initializer {
+                ImportExportViewModel(createSavedStateHandle()).also { created ->
+                    stagedPreview?.let {
+                        created.applyStagedPreviewSeam(it, demo)
+                    }
+                }
+            }
         },
     )
     val scope = vm.scope
@@ -772,7 +814,7 @@ fun ImportExportScreen(
             vm.preview?.let { staged ->
                 val summary = summarizePreview(staged)
                 item(contentType = "section") {
-                    KnowlyCard {
+                    KnowlyCard(modifier = Modifier.testTag("import-preview")) {
                         KnowlySectionHeader(stringResource(R.string.w3i_preview_header))
                         Spacer(Modifier.height(KnowlySpacing.Xs))
                         SelectionContainer {
@@ -1081,6 +1123,7 @@ fun ImportExportScreen(
                                     summary.warningCount, summary.warningCount,
                                 ),
                                 selected = vm.acknowledgements.warnings,
+                                modifier = Modifier.testTag("import-ack-warnings"),
                                 checkbox = true,
                                 enabled = vm.busy == Busy.NONE,
                                 onClick = {
@@ -1098,6 +1141,7 @@ fun ImportExportScreen(
                                     summary.totalRepairs, summary.totalRepairs,
                                 ),
                                 selected = vm.acknowledgements.repairs,
+                                modifier = Modifier.testTag("import-ack-repairs"),
                                 checkbox = true,
                                 enabled = vm.busy == Busy.NONE,
                                 onClick = {
@@ -1112,6 +1156,7 @@ fun ImportExportScreen(
                             KnowlyOptionRow(
                                 text = stringResource(R.string.w4i_ack_replace),
                                 selected = vm.acknowledgements.replacesLibrary,
+                                modifier = Modifier.testTag("import-ack-replace"),
                                 checkbox = true,
                                 enabled = vm.busy == Busy.NONE,
                                 onClick = {
@@ -1180,18 +1225,23 @@ fun ImportExportScreen(
                                 }
                             },
                             enabled = blockers.isEmpty(),
-                            modifier = if (blockedText != null) {
-                                Modifier.semantics {
-                                    stateDescription = blockedText
-                                }
-                            } else {
-                                Modifier
-                            },
+                            modifier = Modifier
+                                .testTag("import-confirm")
+                                .then(
+                                    if (blockedText != null) {
+                                        Modifier.semantics {
+                                            stateDescription = blockedText
+                                        }
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
                         )
                         Spacer(Modifier.height(KnowlySpacing.Sm))
                         KnowlySecondaryButton(
                             text = stringResource(R.string.w3i_cancel_import),
                             onClick = ::onCancelImport,
+                            modifier = Modifier.testTag("import-cancel"),
                             enabled = vm.busy == Busy.NONE,
                         )
                     }
@@ -1403,6 +1453,8 @@ fun ImportExportScreen(
             },
             onDismiss = { showLeaveDialog = false },
             closeContentDescription = stringResource(R.string.w5_close),
+            modifier = Modifier.testTag("import-leave-dialog"),
+            confirmModifier = Modifier.testTag("import-leave-confirm"),
         )
     }
     if (showBusyDialog) {
@@ -1445,6 +1497,8 @@ fun ImportExportScreen(
             onDismiss = { vm.showReplaceDialog = false },
             destructive = true,
             closeContentDescription = stringResource(R.string.w5_close),
+            modifier = Modifier.testTag("import-replace-dialog"),
+            confirmModifier = Modifier.testTag("import-replace-confirm"),
         )
     }
     val sharePayload = vm.exportPayload

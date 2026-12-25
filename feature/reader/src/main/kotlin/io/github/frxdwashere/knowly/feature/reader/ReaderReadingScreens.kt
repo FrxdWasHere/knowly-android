@@ -1520,7 +1520,11 @@ fun AssessmentScreen(
                             Text(
                                 text = stringResource(
                                     R.string.reader_your_answer,
-                                    draftAnswerText(question, draft)
+                                    draftAnswerText(
+                                        question, draft,
+                                        stringResource(R.string.reader_true),
+                                        stringResource(R.string.reader_false),
+                                    )
                                         ?: stringResource(
                                             R.string.reader_no_answer,
                                         ),
@@ -1531,7 +1535,11 @@ fun AssessmentScreen(
                                 Text(
                                     text = stringResource(
                                         R.string.reader_correct_answer,
-                                        correctAnswerText(question),
+                                        correctAnswerText(
+                                            question,
+                                            stringResource(R.string.reader_true),
+                                            stringResource(R.string.reader_false),
+                                        ),
                                     ),
                                     style = MaterialTheme.typography.bodyLarge,
                                 )

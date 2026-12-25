@@ -64,7 +64,7 @@ recount below.
 Method: count `@Test\b` occurrences in `*.kt` under each module's
 `src/test` (JVM) and `src/androidTest` (instrumentation) — the
 same count `scripts/qa/check_instrumentation_coverage.py`
-reports for instrumentation (235). No `.java` test sources exist.
+reports for instrumentation (241). No `.java` test sources exist.
 Counts are of test methods declared, not of tests passed: proof
 for a commit still comes from CI running them (see status line).
 
@@ -79,16 +79,16 @@ for a commit still comes from CI running them (see status line).
 | `:core:identity` | 63 | — |
 | `:core:sync` | 23 | — |
 | `:data:library` | 192 | — |
-| `:feature:home` | 115 | 72 |
+| `:feature:home` | 120 | 78 |
 | `:feature:reader` | 47 | 24 |
 | `:feature:create` | 127 | 14 |
-| `:feature:study-systems` | 92 | 45 |
+| `:feature:study-systems` | 94 | 45 |
 | `:feature:social` | 14 | 32 |
 | `:feature:notebooks` | 48 | 10 |
 | `:feature:print` | 156 | 8 |
-| **Total** | **1,221** | **235** |
+| **Total** | **1,228** | **241** |
 
-Instrumentation lives in 23 files across 8 modules. `:app`'s 30
+Instrumentation lives in 24 files across 8 modules. `:app`'s 30
 are `ShellNavigationTest` 8, `KnowlyShellComposeTest` 9 (the real
 shell composed end to end: five tabs, login-first, signed-out,
 upgrade/existing-account entry, demo strip + import gate, load
@@ -163,7 +163,7 @@ Compared against the web audit (`knowly-android-plan/parity/
 UI-PARITY-AUDIT.md`, `SCREENSHOT-COMPARISON-MANIFEST.md`) and current
 tokens: Bound Edition palette, dark surfaces, paper-always-light and
 brand blocks are already in `Tokens.kt`, so the pre-reskin audit
-findings do not repeat. Remaining defects found while writing tests:
+findings do not repeat. Defects found while writing tests (all eleven fixed; SS-D3 residual — raw wire answers in sitting/drill/Reader feedback+review — fixed 2026-12-25 with localized display answers):
 
 1. **SS-D1** Study Systems hard-coded English KPI labels `"Level"`,
    `"XP"`, `"Streak"` (`Screens.kt:119,459-462`) — Filipino UI mixes
@@ -216,14 +216,13 @@ findings do not repeat. Remaining defects found while writing tests:
   `KnowlyShellComposeTest` over fakes; what remains unproven is
   the shell on a physical device (Infinix verdict) and with live
   auth/sync behind it.
-- Import preview/confirm/replace dialogs: still need a
-  staged-preview seam in `:feature:home` (the screen owns its
-  internal ViewModel and only the system file picker stages a
-  preview) or the real file flow; idle/demo-gate/prepare-backup
-  are covered, and the confirm-gating logic is unit-tested
-  (`ImportExportHelpersTest`/`ImportExportHelpersQaTest`), but
-  the preview/confirm/replace dialog states themselves remain
-  crawl/unit territory.
+- Import preview/confirm/replace dialogs: staged-preview seam
+  built in `:feature:home` (internal-only, production passes
+  null; demo/busy/picker/restored-state guards, once-only per
+  ViewModel) with 5 unit + 6 instrumentation tests covering
+  ack gating, replace/keep-both, blocked cancel, leave dialog
+  and demo refusal without launching the system picker. The
+  real picker file flow itself remains present-asserted.
 - Filipino translation quality: strings exist; native review pending.
 - Per-commit proof still comes from the CI emulator job and its
   screenshots artifact — see status line. A green job for an

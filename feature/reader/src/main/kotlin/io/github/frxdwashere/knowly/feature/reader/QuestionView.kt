@@ -564,7 +564,11 @@ fun CheckpointQuestionView(
                     Text(
                         text = stringResource(
                             R.string.reader_correct_answer,
-                            correctAnswerText(question),
+                            correctAnswerText(
+                                question,
+                                stringResource(R.string.reader_true),
+                                stringResource(R.string.reader_false),
+                            ),
                         ),
                         style = MaterialTheme.typography.bodyLarge,
                     )

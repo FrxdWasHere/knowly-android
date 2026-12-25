@@ -1,6 +1,7 @@
 package io.github.frxdwashere.knowly.feature.studysystems
 
 import io.github.frxdwashere.knowly.core.model.DeckWireRoute
+import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.QuestionSurface
 import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.core.model.QuestionTypeRegistry
@@ -92,6 +93,35 @@ data class StudyStrings(
     fun sortLabel(name: String): String = sortLabels[name] ?: name
     fun pathStateLabel(name: String): String = pathStateLabels[name] ?: name
     fun stageLabel(wireName: String): String = stageLabels[wireName] ?: wireName
+
+    /**
+     * Human-readable correct answer for sitting feedback/review,
+     * from structured fields (never the flat wire string): a
+     * true/false card reads [trueLabel]/[falseLabel], never the
+     * lowercase wire values `true`/`false` (QA SS-D3), and
+     * structured types join their parts instead of leaking the
+     * canonical JSON/separator form (QA SS-D5).
+     */
+    fun displayAnswer(question: Question): String = when (question.type) {
+        QuestionType.TRUE_FALSE -> when (question.answer.trim().lowercase()) {
+            "true" -> trueLabel
+            "false" -> falseLabel
+            else -> question.answer
+        }
+        QuestionType.MULTIPLE_SELECT ->
+            question.correctOptions.joinToString(", ")
+                .ifBlank { question.canonicalAnswer() }
+        QuestionType.ORDERING ->
+            question.items.joinToString(" \u2192 ")
+                .ifBlank { question.canonicalAnswer() }
+        QuestionType.MATCHING ->
+            question.pairs.joinToString("; ") { "${it.left} \u2192 ${it.right}" }
+                .ifBlank { question.canonicalAnswer() }
+        QuestionType.WORD_BANK ->
+            question.blanks.joinToString(", ")
+                .ifBlank { question.canonicalAnswer() }
+        else -> question.answer
+    }
 
     companion object {
         /**

@@ -1318,7 +1318,7 @@ fun SittingScreen(
                                 if (!attempt?.correct.orFalse()) {
                                     Spacer(Modifier.height(KnowlySpacing.Md))
                                     Text(
-                                        card.question.canonicalAnswer(),
+                                        strings.displayAnswer(card.question),
                                         style = MaterialTheme.typography.bodyLarge,
                                     )
                                 }
@@ -1398,7 +1398,7 @@ fun SittingScreen(
                         },
                     )
                     Text(card.question.question, style = MaterialTheme.typography.bodyLarge)
-                    Text(card.question.canonicalAnswer(),
+                    Text(strings.displayAnswer(card.question),
                         style = MaterialTheme.typography.bodyMedium)
                 }
             }

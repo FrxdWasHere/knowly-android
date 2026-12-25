@@ -27,6 +27,19 @@ internal data class UiError(val kind: ErrorKind, val detail: String? = null)
 internal enum class InfoKind { CANCELLED, EXPORT_CANCELLED, EXPORT_SAVED }
 
 /**
+ * A preview staged without the system file picker: the repository
+ * result plus the file metadata the picker path would have supplied.
+ * Only the internal [ImportExportScreen] overload accepts one (QA
+ * seam, docs/QA-WAVE3-CLICK-EVERY-BUTTON.md); production callers use
+ * the public overload, which always stages through the picker.
+ */
+internal data class StagedImportPreview(
+    val preview: ImportPreview,
+    val fileName: String,
+    val fileSizeBytes: Long? = null,
+)
+
+/**
  * Import/export state holder (Wave 4 H9/H10/H11).
  *
  * A ViewModel (activity-scoped, keyed by profile in the screen) so
@@ -107,6 +120,34 @@ internal class ImportExportViewModel(
         } else {
             savedStateHandle.remove<Long>(KEY_FILE_SIZE)
         }
+    }
+
+    /** Preview id already staged through the QA seam, if any. */
+    private var seamPreviewId: String? = null
+
+    /**
+     * Stage [staged] exactly as the picker path would, for instrumented
+     * tests of the preview/confirm/replace dialogs. Guards keep the
+     * seam from changing production behaviour if it is ever wired up
+     * by mistake: demo never stages, a real picker-staged preview or
+     * busy work is never clobbered, a restored (interrupted) preview
+     * or outcome is never overwritten, and the same preview is staged
+     * at most once per ViewModel — cancelling or confirming it does
+     * not resurrect it on recomposition or navigation back.
+     *
+     * Returns true when the preview was staged.
+     */
+    fun applyStagedPreviewSeam(
+        staged: StagedImportPreview,
+        isDemo: Boolean,
+    ): Boolean {
+        if (isDemo) return false
+        if (seamPreviewId == staged.preview.id) return false
+        if (preview != null || busy != Busy.NONE) return false
+        if (savedPreviewId != null || savedOutcome != null) return false
+        seamPreviewId = staged.preview.id
+        onPreviewStaged(staged.preview, staged.fileName, staged.fileSizeBytes)
+        return true
     }
 
     fun clearPreview() {

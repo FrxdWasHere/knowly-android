@@ -187,7 +187,7 @@ class ReaderLogicTest {
                 question(
                     QuestionType.MULTIPLE_SELECT,
                     correctOptions = listOf("A", "C"),
-                ),
+                ), "True", "False",
             ),
         )
         assertEquals(
@@ -198,8 +198,32 @@ class ReaderLogicTest {
                     pairs = listOf(
                         MatchPair("PH", "Manila"), MatchPair("JP", "Tokyo"),
                     ),
-                ),
+                ), "True", "False",
             ),
+        )
+        // QA SS-D3 residual: true/false feedback/review localizes,
+        // never the lowercase wire values.
+        assertEquals(
+            "Tama",
+            correctAnswerText(
+                question(QuestionType.TRUE_FALSE, answer = "true"),
+                "Tama", "Mali",
+            ),
+        )
+        assertEquals(
+            "Mali",
+            correctAnswerText(
+                question(QuestionType.TRUE_FALSE, answer = "false"),
+                "Tama", "Mali",
+            ),
+        )
+        assertEquals(
+            "Tama",
+            draftAnswerText(
+                question(QuestionType.TRUE_FALSE, answer = "false"),
+                AnswerDraft(text = "true"), "Tama", "Mali",
+            ),
+        )
         )
     }
 

@@ -709,7 +709,7 @@ private fun DrillFeedbackCard(
     }
     val explanation = entry.nativeCard?.question?.explanation
         ?: entry.examQuestion?.explanation
-    val answerKey = entry.nativeCard?.question?.canonicalAnswer()
+    val answerKey = entry.nativeCard?.question?.let { strings.displayAnswer(it) }
         ?: entry.examQuestion?.let { examDisplayAnswer(it) }
     KnowlyCard(
         contentPadding = PaddingValues(KnowlySpacing.CardPaddingRoomy),
@@ -742,7 +742,7 @@ private fun DrillReviewRow(
     strings: StudyStrings,
     practiceStrings: ExamPracticeStrings,
 ) {
-    val answerKey = entry.nativeCard?.question?.canonicalAnswer()
+    val answerKey = entry.nativeCard?.question?.let { strings.displayAnswer(it) }
         ?: entry.examQuestion?.let { examDisplayAnswer(it) }
     KnowlyCard(
         variant = KnowlyCardVariant.Flat,

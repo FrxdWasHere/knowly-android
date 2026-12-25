@@ -18,7 +18,7 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
   Keep-both copy ids never collide, corrupt-state repair
   saturates instead of wrapping, backup preview counts deduped);
   shell/onboarding instrumentation extended. Exact recount:
-  1,221 JVM + 235 instrumentation `@Test`s, 2,282 string entries
+  1,228 JVM + 241 instrumentation `@Test`s, 2,282 string entries
   per locale with EN/FIL parity exact. Live sync/social, Infinix
   device verdict, signed release and Filipino native review
   remain unverified/gated — not claimed by this wave.
