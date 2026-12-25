@@ -424,11 +424,17 @@ internal suspend fun buildAndSaveExamFrom(
         "deck" -> {
             val deck = repository.deck(profile, sourceId)
                 ?: return null
-            val preserved = repository.preservedExamQuestions(
-                profile,
-                container = "deck",
-                containerId = sourceId,
-            ).map { it.question }
+            // Single-snapshot pool seam for the preserved half;
+            // deck() above still owns title/subject and the
+            // suspended-filtered native pool. Native-typed
+            // preserved entries cannot reach here either way:
+            // the preserved parse drops non-exam-grade types,
+            // and buildExamFromDeck filters to the preserved
+            // route again. Pool set is unchanged; preserved
+            // order is now authored order, not blob order.
+            val preserved = repository.deckQuestions(
+                profile, sourceId,
+            )?.mapNotNull { it.preserved }.orEmpty()
             buildExamFromDeck(
                 deck = deck,
                 count = 20,

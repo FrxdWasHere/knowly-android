@@ -64,6 +64,17 @@ jobs:
         run: |
           python3 scripts/qa/test_check_instrumentation_coverage.py
           python3 scripts/qa/check_instrumentation_coverage.py
+      - name: Control inventory + unreferenced-testTag ratchet
+        # Recounts control/testTag call sites from source (the QA
+        # docs quote these numbers) and fails if a new static
+        # testTag literal is defined without any androidTest
+        # selector referencing it. Ratchet = current count (36);
+        # lower it as markers get tests or are deleted, never raise
+        # it to silence a new dead tag. Planted-fixture tests first
+        # so a broken counter cannot pass everything.
+        run: |
+          python3 scripts/qa/test_control_inventory.py
+          python3 scripts/qa/control_inventory.py --max-unreferenced=36 | tee -a "$GITHUB_STEP_SUMMARY"
       - name: QA crawl guard tests
         # Fake-device regression tests for qa-crawl.py navigation,
         # keyboard and verified-variant-screenshot guards; a broken

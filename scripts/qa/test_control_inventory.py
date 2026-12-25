@@ -19,7 +19,7 @@ def check(name, condition):
 
 
 def main():
-    counts, detail, tags, field = ci.inventory_file(
+    counts, detail, tags, field, templates = ci.inventory_file(
         """
         // KnowlyButton(text = "comment fake", onClick = {})
         val copy = "KnowlyChip(label = \\"string fake\\")"
@@ -35,6 +35,8 @@ def main():
             Box(Modifier.testTag("screen-root"))
             Box(Modifier.testTag("row-$id"))
             Box(Modifier.testTag(dynamicTag))
+            Field(fieldTestTag = "email-field")
+            Field(fieldTestTag = "note-field-${entry.key}")
         }
         fun KnowlyButton(text: String, onClick: () -> Unit) {}
         """)
@@ -52,6 +54,12 @@ def main():
            counts["testtag_template"],
            counts["testtag_nonliteral"]) == (3, 1, 1, 1))
     check("static tag literals collected", tags == {"screen-root"})
+    check("fieldTestTag split static/template",
+          field == {"email-field"}
+          and counts["field_testtag_static"] == 1
+          and counts["field_testtag_template"] == 1)
+    check("template literals collected from both forms",
+          templates == {"row-$id", "note-field-${entry.key}"})
 
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -65,15 +73,33 @@ def main():
                 'fun S() { KnowlyButton(text = "x", onClick = {}) }')
         test_dir = root / "app" / "src" / "androidTest"
         test_dir.mkdir(parents=True)
+        (root / "app/src/main/Tagged.kt").write_text(
+            'fun S() { Box(Modifier.testTag("used"))'
+            ' Box(Modifier.testTag("dead-marker"))'
+            ' Field(fieldTestTag = "typed-field") }')
         (test_dir / "T.kt").write_text(
-            'fun t() { onNodeWithTag("a"); onAllNodesWithTag("a") }')
+            'fun t() { onNodeWithTag("a"); onAllNodesWithTag("a");'
+            ' clickTag("used"); hasTestTag("used");'
+            ' assertTagShown("used"); assertTagEnabled("used", true);'
+            ' typeInto("typed-field", "x");'
+            ' replaceInto("typed-field", "y"); topOf("used");'
+            ' setLanguageTag("fil") }')
         result = ci.collect(root)
         check("design-system sites excluded from shipped headline",
               result["shipped_totals"]["headline"] == 2
               and result["modules"][":core:designsystem"]["headline"] == 1)
-        check("androidTest tag refs counted",
-              result["androidtest_tag_ref_sites"] == 2
-              and result["androidtest_tag_refs_distinct"] == 1)
+        check("androidTest tag refs counted incl. tag helpers",
+              result["androidtest_tag_ref_sites"] == 9
+              and result["androidtest_tag_refs_distinct"] == 3
+              and result["androidtest_tag_refs_matching_definition"] == 2)
+        check("setLanguageTag is not a tag reference",
+              "fil" not in result[
+                  "androidtest_tag_refs_without_definition"])
+        check("unreferenced definitions named",
+              result["unreferenced_tag_literals"] == ["dead-marker"])
+        check("ratchet passes at the count, fails below it",
+              ci.main(["x", str(root), "--max-unreferenced=1"]) == 0
+              and ci.main(["x", str(root), "--max-unreferenced=0"]) == 1)
     print("all control_inventory tests passed")
     return 0
 

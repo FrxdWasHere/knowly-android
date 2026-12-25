@@ -41,6 +41,7 @@ import io.github.frxdwashere.knowly.core.identity.FeatureGates
 import io.github.frxdwashere.knowly.core.identity.ProfileKind
 import io.github.frxdwashere.knowly.core.model.CheatSheetId
 import io.github.frxdwashere.knowly.core.model.CourseId
+import io.github.frxdwashere.knowly.core.model.DeckQuestion
 import io.github.frxdwashere.knowly.core.model.ModuleId
 import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.data.library.AppProfile
@@ -1002,10 +1003,39 @@ internal fun NotebookEditorRoute(
 private data class PrintChoice(val kind: String, val id: String, val title: String)
 
 /**
+ * A deck's preserved pool as print entries, from the
+ * single-snapshot [KnowlyRepository.deckQuestions] seam: the
+ * authored position print interleaves by is the entry's index
+ * in the unified authored pool (native + preserved), which is
+ * what the stored authored position counted. Legacy
+ * unpositioned entries already append in that pool, so their
+ * index appends them after the native items exactly as a null
+ * position did. Native-typed preserved entries cannot reach
+ * print either way: the preserved parse drops non-exam-grade
+ * types before either read.
+ */
+internal fun deckPrintEntries(
+    pool: List<DeckQuestion>,
+    deckId: String,
+): List<PreservedPrintQuestion> =
+    pool.mapIndexedNotNull { index, entry ->
+        entry.preserved?.let { question ->
+            PreservedPrintQuestion(
+                question = question,
+                position = index,
+                container = "deck",
+                containerId = deckId,
+            )
+        }
+    }
+
+/**
  * The repository's preserved exam-grade entries as print
  * entries, authored position and container tag intact so
  * print interleaves them where they were authored instead of
- * appending the pool after the native questions.
+ * appending the pool after the native questions. Module /
+ * course pools only: the deck pool reads through
+ * [deckPrintEntries] instead.
  */
 private suspend fun KnowlyRepository.preservedPrintQuestions(
     profile: AppProfile,
@@ -1221,13 +1251,20 @@ internal fun PrintRoute(
                             // Preserved exam-grade questions are
                             // part of the deck: print them too, or
                             // every deck surface undercounts.
-                            val examGradeEntries =
-                                repository.preservedPrintQuestions(
-                                    profile,
-                                    container = "deck",
-                                    containerId = id,
-                                )
+                            val examGradeEntries = deckPrintEntries(
+                                repository.deckQuestions(
+                                    profile, id,
+                                ).orEmpty(),
+                                deckId = id,
+                            )
                             if (!isDemo && kind != "flashcards") {
+                                // Save-to-shelf keeps the raw
+                                // preserved read: the shelf
+                                // snapshot carries each entry's
+                                // verbatim rawJson (unknown fields
+                                // survive, blank rawJson refuses
+                                // the save), which DeckQuestion
+                                // does not carry.
                                 val rawPreserved = repository
                                     .preservedExamQuestions(
                                         profile,

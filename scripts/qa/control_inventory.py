@@ -38,8 +38,16 @@ Cross-checks (overlapping, never added to the headline):
 sites, `.semantics` blocks, `Role.*` semantics roles,
 `detectTapGestures` sites, and `.testTag(` sites split into static
 literals / string templates / non-literal expressions, plus how
-many distinct static tag literals androidTest references by literal
-(`onNodeWithTag("...")` / `onAllNodesWithTag("...")`).
+many distinct static tag literals androidTest references by literal.
+Tag references count every selector form the suites use, not just
+`onNodeWithTag`/`onAllNodesWithTag`: `hasTestTag` and the local
+helpers that take a tag as first argument (`clickTag`,
+`assertTagEnabled`, `assertTagShown`, `typeInto`, `replaceInto`,
+`topOf`) — counting only `onNodeWithTag` missed 155 of 287 reference
+sites and could not name the unreferenced definition literals,
+which are now listed (and ratcheted in CI via `--max-unreferenced`
+so a new dead marker fails instead of accumulating silently).
+`fieldTestTag` literals split static/template like `.testTag`.
 
 Headline total = primitives + Material + modifier clickables +
 clickable cards in shipped UI modules (`:app` + `:feature:*`).
@@ -53,7 +61,10 @@ so copy text cannot fake a control; code inside a string template
 
 Usage: python3 scripts/qa/control_inventory.py [repo-root] [--json]
        [--files N]   (also list the N files with most control sites)
-Exit 0 always (inventory, not a gate).
+       [--max-unreferenced=N]
+                     (exit 1 if unreferenced static tag literals
+                      exceed N; CI ratchets this at the current count)
+Exit 0 otherwise (inventory, not a gate).
 """
 
 import json
@@ -115,8 +126,13 @@ GESTURE_RE = re.compile(r"\bdetectTapGestures\s*[({]")
 TESTTAG_SITE_RE = re.compile(r"\.testTag\s*\(")
 TESTTAG_LITERAL_RE = re.compile(r'\.testTag\s*\(\s*"([^"]*)"')
 FIELD_TAG_RE = re.compile(r'\bfieldTestTag\s*=\s*"([^"]*)"')
+# Every literal tag-selector form in the androidTest suites: the
+# Compose APIs plus local helpers whose first argument is a tag.
+# (setLanguageTag is a locale, not a testTag — deliberately absent.)
 TAG_REF_RE = re.compile(
-    r'\bon(?:AllNodes|Node)WithTag\s*\(\s*"([^"]*)"')
+    r"\b(?:on(?:AllNodes|Node)WithTag|hasTestTag|clickTag"
+    r"|assertTagEnabled|assertTagShown|typeInto|replaceInto|topOf)"
+    r'\s*\(\s*"([^"]*)"')
 
 
 def blank_comments_and_strings(text):
@@ -221,14 +237,20 @@ def inventory_file(text):
     counts["testtag_static"] = sum("$" not in lit for lit in literals)
     counts["testtag_template"] = sum("$" in lit for lit in literals)
     counts["testtag_nonliteral"] = len(sites) - len(literals)
-    counts["field_testtag_literals"] = len(FIELD_TAG_RE.findall(text))
+    field_literals = FIELD_TAG_RE.findall(text)
+    counts["field_testtag_literals"] = len(field_literals)
+    counts["field_testtag_static"] = sum(
+        "$" not in lit for lit in field_literals)
+    counts["field_testtag_template"] = sum(
+        "$" in lit for lit in field_literals)
     detail = Counter(DS_RE.findall(blanked))
     detail.update(MATERIAL_RE.findall(blanked))
     detail.update("." + name for name in MODIFIER_RE.findall(blanked))
     detail.update(COMPOSITE_RE.findall(blanked))
     return counts, detail, set(
         lit for lit in literals if "$" not in lit), set(
-        FIELD_TAG_RE.findall(text))
+        lit for lit in field_literals if "$" not in lit), set(
+        lit for lit in literals + field_literals if "$" in lit)
 
 
 def collect(root):
@@ -236,7 +258,7 @@ def collect(root):
     modules = INCLUDE.findall(settings)
     per_module, per_file = {}, {}
     detail_total = Counter()
-    static_tags, field_tags = set(), set()
+    static_tags, field_tags, template_tags = set(), set(), set()
     for module in modules:
         module_dir = root / module.lstrip(":").replace(":", "/")
         main_dir = module_dir / "src" / "main"
@@ -246,11 +268,12 @@ def collect(root):
             if p.is_file() and p.suffix in SOURCE_SUFFIXES
         ) if main_dir.is_dir() else []
         for path in files:
-            counts, detail, tags, field = inventory_file(
+            counts, detail, tags, field, templates = inventory_file(
                 path.read_text(errors="replace"))
             totals.update(counts)
             static_tags |= tags
             field_tags |= field
+            template_tags |= templates
             rel = str(path.relative_to(root))
             if counts["headline"] or counts["testtag_sites"]:
                 per_file[rel] = dict(counts)
@@ -287,6 +310,14 @@ def collect(root):
             set(tag_refs) & static_tags),
         "androidtest_tag_refs_matching_definition": len(
             set(tag_refs) & (static_tags | field_tags)),
+        "template_tag_literals": sorted(template_tags),
+        # Defined but never selected by literal in androidTest:
+        # reached by semantics, or dead markers. Named so the set
+        # can shrink deliberately instead of drifting.
+        "unreferenced_tag_literals": sorted(
+            (static_tags | field_tags) - set(tag_refs)),
+        "androidtest_tag_refs_without_definition": sorted(
+            set(tag_refs) - (static_tags | field_tags)),
         "per_file": per_file,
     }
 
@@ -295,13 +326,23 @@ def main(argv):
     args = [a for a in argv[1:] if not a.startswith("--")]
     root = Path(args[0]) if args else Path.cwd()
     top_files = 0
+    max_unreferenced = None
     for arg in argv[1:]:
         if arg.startswith("--files="):
             top_files = int(arg.split("=", 1)[1])
+        elif arg.startswith("--max-unreferenced="):
+            max_unreferenced = int(arg.split("=", 1)[1])
     result = collect(root)
+    unreferenced = result["unreferenced_tag_literals"]
+    over = (max_unreferenced is not None
+            and len(unreferenced) > max_unreferenced)
     if "--json" in argv:
         print(json.dumps(result, indent=2, sort_keys=True))
-        return 0
+        if over:
+            print(f"unreferenced tag literals {len(unreferenced)} "
+                  f"> --max-unreferenced={max_unreferenced}",
+                  file=sys.stderr)
+        return 1 if over else 0
     totals = result["shipped_totals"]
     print("Static control inventory (call sites in src/main; "
           "not rendered controls, not UI-tested proof)")
@@ -343,7 +384,9 @@ def main(argv):
           f" {result['androidtest_tag_refs_distinct']} distinct,"
           f" {result['androidtest_tag_refs_matching_definition']}"
           f" matching a definition literal (the rest are"
-          f" template-expanded instance tags)")
+          f" template-expanded instance tags or non-literal sites)")
+    print(f"  unreferenced static tag literals: {len(unreferenced)}"
+          + (f" ({', '.join(unreferenced)})" if unreferenced else ""))
     print()
     print("| Module | main files | headline | DS prim | Material |"
           " modifier | card-click | composites | onClick= | testTag |"
@@ -373,6 +416,11 @@ def main(argv):
             print(f"  {counts['headline']:4}  {path}"
                   f"  (testTag {counts['testtag_sites']},"
                   f" onClick= {counts['onClick=']})")
+    if over:
+        print(f"FAIL: unreferenced tag literals {len(unreferenced)} "
+              f"> --max-unreferenced={max_unreferenced}; select the "
+              f"new tag in androidTest or drop the marker")
+        return 1
     return 0
 
 

@@ -7,7 +7,19 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
-### Added
+- DeckQuestions callers migrated + control-inventory ratchet
+  (2026-12-25, web re-check: main still `1f31f7c`, no open
+  PRs): deck exam build, deck-detail exam-grade ids, deck
+  print entries, and Forge deck source now read the pool
+  through the single-snapshot `deckQuestions()` seam.
+  Callers needing verbatim preserved `rawJson` (deck editor
+  draft, print save-to-shelf) and the all-decks mastered
+  count stay on `preservedExamQuestions` — documented in
+  code; they need a wider/batch seam. Control inventory now
+  counts every androidTest tag-selector form, names the 36
+  unreferenced static testTags, and CI ratchets that count
+  (`--max-unreferenced=36`, only ever lowers). JVM tests
+  1,243; honest recount unchanged ~84-85%.
 - Deck-questions read seam + pixel baseline manifest (2026-12-25,
   web re-check: main still `1f31f7c`, no open PRs):
   `KnowlyRepository.deckQuestions` reads native + preserved pools

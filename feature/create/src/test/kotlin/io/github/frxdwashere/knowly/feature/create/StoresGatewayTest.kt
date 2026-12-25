@@ -14,6 +14,7 @@ import io.github.frxdwashere.knowly.core.model.CourseId
 import io.github.frxdwashere.knowly.core.model.CourseModule
 import io.github.frxdwashere.knowly.core.model.CourseModuleId
 import io.github.frxdwashere.knowly.core.model.Deck
+import io.github.frxdwashere.knowly.core.model.DeckQuestion
 import io.github.frxdwashere.knowly.core.model.Exam
 import io.github.frxdwashere.knowly.core.model.ExamQuestion
 import io.github.frxdwashere.knowly.core.model.ExamSection
@@ -172,6 +173,21 @@ private class FakeRepository(
     var replaceSucceeds: Boolean = true
     var preserved: List<PreservedExamQuestion> = emptyList()
     var deckFixtures: Map<String, Deck> = emptyMap()
+    /** When set, the deckQuestions() seam serves exactly this
+     * pool per deck id (absent id = deck gone); null = the
+     * interface default composing deck() + preserved. */
+    var seamPools: Map<String, List<DeckQuestion>>? = null
+    var deckQuestionsCalls: Int = 0
+
+    override suspend fun deckQuestions(
+        profile: AppProfile,
+        deckId: String,
+    ): List<DeckQuestion>? {
+        deckQuestionsCalls++
+        val pools = seamPools
+            ?: return super.deckQuestions(profile, deckId)
+        return pools[deckId]
+    }
     var courseFixture: Course? = null
     var examFixture: Exam? = null
     var savedExam: Exam? = null
@@ -546,6 +562,100 @@ class GatewayTest {
             2,
             gateway.masteredDeckCount(AppProfile.LOCAL, library),
         )
+        // One preserved read joins every deck; the per-deck
+        // deckQuestions() seam would double the reads (it
+        // carries no mastered state), so it must not fan out.
+        assertEquals(0, repo.deckQuestionsCalls)
+    }
+
+    @Test
+    fun forgeDeckSourceReadsPoolThroughSeam() = runBlocking {
+        fun native(id: String, text: String) = Question(
+            id = QuestionId(id),
+            type = QuestionType.MULTIPLE_CHOICE,
+            question = text, answer = "A",
+            options = listOf("A", "B"),
+        )
+        val repo = FakeRepository()
+        // deck() supplies metadata; its question list is stale
+        // on purpose — the seam pool is the source of truth.
+        repo.deckFixtures = mapOf(
+            "deck-1" to Deck(
+                id = DeckId("deck-1"), title = "Math",
+                questions = listOf(native("stale", "Stale?")),
+            ),
+        )
+        repo.seamPools = mapOf(
+            "deck-1" to listOf(
+                DeckQuestion.ofNative(native("q1", "2 + 2?")),
+                DeckQuestion(
+                    preserved = preserved("deck", "deck-1", "eq-1")
+                        .question,
+                ),
+            ),
+        )
+        val gateway = RepositoryCreateGateway(repo)
+        val material = gateway.loadForgeSource(
+            AppProfile.LOCAL,
+            ForgeSourceOption(ForgeSourceKind.DECK, "deck-1", "Math"),
+        )!!
+        assertEquals(1, repo.deckQuestionsCalls)
+        assertTrue(material.text.contains("Deck: Math"))
+        // Native block first, then the exam block, one numbering
+        // — the pre-seam rendering, fed from the seam pool.
+        assertTrue(material.text.contains("1. [multiple-choice] 2 + 2?"))
+        assertTrue(material.text.contains("2. [computation] 6 * 8?"))
+        assertFalse(material.text.contains("Stale?"))
+    }
+
+    @Test
+    fun forgeDeckSourceNullWhenSeamPoolGone() = runBlocking {
+        val repo = FakeRepository()
+        repo.deckFixtures = mapOf(
+            "deck-1" to Deck(id = DeckId("deck-1"), title = "Math"),
+        )
+        // Deck metadata read succeeds, seam says the deck is
+        // gone: no source, never an empty-deck prompt.
+        repo.seamPools = emptyMap()
+        val gateway = RepositoryCreateGateway(repo)
+        assertNull(
+            gateway.loadForgeSource(
+                AppProfile.LOCAL,
+                ForgeSourceOption(
+                    ForgeSourceKind.DECK, "deck-1", "Math",
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun loadDeckDraftKeepsVerbatimRawJsonOffSeam() = runBlocking {
+        val repo = FakeRepository()
+        repo.deckFixtures = mapOf(
+            "deck-1" to Deck(id = DeckId("deck-1"), title = "Math"),
+        )
+        repo.preserved = listOf(
+            preserved("deck", "deck-1", "eq-1").copy(
+                rawJson = "{\"id\":\"eq-1\"," +
+                    "\"type\":\"computation\"," +
+                    "\"question\":\"6 * 8?\",\"answer\":\"48\"," +
+                    "\"numeric\":{\"value\":48}," +
+                    "\"futureField\":{\"keep\":true}}",
+                position = 3,
+            ),
+        )
+        val gateway = RepositoryCreateGateway(repo)
+        val draft = gateway.loadDeckDraft(AppProfile.LOCAL, "deck-1")!!
+        assertTrue(draft.examQuestionsLoaded)
+        // The verbatim blob rides into the draft so unknown
+        // fields survive the next save's overlay; the seam's
+        // DeckQuestion cannot carry it, so this caller must
+        // not migrate.
+        assertTrue(
+            draft.examQuestions.single().rawJson
+                .contains("\"futureField\""),
+        )
+        assertEquals(0, repo.deckQuestionsCalls)
     }
 
     @Test

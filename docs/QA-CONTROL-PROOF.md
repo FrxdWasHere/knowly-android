@@ -76,7 +76,7 @@ keep the two in sync when status changes.
   nine-type Check matrix. Plus the CI real-app QA crawl with
   dark/Potato/Filipino/200% screenshots. Live social/sync and
   system surfaces remain gated (see Wave 3 doc).
-- JVM unit tests: 1,239 `@Test`s across 154 files under
+- JVM unit tests: 1,243 `@Test`s across 154 files under
   `src/test`, spanning all 16 modules (recounted 2026-12-25;
   per-module table in `docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`).
   Instrumentation by module: `:app` 30, `:feature:home` 78,
@@ -91,14 +91,22 @@ keep the two in sync when status changes.
   `:app` 13, `:core:designsystem` 8, `:feature:home` 47,
   `:feature:reader` 1, `:feature:social` 66, `:feature:print` 1;
   106 static literals, 25 string templates, 5 non-literal
-  expressions), plus 22 `fieldTestTag` literals. 124 distinct
-  definition literals (102 static `.testTag` + 22 `fieldTestTag`,
-  no overlap). androidTest references tags by literal at 132
-  sites / 93 distinct values, 69 of which match a definition
-  literal; the other 24 are template-expanded instance tags
-  (e.g. `chat_message_m1` from a `"chat_message_$id"` site).
-  The rest of the defined tags are reached by semantics, are
-  template prefixes, or are unreferenced markers. Coverage is
+  expressions), plus 22 `fieldTestTag` literals (21 static + 1
+  template). 123 distinct static definition literals (102
+  `.testTag` + 21 `fieldTestTag`, no overlap). androidTest
+  references tags by literal at 287 sites / 123 distinct values,
+  87 of which match a definition literal; the other 36 are
+  template-expanded instance tags (e.g. `chat_message_m1` from a
+  `"chat_message_$id"` site) or non-literal definition sites.
+  (Reference counting covers every selector form — `onNodeWithTag`,
+  `hasTestTag`, and the `clickTag`/`typeInto`/… helpers; the
+  earlier 132-site figure counted `onNodeWithTag` only.) The
+  remaining 36 defined static tags are never selected by literal
+  (reached by semantics, or unreferenced markers);
+  `control_inventory.py` now names them and CI ratchets the count
+  at 36 (`--max-unreferenced=36`) so new dead markers fail CI
+  instead of accumulating — lower the ratchet as they gain tests
+  or are deleted. Coverage is
   concentrated in
   `:feature:social` account/social/moderation screens,
   `:feature:home` hub/labels/papers/import, onboarding, and the

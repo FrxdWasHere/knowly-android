@@ -1633,12 +1633,21 @@ private fun KnowlyShellContent(
                                 ) { mutableStateOf<Set<QuestionId>>(emptySet()) }
                                 LaunchedEffect(key.deckId, profile) {
                                     examGradeIds = try {
-                                        repository.preservedExamQuestions(
-                                            profile, container = "deck",
-                                            containerId = key.deckId,
-                                        ).mapTo(HashSet()) {
-                                            QuestionId(it.question.id)
-                                        }
+                                        // Single-snapshot pool seam:
+                                        // preserved ids only. The
+                                        // preserved parse already drops
+                                        // native-typed entries, so the
+                                        // seam dropping them too does
+                                        // not change this set; a missing
+                                        // deck reads as no exam-grade
+                                        // ids, as an orphan pool did not
+                                        // surface on a missing deck.
+                                        repository.deckQuestions(
+                                            profile, key.deckId,
+                                        )?.mapNotNull { it.preserved }
+                                            ?.mapTo(HashSet()) {
+                                                QuestionId(it.id)
+                                            } ?: emptySet()
                                     } catch (e: CancellationException) {
                                         throw e
                                     } catch (e: Exception) {

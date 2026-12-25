@@ -166,6 +166,19 @@ class RepositoryCreateGateway(
         profile: AppProfile,
         deckId: String,
     ): DeckDraft? {
+        // Deliberately NOT the deckQuestions() seam: the editor
+        // draft carries each preserved question's verbatim rawJson
+        // (PreservedExamQuestion.toDraft), and save overlays the
+        // edited fields onto it so unknown/future fields survive
+        // the round-trip. DeckQuestion has no raw/blob field, so
+        // loading through the seam would silently strip them on
+        // the next save. (Position is not the blocker — it is not
+        // in the draft either way; replacePreservedEntries recovers
+        // authored slots from the stored blob by question id. And
+        // the seam's native-typed drop changes nothing here:
+        // parsePreservedExamQuestions already drops non-exam-grade
+        // entries.) The seam also would not remove a read: deck
+        // metadata and the native drafts still come from deck().
         val draft = repository.deck(profile, deckId)?.toDraft()
             ?: return null
         val exam = repository.preservedExamQuestions(
@@ -553,13 +566,32 @@ class RepositoryCreateGateway(
     ): ForgeSourceMaterial? = when (option.kind) {
         // The preserved exam-grade pool rides along: a picked
         // source carries its whole authored pool, matching the
-        // picker counts (deck cardCount already spans it).
+        // picker counts (deck cardCount already spans it). The
+        // pool reads through the deckQuestions() seam, so the
+        // native and preserved halves come from one snapshot
+        // instead of two reads that could skew across a
+        // concurrent save; deck() still supplies the metadata
+        // (title/subject/description/tags) the seam does not
+        // carry. Prompt text needs no rawJson/position, and the
+        // seam's native-typed drop is a no-op against the real
+        // repository (parsePreservedExamQuestions already drops
+        // non-exam-grade entries), so the rendered set is the
+        // same; only the exam block's internal order becomes
+        // authored-position order instead of blob order. The
+        // halves are split back out for toForgeMaterial so the
+        // rendered format (native block, then exam block, one
+        // numbering) is unchanged. A null pool means the deck
+        // vanished between the two reads: report no source
+        // rather than grounding the prompt in an empty deck.
         ForgeSourceKind.DECK ->
-            repository.deck(profile, option.id)?.toForgeMaterial(
-                repository.preservedExamQuestions(
-                    profile, container = "deck", containerId = option.id,
-                ).map { it.question },
-            )
+            repository.deck(profile, option.id)?.let { deck ->
+                val pool = repository.deckQuestions(
+                    profile, option.id,
+                ) ?: return@let null
+                deck.copy(
+                    questions = pool.mapNotNull { it.native },
+                ).toForgeMaterial(pool.mapNotNull { it.preserved })
+            }
         ForgeSourceKind.MODULE ->
             repository.studyModule(profile, ModuleId(option.id))
                 ?.toForgeMaterial(
@@ -605,6 +637,14 @@ class RepositoryCreateGateway(
         // exam-only decks and unlocked decks whose exam-grade
         // questions were still unmastered. Summary cardCount
         // already includes the pool, so it stays the cheap skip.
+        // Deliberately NOT the deckQuestions() seam: it is a
+        // per-deck read with no batch form, and it carries no
+        // mastered state, so every deck would still need its
+        // deck() read for masteredIds — migrating would turn
+        // 1 preserved read + N deck reads into 2N reads (each
+        // seam call re-reads the deck's native rows in its own
+        // transaction) for the same id set. Revisit only if a
+        // batch seam exists.
         val examIdsByDeck = repository.preservedExamQuestions(
             profile, container = "deck",
         ).groupBy({ it.containerId }, { it.question.id })

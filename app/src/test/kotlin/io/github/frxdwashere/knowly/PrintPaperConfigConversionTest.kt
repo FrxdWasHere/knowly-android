@@ -1,5 +1,11 @@
 package io.github.frxdwashere.knowly
 
+import io.github.frxdwashere.knowly.core.model.DeckQuestion
+import io.github.frxdwashere.knowly.core.model.ExamQuestion
+import io.github.frxdwashere.knowly.core.model.ExamQuestionType
+import io.github.frxdwashere.knowly.core.model.Question
+import io.github.frxdwashere.knowly.core.model.QuestionId
+import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.data.library.PaperPrintConfig
 import io.github.frxdwashere.knowly.feature.print.model.CustomPaperSize
 import io.github.frxdwashere.knowly.feature.print.model.HeaderAlign
@@ -268,5 +274,61 @@ class PrintPaperConfigConversionTest {
         )
         assertEquals(PaperSizeId.CUSTOM, custom.paper)
         assertEquals(CustomPaperSize(100.0, 200.0, false), custom.customPaper)
+    }
+
+    @Test fun deckPrintEntriesKeepAuthoredPoolIndex() {
+        fun native(id: String) = DeckQuestion.ofNative(
+            Question(
+                id = QuestionId(id),
+                type = QuestionType.FLASHCARD,
+                question = "Front $id",
+                answer = "Back $id",
+            ),
+        )
+        fun preserved(id: String) = DeckQuestion(
+            preserved = ExamQuestion(
+                id = id,
+                type = ExamQuestionType.ESSAY,
+                question = "Q $id",
+            ),
+        )
+        // Unified authored pool: native, preserved, native, then
+        // a legacy unpositioned preserved entry appended by the
+        // seam. Print entries carry the pool index as the
+        // authored position, so interleaving reproduces this
+        // order (legacy entry after every native item).
+        val entries = deckPrintEntries(
+            listOf(
+                native("n1"),
+                preserved("e-mid"),
+                native("n2"),
+                preserved("e-legacy"),
+            ),
+            deckId = "deck-a",
+        )
+        assertEquals(
+            listOf("e-mid", "e-legacy"),
+            entries.map { it.question.id },
+        )
+        assertEquals(listOf(1, 3), entries.map { it.position })
+        assertEquals(
+            listOf("deck", "deck"),
+            entries.map { it.container },
+        )
+        assertEquals(
+            listOf("deck-a", "deck-a"),
+            entries.map { it.containerId },
+        )
+        // Native-only and empty pools print no exam-grade entries.
+        assertEquals(
+            emptyList<String>(),
+            deckPrintEntries(listOf(native("n1")), "deck-a")
+                .map { it.question.id },
+        )
+        assertEquals(
+            emptyList<String>(),
+            deckPrintEntries(emptyList(), "deck-a")
+                .map { it.question.id },
+        )
     }
 }
