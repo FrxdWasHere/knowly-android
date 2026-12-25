@@ -224,7 +224,6 @@ class ReaderLogicTest {
                 AnswerDraft(text = "true"), "Tama", "Mali",
             ),
         )
-        )
     }
 
     @Test
