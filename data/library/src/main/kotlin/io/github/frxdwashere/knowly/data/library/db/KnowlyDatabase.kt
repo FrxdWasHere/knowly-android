@@ -8,7 +8,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
- * Knowly local database, schema version 6.
+ * Knowly local database, schema version 7.
  *
  * v2 (Wave 4 slice A): `generations.pinned` (manual restore points are
  * never pruned), `profile_pointers.library_version` (stale-preview
@@ -37,6 +37,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * v6 (Proper Exams, web PR #94/#95): `proper_exam` +
  * `proper_exam_attempt`, profile-scoped like study-systems and
  * outside the generation swap. Additive only.
+ *
+ * v7 (QuestionType unification P3, storage split):
+ * `preserved_exam_question_shadows` — one derived row per entry
+ * of the preserved exam-grade blob, generation-scoped. Create
+ * table only; existing data untouched and the blob remains
+ * authoritative (reads unchanged). Shadow rows are rewritten in
+ * the same transaction as every preserved-blob write (the
+ * blob-write seam in Daos.kt); a pre-v7 generation gains rows on
+ * its next preserved-blob write or generation copy, the same
+ * lazy-promotion shape as v3.
  *
  * exportSchema is false for this staging slice to avoid a schema-directory
  * requirement; the coordinator flips it on (with the schema dir checked in)
@@ -83,8 +93,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         BackupRecoverySnapshotEntity::class,
         ProperExamEntity::class,
         ProperExamAttemptEntity::class,
+        PreservedExamQuestionShadowEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class KnowlyDatabase : RoomDatabase() {
@@ -233,11 +244,30 @@ object KnowlyDatabaseFactory {
         }
     }
 
+    /**
+     * v6 -> v7 statements, exposed for host migration tests.
+     * Additive: create the P3 shadow table only. No existing row
+     * is read, rewritten, or dropped; shadow rows for pre-v7
+     * generations are derived lazily on the next preserved-blob
+     * write or generation copy (see Daos.kt seam).
+     */
+    val MIGRATION_6_7_STATEMENTS: List<String> = listOf(
+        "CREATE TABLE IF NOT EXISTS `preserved_exam_question_shadows` (`generation_id` TEXT NOT NULL, `entry_index` INTEGER NOT NULL, `container_kind` TEXT, `container_id` TEXT, `question_id` TEXT, `wire_type` TEXT, `authored_position` INTEGER, `raw_entry_json` TEXT NOT NULL, PRIMARY KEY(`generation_id`, `entry_index`))",
+        "CREATE INDEX IF NOT EXISTS `index_preserved_exam_question_shadows_generation_id_container_kind_container_id` ON `preserved_exam_question_shadows` (`generation_id`, `container_kind`, `container_id`)",
+        "CREATE INDEX IF NOT EXISTS `index_preserved_exam_question_shadows_generation_id_question_id` ON `preserved_exam_question_shadows` (`generation_id`, `question_id`)",
+    )
+
+    val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            MIGRATION_6_7_STATEMENTS.forEach { db.execSQL(it) }
+        }
+    }
+
     fun create(context: Context, name: String = DATABASE_NAME): KnowlyDatabase =
         Room.databaseBuilder(context.applicationContext, KnowlyDatabase::class.java, name)
             .addMigrations(
                 MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
-                MIGRATION_4_5, MIGRATION_5_6,
+                MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
             )
             .build()
 
@@ -248,6 +278,6 @@ object KnowlyDatabaseFactory {
             KnowlyDatabase::class.java,
         ).addMigrations(
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
-            MIGRATION_4_5, MIGRATION_5_6,
+            MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
         ).build()
 }

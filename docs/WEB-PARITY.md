@@ -20,7 +20,11 @@
     Progress / Tools reading order over Home's tiles, empty
     Library/Planning/Community omitted like web (no Home tile;
     schedule/SRS/readiness live in Review, social gated), no
-    custom tile layout on phone; seeded sample exams — one
+    custom tile layout on phone; Home's Today tile with decks
+    but nothing due/new now says caught up in Review's copy
+    (demo variant included) instead of a bare zero plan line
+    under a missing Start button (`homeTodayPlan`, JVM +
+    instrumentation tested); seeded sample exams — one
     practice paper per demo deck (Android demo is 3 decks × 20,
     not web's 25 × 60; sections/points/themes/favourites per web,
     flashcards out, duplicate prompts deduped) plus completed
@@ -476,8 +480,8 @@ percent would hide exactly the split that matters
 not been recounted feature by feature. What can be stated
 exactly, recounted 2026-12-25 by counting `@Test` declarations
 per module (method and table in
-`docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`): 1,259 JVM `@Test`s and
-253 instrumentation `@Test`s across 8 androidTest modules
+`docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`): 1,268 JVM `@Test`s and
+254 instrumentation `@Test`s across 8 androidTest modules
 (the instrumentation total is the one
 `scripts/qa/check_instrumentation_coverage.py` verifies).
 Those counts say how much is test-covered, not how close to

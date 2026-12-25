@@ -6,7 +6,7 @@ The suites and crawl below were authored 2026-12-20; since then
 the CI API 26 emulator job runs all eight modules'
 `connectedDebugAndroidTest` tasks (`:app` plus the seven
 features) plus the crawl, behind an instrumentation-coverage
-gate (`scripts/qa/check_instrumentation_coverage.py`: 253
+gate (`scripts/qa/check_instrumentation_coverage.py`: 254
 `@Test`s at the 2026-12-25 recount, every androidTest module
 compiled and run). The matrix below is the Wave 3 record with
 per-suite counts updated at that recount; newer coverage
@@ -40,7 +40,7 @@ Two layers, kept honest about what each proves:
 
 | Area | Instrumentation | Crawl/screenshots |
 |---|---|---|
-| Home/Review/Library | `HomeQaTest` (18): start review, deck rows, all 7 feature entries, exit demo, search clear/error-retry/question hit | home/review/library light, dark, Potato, 200% |
+| Home/Review/Library | `HomeQaTest` (19): start review, caught-up Today tile, deck rows, all 7 feature entries, exit demo, search clear/error-retry/question hit | home/review/library light, dark, Potato, 200% |
 | Deck detail | study, favourite, print, suspend, note dialog cancel/save, export review cancel/confirm, back, loading/error-retry/not-found, demo gates | deck-detail light |
 | More | all theme + language choices, exit demo, import/export entry, feature entries (existing: Potato switch, About sheet) | more light/dark/Potato/Filipino/200% |
 | Import/Export | demo gate + back; local idle, prepare-backup review, save/share present-gated | import-export demo gate |
@@ -64,7 +64,7 @@ recount below.
 Method: count `@Test\b` occurrences in `*.kt` under each module's
 `src/test` (JVM) and `src/androidTest` (instrumentation) — the
 same count `scripts/qa/check_instrumentation_coverage.py`
-reports for instrumentation (253). No `.java` test sources exist.
+reports for instrumentation (254). No `.java` test sources exist.
 Counts are of test methods declared, not of tests passed: proof
 for a commit still comes from CI running them (see status line).
 
@@ -78,15 +78,15 @@ for a commit still comes from CI running them (see status line).
 | `:core:navigation` | 8 | — |
 | `:core:identity` | 63 | — |
 | `:core:sync` | 23 | — |
-| `:data:library` | 200 | — |
-| `:feature:home` | 120 | 81 |
+| `:data:library` | 208 | — |
+| `:feature:home` | 121 | 82 |
 | `:feature:reader` | 50 | 25 |
 | `:feature:create` | 130 | 15 |
 | `:feature:study-systems` | 97 | 47 |
 | `:feature:social` | 14 | 36 |
 | `:feature:notebooks` | 53 | 11 |
 | `:feature:print` | 160 | 8 |
-| **Total** | **1,259** | **253** |
+| **Total** | **1,268** | **254** |
 
 Instrumentation lives in 24 files across 8 modules. `:app`'s 30
 are `ShellNavigationTest` 8, `KnowlyShellComposeTest` 9 (the real

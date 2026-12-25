@@ -20,6 +20,25 @@ class DashboardSectionsTest {
         )
     }
 
+    @Test fun todayTileSaysCaughtUpWhenNoWorkWaits() {
+        assertEquals(
+            HomeTodayPlan.WORK,
+            homeTodayPlan(hasWork = true, isDemo = false),
+        )
+        assertEquals(
+            HomeTodayPlan.WORK,
+            homeTodayPlan(hasWork = true, isDemo = true),
+        )
+        assertEquals(
+            HomeTodayPlan.CAUGHT_UP,
+            homeTodayPlan(hasWork = false, isDemo = false),
+        )
+        assertEquals(
+            HomeTodayPlan.CAUGHT_UP_DEMO,
+            homeTodayPlan(hasWork = false, isDemo = true),
+        )
+    }
+
     @Test fun sectionsGroupInReadingOrder() {
         assertEquals(
             listOf(

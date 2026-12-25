@@ -226,3 +226,34 @@ exam-from-deck use the wider seam; mastered-deck count,
 bookmarks hub, and study-systems library load use the batch
 seam. Storage split (P3 shadow rows) and `QuestionType`
 widening remain the deliberate later steps.
+
+Storage-split step (P3 shadow rows) 2026-12-26: DB v6→v7 adds
+`preserved_exam_question_shadows`, one derived row per entry of
+the preserved blob (`state:__knowlyPreservedExamQuestions`),
+generation-scoped, keyed by (generation_id, entry_index) with
+container kind/id, question id, wire type, authored position,
+and the raw entry JSON verbatim. The mirror is as-stored, not
+normalized: malformed, duplicate-id, and blank-id entries keep
+rows with null identity fields, so rows == blob entries exactly
+and raw JSON in entry-index order reassembles the blob array.
+The blob remains authoritative — no read path changed. Sync
+lives at the one blob-write seam, the DAOs: `SettingsDao
+.upsertOpaqueBlobs`/`deleteOpaqueBlob` (import apply, backup
+restore, editor save, deck tools all flow through these),
+`GenerationDao.copyOpaqueBlobs` (derives from the copied blob,
+so a pre-v7 source generation self-heals in the candidate) /
+`deleteOpaqueBlobs` (prune), and `EraseDao.deleteOpaqueBlobs`
+(+ residual count) rewrite/clear shadows in the same
+transaction. Migration is create-table-only; pre-v7 generations
+gain rows lazily on their next preserved-blob write or
+generation copy (v3 lazy-promotion shape), so an untouched
+pre-v7 generation has a blob with no shadow rows until then —
+harmless while reads use the blob, but the read-flip slice must
+backfill (or derive-on-read) before trusting rows for such
+generations. Parity pinned by `PreservedShadowRowsTest`
+(derivation, import-merge/editor-save/restore transforms,
+additive migration statements); the DAO transaction wiring
+itself is Room-side and covered by CI compile/instrumentation,
+not host tests. `QuestionType` widening remains the deliberate
+later step; flipping reads to shadow rows and dropping the
+blob is the step after that, once backfill is proven.

@@ -4,6 +4,7 @@ import io.github.frxdwashere.knowly.core.contracts.ExamImportParser
 import io.github.frxdwashere.knowly.core.model.DeckQuestion
 import io.github.frxdwashere.knowly.core.model.mergeAuthoredPool
 import io.github.frxdwashere.knowly.core.model.ExamQuestion
+import io.github.frxdwashere.knowly.data.library.db.PreservedExamQuestionShadowEntity
 import io.github.frxdwashere.knowly.data.library.mapping.overlay
 import io.github.frxdwashere.knowly.data.library.mapping.stringOrNull
 import io.github.frxdwashere.knowly.data.library.mapping.withoutKeys
@@ -566,4 +567,45 @@ fun mergePreservedEntries(
         lastMalformedIndex[entry]?.let { it == index } ?: true
     }
     return JsonArray(deduped + malformed).toString()
+}
+
+/** Opaque-blob key of the preserved-questions side channel. */
+const val PRESERVED_BLOB_KEY: String = "state:$PRESERVED_QUESTIONS_KEY"
+
+/**
+ * P3 shadow rows for one generation's preserved blob: one row
+ * per blob array element, in blob order, mirroring the blob as
+ * stored (no normalization, no filtering — malformed, duplicate,
+ * and native-type entries are mirrored too, with null identity
+ * fields where extraction fails). The blob stays authoritative;
+ * these rows exist so a later slice can read entries as rows.
+ * A null/blank/corrupt/non-array blob derives zero rows, matching
+ * what every blob reader already sees. Total: never throws.
+ */
+fun preservedShadowRows(
+    generationId: String,
+    blobJson: String?,
+): List<PreservedExamQuestionShadowEntity> {
+    if (blobJson.isNullOrBlank()) return emptyList()
+    val entries = runCatching {
+        Json.parseToJsonElement(blobJson) as? JsonArray
+    }.getOrNull() ?: return emptyList()
+    return entries.mapIndexed { index, element ->
+        val entry = element as? JsonObject
+        val question = entry?.get("question") as? JsonObject
+        PreservedExamQuestionShadowEntity(
+            generationId = generationId,
+            entryIndex = index,
+            containerKind = entry?.stringOrNull("container")
+                ?.takeIf { it.isNotBlank() },
+            containerId = entry?.stringOrNull("containerId")
+                ?.takeIf { it.isNotBlank() },
+            questionId = question?.stringOrNull("id")
+                ?.takeIf { it.isNotBlank() },
+            wireType = question?.stringOrNull("type")
+                ?.takeIf { it.isNotBlank() },
+            authoredPosition = entry?.let { preservedEntryPosition(it) },
+            rawEntryJson = element.toString(),
+        )
+    }
 }

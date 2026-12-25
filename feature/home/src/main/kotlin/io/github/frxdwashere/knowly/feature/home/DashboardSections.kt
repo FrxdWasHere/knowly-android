@@ -45,6 +45,24 @@ fun todayTileOrder(dueCount: Int): List<TodayTile> =
 fun homeCardLineCap(fontScale: Float): Int =
     if (fontScale > 1.3f) Int.MAX_VALUE else 2
 
+/** What Home's Today (due) tile says under its due/new/total strip. */
+enum class HomeTodayPlan { WORK, CAUGHT_UP, CAUGHT_UP_DEMO }
+
+/**
+ * With work waiting the tile shows the plan line (and Start Daily
+ * Review). With decks but nothing due or new it must say so —
+ * Review's caught-up state — instead of a bare "0 due · 0 new"
+ * plan with no button and no explanation. Demo gets its own copy,
+ * like Review. (No decks at all never reaches here: the Today
+ * tiles are omitted and the empty-library card stands in.)
+ */
+fun homeTodayPlan(hasWork: Boolean, isDemo: Boolean): HomeTodayPlan =
+    when {
+        hasWork -> HomeTodayPlan.WORK
+        isDemo -> HomeTodayPlan.CAUGHT_UP_DEMO
+        else -> HomeTodayPlan.CAUGHT_UP
+    }
+
 /** Sections Home renders, in reading order. Today needs decks. */
 fun dashboardSections(hasDecks: Boolean): List<DashboardSection> =
     if (hasDecks) {

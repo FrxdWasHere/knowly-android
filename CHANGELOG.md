@@ -7,6 +7,24 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- P3 storage-split shadow rows (2026-12-26): DB v6→v7 adds
+  `preserved_exam_question_shadows` (create table only) — one
+  derived row per preserved exam-grade blob entry
+  (generation, entry index, container kind/id, question id,
+  wire type, authored position, raw entry JSON), rewritten in
+  the same transaction as every preserved-blob write at the
+  DAO seam (upsert/delete/copy/prune/erase). The blob remains
+  authoritative; no read path or user behaviour changes.
+  Pre-v7 generations gain rows on next preserved-blob write
+  or generation copy. Parity + migration host tests added
+  (CI proof pending).
+- Home empty-Today caught-up state (2026-12-26): with decks
+  but nothing due or new, Home's Today tile now says caught
+  up in Review's copy (demo variant included) instead of a
+  bare "0 due · 0 new" plan line under a missing Start
+  button. JVM tests 1,268; 254 instrumentation tests.
+  Honest recount unchanged ~84-85% (empty-state polish, not
+  new surface; ceiling ~88-89% without sync/social gate).
 - Notebook store id-collision fix (2026-12-26): authored
   notebook ids kept verbatim by backup restore no longer
   collide on disk — ids outside short `[A-Za-z0-9_-]` (path

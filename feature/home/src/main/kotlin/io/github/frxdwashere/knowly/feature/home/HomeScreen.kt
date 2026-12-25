@@ -606,36 +606,66 @@ fun HomeScreen(
                             )
                         }
                         Spacer(Modifier.height(KnowlySpacing.Md))
-                        BodyText(
-                            stringResource(
-                                R.string.w6_plan_body,
-                                summary.due,
-                                summary.newAvailable,
-                                pluralStringResource(
-                                    R.plurals.home_count_decks_with_work,
-                                    decksWithWork,
-                                    decksWithWork,
-                                ),
-                            ),
+                        // Decks but nothing due/new: say caught up
+                        // (Review's copy) instead of a bare zero
+                        // plan line under a missing Start button.
+                        val todayPlan = homeTodayPlan(
+                            hasWork = summary.hasWork,
+                            isDemo = state.isDemo,
                         )
-                        // Strip "New" is today's capped queue while the
-                        // plan line counts every new card; say so
-                        // (same copy as Review) instead of showing
-                        // two different "new" numbers unexplained.
-                        if (summary.newCapped) {
+                        if (todayPlan != HomeTodayPlan.WORK) {
+                            Text(
+                                text = stringResource(
+                                    R.string.w3l_review_empty_title,
+                                ),
+                                style = KnowlyTextStyles.CardTitle,
+                                color = palette.foreground,
+                            )
                             Spacer(Modifier.height(KnowlySpacing.Xs))
                             BodyText(
                                 stringResource(
-                                    R.string.w3l_review_new_capped,
-                                    summary.newIncluded,
-                                    pluralStringResource(
-                                        R.plurals.home_count_new_cards,
-                                        summary.newAvailable,
-                                        summary.newAvailable,
-                                    ),
-                                    summary.newCap,
+                                    if (todayPlan ==
+                                        HomeTodayPlan.CAUGHT_UP_DEMO
+                                    ) {
+                                        R.string.w4_review_empty_demo_body
+                                    } else {
+                                        R.string.w3l_review_caught_up_body
+                                    },
                                 ),
                             )
+                        } else {
+                            BodyText(
+                                stringResource(
+                                    R.string.w6_plan_body,
+                                    summary.due,
+                                    summary.newAvailable,
+                                    pluralStringResource(
+                                        R.plurals.home_count_decks_with_work,
+                                        decksWithWork,
+                                        decksWithWork,
+                                    ),
+                                ),
+                            )
+                            // Strip "New" is today's capped queue while
+                            // the plan line counts every new card; say
+                            // so (same copy as Review) instead of
+                            // showing two different "new" numbers
+                            // unexplained.
+                            if (summary.newCapped) {
+                                Spacer(Modifier.height(KnowlySpacing.Xs))
+                                BodyText(
+                                    stringResource(
+                                        R.string.w3l_review_new_capped,
+                                        summary.newIncluded,
+                                        pluralStringResource(
+                                            R.plurals.home_count_new_cards,
+                                            summary.newAvailable,
+                                            summary.newAvailable,
+                                        ),
+                                        summary.newCap,
+                                    ),
+                                )
+                            }
                         }
                     }
                 }

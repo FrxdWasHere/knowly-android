@@ -394,6 +394,50 @@ class HomeQaTest {
     }
 
     @Test
+    fun home_caughtUpTodayTileExplainsItself() {
+        // Decks exist but nothing is due or new: the Today tile
+        // says caught up (Review's copy) instead of a bare zero
+        // plan line under a missing Start button.
+        rule.setContent {
+            KnowlyTheme {
+                HomeScreen(
+                    state = LibraryState(
+                        profile = AppProfile.LOCAL,
+                        decks = listOf(
+                            DeckSummary(
+                                id = DeckId("bio"),
+                                title = "Cell Biology",
+                                cardCount = 48,
+                                dueCount = 0,
+                                subject = "Science",
+                                description = "Cells and organelles",
+                                newCount = 0,
+                            ),
+                        ),
+                        progress = Progress(xp = 1_240, streak = 7),
+                        dueCount = 0, newCount = 0, totalQuestions = 48,
+                    ),
+                    onStartReview = {},
+                    onOpenDeck = {},
+                    onImportExport = {},
+                    onExitDemo = {},
+                    onReenterDemo = {},
+                )
+            }
+        }
+        assertShown("Nothing to review")
+        assertShown("No cards are due", substring = true)
+        assertTrue(
+            rule.onAllNodesWithText("Start Daily Review")
+                .fetchSemanticsNodes().isEmpty(),
+        )
+        assertTrue(
+            rule.onAllNodesWithText("0 due ·", substring = true)
+                .fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    @Test
     fun home_demo_exitDemoAndImportExportEntry() {
         var exits = 0
         var importExport = 0

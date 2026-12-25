@@ -4,6 +4,9 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
+import io.github.frxdwashere.knowly.data.library.backup.PRESERVED_BLOB_KEY
+import io.github.frxdwashere.knowly.data.library.backup.preservedShadowRows
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -185,7 +188,41 @@ interface GenerationDao {
             "SELECT :toGenerationId, blob_key, blob_json, byte_size, updated_at_ms " +
             "FROM opaque_blobs WHERE generation_id = :fromGenerationId",
     )
-    suspend fun copyOpaqueBlobs(fromGenerationId: String, toGenerationId: String)
+    suspend fun copyOpaqueBlobRows(fromGenerationId: String, toGenerationId: String)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertPreservedShadows(
+        rows: List<PreservedExamQuestionShadowEntity>,
+    )
+
+    @Query(
+        "DELETE FROM preserved_exam_question_shadows " +
+            "WHERE generation_id = :generationId",
+    )
+    suspend fun deletePreservedShadows(generationId: String)
+
+    @Query(
+        "SELECT blob_json FROM opaque_blobs " +
+            "WHERE generation_id = :generationId AND blob_key = :blobKey",
+    )
+    suspend fun opaqueBlobJson(generationId: String, blobKey: String): String?
+
+    /**
+     * Copy blobs plus their P3 shadow rows. Shadows are derived
+     * from the copied preserved blob rather than copied row-wise,
+     * so a source generation that predates schema v7 (blob but no
+     * shadow rows yet) self-heals in the candidate generation.
+     */
+    @Transaction
+    suspend fun copyOpaqueBlobs(fromGenerationId: String, toGenerationId: String) {
+        copyOpaqueBlobRows(fromGenerationId, toGenerationId)
+        deletePreservedShadows(toGenerationId)
+        val rows = preservedShadowRows(
+            toGenerationId,
+            opaqueBlobJson(toGenerationId, PRESERVED_BLOB_KEY),
+        )
+        if (rows.isNotEmpty()) insertPreservedShadows(rows)
+    }
 
     @Query(
         "INSERT INTO search_documents (generation_id, profile_id, doc_id, entity_kind, " +
@@ -232,7 +269,14 @@ interface GenerationDao {
     suspend fun deleteSettings(generationId: String)
 
     @Query("DELETE FROM opaque_blobs WHERE generation_id = :generationId")
-    suspend fun deleteOpaqueBlobs(generationId: String)
+    suspend fun deleteOpaqueBlobRows(generationId: String)
+
+    /** Prune blobs and their P3 shadow rows together. */
+    @Transaction
+    suspend fun deleteOpaqueBlobs(generationId: String) {
+        deleteOpaqueBlobRows(generationId)
+        deletePreservedShadows(generationId)
+    }
 
     @Query("DELETE FROM generations WHERE generation_id = :generationId")
     suspend fun deleteGenerationRow(generationId: String)
@@ -642,7 +686,49 @@ interface SettingsDao {
     fun observeSettings(generationId: String): Flow<SettingsEntity?>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertOpaqueBlobs(blobs: List<OpaqueBlobEntity>)
+    suspend fun upsertOpaqueBlobRows(blobs: List<OpaqueBlobEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertPreservedShadows(
+        rows: List<PreservedExamQuestionShadowEntity>,
+    )
+
+    @Query(
+        "DELETE FROM preserved_exam_question_shadows " +
+            "WHERE generation_id = :generationId",
+    )
+    suspend fun deletePreservedShadows(generationId: String)
+
+    /** P3 shadow rows for one generation, in blob order. */
+    @Query(
+        "SELECT * FROM preserved_exam_question_shadows " +
+            "WHERE generation_id = :generationId ORDER BY entry_index ASC",
+    )
+    suspend fun preservedShadows(
+        generationId: String,
+    ): List<PreservedExamQuestionShadowEntity>
+
+    /**
+     * The central preserved-blob write seam: every blob upsert in
+     * the app flows through here (import apply, backup restore,
+     * editor save, deck tools), so rewriting the P3 shadow rows
+     * for any preserved-blob entry in the same transaction keeps
+     * shadows == blob entries without scattering sync calls over
+     * write paths. The blob remains authoritative; reads never
+     * consult the shadows yet. A list carrying the preserved key
+     * twice for one generation ends with the last entry's rows,
+     * matching REPLACE semantics on the blob row itself.
+     */
+    @Transaction
+    suspend fun upsertOpaqueBlobs(blobs: List<OpaqueBlobEntity>) {
+        upsertOpaqueBlobRows(blobs)
+        for (blob in blobs) {
+            if (blob.blobKey != PRESERVED_BLOB_KEY) continue
+            deletePreservedShadows(blob.generationId)
+            val rows = preservedShadowRows(blob.generationId, blob.blobJson)
+            if (rows.isNotEmpty()) insertPreservedShadows(rows)
+        }
+    }
 
     @Query(
         "SELECT * FROM opaque_blobs WHERE generation_id = :generationId " +
@@ -697,7 +783,16 @@ interface SettingsDao {
     @Query(
         "DELETE FROM opaque_blobs WHERE generation_id = :generationId AND blob_key = :blobKey",
     )
-    suspend fun deleteOpaqueBlob(generationId: String, blobKey: String)
+    suspend fun deleteOpaqueBlobRow(generationId: String, blobKey: String)
+
+    /** Delete one blob; deleting the preserved blob clears its shadows. */
+    @Transaction
+    suspend fun deleteOpaqueBlob(generationId: String, blobKey: String) {
+        deleteOpaqueBlobRow(generationId, blobKey)
+        if (blobKey == PRESERVED_BLOB_KEY) {
+            deletePreservedShadows(generationId)
+        }
+    }
 }
 
 @Dao
@@ -851,7 +946,20 @@ interface EraseDao {
     suspend fun deleteSettings(ids: List<String>)
 
     @Query("DELETE FROM opaque_blobs WHERE generation_id IN (:ids)")
-    suspend fun deleteOpaqueBlobs(ids: List<String>)
+    suspend fun deleteOpaqueBlobRows(ids: List<String>)
+
+    @Query(
+        "DELETE FROM preserved_exam_question_shadows " +
+            "WHERE generation_id IN (:ids)",
+    )
+    suspend fun deletePreservedShadows(ids: List<String>)
+
+    /** Erase blobs and their P3 shadow rows together. */
+    @Transaction
+    suspend fun deleteOpaqueBlobs(ids: List<String>) {
+        deleteOpaqueBlobRows(ids)
+        deletePreservedShadows(ids)
+    }
 
     @Query("DELETE FROM courses WHERE generation_id IN (:ids)")
     suspend fun deleteCourses(ids: List<String>)
@@ -962,6 +1070,8 @@ interface EraseDao {
             "(SELECT COUNT(*) FROM progress WHERE generation_id IN (:ids)) + " +
             "(SELECT COUNT(*) FROM settings WHERE generation_id IN (:ids)) + " +
             "(SELECT COUNT(*) FROM opaque_blobs WHERE generation_id IN (:ids)) + " +
+            "(SELECT COUNT(*) FROM preserved_exam_question_shadows " +
+            "WHERE generation_id IN (:ids)) + " +
             "(SELECT COUNT(*) FROM courses WHERE generation_id IN (:ids)) + " +
             "(SELECT COUNT(*) FROM course_sources WHERE generation_id IN (:ids)) + " +
             "(SELECT COUNT(*) FROM course_modules WHERE generation_id IN (:ids)) + " +

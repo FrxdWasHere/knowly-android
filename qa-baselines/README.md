@@ -105,14 +105,42 @@ excluded by the tool.
 
 ## Gating readiness (when may `--fail-on-diff` turn on?)
 
-Not yet. The baselines come from a single CI run
-(`51833283721`); no candidate `pixel-diff.json` reports are
-committed or collected in this repo, so there is currently zero
-multi-run stability evidence and the comparison stays
-report-only. Collect `screenshots/pixel-diff.json` from the
-`knowly-screenshots` artifact of at least 5 CI runs (same
-threshold/tolerance/ignore-top settings, baseline manifest `ok`
-in each), then judge them mechanically:
+Not yet — **2 of the required ≥5 candidate reports collected**
+(2026-12-25), stored verbatim (JSON + Markdown) under
+`qa-baselines/reports/` as `<commit>-<run-id>.{json,md}`, taken
+from each run's `knowly-screenshots` artifact. The baselines
+still come from the single CI run `51833283721` and the
+comparison stays report-only.
+
+| Report | CI | ok | changed | missing | new | Baseline manifest | Settings |
+|---|---|---:|---:|---:|---:|---|---|
+| `dbe1804-51841122239` | success (attempt 2) | 73 | 20 | 0 | 0 | `ok`, 93 images, provenance `12b9808` / `51833283721` | threshold 0.002, tolerance 8, ignore-top 80 |
+| `df6eba8-51849958979` | success (11/11 jobs) | 73 | 20 | 0 | 0 | `ok`, 93 images, provenance `12b9808` / `51833283721` | threshold 0.002, tolerance 8, ignore-top 80 |
+
+Both reports cover the same 93 frames with no
+`size-mismatch`/`error` frames, and the **same 20 frames are
+`changed` in both runs** (Home frames at a stable 0.4723%;
+`07-study-check-feedback.png`, `11-exam-sitting.png`, and the
+More / More-tiles variants — worst
+`154-more-filipino-top.png` 46.7208%, `144-more-potato.png`
+43.5508%, `153-more-filipino.png` 39.3006% — with several
+ratios differing substantially between the two runs).
+Running the evaluator below over these 2 reports (with the
+three `--known-noisy` declarations shown) exits 1, **NOT
+ready**: only 2 reports where ≥5 are required, and every one
+of the 20 changed frames blocks — including
+`11-exam-sitting.png`, whose worst ratio (14.5100%) exceeds
+the 2% known-noisy cap. Collecting 3 more reports alone
+therefore cannot produce a READY verdict; the changed set
+must first be resolved (a reviewed baseline refresh, or
+documented known-noisy declarations for frames within the
+cap — most of these are far above it). Until then, do not
+enable `--fail-on-diff`.
+
+Collect `screenshots/pixel-diff.json` from the
+`knowly-screenshots` artifact of at least 3 more CI runs
+(≥5 total; same threshold/tolerance/ignore-top settings,
+baseline manifest `ok` in each), then judge them mechanically:
 
 ```sh
 python3 scripts/qa/pixel_diff_stability.py run1.json run2.json \
