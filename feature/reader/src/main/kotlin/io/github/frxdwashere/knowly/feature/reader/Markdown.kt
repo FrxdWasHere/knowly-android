@@ -474,18 +474,127 @@ private fun findEmphasisEnd(source: String, from: Int, marker: Char): Int {
     return -1
 }
 
-/** `[label](url)` at [start] (the `[`); returns label, url, next index. */
+/**
+ * `[label](url)` at [start] (the `[`); returns label, url, next index.
+ *
+ * The label scan is bracket-balanced (`[a [b]](url)`) and the
+ * destination scan is paren-balanced, so URLs that legitimately
+ * contain parentheses — Wikipedia's `…/wiki/Foo_(bar)` is the
+ * common case — are not truncated at the first `)` with a stray
+ * `)` left in the rendered text. Angle-bracket destinations
+ * (`[label](<url>)`), an optional quoted title after the
+ * destination, and `\(` / `\)` escapes in the destination are
+ * honoured. Anything the balanced scan cannot make sense of
+ * falls back to the original first-`)` reading, so content that
+ * parsed before still parses the same way.
+ */
 private fun parseLink(source: String, start: Int): Triple<String, String, Int>? {
-    val close = source.indexOf(']', start + 1)
+    var close = -1
+    var depth = 0
+    var j = start + 1
+    while (j < source.length) {
+        when (source[j]) {
+            '\\' -> j++
+            '[' -> depth++
+            ']' -> if (depth == 0) {
+                close = j
+                break
+            } else {
+                depth--
+            }
+        }
+        j++
+    }
     if (close < 0 || close + 1 >= source.length || source[close + 1] != '(') {
         return null
     }
-    val end = source.indexOf(')', close + 2)
-    if (end < 0) return null
-    val url = source.substring(close + 2, end).trim()
-        .substringBefore(' ').trim('<', '>')
+    val label = source.substring(start + 1, close)
+    return parseLinkDestination(source, close + 2)?.let { (url, next) ->
+        Triple(label, url, next)
+    } ?: run {
+        // Legacy fallback: first closing paren, first token wins.
+        val end = source.indexOf(')', close + 2)
+        if (end < 0) return null
+        val url = source.substring(close + 2, end).trim()
+            .substringBefore(' ').trim('<', '>')
+        if (url.isEmpty()) null else Triple(label, url, end + 1)
+    }
+}
+
+/**
+ * Link destination starting just after `](`: returns the url and
+ * the index just past the closing `)`, or null when the text is
+ * not a well-formed destination (the caller then falls back).
+ */
+private fun parseLinkDestination(source: String, from: Int): Pair<String, Int>? {
+    var i = from
+    while (i < source.length && source[i].isWhitespace()) i++
+    if (i >= source.length) return null
+    val url: String
+    if (source[i] == '<') {
+        val gt = source.indexOf('>', i + 1)
+        if (gt < 0) return null
+        url = source.substring(i + 1, gt)
+        i = gt + 1
+    } else {
+        val urlStart = i
+        var depth = 0
+        var urlEnd = -1
+        while (i < source.length) {
+            val c = source[i]
+            when {
+                c == '\\' && i + 1 < source.length &&
+                    source[i + 1] in "()\\" -> i++
+                c == '(' -> depth++
+                c == ')' -> if (depth == 0) {
+                    urlEnd = i
+                    break
+                } else {
+                    depth--
+                }
+                c.isWhitespace() -> if (depth == 0) {
+                    urlEnd = i
+                    break
+                } else {
+                    // A space inside unbalanced parens is not a
+                    // destination; let the fallback read it.
+                    return null
+                }
+            }
+            i++
+        }
+        if (urlEnd < 0) return null
+        // Single-pass unescape: sequential replaces would
+        // re-read an escaped backslash as escaping the paren
+        // after it (`\\\)` is `\)`, not `)`).
+        val raw = source.substring(urlStart, urlEnd)
+        val unescaped = StringBuilder(raw.length)
+        var k = 0
+        while (k < raw.length) {
+            if (raw[k] == '\\' && k + 1 < raw.length &&
+                raw[k + 1] in "()\\"
+            ) {
+                unescaped.append(raw[k + 1])
+                k += 2
+            } else {
+                unescaped.append(raw[k])
+                k++
+            }
+        }
+        url = unescaped.toString()
+        i = urlEnd
+    }
     if (url.isEmpty()) return null
-    return Triple(source.substring(start + 1, close), url, end + 1)
+    // Optional quoted title between destination and closing paren.
+    while (i < source.length && source[i].isWhitespace()) i++
+    if (i < source.length && (source[i] == '"' || source[i] == '\'')) {
+        val quoteEnd = source.indexOf(source[i], i + 1)
+        if (quoteEnd < 0) return null
+        i = quoteEnd + 1
+        while (i < source.length && source[i].isWhitespace()) i++
+    }
+    if (i >= source.length || source[i] != ')') return null
+    return url to i + 1
 }
 
 /** Plain-text projection of inlines (semantics, search, sharing). */

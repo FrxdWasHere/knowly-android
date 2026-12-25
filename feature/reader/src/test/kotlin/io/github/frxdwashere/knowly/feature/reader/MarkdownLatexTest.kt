@@ -112,6 +112,62 @@ class MarkdownLatexTest {
     }
 
     @Test
+    fun linkUrlsWithParenthesesAreNotTruncated() {
+        // Wikipedia-style URLs contain balanced parentheses; the
+        // destination must not end at the first ')' and leave a
+        // stray ')' in the rendered text.
+        val inlines = parseInlines(
+            "See [Mercury](https://en.wikipedia.org/wiki/Mercury_(planet)) today",
+        )
+        val link = inlines.filterIsInstance<MdInline.Link>().single()
+        assertEquals(
+            "https://en.wikipedia.org/wiki/Mercury_(planet)",
+            link.url,
+        )
+        assertEquals("See Mercury today", inlines.plainText())
+
+        val image = parseInlines(
+            "![diagram](https://example.com/img_(1).png)",
+        ).filterIsInstance<MdInline.Image>().single()
+        assertEquals("https://example.com/img_(1).png", image.url)
+        assertEquals("diagram", image.alt)
+    }
+
+    @Test
+    fun linkTitlesAngleBracketsAndNestedLabelBrackets() {
+        val titled = parseInlines(
+            "[docs](https://example.com/a_(b) \"Guide (v2)\")",
+        ).filterIsInstance<MdInline.Link>().single()
+        assertEquals("https://example.com/a_(b)", titled.url)
+
+        val angled = parseInlines(
+            "[docs](<https://example.com/a b>)",
+        ).filterIsInstance<MdInline.Link>().single()
+        assertEquals("https://example.com/a b", angled.url)
+
+        val nested = parseInlines(
+            "[see [1]](https://example.com)",
+        ).filterIsInstance<MdInline.Link>().single()
+        assertEquals("see [1]", nested.label.plainText())
+        assertEquals("https://example.com", nested.url)
+
+        val escaped = parseInlines(
+            "[docs](https://example.com/a_\\(b\\))",
+        ).filterIsInstance<MdInline.Link>().single()
+        assertEquals("https://example.com/a_(b)", escaped.url)
+    }
+
+    @Test
+    fun unbalancedLinkDestinationStaysLiteral() {
+        val inlines = parseInlines("[broken](https://example.com/a_(b")
+        assertTrue(inlines.none { it is MdInline.Link })
+        assertEquals(
+            "[broken](https://example.com/a_(b",
+            inlines.plainText(),
+        )
+    }
+
+    @Test
     fun malformedMarkupStaysLiteral() {
         val inlines = parseInlines("**unclosed and [broken]( and \$unclosed")
         assertTrue(inlines.plainText().contains("unclosed"))

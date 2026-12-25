@@ -14,6 +14,7 @@ import importlib.util
 import os
 import types
 import unittest
+from unittest import mock
 
 _spec = importlib.util.spec_from_file_location(
     "qa_crawl", os.path.join(os.path.dirname(__file__), "qa-crawl.py"))
@@ -562,6 +563,175 @@ class QaCrawlVerifiedScreenshotTest(unittest.TestCase):
         self.assertEqual(
             self.shots, [("library-200pct-unverified", False)])
         self.assertTrue(any("keyboard" in f
+                            for f in qa.inventory["failures"]))
+
+
+class QaCrawlVariantSurfaceTest(unittest.TestCase):
+    """Pending variant surfaces (check_variant_coverage
+    PENDING_VARIANT_FRAMES): reader/create/notebooks/exams/
+    exam-paper/study-systems in dark/Potato/Filipino/200%.
+    Login is excluded -- unreachable from the demo profile
+    without the gated exit-demo/sign-out route -- and Filipino
+    navigation must never press system back, whose root guard
+    only knows the English tabs."""
+
+    # PENDING_VARIANT_FRAMES minus login, per variant.
+    EXPECTED_SURFACES = ("reader", "create", "notebooks", "exams",
+                         "exam-paper", "study-systems")
+
+    def setUp(self):
+        qa.inventory["failures"] = []
+        qa.inventory["screens"] = []
+        qa._away_reported[0] = False
+        qa._display_height[0] = None
+        qa._display_width[0] = None
+
+    def install(self, screen):
+        device = FakeDevice(screen)
+        qa.dump_nodes = device.dump_nodes
+        qa.adb = device.adb
+        return device
+
+    def test_plan_covers_pending_surfaces_except_login(self):
+        for variant in ("dark", "potato", "filipino", "200pct"):
+            self.assertEqual(
+                qa.variant_visit_plan(variant),
+                tuple(f"{s}-{variant}"
+                      for s in self.EXPECTED_SURFACES))
+            self.assertNotIn(f"login-{variant}",
+                             qa.variant_visit_plan(variant))
+        surfaces = [s["surface"] for s in qa.VARIANT_SURFACES]
+        self.assertNotIn("login", surfaces)
+        # exam-paper has no root entry: it is sat from exams.
+        self.assertNotIn("exam-paper", surfaces)
+
+    def test_every_surface_has_both_languages(self):
+        for spec in qa.VARIANT_SURFACES:
+            self.assertIn(spec["root"], ("library", "review"))
+            for lang in ("en", "fil"):
+                self.assertTrue(spec["entry"][lang])
+                self.assertTrue(spec["needles"][lang])
+                # Needles prove the destination, so none may be
+                # the entry label that also sits on the root.
+                self.assertNotIn(spec["entry"][lang],
+                                 spec["needles"][lang])
+
+    def test_filipino_strings_are_the_shipped_ones(self):
+        # values-fil tab_*/w2_* and StudyStrings FIL, verbatim;
+        # "Proper Exams" is untranslated in FIL as shipped.
+        self.assertEqual(
+            qa.FIL_TAB_LABELS,
+            ("Panimula", "Balik-aral", "Aklatan", "Mag-import",
+             "Higit pa"))
+        self.assertEqual(qa.VARIANT_BACK_LABEL["fil"], "Bumalik")
+        entries = {s["surface"]: s["entry"]["fil"]
+                   for s in qa.VARIANT_SURFACES}
+        self.assertEqual(entries, {
+            "reader": "Mga course at module",
+            "create": "Create at Forge",
+            "notebooks": "Mga notebook",
+            "exams": "Proper Exams",
+            "study-systems": "Mga sistema ng pag-aaral",
+        })
+        self.assertEqual(qa.EXAM_SIT_LABEL["fil"],
+                         "Simulan ang exam")
+        self.assertEqual(qa.EXAM_PAPER_NEEDLES["fil"],
+                         ("ang nasagutan",))
+
+    def test_wait_for_any_second_needle_and_absent(self):
+        self.install("hub_top")
+        self.assertIsNotNone(qa.wait_for_any(
+            ("No such heading", "Exam sitting"), attempts=2))
+        self.assertIsNone(qa.wait_for_any(
+            ("No such heading",), attempts=2))
+
+    def test_fil_root_detection_and_leave_via_bumalik(self):
+        fil_tabs = [node(label, bounds=(i * 200, 1750,
+                                        i * 200 + 180, 1900))
+                    for i, label in enumerate(qa.FIL_TAB_LABELS)]
+        SCREENS["fil_root"] = fil_tabs + [node("Aklatan")]
+        SCREENS["fil_reader"] = [
+            node("Bumalik", bounds=(0, 0, 200, 100)),
+            node("Mga kurso, module at cheat sheet")]
+        BACK_TO["fil_reader"] = "fil_root"
+        try:
+            device = self.install("fil_reader")
+            self.assertFalse(qa._fil_at_root())
+            self.assertTrue(
+                qa._fil_leave_to_root("leaving variant reader"))
+            self.assertEqual(device.screen, "fil_root")
+            self.assertTrue(qa._fil_at_root())
+            # The English root guard cannot see this root, which
+            # is exactly why no system back may be pressed here.
+            self.assertFalse(qa.on_tab_root(device.dump_nodes()))
+            self.assertFalse(any("keyevent" in c
+                                 for c in device.commands))
+            self.assertEqual(qa.inventory["failures"], [])
+        finally:
+            SCREENS.pop("fil_root", None)
+            SCREENS.pop("fil_reader", None)
+            BACK_TO.pop("fil_reader", None)
+
+    def test_fil_leave_without_back_bar_fails_without_back(self):
+        SCREENS["fil_stranded"] = [node("Walang bumalik dito")]
+        try:
+            device = self.install("fil_stranded")
+            self.assertFalse(
+                qa._fil_leave_to_root("leaving variant reader"))
+            self.assertFalse(any("keyevent" in c
+                                 for c in device.commands))
+            self.assertTrue(qa.inventory["failures"])
+        finally:
+            SCREENS.pop("fil_stranded", None)
+
+    def _run_visits(self, variant, lang, tap_results=None):
+        shots, roots, leaves = [], [], []
+        tap_results = tap_results or {}
+        with mock.patch.object(
+                qa, "_variant_go_root",
+                side_effect=lambda l, r: roots.append((l, r))), \
+                mock.patch.object(
+                    qa, "_variant_leave",
+                    side_effect=lambda l, r, context:
+                    leaves.append((l, r))), \
+                mock.patch.object(
+                    qa, "tap_label",
+                    side_effect=lambda label, attempts=14:
+                    tap_results.get(label, True)), \
+                mock.patch.object(
+                    qa, "wait_for_any",
+                    side_effect=lambda needles, attempts=10: [1]), \
+                mock.patch.object(
+                    qa, "verified_screenshot",
+                    side_effect=lambda name, needles:
+                    shots.append(name) or True), \
+                mock.patch.object(qa, "back"), \
+                mock.patch.object(qa, "_tap_back_bar",
+                                  return_value=True):
+            qa.variant_surface_visits(variant, lang=lang)
+        return shots, roots, leaves
+
+    def test_visits_capture_plan_in_order_each_variant(self):
+        for variant, lang in (("dark", "en"), ("potato", "en"),
+                              ("filipino", "fil"),
+                              ("200pct", "en")):
+            shots, roots, leaves = self._run_visits(variant, lang)
+            self.assertEqual(tuple(shots),
+                             qa.variant_visit_plan(variant))
+            # Every surface starts and ends at its root, so the
+            # variant restore always runs from a known place.
+            self.assertEqual(len(roots), len(qa.VARIANT_SURFACES))
+            self.assertEqual(roots, leaves)
+            self.assertTrue(all(l == lang for l, _ in roots))
+        self.assertEqual(qa.inventory["failures"], [])
+
+    def test_missing_entry_fails_loudly_and_continues(self):
+        shots, _, _ = self._run_visits(
+            "dark", "en", tap_results={"Create & Forge": False})
+        self.assertNotIn("create-dark", shots)
+        self.assertIn("reader-dark", shots)
+        self.assertIn("study-systems-dark", shots)
+        self.assertTrue(any("Create & Forge" in f
                             for f in qa.inventory["failures"]))
 
 

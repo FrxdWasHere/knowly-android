@@ -14,9 +14,13 @@ destination it:
     form (open + cancel), asserting the destination composes and the
     back path returns;
   * captures labelled PNG screenshots of the major screens in light,
-    dark, Potato, Filipino and 200% font-scale variants, and fails
-    if a required frame is missing, not a PNG, or blank (near-zero
-    byte size / single-colour scanline check);
+    dark, Potato, Filipino and 200% font-scale variants -- the
+    pending reader/create/study-systems/notebooks/exams/exam-paper
+    surfaces in every variant too (login excluded: unreachable from
+    the demo profile without the gated exit-demo/sign-out route,
+    androidTest covers it) -- and fails if a required frame is
+    missing, not a PNG, or blank (near-zero byte size /
+    single-colour scanline check);
   * writes screenshots/qa-index.md, a human-readable contact sheet
     listing every frame and every gated control.
 
@@ -1108,6 +1112,304 @@ def more_search_visit(entry, dest, shot, then=None):
     hide_keyboard()
     return True
 
+
+# --- Pending variant surfaces (reader/create/study-systems/
+# notebooks/exams/exam-paper in dark/Potato/Filipino/200%) ---
+# Declared report-only in scripts/qa/check_variant_coverage.py
+# (PENDING_VARIANT_FRAMES) until a CI crawl produces the PNGs;
+# capturing them here is what lets a baseline refresh promote
+# them into the ratchet. Login is deliberately NOT captured by
+# this crawl: it runs in the demo profile past the entry pages,
+# and the only routes back to login are Exit demo / sign-out --
+# profile-changing/destructive controls this crawl gates and
+# never taps (see GATED_PATTERNS), and re-entering the demo
+# afterwards is study-smoke's job, not a variant detour's.
+# Login variant compositions stay covered by the separate-
+# variant androidTest captures (LoginScreensTest).
+#
+# Entry labels are the Library/Review feature-entry rows
+# (FeatureEntries LIBRARY_ENTRIES / REVIEW_ENTRIES), so every
+# surface is reached the same way the light tour reaches it,
+# notebooks included (its Library row, not the More tile, so no
+# More search focus/keyboard carries over). Needles are
+# destination-only headings near the top of each surface (entry
+# labels repeat on the root behind, so they prove nothing),
+# ordered topmost-first so the 200% variant, where lower cards
+# may sit below the fold uncomposed, still verifies on the
+# heading that is composed. Filipino strings are the real
+# values-fil resources (tab_*, w2_*, reader_*, cr_*, nb_*,
+# exams_*) and the StudyStrings/ExamPaperStrings FIL catalogues
+# (study-systems and the exam paper take a strings catalogue,
+# not Android resources); "Proper Exams" and the study eyebrow
+# are untranslated in FIL, exactly as shipped.
+FIL_TAB_LABELS = ("Panimula", "Balik-aral", "Aklatan",
+                  "Mag-import", "Higit pa")
+VARIANT_TABS = {
+    "en": {"home": "Home", "review": "Review",
+           "library": "Library", "more": "More"},
+    "fil": {"home": "Panimula", "review": "Balik-aral",
+            "library": "Aklatan", "more": "Higit pa"},
+}
+# w2_back / shell_back: the sole back affordance on pushed
+# destinations (Wave2BackBar), in both languages.
+VARIANT_BACK_LABEL = {"en": "Back", "fil": "Bumalik"}
+VARIANT_SURFACES = (
+    {"surface": "reader", "root": "library",
+     "entry": {"en": "Courses & modules",
+               "fil": "Mga course at module"},
+     "needles": {
+         "en": ("Courses, modules and cheat sheets",
+                "Search reading material"),
+         "fil": ("Mga kurso, module at cheat sheet",
+                 "Maghanap ng babasahin")}},
+    {"surface": "create", "root": "library",
+     "entry": {"en": "Create & Forge", "fil": "Create at Forge"},
+     "needles": {
+         "en": ("Build decks, modules", "New deck"),
+         "fil": ("Bumuo ng deck, module", "Bagong deck")}},
+    {"surface": "notebooks", "root": "library",
+     "entry": {"en": "Notebooks", "fil": "Mga notebook"},
+     "needles": {
+         "en": ("Handwriting, notes and voice",
+                "Search notebooks", "New notebook"),
+         "fil": ("Sulat-kamay, tala at boses",
+                 "Maghanap ng notebook", "Bagong notebook")}},
+    {"surface": "exams", "root": "library",
+     "entry": {"en": "Proper Exams", "fil": "Proper Exams"},
+     "needles": {
+         "en": ("Simulated papers", "Sit a full paper",
+                "Sit exam"),
+         "fil": ("Simulated papers", "Sumagot ng buong papel",
+                 "Simulan ang exam")}},
+    {"surface": "study-systems", "root": "review",
+     "entry": {"en": "Study systems",
+               "fil": "Mga sistema ng pag-aaral"},
+     "needles": {
+         "en": ("Exam · Cram · Arena · Focus", "Exam sitting"),
+         "fil": ("Exam · Cram · Arena · Focus", "Pagsusulit",
+                 "Sistema ng pag-aaral")}},
+)
+# The simulated paper is sat from the exams list, not a root
+# entry of its own. exams_sit + ExamPaperStrings.answeredOf.
+EXAM_SIT_LABEL = {"en": "Sit exam", "fil": "Simulan ang exam"}
+EXAM_PAPER_NEEDLES = {"en": ("answered",),
+                      "fil": ("ang nasagutan",)}
+VARIANT_NAMES = ("dark", "potato", "filipino", "200pct")
+
+
+def variant_frame_name(surface, variant):
+    return f"{surface}-{variant}"
+
+
+def variant_visit_plan(variant):
+    """Frame names one variant section captures, in visit order:
+    the five root-entry surfaces plus exam-paper, sat from the
+    exams list between exams and study-systems. No login frame
+    (see the table comment above)."""
+    frames = []
+    for spec in VARIANT_SURFACES:
+        frames.append(variant_frame_name(spec["surface"], variant))
+        if spec["surface"] == "exams":
+            frames.append(variant_frame_name("exam-paper", variant))
+    return tuple(frames)
+
+
+def wait_for_any(needles, attempts=10):
+    """wait_for for a heading set: the first needle to compose
+    wins (at 200% only the topmost heading may be composed)."""
+    for _ in range(attempts):
+        nodes = dump_nodes()
+        if app_state(nodes) == "away":
+            ensure_app_foreground(f"wait for one of {list(needles)}")
+            return None
+        if any(find_containing(nodes, needle) is not None
+               for needle in needles):
+            return nodes
+        time.sleep(2)
+    return None
+
+
+def _fil_at_root(nodes=None):
+    """Tab-root proof under Filipino labels. The English trio in
+    at_tab_root/on_tab_root never matches here, and back() would
+    press system back on a Filipino root and exit the app, so
+    Filipino navigation must use this and the Bumalik bar only."""
+    nodes = nodes if nodes is not None else dump_nodes()
+    return sum(1 for label in FIL_TAB_LABELS
+               if find_tab(nodes, label) is not None) >= 3
+
+
+def _tap_back_bar(lang):
+    """Tap the in-app Back/Bumalik bar if composed and visible.
+    Never falls back to system back: under Filipino labels the
+    root guard in back() cannot see the root, so a blind press
+    there exits the app."""
+    nodes = dump_nodes()
+    if app_state(nodes) == "away":
+        ensure_app_foreground("tap back bar")
+        return False
+    bounds = find(nodes, VARIANT_BACK_LABEL[lang])
+    if bounds is None or bounds[1] < 0 or \
+            bounds[3] > screen_height(nodes):
+        return False
+    adb("shell", "input", "tap", str((bounds[0] + bounds[2]) // 2),
+        str((bounds[1] + bounds[3]) // 2))
+    time.sleep(2)
+    return True
+
+
+def _fil_leave_to_root(context):
+    """Leave a pushed destination under Filipino labels: hide
+    any keyboard (it eats the first back), then tap Bumalik
+    until a tab root composes. Fails loudly rather than ever
+    pressing system back blind."""
+    hide_keyboard()
+    for _ in range(4):
+        nodes = dump_nodes()
+        if app_state(nodes) == "away":
+            ensure_app_foreground(context)
+            return False
+        if _fil_at_root(nodes):
+            return True
+        if not _tap_back_bar("fil"):
+            break
+    if _fil_at_root():
+        return True
+    visible = [n["text"] or n["desc"] for n in dump_nodes()
+               if n["text"] or n["desc"]]
+    fail(f"could not leave to a tab root {context} under "
+         f"Filipino labels; visible: {visible[:40]}")
+    return False
+
+
+def _fil_go_tab(root):
+    """Reach a tab root under Filipino labels: leave any pushed
+    destination, tap the FIL bottom-bar item directly (tap_label
+    only special-cases the English tab labels and would
+    scroll-hunt the bar label instead), then scroll toward the
+    list top like go_library/go_home so entry rows above the
+    preserved scroll position are reachable by tap_label's
+    downward scroll."""
+    label = VARIANT_TABS["fil"][root]
+    _fil_leave_to_root(f"going to {label}")
+    for _ in range(3):
+        nodes = dump_nodes()
+        tab = find_tab(nodes, label)
+        if tab is not None:
+            if _keyboard_occludes(nodes, tab):
+                hide_keyboard()
+                continue
+            adb("shell", "input", "tap",
+                str((tab[0] + tab[2]) // 2),
+                str((tab[1] + tab[3]) // 2))
+            time.sleep(2)
+            break
+        time.sleep(1)
+    else:
+        fail(f"Filipino tab '{label}' not tappable")
+        return False
+    for _ in range(3):
+        swipe_down(screen_height(dump_nodes()))
+    time.sleep(1)
+    return True
+
+
+def _variant_go_root(lang, root):
+    if lang == "fil":
+        return _fil_go_tab(root)
+    if root == "library":
+        go_library()
+    elif root == "review":
+        # Entry is on Review (light tour); go_home first so a
+        # stranded pushed destination is left before the tab tap.
+        go_home()
+        tap_label("Review", attempts=3)
+        time.sleep(1)
+    elif root == "more":
+        go_more()
+    else:
+        go_home()
+    return True
+
+
+def _variant_leave(lang, root, context):
+    """Return to the surface's root after its frame, so the next
+    visit (and the variant restore) starts from a known root."""
+    if lang == "fil":
+        return _fil_leave_to_root(context)
+    if root == "library":
+        go_library()
+    elif root == "more":
+        go_more()
+    else:
+        go_home()
+    return True
+
+
+def _exam_paper_variant_visit(variant, lang):
+    """Sit the demo paper from the exams list and capture
+    exam-paper-<variant>, then return to the exams list. The
+    answered counter in the paper header is the proof (Submit
+    sits below the fold, as in the light tour)."""
+    frame = variant_frame_name("exam-paper", variant)
+    if not tap_label(EXAM_SIT_LABEL[lang], attempts=8):
+        fail(f"variant '{variant}': sit-exam entry "
+             f"'{EXAM_SIT_LABEL[lang]}' not tappable")
+        return False
+    needles = EXAM_PAPER_NEEDLES[lang]
+    if wait_for_any(needles) is None:
+        fail(f"variant '{variant}': exam paper never showed "
+             f"one of {list(needles)}")
+        screenshot(f"{frame}-unverified", required=False)
+    else:
+        verified_screenshot(frame, needles)
+    if lang == "fil":
+        # One Bumalik level: paper -> exams list. The caller's
+        # leave then takes the list back to the Library root.
+        if not _tap_back_bar("fil"):
+            fail(f"variant '{variant}': exam paper has no "
+                 "Bumalik bar to return to the exams list")
+            return False
+    else:
+        back(1)
+    return True
+
+
+def variant_surface_visits(variant, lang="en"):
+    """Capture reader/create/notebooks/exams/exam-paper/
+    study-systems in one variant. Assumes the variant is already
+    applied (dark/Potato/Filipino/200%); the caller restores it
+    afterwards. A missing entry or heading fails loudly (and
+    saves an unverified frame) like the existing visits, but
+    never strands the crawl: every surface ends back at its
+    root, or the next visit's go-root recovers."""
+    for spec in VARIANT_SURFACES:
+        surface, root = spec["surface"], spec["root"]
+        frame = variant_frame_name(surface, variant)
+        entry, needles = spec["entry"][lang], spec["needles"][lang]
+        _variant_go_root(lang, root)
+        # Generous attempts: at 200% the entry rows wrap taller
+        # and sit further down the root list; tap_label scrolls
+        # to them exactly as it does for the light tour entries.
+        if not tap_label(entry, attempts=24):
+            fail(f"variant '{variant}': entry '{entry}' for "
+                 f"{surface} not found/tappable")
+            continue
+        if wait_for_any(needles) is None:
+            fail(f"variant '{variant}': {surface} never showed "
+                 f"one of {list(needles)}")
+            screenshot(f"{frame}-unverified", required=False)
+        else:
+            # verified_screenshot hides the keyboard first
+            # (notebooks/reader search focus) and re-proves the
+            # heading before recording under the variant name.
+            verified_screenshot(frame, needles)
+            if surface == "exams":
+                _exam_paper_variant_visit(variant, lang)
+        _variant_leave(lang, root,
+                       context=f"leaving variant {surface}")
+
+
 def main():
     # --- Light tour: every destination + scripted dialogs/forms ---
     hide_keyboard()
@@ -1339,6 +1641,10 @@ def main():
         go_more()
         more_search_visit("Social", "Friends & study together",
                           "social-gated-dark")
+        # Pending surfaces in dark (reader/create/notebooks/
+        # exams/exam-paper/study-systems; login excluded, see
+        # VARIANT_SURFACES comment).
+        variant_surface_visits("dark")
         go_more()
         # Restore system theme.
         tap_label("System", attempts=24)
@@ -1357,6 +1663,8 @@ def main():
         go_home()
         verified_screenshot("home-potato", HOME_HEADINGS,
                             absent=MORE_TOP_HEADINGS)
+        # Pending surfaces in Potato, then restore the switch.
+        variant_surface_visits("potato")
         go_more()
         tap_label("Potato mode", attempts=24)
         time.sleep(1)
@@ -1384,6 +1692,12 @@ def main():
         if scroll_aligned("Gumawa at magbasa"):
             verified_screenshot("more-tiles-filipino",
                                 ("Gumawa at magbasa",))
+        # Pending surfaces in Filipino, navigated under FIL tab
+        # labels (Aklatan/Balik-aral) with Bumalik-bar leaves --
+        # never system back, whose root guard only knows the
+        # English tabs and would exit the app at a FIL root.
+        variant_surface_visits("filipino", lang="fil")
+        _fil_go_tab("more")
         # tap_label only scrolls down and overshoots the language
         # card to the list bottom; reset to top first (FIL labels
         # break go_more's English tab tap, so swipe down directly).
@@ -1420,6 +1734,11 @@ def main():
         go_library()
         verified_screenshot("library-200pct", LIBRARY_HEADINGS,
                             absent=MORE_TOP_HEADINGS)
+        # Pending surfaces at 200%: entry labels wrap but their
+        # text nodes keep the exact label, so the same tap_label
+        # scroll-hunt as the light tour reaches them; headings
+        # verify on the topmost composed needle.
+        variant_surface_visits("200pct")
     finally:
         adb("shell", "settings", "put", "system", "font_scale", "1.0")
         time.sleep(2)

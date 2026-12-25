@@ -7,6 +7,22 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Crawl variant extension + reader link parsing
+  (2026-12-25, web re-check: main still `1f31f7c`, no open
+  PRs): the QA crawl now captures reader/create/notebooks/
+  exams/exam-paper/study-systems in dark, Potato, Filipino
+  and 200% variants (24 of the 28 pending variant frames;
+  login stays androidTest-only, unreachable in the demo
+  crawl without a gated sign-out), with Filipino navigation
+  by shipped FIL labels and no system-back at FIL roots.
+  Frames join the pixel baselines + ratchet on the next
+  baseline refresh. Reader Markdown links/images with
+  balanced parentheses in the URL (Wikipedia form), angle-
+  bracket destinations, titles, and nested-bracket labels
+  now parse whole instead of truncating at the first `)`.
+  JVM tests 1,254; 253 instrumentation tests. Honest
+  recount unchanged ~84-85% (proof/correctness, not new
+  surface; ceiling ~88-89% without sync/social gate).
 - Deck-detail live exam-grade ids + variant captures + print
   bold/italic math (2026-12-25, web re-check: main still
   `1f31f7c`, no open PRs): deck detail now collects a live
