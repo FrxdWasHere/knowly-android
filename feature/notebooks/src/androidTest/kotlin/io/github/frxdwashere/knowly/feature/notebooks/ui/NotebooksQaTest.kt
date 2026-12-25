@@ -478,9 +478,14 @@ class NotebooksQaTest {
             rule.onAllNodesWithText("Bio renamed", substring = true)
                 .fetchSemanticsNodes().size == 1
         }
-        // Row itself opens the notebook.
-        click("Bio renamed")
-        assertTrue(opened.isNotEmpty())
+        // Row itself opens the notebook. Fire the card's semantics
+        // OnClick (contentDescription = title): touch on the title
+        // text can land on the wrapped action FlowRow below it.
+        rule.onNodeWithContentDescription("Bio renamed")
+            .performSemanticsAction(
+                androidx.compose.ui.semantics.SemanticsActions.OnClick,
+            )
+        rule.waitUntil(timeoutMillis = 5_000) { opened.isNotEmpty() }
     }
 
     @Test(timeout = 120_000)
