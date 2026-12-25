@@ -7,6 +7,14 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Home tile layout: reorder/show-hide six Home tiles with
+  device-local persistence and a Customize sheet on Home/More
+  (web dashboard-layout parity, EN/FIL).
+- Print palette/header completion: DOCX running header part
+  (cover suppression, palette rule), callout/heading palette,
+  flattened/preview document-theme typeface.
+- Focus chime playback hardening (exactly-once AudioTrack
+  release) + PCM tests; skip/chime already shipped.
 - Live-proof diagnostics: Account screen now shows boolean-only
   cloud config/gate state and a read-only "Run live proof"
   action (Auth health, server session proof, owner-scoped sync

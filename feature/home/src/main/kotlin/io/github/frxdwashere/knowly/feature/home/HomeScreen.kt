@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +43,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -379,7 +381,9 @@ private fun summarySpoken(item: SummaryItem): String =
  * tiles, no XP/streak chips duplicating it above the greeting), a
  * 7-day activity card, quick actions, and the profile strip, grouped
  * into web dashboard sections (Today / Progress / Tools; due featured
- * first in Today, see [todayTileOrder]). Sections breathe at
+ * first in Today, see [todayTileOrder]). Tiles can be reordered or
+ * hidden from Customize Home / More settings (see HomeLayout.kt);
+ * section headers follow the tile order. Sections breathe at
  * [SectionGap]; Paper & Ink only, no copied inspo assets.
  */
 @Composable
@@ -410,6 +414,10 @@ fun HomeScreen(
     } else {
         null
     }
+    val context = LocalContext.current
+    HomeLayoutStore.ensureLoaded(context)
+    val layout = decodeHomeLayout(HomeLayoutStore.encoded, summary.due)
+    var showLayoutEditor by rememberSaveable { mutableStateOf(false) }
     ScreenScaffold(
         title = stringResource(
             if (state.isDemo) {
@@ -421,6 +429,14 @@ fun HomeScreen(
         eyebrow = stringResource(R.string.w5_home_eyebrow),
         compactTitle = true,
         dotGrid = true,
+        headerActions = {
+            KnowlyButton(
+                text = stringResource(R.string.home_layout_customize),
+                onClick = { showLayoutEditor = true },
+                variant = KnowlyButtonVariant.Ghost,
+                leadingIcon = KnowlyIcons.Settings,
+            )
+        },
     ) {
         LazyColumn(
             verticalArrangement = Arrangement.spacedBy(SectionGap),
@@ -447,21 +463,70 @@ fun HomeScreen(
                         )
                     }
                 }
-            } else {
-                // Today section (web dashboard-sections): due
-                // featured first when anything is due, otherwise
-                // Continue studying leads.
-                item(key = "section-today", contentType = "section") {
-                    CalmSectionHeader(
-                        stringResource(R.string.dashboard_today),
-                        description = stringResource(
-                            R.string.dashboard_today_body,
+            }
+            // Tiles in the user's saved order (shipped default:
+            // due featured first when anything is due, otherwise
+            // Continue leads). With no decks the Today tiles have
+            // nothing to show and the empty card above stands in.
+            val visibleTiles = layout.visibleTiles().filter {
+                !state.isEmpty ||
+                    (it != HomeTile.DUE && it != HomeTile.CONTINUE)
+            }
+            if (visibleTiles.isEmpty() && !state.isEmpty) {
+                item(key = "all-hidden", contentType = "empty") {
+                    EmptyStateCard(
+                        title = stringResource(
+                            R.string.home_layout_all_hidden_title,
                         ),
+                        body = stringResource(
+                            R.string.home_layout_all_hidden_body,
+                        ),
+                        actionText = stringResource(
+                            R.string.home_layout_customize,
+                        ),
+                        onAction = { showLayoutEditor = true },
+                        icon = KnowlyIcons.EyeOff,
                     )
                 }
-                todayTileOrder(summary.due).forEach { tile ->
-                    when (tile) {
-                        TodayTile.DUE -> {
+            }
+            visibleTiles.forEachIndexed { index, tile ->
+                // Section header whenever the section changes, so
+                // a reordered layout stays labelled (default order
+                // yields Today / Progress / Tools exactly as before).
+                val section = tile.section
+                if (section != null &&
+                    (index == 0 || visibleTiles[index - 1].section != section)
+                ) {
+                    item(
+                        key = "section-${section.name}-$index",
+                        contentType = "section",
+                    ) {
+                        CalmSectionHeader(
+                            stringResource(
+                                when (section) {
+                                    DashboardSection.TODAY ->
+                                        R.string.dashboard_today
+                                    DashboardSection.PROGRESS ->
+                                        R.string.dashboard_progress
+                                    DashboardSection.TOOLS ->
+                                        R.string.dashboard_tools
+                                },
+                            ),
+                            description = stringResource(
+                                when (section) {
+                                    DashboardSection.TODAY ->
+                                        R.string.dashboard_today_body
+                                    DashboardSection.PROGRESS ->
+                                        R.string.dashboard_progress_body
+                                    DashboardSection.TOOLS ->
+                                        R.string.dashboard_tools_body
+                                },
+                            ),
+                        )
+                    }
+                }
+                when (tile) {
+                    HomeTile.DUE -> {
                 // Progress today + Daily Review + today's plan.
                 item(key = "today", contentType = "today") {
                     KnowlyCard(contentPadding = PaddingValues(CardPaddingRoomy)) {
@@ -573,7 +638,7 @@ fun HomeScreen(
                     }
                 }
                         }
-                        TodayTile.CONTINUE -> {
+                    HomeTile.CONTINUE -> {
                 // Continue studying: adaptive deck grid (2 across on
                 // phone, 3 on wide, 1 at 200% text) — every deck
                 // visible, nothing cut off at a rail edge.
@@ -622,21 +687,11 @@ fun HomeScreen(
                         }
                     }
                 }
-                        }
                     }
-                }
-            }
-            // Progress section: one calm summary strip
-            // (streak/accuracy/level) instead of three competing
-            // stat tiles, then the 7-day activity card.
-            item(key = "section-progress", contentType = "section") {
-                CalmSectionHeader(
-                    stringResource(R.string.dashboard_progress),
-                    description = stringResource(
-                        R.string.dashboard_progress_body,
-                    ),
-                )
-            }
+                    // Progress tiles: one calm summary strip
+                    // (streak/accuracy/level) instead of three
+                    // competing stat tiles, then 7-day activity.
+                    HomeTile.PROGRESS -> {
             item(key = "summary", contentType = "summary") {
                 SummaryStrip(
                     items = listOf(
@@ -671,6 +726,8 @@ fun HomeScreen(
                     ),
                 )
             }
+                    }
+                    HomeTile.ACTIVITY -> {
             // 7-day activity chart (real studyDays) + library counts.
             item(key = "activity", contentType = "activity") {
                 KnowlyCard(contentPadding = PaddingValues(CardPaddingCalm)) {
@@ -699,16 +756,11 @@ fun HomeScreen(
                     )
                 }
             }
+                    }
+                    HomeTile.TOOLS -> {
             // Quick actions into the feature surfaces.
             item(key = "quick", contentType = "quick") {
                 Column {
-                    CalmSectionHeader(
-                        stringResource(R.string.dashboard_tools),
-                        description = stringResource(
-                            R.string.dashboard_tools_body,
-                        ),
-                    )
-                    Spacer(Modifier.height(KnowlySpacing.Md))
                     // Three airy tiles across; at large text they
                     // stack as full-width rows instead of squeezing.
                     // Onboarding preferred mode puts that action first.
@@ -755,6 +807,8 @@ fun HomeScreen(
                     }
                 }
             }
+                    }
+                    HomeTile.PROFILE -> {
             // Profile strip (demo always labelled, exit/re-enter).
             item(key = "profile", contentType = "profile") {
                 KnowlyCard(contentPadding = PaddingValues(CardPaddingCalm)) {
@@ -800,7 +854,19 @@ fun HomeScreen(
                     }
                 }
             }
+                    }
+                }
+            }
         }
+    }
+    if (showLayoutEditor) {
+        HomeLayoutEditorSheet(
+            layout = layout,
+            isCustom = HomeLayoutStore.encoded != null,
+            onLayoutChange = { HomeLayoutStore.update(context, it) },
+            onReset = { HomeLayoutStore.reset(context) },
+            onDismiss = { showLayoutEditor = false },
+        )
     }
 }
 

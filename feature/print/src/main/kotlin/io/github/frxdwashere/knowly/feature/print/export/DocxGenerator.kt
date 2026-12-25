@@ -24,7 +24,10 @@ import kotlin.math.roundToInt
  * Real DOCX (Office Open XML) generation with no third-party library:
  * a zip of `[Content_Types].xml`, package rels, `word/document.xml`,
  * styles, numbering, a footer with a page-number field, and core
- * properties. Paper size/margins come from [PrintOptions] and the
+ * properties, plus a running-header part carrying the
+ * headerText/title exactly as pagination stamps it (suppressed on
+ * a cover page via a first-page header). Paper size/margins come
+ * from [PrintOptions] and the
  * document is always light — no dark background is ever emitted.
  * Two columns (#114) is a continuous two-column section after the
  * cover/title/exam-header prefix, which stays full-width; the
@@ -65,7 +68,7 @@ object DocxGenerator {
         val mediaBySource = media.associateBy { it.image.source }
         val entries = linkedMapOf<String, ByteArray>(
             "[Content_Types].xml" to
-                contentTypes(media).toByteArray(Charsets.UTF_8),
+                contentTypes(media, options).toByteArray(Charsets.UTF_8),
             "_rels/.rels" to packageRels().toByteArray(Charsets.UTF_8),
             "word/document.xml" to documentXml(
                 document, options, geometry, mediaBySource,
@@ -76,11 +79,21 @@ object DocxGenerator {
                 numberingXml().toByteArray(Charsets.UTF_8),
             "word/footer1.xml" to
                 footerXml(document, options).toByteArray(Charsets.UTF_8),
-            "word/_rels/document.xml.rels" to
-                documentRels(media).toByteArray(Charsets.UTF_8),
-            "docProps/core.xml" to
-                coreProps(document).toByteArray(Charsets.UTF_8),
         )
+        if (options.runningHeader) {
+            entries["word/header1.xml"] =
+                headerXml(document, options).toByteArray(Charsets.UTF_8)
+            if (options.includeCover && options.coverAsPage) {
+                // Cover sheet carries the masthead, not the running
+                // header (pagination stamps non-cover pages only).
+                entries["word/header2.xml"] =
+                    emptyHeaderXml().toByteArray(Charsets.UTF_8)
+            }
+        }
+        entries["word/_rels/document.xml.rels"] =
+            documentRels(media, options).toByteArray(Charsets.UTF_8)
+        entries["docProps/core.xml"] =
+            coreProps(document).toByteArray(Charsets.UTF_8)
         for (part in media) {
             entries[part.partName] = part.image.bytes
         }
@@ -154,10 +167,27 @@ object DocxGenerator {
         val heightTwips = (geometry.heightPt * 20).roundToInt()
         fun marginTwips(mm: Double): Int = (PaperGeometry.mmToPt(mm) * 20).roundToInt()
         val orient = if (geometry.widthPt > geometry.heightPt) "landscape" else "portrait"
-        fun sectionProperties(twoColumns: Boolean, continuous: Boolean): String =
+        fun sectionProperties(
+            twoColumns: Boolean,
+            continuous: Boolean,
+            firstSection: Boolean = false,
+        ): String =
             """
             <w:sectPr>
               ${if (continuous) "<w:type w:val=\"continuous\"/>" else ""}
+              ${if (options.runningHeader) {
+                "<w:headerReference w:type=\"default\" r:id=\"rIdHeader\"/>"
+            } else {
+                ""
+            }}
+              ${if (firstSection && options.runningHeader &&
+                options.includeCover && options.coverAsPage
+            ) {
+                "<w:headerReference w:type=\"first\" " +
+                    "r:id=\"rIdHeaderFirst\"/><w:titlePg/>"
+            } else {
+                ""
+            }}
               <w:footerReference w:type="default" r:id="rIdFooter"/>
               <w:pgSz w:w="$widthTwips" w:h="$heightTwips" w:orient="$orient"/>
               <w:pgMar w:top="${marginTwips(geometry.margins.top)}"
@@ -177,13 +207,19 @@ object DocxGenerator {
             // forced new page (compact covers share page 1).
             prefix.toString() +
                 "<w:p><w:pPr>" +
-                sectionProperties(twoColumns = false, continuous = false) +
+                sectionProperties(
+                    twoColumns = false, continuous = false,
+                    firstSection = true,
+                ) +
                 "</w:pPr></w:p>" +
                 body.toString() +
                 sectionProperties(twoColumns = true, continuous = true)
         } else {
             prefix.toString() + body.toString() +
-                sectionProperties(twoColumns = twoColumns, continuous = false)
+                sectionProperties(
+                    twoColumns = twoColumns, continuous = false,
+                    firstSection = true,
+                )
         }
         return xmlHeader() + """
             <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -474,7 +510,10 @@ object DocxGenerator {
     private fun xmlHeader(): String =
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
 
-    private fun contentTypes(media: List<DocxMedia>): String {
+    private fun contentTypes(
+        media: List<DocxMedia>,
+        options: PrintOptions,
+    ): String {
         val imageDefaults = media
             .map { it.image.format }
             .distinct()
@@ -491,6 +530,22 @@ object DocxGenerator {
           <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
           <Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>
           <Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>
+          ${if (options.runningHeader) {
+              "<Override PartName=\"/word/header1.xml\" " +
+                  "ContentType=\"application/vnd.openxmlformats-" +
+                  "officedocument.wordprocessingml.header+xml\"/>"
+          } else {
+              ""
+          }}
+          ${if (options.runningHeader && options.includeCover &&
+              options.coverAsPage
+          ) {
+              "<Override PartName=\"/word/header2.xml\" " +
+                  "ContentType=\"application/vnd.openxmlformats-" +
+                  "officedocument.wordprocessingml.header+xml\"/>"
+          } else {
+              ""
+          }}
           <Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>
         </Types>
     """.trimIndent()
@@ -503,7 +558,10 @@ object DocxGenerator {
         </Relationships>
     """.trimIndent()
 
-    private fun documentRels(media: List<DocxMedia>): String {
+    private fun documentRels(
+        media: List<DocxMedia>,
+        options: PrintOptions,
+    ): String {
         val imageRels = media.joinToString("") { part ->
             "  <Relationship Id=\"${part.relId}\" " +
                 "Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" " +
@@ -514,6 +572,24 @@ object DocxGenerator {
           <Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
           <Relationship Id="rIdNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>
           <Relationship Id="rIdFooter" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>
+          ${if (options.runningHeader) {
+              "<Relationship Id=\"rIdHeader\" " +
+                  "Type=\"http://schemas.openxmlformats.org/" +
+                  "officeDocument/2006/relationships/header\" " +
+                  "Target=\"header1.xml\"/>"
+          } else {
+              ""
+          }}
+          ${if (options.runningHeader && options.includeCover &&
+              options.coverAsPage
+          ) {
+              "<Relationship Id=\"rIdHeaderFirst\" " +
+                  "Type=\"http://schemas.openxmlformats.org/" +
+                  "officeDocument/2006/relationships/header\" " +
+                  "Target=\"header2.xml\"/>"
+          } else {
+              ""
+          }}
         $imageRels</Relationships>
     """.trimIndent()
     }
@@ -531,6 +607,26 @@ object DocxGenerator {
         }
         val bodyHalfPoints = (options.bodyPt * 2).roundToInt()
         val accent = options.effectiveAccentHex(document.themeId).removePrefix("#").uppercase()
+        val wash = theme.washHex.removePrefix("#").uppercase()
+        val friendly = options.printStyle.name == "FRIENDLY"
+        // Pagination headings wear the accent in DESIGN, ink in
+        // FRIENDLY; the masthead eyebrow keeps the accent either way.
+        val headingColor = if (friendly) {
+            theme.inkHex.removePrefix("#").uppercase()
+        } else {
+            accent
+        }
+        // Callout box as pagination draws it: palette wash fill
+        // (DESIGN only) inside an accent left rule.
+        val calloutExtra = "<w:ind w:left=\"240\" w:right=\"240\"/>" +
+            "<w:pBdr><w:left w:val=\"single\" w:sz=\"18\" " +
+            "w:space=\"8\" w:color=\"$accent\"/></w:pBdr>" +
+            if (friendly) {
+                ""
+            } else {
+                "<w:shd w:val=\"clear\" w:color=\"auto\" " +
+                    "w:fill=\"$wash\"/>"
+            }
         val ink = theme.inkHex.removePrefix("#").uppercase()
         val muted = theme.mutedHex.removePrefix("#").uppercase()
         fun style(
@@ -567,10 +663,10 @@ object DocxGenerator {
               ${style("Title", "Title", (options.bodyPt * 2 * 2.2).roundToInt(), bold = true, after = 160)}
               ${style("Subtitle", "Subtitle", (options.bodyPt * 2 * 1.15).roundToInt(), color = muted)}
               ${style("Eyebrow", "Eyebrow", 19, bold = true, color = accent, after = 60)}
-              ${style("Heading1", "heading 1", (options.bodyPt * 2 * 1.55).roundToInt(), bold = true, color = accent, before = 280, after = 120, extra = "<w:keepNext/>")}
-              ${style("Heading2", "heading 2", (options.bodyPt * 2 * 1.3).roundToInt(), bold = true, color = accent, before = 220, after = 100, extra = "<w:keepNext/>")}
-              ${style("Heading3", "heading 3", (options.bodyPt * 2 * 1.12).roundToInt(), bold = true, before = 180, after = 80, extra = "<w:keepNext/>")}
-              ${style("Callout", "Callout", bodyHalfPoints, after = 80, extra = "<w:ind w:left=\"240\" w:right=\"240\"/>")}
+              ${style("Heading1", "heading 1", (options.bodyPt * 2 * 1.55).roundToInt(), bold = true, color = headingColor, before = 280, after = 120, extra = "<w:keepNext/>")}
+              ${style("Heading2", "heading 2", (options.bodyPt * 2 * 1.3).roundToInt(), bold = true, color = headingColor, before = 220, after = 100, extra = "<w:keepNext/>")}
+              ${style("Heading3", "heading 3", (options.bodyPt * 2 * 1.12).roundToInt(), bold = true, color = headingColor, before = 180, after = 80, extra = "<w:keepNext/>")}
+              ${style("Callout", "Callout", bodyHalfPoints, after = 80, extra = calloutExtra)}
               ${style("Caption", "Caption", (options.bodyPt * 2 * 0.85).roundToInt(), color = muted, after = 120, extra = "<w:jc w:val=\"center\"/>")}
               <w:style w:type="paragraph" w:styleId="ListBullet">
                 <w:name w:val="List Bullet"/><w:basedOn w:val="Normal"/>
@@ -599,6 +695,46 @@ object DocxGenerator {
           <w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>
         </w:numbering>
     """.trimIndent()
+
+    /**
+     * Running header part: the same text pagination stamps on every
+     * non-cover sheet (studio headerText, else the document's, else
+     * the title; blank falls back to the title), muted over an
+     * accent rule — so headerText renders in DOCX even with the
+     * cover off, not only as the cover masthead.
+     */
+    private fun headerXml(
+        document: PrintDocument,
+        options: PrintOptions,
+    ): String {
+        val theme = options.effectiveDocTheme(document.themeId)
+        val muted = theme.mutedHex.removePrefix("#").uppercase()
+        val accent = options.effectiveAccentHex(document.themeId)
+            .removePrefix("#").uppercase()
+        val text = escapeXml(
+            options.effectiveHeaderText(document.headerText)
+                ?.takeIf { it.isNotBlank() } ?: document.title,
+        )
+        val align = if (options.headerAlign == HeaderAlign.CENTER) {
+            "center"
+        } else {
+            "left"
+        }
+        return xmlHeader() +
+            "<w:hdr xmlns:w=\"http://schemas.openxmlformats.org/" +
+            "wordprocessingml/2006/main\">" +
+            "<w:p><w:pPr><w:jc w:val=\"$align\"/>" +
+            "<w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" " +
+            "w:space=\"4\" w:color=\"$accent\"/></w:pBdr></w:pPr>" +
+            "<w:r><w:rPr><w:color w:val=\"$muted\"/>" +
+            "<w:sz w:val=\"17\"/></w:rPr>" +
+            "<w:t xml:space=\"preserve\">$text</w:t></w:r></w:p></w:hdr>"
+    }
+
+    /** Empty first-page header: the cover sheet stays unstamped. */
+    private fun emptyHeaderXml(): String = xmlHeader() +
+        "<w:hdr xmlns:w=\"http://schemas.openxmlformats.org/" +
+        "wordprocessingml/2006/main\"><w:p/></w:hdr>"
 
     private fun footerXml(document: PrintDocument, options: PrintOptions): String {
         val muted = options.effectiveDocTheme(document.themeId).mutedHex.removePrefix("#").uppercase()

@@ -369,6 +369,7 @@ fun PrintStudioScreen(
                 PrintPagePreview(
                     page = page,
                     options = options,
+                    documentThemeId = currentDocument.themeId,
                     images = preparedImages,
                     contentDescription = stringResource(
                         R.string.pr_preview_desc, page.number, page.totalPages,
@@ -1413,6 +1414,8 @@ fun PrintPagePreview(
     page: PrintPage,
     options: PrintOptions,
     contentDescription: String,
+    /** Document's own theme, for THEME typeface resolution. */
+    documentThemeId: String? = null,
     modifier: Modifier = Modifier,
     /** Prepared content images to embed on the sheet. */
     images: Map<String, PreparedPrintImage> = emptyMap(),
@@ -1526,11 +1529,11 @@ fun PrintPagePreview(
                     fontFamily = when {
                         options.typeface == PaperTypeface.SERIF ||
                             (options.typeface == PaperTypeface.THEME &&
-                                options.resolvedDocTheme(null).typeface ==
+                                options.resolvedDocTheme(documentThemeId).typeface ==
                                 PaperTypeface.SERIF) -> FontFamily.Serif
                         options.typeface == PaperTypeface.MONO ||
                             (options.typeface == PaperTypeface.THEME &&
-                                options.resolvedDocTheme(null).typeface ==
+                                options.resolvedDocTheme(documentThemeId).typeface ==
                                 PaperTypeface.MONO) -> FontFamily.Monospace
                         else -> FontFamily.SansSerif
                     },

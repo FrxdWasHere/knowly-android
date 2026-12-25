@@ -319,6 +319,8 @@ class PrintTest {
             setOf(
                 "[Content_Types].xml", "_rels/.rels", "word/document.xml",
                 "word/styles.xml", "word/numbering.xml", "word/footer1.xml",
+                // Running header + empty first-page (cover) header.
+                "word/header1.xml", "word/header2.xml",
                 "word/_rels/document.xml.rels", "docProps/core.xml",
             ),
             entries.keys,

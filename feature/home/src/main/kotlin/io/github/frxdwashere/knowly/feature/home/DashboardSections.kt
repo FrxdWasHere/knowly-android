@@ -7,11 +7,12 @@ package io.github.frxdwashere.knowly.feature.home
  * Web groups its default (non-custom) dashboard into Today /
  * Progress / Library / Planning / Tools / Community and features
  * the due tile first in Today when anything is due, otherwise
- * Continue studying. Android Home is a single-column phone layout
- * with no custom tile layout, so the grouping is a reading order
- * over the tiles Home actually has: Today (due hero + continue
- * grid), Progress (summary strip + 7-day activity), Tools (quick
- * actions). Library/Planning/Community have no Home tile on
+ * Continue studying. Android Home is a single-column phone layout,
+ * so the grouping is a reading order over the tiles Home actually
+ * has: Today (due hero + continue grid), Progress (summary strip +
+ * 7-day activity), Tools (quick actions); the user can reorder or
+ * hide those tiles (see HomeLayout.kt). Library/Planning/Community
+ * have no Home tile on
  * Android — schedule, SRS forecast and exam readiness live in
  * Review, social is gated — so those sections are omitted rather
  * than faked, exactly as web omits a section with no widgets.

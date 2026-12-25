@@ -27,6 +27,22 @@ class FocusChimeTest {
         assertTrue(crossings in 900..1_100)
     }
 
+    @Test fun pcmScalesWithSampleRate() {
+        // 0.75 s of frames at whatever rate playback requests,
+        // peak still bounded by the web 0.18 gain.
+        for (rate in listOf(22_050, 44_100, 48_000)) {
+            val pcm = focusChimePcm(rate)
+            assertEquals(rate * FOCUS_CHIME_DURATION_MS / 1_000, pcm.size)
+            val peak = pcm.maxOf { abs(it.toInt()) }
+            assertTrue(peak in 4_000..7_000)
+        }
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun pcmRejectsNonPositiveSampleRate() {
+        focusChimePcm(0)
+    }
+
     @Test fun chimeOnlyOnNaturalRollover() {
         assertTrue(
             shouldChimeFocusPhaseChange(

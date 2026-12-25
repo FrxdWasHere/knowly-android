@@ -32,6 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyConfirmDialog
@@ -95,6 +97,12 @@ fun MoreScreen(
     val themeChoice = themeChoiceForWire(settings.theme)
     val palette = LocalKnowlyPalette.current
     var showAbout by remember { mutableStateOf(false) }
+    var showLayoutEditor by remember { mutableStateOf(false) }
+    val layoutContext = LocalContext.current
+    HomeLayoutStore.ensureLoaded(layoutContext)
+    // dueCount only seeds the shipped default's featured tile; a
+    // saved order is shown as-is.
+    val homeLayout = decodeHomeLayout(HomeLayoutStore.encoded, dueCount)
     var showEraseConfirm by remember { mutableStateOf(false) }
     var erasing by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -151,12 +159,13 @@ fun MoreScreen(
             fontScale = fontScale,
         )
         // Index of the theme card for the Settings tile scroll:
-        // header + demo? + search + groups/empty + study-plan.
+        // header + demo? + search + groups/empty + study-plan +
+        // home-layout.
         val settingsIndex = 1 + (if (isDemo) 1 else 0) + 1 +
             visibleGroups.sumOf {
                 1 + (it.tiles.size + columns - 1) / columns
             } +
-            (if (visibleGroups.isEmpty()) 1 else 0) + 1
+            (if (visibleGroups.isEmpty()) 1 else 0) + 2
         LazyColumn(
             state = listState,
             // 16dp between rows/cards; section headers add 16dp
@@ -271,6 +280,43 @@ fun MoreScreen(
                     KnowlySecondaryButton(
                         text = stringResource(R.string.qa_plan_edit),
                         onClick = onEditPlan,
+                    )
+                }
+            }
+            item(key = "home-layout", contentType = "settings") {
+                KnowlyCard(contentPadding = PaddingValues(CardPaddingCalm)) {
+                    CalmSectionHeader(
+                        stringResource(R.string.home_layout_title),
+                    )
+                    Spacer(Modifier.height(KnowlySpacing.Md))
+                    NoteText(
+                        stringResource(R.string.home_layout_settings_body),
+                    )
+                    Spacer(Modifier.height(KnowlySpacing.Xs))
+                    NoteText(
+                        stringResource(
+                            if (HomeLayoutStore.encoded != null) {
+                                R.string.home_layout_custom_note
+                            } else {
+                                R.string.home_layout_default_note
+                            },
+                        ) + if (homeLayout.hidden.isNotEmpty()) {
+                            " " + pluralStringResource(
+                                R.plurals.home_layout_hidden_count,
+                                homeLayout.hidden.size,
+                                homeLayout.hidden.size,
+                            )
+                        } else {
+                            ""
+                        },
+                    )
+                    Spacer(Modifier.height(KnowlySpacing.Md))
+                    KnowlySecondaryButton(
+                        text = stringResource(
+                            R.string.home_layout_customize,
+                        ),
+                        onClick = { showLayoutEditor = true },
+                        leadingIcon = KnowlyIcons.Settings,
                     )
                 }
             }
@@ -539,6 +585,15 @@ fun MoreScreen(
                 onClick = { showAbout = false },
             )
         }
+    }
+    if (showLayoutEditor) {
+        HomeLayoutEditorSheet(
+            layout = homeLayout,
+            isCustom = HomeLayoutStore.encoded != null,
+            onLayoutChange = { HomeLayoutStore.update(layoutContext, it) },
+            onReset = { HomeLayoutStore.reset(layoutContext) },
+            onDismiss = { showLayoutEditor = false },
+        )
     }
 }
 

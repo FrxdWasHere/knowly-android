@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Home tile-layout customization (web dashboard reorder/hide). -->
+    <string name="home_layout_customize">Customize Home</string>
+    <string name="home_layout_title">Home layout</string>
+    <string name="home_layout_body">Move tiles up or down and choose which ones show on Home. Your layout is saved on this device only.</string>
+    <string name="home_layout_reset">Reset layout</string>
+    <string name="home_layout_done">Done</string>
+    <string name="home_layout_move_up">Move %1$s up</string>
+    <string name="home_layout_move_down">Move %1$s down</string>
+    <string name="home_layout_show_tile">Show %1$s on Home</string>
+    <string name="home_layout_shown">Shown</string>
+    <string name="home_layout_hidden">Hidden</string>
+    <string name="home_layout_all_hidden_title">Every tile is hidden</string>
+    <string name="home_layout_all_hidden_body">Home is empty because all of its tiles are hidden. Customize Home to bring some back.</string>
+    <string name="home_layout_settings_body">Reorder or hide the tiles on Home. Saved on this device only.</string>
+    <string name="home_layout_custom_note">Custom layout in use.</string>
+    <string name="home_layout_default_note">Using the default layout.</string>
+    <plurals name="home_layout_hidden_count">
+        <item quantity="one">%1$d tile hidden.</item>
+        <item quantity="other">%1$d tiles hidden.</item>
+    </plurals>
+</resources>

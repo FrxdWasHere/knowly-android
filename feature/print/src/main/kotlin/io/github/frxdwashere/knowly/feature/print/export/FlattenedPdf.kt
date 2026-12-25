@@ -46,7 +46,7 @@ object FlattenedPdf {
         )
         val sheets = pages.map { page ->
             if (!shouldContinue()) throw PdfCancelledException()
-            rasterizeSheet(page, options, images)
+            rasterizeSheet(page, options, images, document.themeId)
         }
         return PdfGenerator.renderFlattened(
             pages, document.title, sheets, shouldContinue,
@@ -75,6 +75,7 @@ object FlattenedPdf {
         page: PrintPage,
         options: PrintOptions,
         images: Map<String, PreparedPrintImage> = emptyMap(),
+        documentThemeId: String? = null,
     ): PdfGenerator.FlattenedSheet {
         val (widthPx, heightPx) = sheetPixelSize(
             page.geometry.widthPt,
@@ -148,7 +149,10 @@ object FlattenedPdf {
                     paint,
                 )
             }
-            val theme = options.resolvedDocTheme(null)
+            // Document theme (not just a studio override) picks
+            // the typeface, as in vector PDF; palette colours and
+            // headerText already ride the placed page items.
+            val theme = options.resolvedDocTheme(documentThemeId)
             val baseTypeface = when {
                 options.typeface == PaperTypeface.SERIF ||
                     (options.typeface == PaperTypeface.THEME &&

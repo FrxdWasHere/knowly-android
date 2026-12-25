@@ -3,6 +3,8 @@ package io.github.frxdwashere.knowly.feature.studysystems.ui
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -24,8 +26,10 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
+import io.github.frxdwashere.knowly.feature.studysystems.FOCUS_CHIME_DURATION_MS
 import io.github.frxdwashere.knowly.feature.studysystems.StudyStrings
 import io.github.frxdwashere.knowly.feature.studysystems.focusChimePcm
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Play the web Focus chime (660 Hz sine, see `focusChimePcm`).
@@ -34,10 +38,20 @@ import io.github.frxdwashere.knowly.feature.studysystems.focusChimePcm
  * itself when playback completes.
  */
 fun playFocusChime() {
+    var track: AudioTrack? = null
+    // Release exactly once, whichever path gets there first: the
+    // playback marker, the timed fallback (marker callbacks are
+    // not guaranteed if playback stalls), or a setup failure.
+    val released = AtomicBoolean(false)
+    fun releaseOnce() {
+        if (released.compareAndSet(false, true)) {
+            runCatching { track?.release() }
+        }
+    }
     runCatching {
         val sampleRate = 44_100
         val pcm = focusChimePcm(sampleRate)
-        val track = AudioTrack.Builder()
+        val built = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
@@ -54,19 +68,31 @@ fun playFocusChime() {
             .setBufferSizeInBytes(pcm.size * 2)
             .setTransferMode(AudioTrack.MODE_STATIC)
             .build()
-        track.write(pcm, 0, pcm.size)
-        track.setNotificationMarkerPosition(pcm.size)
-        track.setPlaybackPositionUpdateListener(
+        track = built
+        check(built.state == AudioTrack.STATE_INITIALIZED) {
+            "AudioTrack not initialized"
+        }
+        check(built.write(pcm, 0, pcm.size) == pcm.size) {
+            "AudioTrack write incomplete"
+        }
+        val handler = Handler(Looper.getMainLooper())
+        built.setNotificationMarkerPosition(pcm.size)
+        built.setPlaybackPositionUpdateListener(
             object : AudioTrack.OnPlaybackPositionUpdateListener {
                 override fun onMarkerReached(track: AudioTrack?) {
-                    track?.release()
+                    releaseOnce()
                 }
 
                 override fun onPeriodicNotification(track: AudioTrack?) = Unit
             },
+            handler,
         )
-        track.play()
-    }
+        built.play()
+        handler.postDelayed(
+            { releaseOnce() },
+            FOCUS_CHIME_DURATION_MS + 500L,
+        )
+    }.onFailure { releaseOnce() }
 }
 
 /**
