@@ -1711,6 +1711,7 @@ internal fun AccountRoute(
             ),
         )
         }
+        if (auth.signedInEmail != null) {
         KnowlyCard(
             modifier = Modifier.fillMaxWidth().padding(KnowlySpacing.GutterCompact),
             variant = KnowlyCardVariant.Flat,
@@ -1733,6 +1734,7 @@ internal fun AccountRoute(
                     enabled = !auth.liveProofBusy,
                 )
             }
+        }
         }
     }
 }
