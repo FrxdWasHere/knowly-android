@@ -106,7 +106,7 @@ class HomeLayoutQaTest {
     @Test
     fun customize_hidesReordersPersistsAndResets() {
         setHome()
-        clickNode(rule.onNodeWithText("Customize Home"))
+        clickNode(rule.onNodeWithText("Customize"))
         rule.onNodeWithText("Home layout").assertIsDisplayed()
 
         // Hide Last 7 days, move Tools above it twice (past Progress).
@@ -128,7 +128,7 @@ class HomeLayoutQaTest {
         rule.onNodeWithText("Last 7 days").assertDoesNotExist()
 
         // Reset restores the shipped layout and clears the save.
-        clickNode(rule.onNodeWithText("Customize Home"))
+        clickNode(rule.onNodeWithText("Customize"))
         clickNode(rule.onNodeWithText("Reset layout"))
         clickNode(rule.onNodeWithText("Done"))
         assertNull(HomeLayoutStore.encoded)

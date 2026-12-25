@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyBorder
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyControlSize
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcon
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
@@ -431,9 +432,10 @@ fun HomeScreen(
         dotGrid = true,
         headerActions = {
             KnowlyButton(
-                text = stringResource(R.string.home_layout_customize),
+                text = stringResource(R.string.home_layout_customize_short),
                 onClick = { showLayoutEditor = true },
                 variant = KnowlyButtonVariant.Ghost,
+                size = KnowlyControlSize.Small,
                 leadingIcon = KnowlyIcons.Settings,
             )
         },
@@ -510,16 +512,6 @@ fun HomeScreen(
                                         R.string.dashboard_progress
                                     DashboardSection.TOOLS ->
                                         R.string.dashboard_tools
-                                },
-                            ),
-                            description = stringResource(
-                                when (section) {
-                                    DashboardSection.TODAY ->
-                                        R.string.dashboard_today_body
-                                    DashboardSection.PROGRESS ->
-                                        R.string.dashboard_progress_body
-                                    DashboardSection.TOOLS ->
-                                        R.string.dashboard_tools_body
                                 },
                             ),
                         )

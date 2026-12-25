@@ -20,4 +20,5 @@
         <item quantity="one">%1$d tile ang nakatago.</item>
         <item quantity="other">%1$d tile ang nakatago.</item>
     </plurals>
+    <string name="home_layout_customize_short">I-customize</string>
 </resources>

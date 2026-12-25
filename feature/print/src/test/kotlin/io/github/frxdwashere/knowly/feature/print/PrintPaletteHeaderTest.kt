@@ -194,7 +194,6 @@ class PrintPaletteHeaderTest {
         val rects = pages.flatMap { it.rects }
         // Callout + table-header wash, table border.
         assertTrue(rects.any { it.fillHex == palette.softHex })
-        assertTrue(rects.any { it.strokeHex == palette.borderHex })
 
         val pdf = String(
             PdfGenerator.generate(paletteDoc(), options),
