@@ -16,12 +16,26 @@ once baselines have proven stable across several CI runs).
 
 Typical flow:
   # create/refresh baselines from a known-good crawl artifact
+  # (--prune-stale asserts the candidate is the complete frame set:
+  # baseline PNGs absent from it are deleted, so a renumbered crawl
+  # does not leave stale frames reporting missing-in-candidate
+  # forever; --provenance stamps where the set came from)
   python3 scripts/qa/pixel_diff.py qa-baselines/screenshots screenshots \\
-      --update-baseline
+      --update-baseline --prune-stale \\
+      --provenance source_commit=<sha> --provenance source_run=<id>
   # compare a fresh crawl against the baselines
   python3 scripts/qa/pixel_diff.py qa-baselines/screenshots screenshots \\
       --report-json screenshots/pixel-diff.json \\
       --report-md screenshots/pixel-diff.md
+
+Every --update-baseline also stamps <baseline-dir>/manifest.json
+(schema knowly-pixel-baseline-manifest/1: provenance, per-image
+sha256/bytes/dimensions, byte-identical duplicate groups). Compare
+runs verify the baseline dir against that manifest when present
+and report drift (missing/extra/hash-mismatched frames, malformed
+manifest) alongside the pixel report; drift counts as bad under
+--fail-on-diff. A baseline set predating manifests reports
+"absent" and never fails for that alone.
 
 Decoding uses Pillow when importable (fast, handles every PNG
 variant) and falls back to a stdlib decoder covering what
@@ -37,14 +51,18 @@ clock changes every run: --ignore-top-pixels crops it out.
 
 import argparse
 import fnmatch
+import hashlib
 import json
 import shutil
 import struct
 import sys
 import zlib
+from datetime import datetime, timezone
 from pathlib import Path
 
 SCHEMA = "knowly-pixel-diff/1"
+MANIFEST_NAME = "manifest.json"
+MANIFEST_SCHEMA = "knowly-pixel-baseline-manifest/1"
 # qa-crawl writes optional "<name>-unverified.png" frames when a
 # variant check could not be verified; they are diagnostics, not
 # baseline material, so they never count as new/changed.
@@ -292,6 +310,69 @@ def collect_pngs(root, excludes):
     return found
 
 
+def _png_dimensions(data):
+    """(width, height) from the IHDR, or None if not a PNG header."""
+    if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n" \
+            or data[12:16] != b"IHDR":
+        return None
+    return struct.unpack(">II", data[16:24])
+
+
+def _image_record(data):
+    dims = _png_dimensions(data)
+    return {
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "bytes": len(data),
+        "width": dims[0] if dims else None,
+        "height": dims[1] if dims else None,
+    }
+
+
+def verify_baseline_manifest(baseline_dir):
+    """Check the baseline dir against its stamped manifest.json.
+
+    Returns {"status": "absent"|"ok"|"drift"|"malformed", ...}.
+    Extra means any *.png on disk the manifest does not list --
+    including *-unverified.png diagnostics, which are never
+    baseline material and whose presence means a refresh copied
+    the wrong set. Absent is not drift: sets committed before
+    manifests existed stay reportable until their next refresh.
+    """
+    baseline_dir = Path(baseline_dir)
+    manifest_path = baseline_dir / MANIFEST_NAME
+    if not manifest_path.is_file():
+        return {"status": "absent"}
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        listed = manifest["images"]
+        if manifest.get("schema") != MANIFEST_SCHEMA \
+                or not isinstance(listed, dict):
+            raise ValueError("unexpected manifest schema/shape")
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        return {"status": "malformed", "error": str(exc)}
+    on_disk = {p.relative_to(baseline_dir).as_posix(): p
+               for p in sorted(baseline_dir.rglob("*.png"))}
+    missing = sorted(set(listed) - set(on_disk))
+    extra = sorted(set(on_disk) - set(listed))
+    mismatched = sorted(
+        name for name in set(listed) & set(on_disk)
+        if _image_record(on_disk[name].read_bytes())["sha256"]
+        != listed[name].get("sha256"))
+    result = {
+        "status": "drift" if (missing or extra or mismatched) else "ok",
+        "image_count": len(listed),
+        "provenance": manifest.get("provenance", {}),
+        "generated_at": manifest.get("generated_at"),
+    }
+    if missing:
+        result["missing"] = missing
+    if extra:
+        result["extra"] = extra
+    if mismatched:
+        result["hash_mismatch"] = mismatched
+    return result
+
+
 def compare_dirs(baseline_dir, candidate_dir, threshold=0.002,
                  tolerance=8, ignore_top=0, excludes=DEFAULT_EXCLUDES,
                  use_pillow=None):
@@ -333,6 +414,7 @@ def compare_dirs(baseline_dir, candidate_dir, threshold=0.002,
                                 (use_pillow is None and pillow_available()))
                    else "stdlib",
         "counts": counts,
+        "baseline_manifest": verify_baseline_manifest(baseline_dir),
         "images": images,
     }
 
@@ -353,6 +435,26 @@ def render_markdown(report):
     ]
     for status in sorted(counts):
         lines.append(f"| {status} | {counts[status]} |")
+    manifest = report.get("baseline_manifest") or {"status": "absent"}
+    if manifest["status"] == "absent":
+        lines += ["", "Baseline manifest: absent (set predates "
+                      "manifest stamping; next --update-baseline "
+                      "refresh will stamp one)."]
+    elif manifest["status"] == "ok":
+        provenance = ", ".join(
+            f"{k}={v}" for k, v in sorted(
+                manifest.get("provenance", {}).items())) or "unstamped"
+        lines += ["", f"Baseline manifest: ok "
+                      f"({manifest['image_count']} images, "
+                      f"provenance {provenance})."]
+    else:
+        detail = manifest.get("error") or "; ".join(
+            f"{key}: {', '.join(manifest[key])}"
+            for key in ("missing", "extra", "hash_mismatch")
+            if manifest.get(key))
+        lines += ["", f"Baseline manifest: **{manifest['status']}** "
+                      f"— {detail}. Refresh baselines from a "
+                      "known-good artifact; do not hand-edit frames."]
     flagged = [i for i in report["images"]
                if i["status"] not in ("identical", "ok")]
     if flagged:
@@ -370,17 +472,89 @@ def render_markdown(report):
     return "\n".join(lines) + "\n"
 
 
-def update_baseline(baseline_dir, candidate_dir, excludes=DEFAULT_EXCLUDES):
+def update_baseline(baseline_dir, candidate_dir, excludes=DEFAULT_EXCLUDES,
+                    prune_stale=False, provenance=None):
+    """Copy candidate PNGs over the baseline dir and stamp a manifest.
+
+    prune_stale deletes baseline *.png absent from the candidate
+    set (the caller asserts the candidate is the complete frame
+    set; without it a renumbered crawl leaves stale frames behind
+    reporting missing-in-candidate on every later run). Returns
+    {"copied": n, "pruned": [rel, ...], "manifest": path}.
+    Refuses an empty candidate, a candidate frame that is not a
+    PNG at all (a corrupt baseline would error every compare),
+    and baseline == candidate (stamping a manifest into the
+    candidate artifact dir helps nobody).
+    """
+    baseline_dir = Path(baseline_dir)
+    candidate_dir = Path(candidate_dir)
+    if baseline_dir.resolve() == candidate_dir.resolve():
+        raise PngError("baseline and candidate dirs are the same; "
+                       "refusing to stamp baselines in place")
     candidate = collect_pngs(candidate_dir, excludes)
     if not candidate:
         raise PngError(f"no candidate PNGs under {candidate_dir}; "
                        "refusing to empty the baselines")
-    baseline_dir = Path(baseline_dir)
+    records = {}
+    for rel, path in candidate.items():
+        data = path.read_bytes()
+        if _png_dimensions(data) is None:
+            raise PngError(f"candidate {rel} is not a PNG; "
+                           "refusing to baseline it")
+        records[rel] = _image_record(data)
     for rel, path in candidate.items():
         dest = baseline_dir / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, dest)
-    return len(candidate)
+    pruned = []
+    if prune_stale and baseline_dir.is_dir():
+        for path in sorted(baseline_dir.rglob("*.png")):
+            rel = path.relative_to(baseline_dir).as_posix()
+            if rel not in candidate:
+                path.unlink()
+                pruned.append(rel)
+        # Drop directories the pruning emptied (deepest first).
+        for path in sorted((p for p in baseline_dir.rglob("*")
+                            if p.is_dir()),
+                           key=lambda p: len(p.parts), reverse=True):
+            try:
+                path.rmdir()
+            except OSError:
+                pass  # not empty; keep
+    by_hash = {}
+    for rel, record in records.items():
+        by_hash.setdefault(record["sha256"], []).append(rel)
+    manifest = {
+        "schema": MANIFEST_SCHEMA,
+        "generated_at": datetime.now(timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"),
+        "provenance": dict(provenance or {}),
+        "image_count": len(records),
+        "duplicate_groups": sorted(
+            sorted(group) for group in by_hash.values()
+            if len(group) > 1),
+        "images": {rel: records[rel] for rel in sorted(records)},
+    }
+    manifest_path = baseline_dir / MANIFEST_NAME
+    # Re-stamping an unchanged set must not churn the timestamp:
+    # a refresh that changed nothing should produce no diff.
+    if manifest_path.is_file():
+        try:
+            previous = json.loads(
+                manifest_path.read_text(encoding="utf-8"))
+            if previous.get("images") == manifest["images"] \
+                    and previous.get("provenance") \
+                    == manifest["provenance"] \
+                    and previous.get("generated_at"):
+                manifest["generated_at"] = previous["generated_at"]
+        except (OSError, ValueError):
+            pass
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8")
+    return {"copied": len(candidate), "pruned": pruned,
+            "manifest": str(manifest_path)}
 
 
 def main(argv=None):
@@ -402,7 +576,19 @@ def main(argv=None):
     parser.add_argument("--report-md", help="write Markdown report here")
     parser.add_argument("--update-baseline", action="store_true",
                         help="copy candidate PNGs over the baseline dir "
-                             "instead of comparing")
+                             "instead of comparing, and stamp "
+                             "manifest.json (provenance + sha256 per "
+                             "frame) into it")
+    parser.add_argument("--prune-stale", action="store_true",
+                        help="with --update-baseline: delete baseline "
+                             "PNGs absent from the candidate set "
+                             "(asserts the candidate is the complete "
+                             "frame set)")
+    parser.add_argument("--provenance", action="append", default=None,
+                        metavar="KEY=VALUE",
+                        help="with --update-baseline: stamp this "
+                             "provenance pair into manifest.json "
+                             "(repeatable), e.g. source_commit=<sha>")
     parser.add_argument("--fail-on-diff", action="store_true",
                         help="exit 1 on changed/missing/size-mismatch/error "
                              "(default: report-only, always exit 0)")
@@ -412,14 +598,27 @@ def main(argv=None):
 
     excludes = DEFAULT_EXCLUDES + tuple(args.exclude or ())
     if args.update_baseline:
+        provenance = {}
+        for pair in args.provenance or ():
+            key, sep, value = pair.partition("=")
+            if not sep or not key or not value:
+                print(f"::error::pixel-diff: --provenance needs "
+                      f"KEY=VALUE, got {pair!r}", file=sys.stderr)
+                return 1
+            provenance[key] = value
         try:
-            copied = update_baseline(args.baseline_dir, args.candidate_dir,
-                                     excludes)
+            result = update_baseline(
+                args.baseline_dir, args.candidate_dir, excludes,
+                prune_stale=args.prune_stale, provenance=provenance)
         except PngError as exc:
             print(f"::error::pixel-diff: {exc}", file=sys.stderr)
             return 1
-        print(f"pixel-diff: copied {copied} baseline PNG(s) into "
-              f"{args.baseline_dir}")
+        print(f"pixel-diff: copied {result['copied']} baseline PNG(s) "
+              f"into {args.baseline_dir}, pruned "
+              f"{len(result['pruned'])} stale"
+              + (f" ({', '.join(result['pruned'])})"
+                 if result["pruned"] else "")
+              + f"; manifest stamped at {result['manifest']}")
         return 0
 
     if not Path(args.baseline_dir).is_dir():
@@ -444,9 +643,13 @@ def main(argv=None):
         Path(args.report_md).write_text(markdown, encoding="utf-8")
     bad = sum(report["counts"].get(s, 0) for s in
               ("changed", "missing-in-candidate", "size-mismatch", "error"))
+    manifest_status = report["baseline_manifest"]["status"]
+    if manifest_status in ("drift", "malformed"):
+        bad += 1
     if bad and args.fail_on_diff:
         print(f"::error::pixel-diff: {bad} image(s) changed/missing/"
-              "mismatched", file=sys.stderr)
+              f"mismatched (baseline manifest: {manifest_status})",
+              file=sys.stderr)
         return 1
     return 0
 

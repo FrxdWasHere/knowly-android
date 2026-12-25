@@ -76,7 +76,7 @@ keep the two in sync when status changes.
   nine-type Check matrix. Plus the CI real-app QA crawl with
   dark/Potato/Filipino/200% screenshots. Live social/sync and
   system surfaces remain gated (see Wave 3 doc).
-- JVM unit tests: 1,236 `@Test`s across 152 files under
+- JVM unit tests: 1,239 `@Test`s across 154 files under
   `src/test`, spanning all 16 modules (recounted 2026-12-25;
   per-module table in `docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`).
   Instrumentation by module: `:app` 30, `:feature:home` 78,
@@ -153,8 +153,14 @@ keep the two in sync when status changes.
    changed-pixel ratio vs threshold, JSON/Markdown report,
    `--ignore-top-pixels` for the status-bar clock,
    `--update-baseline` to refresh baselines from a known-good crawl
-   artifact). The emulator job runs it report-only
-   (`continue-on-error`, summary + artifact) and it is deliberately
+   artifact; refresh stamps a provenance manifest
+   (`manifest.json`: source commit/run, per-frame sha256, duplicate
+   groups) that every compare verifies, and `--prune-stale` deletes
+   frames a renumbered crawl left behind instead of letting them
+   report missing forever; the committed set's manifest is
+   stamped source_commit=e32c32d and verified every compare). The
+   emulator job runs it report-only (`continue-on-error`, summary
+   + artifact) and it is deliberately
    not a gate. Baselines committed 2026-12-25:
    `qa-baselines/screenshots/` holds the 69 PNGs from the known-good
    `e32c32d` CI crawl (provenance + known noisy frames in

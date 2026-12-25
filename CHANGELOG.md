@@ -7,6 +7,16 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+### Added
+- Deck-questions read seam + pixel baseline manifest (2026-12-25,
+  web re-check: main still `1f31f7c`, no open PRs):
+  `KnowlyRepository.deckQuestions` reads native + preserved pools
+  from one Room transaction snapshot (observeDeck likewise
+  invalidation+snapshot, no transient mixed emit); pixel-diff
+  refresh now stamps/verifies `qa-baselines/screenshots/manifest.json`
+  (provenance + per-frame sha256) and `--prune-stale` removes
+  renumbered-crawl leftovers. JVM tests 1,239; honest recount
+  unchanged ~84–85% (proof/data-integrity, not new surface).
 - Print authored-pool merge unified (2026-12-25): print builders
   held the last private copy of the native+preserved interleave
   and reversed duplicate authored positions vs export; they now

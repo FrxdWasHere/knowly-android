@@ -5,10 +5,13 @@ Builds PNGs with a stdlib encoder (every scanline filter type, the
 colour types adb screencap emits, palette) so the stdlib decoder is
 proven without Pillow, then exercises diff ratios, thresholds,
 tolerance, ignore-top cropping, missing/new/size-mismatch handling,
-report rendering, baseline update, and CLI exit codes. Run in CI
+report rendering, baseline update (stale pruning, provenance
+manifest stamping/verification), and CLI exit codes. Run in CI
 before the emulator job so a broken diff tool fails in seconds.
 """
 
+import hashlib
+import json
 import struct
 import subprocess
 import sys
@@ -255,6 +258,131 @@ with tempfile.TemporaryDirectory() as tmp:
                                 "--update-baseline"],
                          capture_output=True, text=True)
     check("update-baseline refuses empty candidate", run.returncode == 1)
+
+# ------------------------------------------- baseline manifest + pruning
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    baseline, candidate = root / "base", root / "cand"
+    candidate.mkdir()
+    (candidate / "100-home.png").write_bytes(base)
+    (candidate / "101-home-again.png").write_bytes(base)  # duplicate
+    (candidate / "102-more.png").write_bytes(nudged)
+    (candidate / "103-more-unverified.png").write_bytes(base)
+    cli = [sys.executable, str(Path(__file__).with_name("pixel_diff.py"))]
+
+    # Absent manifest: reported, never a failure by itself.
+    check("manifest absent before first stamp",
+          pd.verify_baseline_manifest(baseline)["status"] == "absent")
+
+    run = subprocess.run(
+        cli + [str(baseline), str(candidate), "--update-baseline",
+               "--provenance", "source_commit=abc1234",
+               "--provenance", "source_run=42"],
+        capture_output=True, text=True)
+    check("update with provenance exit 0", run.returncode == 0, run.stderr)
+    manifest = json.loads((baseline / "manifest.json").read_text())
+    check("manifest schema/provenance/count",
+          manifest["schema"] == pd.MANIFEST_SCHEMA
+          and manifest["provenance"] == {"source_commit": "abc1234",
+                                         "source_run": "42"}
+          and manifest["image_count"] == 3)
+    check("manifest hashes/dimensions",
+          manifest["images"]["100-home.png"]["sha256"]
+          == hashlib.sha256(base).hexdigest()
+          and manifest["images"]["100-home.png"]["width"] == 10
+          and manifest["images"]["100-home.png"]["bytes"] == len(base))
+    check("manifest duplicate groups",
+          manifest["duplicate_groups"]
+          == [["100-home.png", "101-home-again.png"]])
+    check("manifest excludes unverified frames",
+          "103-more-unverified.png" not in manifest["images"])
+    check("manifest verifies ok",
+          pd.verify_baseline_manifest(baseline)["status"] == "ok")
+    report = pd.compare_dirs(baseline, candidate, use_pillow=False)
+    check("compare report carries manifest ok",
+          report["baseline_manifest"]["status"] == "ok"
+          and "Baseline manifest: ok" in pd.render_markdown(report))
+
+    # Re-stamping an unchanged set preserves generated_at (no churn).
+    stamp = manifest["generated_at"]
+    pd.update_baseline(baseline, candidate,
+                       provenance={"source_commit": "abc1234",
+                                   "source_run": "42"})
+    check("unchanged re-stamp keeps timestamp",
+          json.loads((baseline / "manifest.json").read_text())
+          ["generated_at"] == stamp)
+
+    # Drift: tampered bytes, an extra (unverified) frame, a missing
+    # frame, and a malformed manifest are each reported by name.
+    (baseline / "102-more.png").write_bytes(base)
+    drift = pd.verify_baseline_manifest(baseline)
+    check("hash mismatch is drift",
+          drift["status"] == "drift"
+          and drift["hash_mismatch"] == ["102-more.png"], str(drift))
+    run = subprocess.run(cli + [str(baseline), str(candidate),
+                                "--no-pillow", "--fail-on-diff"],
+                         capture_output=True, text=True)
+    check("manifest drift fails --fail-on-diff", run.returncode == 1)
+    run = subprocess.run(cli + [str(baseline), str(candidate),
+                                "--no-pillow"],
+                         capture_output=True, text=True)
+    check("manifest drift report-only exit 0", run.returncode == 0)
+    pd.update_baseline(baseline, candidate)
+    (baseline / "103-more-unverified.png").write_bytes(base)
+    (baseline / "101-home-again.png").unlink()
+    drift = pd.verify_baseline_manifest(baseline)
+    check("extra+missing frames are drift",
+          drift["extra"] == ["103-more-unverified.png"]
+          and drift["missing"] == ["101-home-again.png"], str(drift))
+    check("drift named in markdown",
+          "103-more-unverified.png" in pd.render_markdown(
+              pd.compare_dirs(baseline, candidate, use_pillow=False)))
+    (baseline / "manifest.json").write_text("{not json")
+    check("malformed manifest reported",
+          pd.verify_baseline_manifest(baseline)["status"] == "malformed")
+
+    # Pruning is opt-in: without --prune-stale a renumbered frame
+    # lingers; with it, stale frames (incl. nested + unverified)
+    # go and emptied directories are dropped.
+    stale_base = root / "stale-base"
+    (stale_base / "old").mkdir(parents=True)
+    (stale_base / "099-renumbered.png").write_bytes(base)
+    (stale_base / "old" / "098-nested.png").write_bytes(base)
+    (stale_base / "097-x-unverified.png").write_bytes(base)
+    result = pd.update_baseline(stale_base, candidate)
+    check("no prune without opt-in",
+          result["pruned"] == []
+          and (stale_base / "099-renumbered.png").is_file())
+    check("unpruned stale frames show as manifest drift",
+          pd.verify_baseline_manifest(stale_base)["status"] == "drift")
+    result = pd.update_baseline(stale_base, candidate, prune_stale=True)
+    check("prune-stale removes stale frames",
+          result["pruned"] == ["097-x-unverified.png",
+                               "099-renumbered.png",
+                               "old/098-nested.png"]
+          and not (stale_base / "old").exists(), str(result))
+    check("post-prune manifest verifies ok",
+          pd.verify_baseline_manifest(stale_base)["status"] == "ok")
+
+    # Refusals: non-PNG candidate, same dir, malformed provenance.
+    (candidate / "104-bogus.png").write_bytes(b"not a png")
+    try:
+        pd.update_baseline(root / "b3", candidate)
+        check("non-PNG candidate refused", False)
+    except pd.PngError:
+        check("non-PNG candidate refused", True)
+    (candidate / "104-bogus.png").unlink()
+    try:
+        pd.update_baseline(candidate, candidate)
+        check("same-dir update refused", False)
+    except pd.PngError:
+        check("same-dir update refused", True)
+    run = subprocess.run(cli + [str(root / "b4"), str(candidate),
+                                "--update-baseline",
+                                "--provenance", "no-equals-sign"],
+                         capture_output=True, text=True)
+    check("malformed --provenance exit 1", run.returncode == 1)
 
 if FAILURES:
     print(f"\n{len(FAILURES)} failure(s): {FAILURES}")

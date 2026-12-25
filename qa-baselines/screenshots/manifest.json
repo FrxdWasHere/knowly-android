@@ -1,0 +1,435 @@
+{
+  "duplicate_groups": [
+    [
+      "00-login-after-demo-tap.png",
+      "00-onboarding-intro.png"
+    ],
+    [
+      "101-home-light.png",
+      "102-bottom-bar-light.png"
+    ]
+  ],
+  "generated_at": "2026-12-25T14:15:28Z",
+  "image_count": 69,
+  "images": {
+    "00-login-after-demo-tap.png": {
+      "bytes": 89475,
+      "height": 1920,
+      "sha256": "d9708a280d8df07e6fe1488182bc4ea82c501ac9f34ca0d44b08da2de9ef68bd",
+      "width": 1080
+    },
+    "00-login.png": {
+      "bytes": 167202,
+      "height": 1920,
+      "sha256": "28d429ddab2e052230927260db0d21344daa176367dbc965eb8b587cd19e65e7",
+      "width": 1080
+    },
+    "00-onboarding-intro.png": {
+      "bytes": 89475,
+      "height": 1920,
+      "sha256": "d9708a280d8df07e6fe1488182bc4ea82c501ac9f34ca0d44b08da2de9ef68bd",
+      "width": 1080
+    },
+    "00-onboarding-questionnaire.png": {
+      "bytes": 128599,
+      "height": 1920,
+      "sha256": "3a34c584e78038ee662284a48151c550d28fe05a4dfb9c4e75fccd3e3782695c",
+      "width": 1080
+    },
+    "00-onboarding-summary.png": {
+      "bytes": 118184,
+      "height": 1920,
+      "sha256": "522104151615c3f989d3ca07d9ca1ad061df8ca7c756039ade46b42d80dba4b2",
+      "width": 1080
+    },
+    "01-home-final.png": {
+      "bytes": 204542,
+      "height": 1920,
+      "sha256": "45f864b493ed144cd3b4b26367b1a11ef825265fbd65f8b6f675a38ca1024e57",
+      "width": 1080
+    },
+    "01-home.png": {
+      "bytes": 204470,
+      "height": 1920,
+      "sha256": "db58b89a033400c91caa9ef726ada170f0ab523aa0946504fc811fae3b513b22",
+      "width": 1080
+    },
+    "02-review.png": {
+      "bytes": 223285,
+      "height": 1920,
+      "sha256": "bc6ecd9e3dd068b429902496d5b24d575b9dd55d66aa08eefc6a8b8bb2d365a1",
+      "width": 1080
+    },
+    "03-library.png": {
+      "bytes": 254731,
+      "height": 1920,
+      "sha256": "886a23d24bece11915b300ff84db7b31e1c9273552857dc3a256ab55e3f13e57",
+      "width": 1080
+    },
+    "04-more.png": {
+      "bytes": 198391,
+      "height": 1920,
+      "sha256": "d852e59e606f614df258d94a53151b358e60bf0ed3ca8eaabc0b0951cddd3f55",
+      "width": 1080
+    },
+    "05-deck-detail.png": {
+      "bytes": 206598,
+      "height": 1920,
+      "sha256": "51235f107f6eb38c7ca7cdbd5dbfe74590a7f5fbfbf67dd89ea5adb58c00d941",
+      "width": 1080
+    },
+    "06-import-bottom-bar.png": {
+      "bytes": 238546,
+      "height": 1920,
+      "sha256": "da11d6bb3c298f93463ca8645e55afef3a6bc15a2391e040250aa3298179dd38",
+      "width": 1080
+    },
+    "06-study-question.png": {
+      "bytes": 163766,
+      "height": 1920,
+      "sha256": "d22650555e8a7191a8c9a8dbb04106ee15322f3819402b638358ebfcf72aebe7",
+      "width": 1080
+    },
+    "07-study-check-feedback.png": {
+      "bytes": 151148,
+      "height": 1920,
+      "sha256": "8619a2360afb640b007bf6a6641c1acc4dc24e60c87ac580e8037be40289c76f",
+      "width": 1080
+    },
+    "08-reader.png": {
+      "bytes": 225138,
+      "height": 1920,
+      "sha256": "23efda38c86fc0c0b739e60444fe8b61ec4723db2f03e2d1cd4e406552b86c99",
+      "width": 1080
+    },
+    "09-create-forge.png": {
+      "bytes": 219413,
+      "height": 1920,
+      "sha256": "bc0a875ec6d002a99e51e91302767d1f3c3927289f46b7085c5d6f07243687c0",
+      "width": 1080
+    },
+    "10-study-systems.png": {
+      "bytes": 187355,
+      "height": 1920,
+      "sha256": "e52e22264477c6db9d71fb1664ae8877764da6711852bb4c8b0465d413d92773",
+      "width": 1080
+    },
+    "101-home-light.png": {
+      "bytes": 204957,
+      "height": 1920,
+      "sha256": "d062b091dfd207bb676ddf7b22980a95322347817ef6865884542d16feb0c767",
+      "width": 1080
+    },
+    "102-bottom-bar-light.png": {
+      "bytes": 204957,
+      "height": 1920,
+      "sha256": "d062b091dfd207bb676ddf7b22980a95322347817ef6865884542d16feb0c767",
+      "width": 1080
+    },
+    "103-review-light.png": {
+      "bytes": 223634,
+      "height": 1920,
+      "sha256": "4d8cce534c377916e72e48f18e3a973bb1b0547f10a38d976875212fd2f81439",
+      "width": 1080
+    },
+    "104-library-light.png": {
+      "bytes": 255183,
+      "height": 1920,
+      "sha256": "25ee55a6196032da9a4734a9dce0d3fb4cb4590a4188e21da3c0bfb04d383437",
+      "width": 1080
+    },
+    "105-deck-detail-light.png": {
+      "bytes": 214396,
+      "height": 1920,
+      "sha256": "cf7693f5aa5770ed7b83f8e12d4e79b00d399b3f76b23a0fab23d807e70505cc",
+      "width": 1080
+    },
+    "106-exams-light.png": {
+      "bytes": 244735,
+      "height": 1920,
+      "sha256": "c9771df1ff05e61fd873811ef4d0b110c7d205548ba08a1f7d16213d43ba350a",
+      "width": 1080
+    },
+    "107-exam-paper-light.png": {
+      "bytes": 224015,
+      "height": 1920,
+      "sha256": "0ef288ec29490d8687fac28e5034217092193b6bc730c0e4881cadd19bfd657c",
+      "width": 1080
+    },
+    "108-reader-light.png": {
+      "bytes": 190439,
+      "height": 1920,
+      "sha256": "f2160c8398537d766d776b07667af78a378150c35d1794b0a6e88759519bc5c0",
+      "width": 1080
+    },
+    "109-reader-all-light.png": {
+      "bytes": 227354,
+      "height": 1920,
+      "sha256": "d77845563490a67093a6eeb4a3d15dd8dbff3d54c5ffd79211e088a71a5df457",
+      "width": 1080
+    },
+    "11-exam-sitting.png": {
+      "bytes": 198177,
+      "height": 1920,
+      "sha256": "b7ea903baf47d0e75fadee6e834736506e3f19e578748bc3ed284f06dcb1f1a9",
+      "width": 1080
+    },
+    "110-create-light.png": {
+      "bytes": 219042,
+      "height": 1920,
+      "sha256": "319412603cea8061cc4f4028302c2669ce4dc352eb3982e82ee356ccf5456b52",
+      "width": 1080
+    },
+    "111-create-forge-light.png": {
+      "bytes": 221698,
+      "height": 1920,
+      "sha256": "8efd7b6f81cde1f6bc3594db43f3f7a4917d2f10ff50b5e46f36954eedb8cf1a",
+      "width": 1080
+    },
+    "112-study-systems-light.png": {
+      "bytes": 176270,
+      "height": 1920,
+      "sha256": "54e64b849fa1198a2e3191209d6d97e19d3a69d337a9732a88a42fc3749762d8",
+      "width": 1080
+    },
+    "113-study-question-bank-light.png": {
+      "bytes": 219390,
+      "height": 1920,
+      "sha256": "b13213b53fe368cc5ba43459c14ad3f272a1e757b9023477f3db7c8bd97cecfd",
+      "width": 1080
+    },
+    "114-study-stats-light.png": {
+      "bytes": 194298,
+      "height": 1920,
+      "sha256": "a092639edd64bb9c1fb20cc59fa9793f855ec845fd661035bdae382502fb59c7",
+      "width": 1080
+    },
+    "115-more-light.png": {
+      "bytes": 200198,
+      "height": 1920,
+      "sha256": "0008941c1b494f4da61c5b8d890b28d04c682fcca437c4862f535b8851d608b7",
+      "width": 1080
+    },
+    "116-more-tiles-create-read.png": {
+      "bytes": 189888,
+      "height": 1920,
+      "sha256": "d5abdc6e2498a01f703e096d0bf04b2d64c6f4a442b7a38817a66ea713d24908",
+      "width": 1080
+    },
+    "117-more-tiles-study.png": {
+      "bytes": 180037,
+      "height": 1920,
+      "sha256": "cae61b5258c683ea95d0c407ca756099847d17796d834659d945573c1e4e5b23",
+      "width": 1080
+    },
+    "118-more-tiles-tools.png": {
+      "bytes": 200839,
+      "height": 1920,
+      "sha256": "14097e911322586c5609ca3c94506ff60ce4787b9d0c291980d94d5a6bafcca3",
+      "width": 1080
+    },
+    "119-more-tiles-account.png": {
+      "bytes": 190235,
+      "height": 1920,
+      "sha256": "052db031bfb822d3f2771f15b3b5c19f9730aa82c36b2dab99195508d222429b",
+      "width": 1080
+    },
+    "12-notebooks.png": {
+      "bytes": 183549,
+      "height": 1920,
+      "sha256": "a9d7b1d3df370e8735cb32f162e5cfd19184684cc95768d609369fb954b21d61",
+      "width": 1080
+    },
+    "120-notebooks-light.png": {
+      "bytes": 238591,
+      "height": 1920,
+      "sha256": "96e6b1063f17d99eeb3b92cbadb0baccc60203b0f8e813b7b9f4072edcd84cfa",
+      "width": 1080
+    },
+    "121-notebooks-create-dialog-light.png": {
+      "bytes": 141460,
+      "height": 1920,
+      "sha256": "a4541eead42ebbf0e0760c946c7616427bb229f499a513ca06fe569adb07ff48",
+      "width": 1080
+    },
+    "122-print-light.png": {
+      "bytes": 230079,
+      "height": 1920,
+      "sha256": "8902d8f74bec40fc83b1656497845f8ca0f67519ec9bb567cb455d79a6547c0b",
+      "width": 1080
+    },
+    "123-print-preview-light.png": {
+      "bytes": 142282,
+      "height": 1920,
+      "sha256": "83ee8bb6a57f613f0529198854cb8c8b3e8010e6ac90342ad426012a2fe88d15",
+      "width": 1080
+    },
+    "124-bookmarks-light.png": {
+      "bytes": 241203,
+      "height": 1920,
+      "sha256": "c6b515a6fb7b818223c9cdfc08bcc8e1d6638711c8b2564284ca1c4b9d0defb4",
+      "width": 1080
+    },
+    "125-timetable-light.png": {
+      "bytes": 210897,
+      "height": 1920,
+      "sha256": "c5a22294d9e24afecb25f29b7e34d27a27baef63cbcf7e38fe67a16250d3cf88",
+      "width": 1080
+    },
+    "126-labels-light.png": {
+      "bytes": 251125,
+      "height": 1920,
+      "sha256": "0c578b2180cef300dca14cc055b06ab89e38d6b5cf891a3d21c68ff22b367564",
+      "width": 1080
+    },
+    "127-papers-light.png": {
+      "bytes": 246834,
+      "height": 1920,
+      "sha256": "567ec1b7cd63cf4feda401be56a7a3ff7e148719b099ee4768dc44cf270726de",
+      "width": 1080
+    },
+    "128-import-export-demo-gate.png": {
+      "bytes": 238864,
+      "height": 1920,
+      "sha256": "8340c6d9a4ff054ef0e9d93b345e2ecaa1b9d648e792d9f041a496ae51b776bc",
+      "width": 1080
+    },
+    "129-account-gated-light.png": {
+      "bytes": 170136,
+      "height": 1920,
+      "sha256": "7ed3ade9661e4f16e533d76a916d184ef0344a7bff63266271bc9ea054c17f46",
+      "width": 1080
+    },
+    "13-print.png": {
+      "bytes": 230420,
+      "height": 1920,
+      "sha256": "5a8e0d6f44e03dc5f27317e6f54e2cb65dda20fc033b379e61d928a776b24c80",
+      "width": 1080
+    },
+    "130-social-gated-light.png": {
+      "bytes": 189527,
+      "height": 1920,
+      "sha256": "1becb40766222d131ab16dbc5da1b88f1692d6ae1b360bc3acb4ffe2a3173e3b",
+      "width": 1080
+    },
+    "131-more-dark.png": {
+      "bytes": 159024,
+      "height": 1920,
+      "sha256": "e20d5785dd6291b6b4e1ca9b33e0aeba9eb18a8e73500a9a85665169ba8c31bf",
+      "width": 1080
+    },
+    "132-more-tiles-dark.png": {
+      "bytes": 191877,
+      "height": 1920,
+      "sha256": "487cec94aeaf9fd5ade70abc27aeef1a07f05b68fd329af4d43bc9142cb57c47",
+      "width": 1080
+    },
+    "133-home-dark.png": {
+      "bytes": 206982,
+      "height": 1920,
+      "sha256": "0bfaa6ea613ec0c50a1b5da708a1956446dc188d161323f90488ab773494f8f6",
+      "width": 1080
+    },
+    "134-library-dark.png": {
+      "bytes": 253491,
+      "height": 1920,
+      "sha256": "16a23bf9d57443cf3c2af615fbd5a41c09182955029b9e35ae82d14bad30b910",
+      "width": 1080
+    },
+    "135-print-dark-paper-light.png": {
+      "bytes": 227032,
+      "height": 1920,
+      "sha256": "1ec8bd24f8af4804f733058ede89224e4e8c96d8788d9028c392477b99f0d5a7",
+      "width": 1080
+    },
+    "136-print-preview-dark-paper-light.png": {
+      "bytes": 141870,
+      "height": 1920,
+      "sha256": "dcc802a94e45910aed08f7f977f63e196a89fd8e03010f43dc898e9dd1952879",
+      "width": 1080
+    },
+    "137-social-gated-dark.png": {
+      "bytes": 188568,
+      "height": 1920,
+      "sha256": "74ce8914dbb0bfe3c740a4a5170bffbf844b0f3b77f14f268db523dfbe91d621",
+      "width": 1080
+    },
+    "138-more-potato.png": {
+      "bytes": 147165,
+      "height": 1920,
+      "sha256": "6c7f1d1f422d2f39d93e55733a95f64327b439ccee2e53e95c65ab4de4b0074d",
+      "width": 1080
+    },
+    "139-more-tiles-potato.png": {
+      "bytes": 149683,
+      "height": 1920,
+      "sha256": "47c5a5b588bb7cb813c01e48a8b3bef22d5d08ee68e62934b2a2431bd06c9dff",
+      "width": 1080
+    },
+    "14-account-gated.png": {
+      "bytes": 170622,
+      "height": 1920,
+      "sha256": "da113dedb1d4878b40b25b4f39b28dc78e97e200650dd1f4c7f166b8b047d46b",
+      "width": 1080
+    },
+    "140-home-potato.png": {
+      "bytes": 130982,
+      "height": 1920,
+      "sha256": "a5fbb13944509f46f982d2be485171e0fea79dab090043db4c5fe426638abb76",
+      "width": 1080
+    },
+    "141-more-filipino.png": {
+      "bytes": 173436,
+      "height": 1920,
+      "sha256": "c258c4550621911cfcf4b2edf697099e7c5204a39f1897a1896fa699b53e2bd6",
+      "width": 1080
+    },
+    "142-more-filipino-top.png": {
+      "bytes": 202467,
+      "height": 1920,
+      "sha256": "180ab44c7693a6315d0af1c03864207f3b84a7adf01b81145a6360fe046d8b79",
+      "width": 1080
+    },
+    "143-more-tiles-filipino.png": {
+      "bytes": 194131,
+      "height": 1920,
+      "sha256": "4c328bb56ca5c4defc21ff61cc0f2ff9b042aebb20506c2b78c8109a90473682",
+      "width": 1080
+    },
+    "144-home-200pct.png": {
+      "bytes": 201224,
+      "height": 1920,
+      "sha256": "b577b77b17ed7bbad452f5496653470a1d2862701677bd42f6e58971e3864493",
+      "width": 1080
+    },
+    "145-more-200pct.png": {
+      "bytes": 226354,
+      "height": 1920,
+      "sha256": "abc46bc40004fb7597141b67fc5f63cf0863882905778e1ffe4638219121d87c",
+      "width": 1080
+    },
+    "146-more-tiles-200pct.png": {
+      "bytes": 186977,
+      "height": 1920,
+      "sha256": "38731d7669ba72d2f7f93b7958ad7a187a11c47ba9edba4e81d34f6b12a06570",
+      "width": 1080
+    },
+    "147-library-200pct.png": {
+      "bytes": 227909,
+      "height": 1920,
+      "sha256": "a4e9ca13b8b3437505bef2dbaf54987c026ab3cb2eeb2bfdb6072dc6a2aceb8a",
+      "width": 1080
+    },
+    "15-social-gated.png": {
+      "bytes": 189208,
+      "height": 1920,
+      "sha256": "123012ad69fef58f2135234e917066c0fa4f8401cb3305da193979eaf63a8519",
+      "width": 1080
+    }
+  },
+  "provenance": {
+    "profile": "CI API 26 Nexus 5X 1080x1920",
+    "source_commit": "e32c32d"
+  },
+  "schema": "knowly-pixel-baseline-manifest/1"
+}

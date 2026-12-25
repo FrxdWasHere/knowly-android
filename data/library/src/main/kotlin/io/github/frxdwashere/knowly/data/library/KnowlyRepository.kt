@@ -14,6 +14,7 @@ import io.github.frxdwashere.knowly.core.model.Course
 import io.github.frxdwashere.knowly.core.model.CourseId
 import io.github.frxdwashere.knowly.core.model.CourseProgress
 import io.github.frxdwashere.knowly.core.model.Deck
+import io.github.frxdwashere.knowly.core.model.DeckQuestion
 import io.github.frxdwashere.knowly.core.model.Exam
 import io.github.frxdwashere.knowly.core.model.ExamAttempt
 import io.github.frxdwashere.knowly.core.model.ExamQuestion
@@ -337,6 +338,39 @@ interface KnowlyRepository {
 
     suspend fun deck(profile: AppProfile, deckId: String): Deck?
     fun observeDeck(profile: AppProfile, deckId: String): Flow<Deck?>
+
+    /**
+     * The deck's unified 29-type question pool in authored order:
+     * native nine-type questions interleaved with the preserved
+     * exam-grade side-channel at their authored positions (legacy
+     * unpositioned entries append). Null when the deck (or profile
+     * generation) does not exist; an existing empty deck reads as
+     * an empty list.
+     *
+     * This is the one read seam for the split pool: implementations
+     * must read both storage halves from a single snapshot, so a
+     * concurrent import/editor save can never surface native
+     * questions from one state beside preserved questions from
+     * another (the two-read skew of `deck()` +
+     * [preservedExamQuestions] composed by hand). The default
+     * composes those two reads for test doubles; the Room
+     * implementation overrides it with a single transaction.
+     */
+    suspend fun deckQuestions(
+        profile: AppProfile,
+        deckId: String,
+    ): List<DeckQuestion>? {
+        val deck = deck(profile, deckId) ?: return null
+        return assembleDeckQuestions(
+            native = deck.questions,
+            preserved = preservedExamQuestions(
+                profile,
+                container = "deck",
+                containerId = deckId,
+            ),
+            deckId = deckId,
+        )
+    }
 
     /**
      * Replace an existing deck's editable content in place (same id),

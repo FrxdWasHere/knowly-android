@@ -33,6 +33,7 @@ import io.github.frxdwashere.knowly.core.model.ReadingStatus
 import io.github.frxdwashere.knowly.core.model.SrsGrade
 import io.github.frxdwashere.knowly.core.model.StudyModule
 import io.github.frxdwashere.knowly.core.model.Deck
+import io.github.frxdwashere.knowly.core.model.DeckQuestion
 import io.github.frxdwashere.knowly.core.model.Exam
 import io.github.frxdwashere.knowly.core.model.ExamAttempt
 import io.github.frxdwashere.knowly.core.model.ExamQuestion
@@ -373,35 +374,82 @@ class RoomKnowlyRepository(
 
     // ------------------------------------------------------------ deck
 
-    override suspend fun deck(profile: AppProfile, deckId: String): Deck? {
-        // One transaction: pointer, deck, questions, cards, and the
-        // preserved-questions blob are a single snapshot even if an
-        // import swaps generations (M8). The blob parse (cached by
-        // blob text) runs after the transaction so a first parse
-        // never holds it against writers, as in loadLibraryState.
-        val snapshot = database.withTransaction {
-            val generationId = activeGenerationId(profile)
-                ?: return@withTransaction null
-            val deck = database.deckDao().deck(generationId, deckId)
-                ?: return@withTransaction null
-            DeckSnapshot(
-                deck = deck,
-                questions = database.questionDao()
-                    .questions(generationId, deckId),
-                cards = database.srsDao()
-                    .cardsForDeck(generationId, deckId),
-                preservedBlobJson = database.settingsDao().opaqueBlob(
-                    generationId, "state:$PRESERVED_QUESTIONS_KEY",
-                )?.blobJson,
-            )
-        } ?: return null
-        return snapshot.deck.toModel(
-            questions = snapshot.questions,
-            cards = snapshot.cards,
+    /**
+     * Raw deck-pool reads for [generationId]/[deckId]. Must be
+     * called inside a transaction: deck row, native questions,
+     * card rows (when [includeCards]), and the preserved-questions
+     * blob are one snapshot, so the native and preserved halves
+     * of the pool can never skew across a concurrent import or
+     * editor save. Null when the deck does not exist. The blob
+     * parse (cached by blob text) runs after the transaction in
+     * callers so a first parse never holds it against writers,
+     * as in loadLibraryState.
+     */
+    private suspend fun readDeckSnapshot(
+        generationId: String,
+        deckId: String,
+        includeCards: Boolean,
+    ): DeckSnapshot? {
+        val deck = database.deckDao().deck(generationId, deckId)
+            ?: return null
+        return DeckSnapshot(
+            deck = deck,
+            questions = database.questionDao()
+                .questions(generationId, deckId),
+            cards = if (includeCards) {
+                database.srsDao().cardsForDeck(generationId, deckId)
+            } else {
+                emptyList()
+            },
+            preservedBlobJson = database.settingsDao().opaqueBlob(
+                generationId, "state:$PRESERVED_QUESTIONS_KEY",
+            )?.blobJson,
+        )
+    }
+
+    /** One-transaction snapshot of the profile's active deck. */
+    private suspend fun loadDeckSnapshot(
+        profile: AppProfile,
+        deckId: String,
+        includeCards: Boolean,
+    ): DeckSnapshot? = database.withTransaction {
+        // Pointer inside the transaction too: an import swapping
+        // generations mid-read cannot mix generations (M8).
+        val generationId = activeGenerationId(profile)
+            ?: return@withTransaction null
+        readDeckSnapshot(generationId, deckId, includeCards)
+    }
+
+    private fun DeckSnapshot.toDeck(deckId: String): Deck =
+        deck.toModel(
+            questions = questions,
+            cards = cards,
             preservedQuestionIds = preservedDeckQuestionIds(
-                preservedDeckQuestions(snapshot.preservedBlobJson),
+                preservedDeckQuestions(preservedBlobJson),
                 deckId,
             ),
+        )
+
+    override suspend fun deck(profile: AppProfile, deckId: String): Deck? =
+        loadDeckSnapshot(profile, deckId, includeCards = true)
+            ?.toDeck(deckId)
+
+    override suspend fun deckQuestions(
+        profile: AppProfile,
+        deckId: String,
+    ): List<DeckQuestion>? {
+        // The unified read seam: native rows and the preserved
+        // blob come from the same transaction snapshot, then
+        // assemble in authored order. Card state is not read.
+        val snapshot = loadDeckSnapshot(
+            profile, deckId, includeCards = false,
+        ) ?: return null
+        return assembleDeckQuestions(
+            native = snapshot.questions.map { it.toModel() },
+            preserved = preservedDeckQuestions(
+                snapshot.preservedBlobJson,
+            ),
+            deckId = deckId,
         )
     }
 
@@ -413,37 +461,30 @@ class RoomKnowlyRepository(
                 if (generationId == null) {
                     flowOf<Deck?>(null)
                 } else {
-                    combine(
-                        database.deckDao().observeDecks(generationId)
-                            .map { decks ->
-                                decks.firstOrNull { it.deckId == deckId }
-                            },
-                        database.questionDao()
-                            .observeQuestions(generationId, deckId),
-                        database.srsDao()
-                            .observeCardsForDeck(generationId, deckId),
-                        // Pool membership is part of deck state: a
-                        // preserved-blob write must re-emit with the
-                        // new exam-grade ids admitted (or dropped).
-                        // The parse is cached by blob text, so card
-                        // writes reuse it.
-                        database.settingsDao().observeOpaqueBlob(
-                            generationId,
-                            "state:$PRESERVED_QUESTIONS_KEY",
-                        ),
-                    ) { deck, questions, cards, preservedBlob ->
-                        deck?.toModel(
-                            questions = questions,
-                            cards = cards,
-                            preservedQuestionIds =
-                                preservedDeckQuestionIds(
-                                    preservedDeckQuestions(
-                                        preservedBlob?.blobJson,
-                                    ),
-                                    deckId,
-                                ),
-                        )
-                    }
+                    // Invalidation + one-transaction snapshot (the
+                    // observeLibrary pattern), not a combine of
+                    // per-table flows: a write touching questions
+                    // and the preserved blob together can never
+                    // emit a transient mix of the two states.
+                    // Pool membership is part of deck state, so
+                    // opaque_blobs is tracked alongside decks,
+                    // questions, and srs_cards; invalidation is
+                    // table-level, so unrelated writes re-read the
+                    // snapshot and distinctUntilChanged suppresses
+                    // equal decks.
+                    database.invalidationTracker.createFlow(
+                        "decks", "questions", "srs_cards",
+                        "opaque_blobs",
+                    )
+                        .map {
+                            database.withTransaction {
+                                readDeckSnapshot(
+                                    generationId, deckId,
+                                    includeCards = true,
+                                )
+                            }?.toDeck(deckId)
+                        }
+                        .distinctUntilChanged()
                 }
             }
             // Payload parsing in toModel stays off Main.
@@ -2806,28 +2847,38 @@ questionCount = countExportedQuestions(json),
         )
     }
 
+    /**
+     * Preserved blob of the profile's active generation, read in
+     * one transaction with the generation pointer so a generation
+     * swap mid-read cannot hand back the previous generation's
+     * pool. Parsing runs after the transaction.
+     */
+    private suspend fun preservedBlobJson(
+        profile: AppProfile,
+    ): String? = database.withTransaction {
+        val generationId = activeGenerationId(profile)
+            ?: return@withTransaction null
+        database.settingsDao().opaqueBlob(
+            generationId, "state:$PRESERVED_QUESTIONS_KEY",
+        )?.blobJson
+    }
+
     override suspend fun preservedExamQuestions(
         profile: AppProfile,
         container: String?,
         containerId: String?,
-    ): List<PreservedExamQuestion> {
-        val generationId = activeGenerationId(profile) ?: return emptyList()
-        val blob = database.settingsDao().opaqueBlobs(generationId)
-            .firstOrNull { it.blobKey == "state:$PRESERVED_QUESTIONS_KEY" }
-            ?.blobJson
-        return parsePreservedExamQuestions(blob, container, containerId)
-    }
+    ): List<PreservedExamQuestion> = parsePreservedExamQuestions(
+        preservedBlobJson(profile), container, containerId,
+    )
 
     override suspend fun preservedExamQuestionsInContainers(
         profile: AppProfile,
         containers: Set<String>,
     ): List<PreservedExamQuestion> {
         if (containers.isEmpty()) return emptyList()
-        val generationId = activeGenerationId(profile) ?: return emptyList()
-        val blob = database.settingsDao().opaqueBlob(
-            generationId, "state:$PRESERVED_QUESTIONS_KEY",
-        )?.blobJson
-        return parsePreservedExamQuestions(blob, containers = containers)
+        return parsePreservedExamQuestions(
+            preservedBlobJson(profile), containers = containers,
+        )
     }
 
     override suspend fun replacePreservedExamQuestions(

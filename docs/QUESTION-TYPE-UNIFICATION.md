@@ -188,3 +188,29 @@ and printed in reverse pool order, while export
 through it), pinned by
 `DeckExamGradePrintTest.duplicateAuthoredPositionsKeepPoolOrder`.
 Storage split and `QuestionType` widening remain.
+
+Deck-questions read-seam step 2026-12-25: `KnowlyRepository
+.deckQuestions(profile, deckId)` is the one read for a deck's
+unified pool (null = no such deck, empty = existing empty deck,
+authored-order `DeckQuestion` list otherwise). Room reads the
+generation pointer, deck row, native question rows, and the
+preserved blob in a single transaction (`readDeckSnapshot`,
+shared with `deck()`; the blob parse stays after the
+transaction, cached by blob text) and assembles via
+`assembleDeckQuestions` (this deck's `deck`-container entries
+only, `deckQuestionPool` interleave) — replacing the hand-composed
+`deck()` + `preservedExamQuestions()` pair whose two reads could
+skew across a concurrent import/editor save. The interface
+default composes those reads for test doubles; Room overrides.
+`observeDeck` moved from a four-flow `combine` (transient mixed
+emissions when questions and blob change together) to the
+`observeLibrary` pattern: table invalidation
+(decks/questions/srs_cards/opaque_blobs) + one-transaction
+snapshot + `distinctUntilChanged`. `preservedExamQuestions` /
+`preservedExamQuestionsInContainers` now read pointer + blob in
+one transaction too. Callers still composing the pair by hand
+(exam-from-deck, hub, study-systems load, create draft, print)
+can migrate to the seam where they need only the pool; those
+needing deck metadata/card state/raw preserved JSON keep their
+reads until a wider snapshot seam is worth it. Storage split
+(P3 shadow rows) and `QuestionType` widening remain.

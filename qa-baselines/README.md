@@ -26,6 +26,11 @@ before considering `--fail-on-diff`.
   non-blank, no failures, no `*-unverified.png` frames.
 - Copied verbatim with the tool's own refresh path:
   `python3 scripts/qa/pixel_diff.py qa-baselines/screenshots <artifact-dir> --update-baseline`
+- `screenshots/manifest.json` is stamped for this set
+  (source_commit=e32c32d, per-frame sha256/dimensions, duplicate
+  groups); every CI report verifies the committed frames against
+  it (missing/extra/hash-mismatched frames report as manifest
+  drift).
 
 ## Comparison settings (CI)
 
@@ -57,10 +62,19 @@ excluded by the tool.
 From a known-good run's `knowly-screenshots` artifact:
 
 ```sh
-python3 scripts/qa/pixel_diff.py qa-baselines/screenshots <artifact-dir> --update-baseline
+python3 scripts/qa/pixel_diff.py qa-baselines/screenshots <artifact-dir> \
+    --update-baseline --prune-stale \
+    --provenance source_commit=<sha> --provenance source_run=<run-id>
 ```
 
-Then update the provenance above (commit, date, frame counts) in
-the same commit. Review the pixel-diff report from the run the
-artifact came from before refreshing — never refresh to silence an
-unexplained visual change.
+`--prune-stale` asserts the artifact is the complete frame set and
+deletes baseline PNGs absent from it — without it, frames from a
+renumbered crawl linger and report `missing-in-candidate` forever.
+The refresh also stamps `screenshots/manifest.json` (provenance,
+per-frame sha256/bytes/dimensions, byte-identical duplicate
+groups); commit it with the frames. Then update the provenance
+above (commit, date, frame counts) in the same commit. Review the
+pixel-diff report from the run the artifact came from before
+refreshing — never refresh to silence an unexplained visual
+change, and never hand-edit a baseline frame (the manifest hash
+check will flag it as drift).
