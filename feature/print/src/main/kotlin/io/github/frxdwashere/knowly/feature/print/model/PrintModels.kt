@@ -487,8 +487,12 @@ fun optionLetter(index: Int, case: OptionCase): String {
 }
 
 /**
- * One doc theme (web EXAM_THEMES): a light-paper palette + typeface
- * a printed document wears. Papers ALWAYS render light, so every
+ * One doc theme (web EXAM_THEMES): a light-paper palette +
+ * typeface a printed document wears. A few accent/muted hexes
+ * are darkened a step from web so heading/caption text clears
+ * 4.5:1 on its paper (workbook amber was 3.13:1, sunset
+ * orange 3.35:1); ids, labels and papers are web's verbatim.
+ * Papers ALWAYS render light, so every
  * theme's paper is a pale tint and its ink stays dark — even
  * "chalkboard"/"neon"/"terminal" print as light sheets with themed
  * accents, never dark pages (print rule). Ids are the exact 35 web
@@ -521,7 +525,7 @@ object PrintDocThemes {
         PrintDocTheme("module", "Module", "#ffffff", "#1f2937", "#5b6472", "#1d4e89", "#35735b", "#eef1f5", "#9ca3af"),
         PrintDocTheme("field-notes", "Field Notes", "#fdf6e3", "#3d3225", "#7a6a52", "#b45309", "#35735b", "#f7ecd2", "#d8c49a", PaperTypeface.SERIF),
         PrintDocTheme("lab-report", "Lab Report", "#fbfdff", "#17293d", "#54677c", "#0e7490", "#2563eb", "#e6f2f7", "#a8c3d4", PaperTypeface.MONO),
-        PrintDocTheme("workbook", "Workbook", "#fffdf5", "#2b2118", "#75624e", "#d97706", "#c1282e", "#fdf0d5", "#e0c48f"),
+        PrintDocTheme("workbook", "Workbook", "#fffdf5", "#2b2118", "#75624e", "#ae6005", "#c1282e", "#fdf0d5", "#e0c48f"),
         PrintDocTheme("blueprint", "Blueprint", "#eef4fb", "#16324f", "#4d6a86", "#1d4e89", "#0e7490", "#dcebf8", "#93b4d4", PaperTypeface.MONO),
         PrintDocTheme("manuscript", "Manuscript", "#fbf7ec", "#2e2417", "#77644a", "#7c4a1e", "#991b1b", "#f3e8cf", "#cdbb96", PaperTypeface.SERIF),
         PrintDocTheme("newspaper", "Newspaper", "#f7f5ef", "#171717", "#5c5c5c", "#171717", "#991b1b", "#ece9e0", "#b8b2a4", PaperTypeface.SERIF),
@@ -530,27 +534,27 @@ object PrintDocThemes {
         PrintDocTheme("terminal", "Terminal", "#f2f7f2", "#123524", "#4d6b57", "#127a4a", "#0e7490", "#e0efe2", "#9fc4a8", PaperTypeface.MONO),
         PrintDocTheme("minimalist", "Minimalist", "#ffffff", "#262626", "#737373", "#262626", "#737373", "#f5f5f5", "#d4d4d4"),
         PrintDocTheme("retro", "Retro", "#fdf3e3", "#3b2314", "#7c5a3a", "#c2410c", "#0f766e", "#fbe7c8", "#dfae7e"),
-        PrintDocTheme("neon", "Neon", "#fdf4ff", "#2e1065", "#6d5a8f", "#c026d3", "#0891b2", "#f5e0fa", "#d8a7e8"),
-        PrintDocTheme("watercolor", "Watercolor", "#fcfaf6", "#334155", "#6b7a8d", "#7c6aae", "#4f9d8f", "#eef0f7", "#c3cbe0", PaperTypeface.SERIF),
+        PrintDocTheme("neon", "Neon", "#fdf4ff", "#2e1065", "#6d5a8f", "#ba25cd", "#0891b2", "#f5e0fa", "#d8a7e8"),
+        PrintDocTheme("watercolor", "Watercolor", "#fcfaf6", "#334155", "#657385", "#7968aa", "#4f9d8f", "#eef0f7", "#c3cbe0", PaperTypeface.SERIF),
         PrintDocTheme("leather", "Leather", "#faf3ea", "#33241a", "#75604e", "#92400e", "#7f1d1d", "#f1e2cf", "#cda87f", PaperTypeface.SERIF),
         PrintDocTheme("chalkboard", "Chalkboard", "#f4f7f4", "#1e3329", "#56705f", "#35735b", "#b45309", "#e2ede4", "#a9c2ae"),
         PrintDocTheme("denim", "Denim", "#eff4fa", "#1e3a5f", "#55708f", "#2456a6", "#b45309", "#dce8f5", "#9db8d6"),
         PrintDocTheme("marble", "Marble", "#fafafa", "#27272a", "#63636b", "#52525b", "#a16207", "#f0f0f1", "#c9c9cd", PaperTypeface.SERIF),
-        PrintDocTheme("vintage-map", "Vintage Map", "#f8f1de", "#40351f", "#7d6c48", "#9a6a2f", "#35735b", "#efe3c2", "#cbb27e", PaperTypeface.SERIF),
+        PrintDocTheme("vintage-map", "Vintage Map", "#f8f1de", "#40351f", "#7d6c48", "#90632c", "#35735b", "#efe3c2", "#cbb27e", PaperTypeface.SERIF),
         PrintDocTheme("forest-green", "Forest Green", "#f3f8f2", "#17351f", "#4f6d55", "#1e6b3a", "#b45309", "#e0efe0", "#9dbf9f"),
-        PrintDocTheme("sunset", "Sunset", "#fff7ed", "#431407", "#7c5540", "#ea580c", "#be185d", "#ffe8d1", "#f0b98a"),
+        PrintDocTheme("sunset", "Sunset", "#fff7ed", "#431407", "#7c5540", "#c3490a", "#be185d", "#ffe8d1", "#f0b98a"),
         PrintDocTheme("ocean", "Ocean", "#eff8fb", "#123a4d", "#4d7285", "#0369a1", "#0f766e", "#d9eef5", "#93c4d8"),
         PrintDocTheme("desert", "Desert", "#fdf6ec", "#402a12", "#7d6242", "#b45309", "#9a3412", "#f7e8cf", "#deb887"),
-        PrintDocTheme("arctic", "Arctic", "#f4fafc", "#1c3a47", "#55707e", "#0284c7", "#0f766e", "#e2f1f6", "#a9ccd9"),
+        PrintDocTheme("arctic", "Arctic", "#f4fafc", "#1c3a47", "#55707e", "#0277b4", "#0f766e", "#e2f1f6", "#a9ccd9"),
         PrintDocTheme("autumn", "Autumn", "#fdf5ec", "#3f2312", "#7a5a40", "#c2410c", "#a16207", "#f9e6d2", "#dfb287"),
         PrintDocTheme("cherry-blossom", "Cherry Blossom", "#fdf4f6", "#40202b", "#7d5a66", "#be185d", "#7c6aae", "#fbe3ea", "#e8b3c4", PaperTypeface.SERIF),
         PrintDocTheme("concrete", "Concrete", "#f5f5f4", "#292524", "#65605c", "#44403c", "#b45309", "#e9e8e6", "#bdb9b4"),
         PrintDocTheme("gold-leaf", "Gold Leaf", "#fdfaf0", "#38300f", "#736a45", "#a16207", "#7f1d1d", "#f6edd0", "#d9c37a", PaperTypeface.SERIF),
         PrintDocTheme("indigo", "Indigo", "#f2f3fc", "#23255c", "#5a5e8f", "#4338ca", "#be185d", "#e1e3f7", "#a9aede"),
-        PrintDocTheme("coral", "Coral", "#fff5f2", "#402019", "#7d5a52", "#e11d48", "#0f766e", "#ffe3da", "#f0b3a3"),
+        PrintDocTheme("coral", "Coral", "#fff5f2", "#402019", "#7d5a52", "#da1c46", "#0f766e", "#ffe3da", "#f0b3a3"),
         PrintDocTheme("sage", "Sage", "#f6f8f3", "#2c3a2a", "#63705e", "#5b7a52", "#b45309", "#e7eee0", "#b3c2a6"),
         PrintDocTheme("charcoal", "Charcoal", "#f7f7f7", "#1f1f1f", "#5f5f5f", "#1f1f1f", "#c1282e", "#ebebeb", "#bcbcbc"),
-        PrintDocTheme("mint", "Mint", "#f1fbf6", "#173d2e", "#4f7263", "#059669", "#0369a1", "#dcf5e9", "#9fd8bf"),
+        PrintDocTheme("mint", "Mint", "#f1fbf6", "#173d2e", "#4f7263", "#04815b", "#0369a1", "#dcf5e9", "#9fd8bf"),
         PrintDocTheme("burnt-sienna", "Burnt Sienna", "#fbf3ec", "#3d2013", "#78594a", "#9a3412", "#35735b", "#f4e0cf", "#d8a98a", PaperTypeface.SERIF),
     )
 
@@ -564,7 +568,8 @@ object PrintDocThemes {
 /**
  * One colour palette layered over a doc theme (web EXAM_PALETTES):
  * swaps accent ink, paper wash and rule colour; paper/ink stay the
- * theme's, so sheets stay light. Ids/labels/hexes are web's verbatim.
+ * theme's, so sheets stay light. Ids/labels are web's verbatim;
+ * mustard's accent is darkened a step for 4.5:1 text contrast.
  */
 data class PrintDocPalette(
     val id: String,
@@ -583,7 +588,7 @@ object PrintDocPalettes {
         PrintDocPalette("burgundy", "Burgundy", "#8c1d2f", "#fdf1f3", "#eec4cb"),
         PrintDocPalette("forest", "Forest", "#256b4d", "#eef7f1", "#c2e0d1"),
         PrintDocPalette("graphite", "Graphite", "#334155", "#f1f5f9", "#cbd5e1"),
-        PrintDocPalette("mustard", "Mustard", "#a9760a", "#fffaeb", "#efdcaa"),
+        PrintDocPalette("mustard", "Mustard", "#976909", "#fffaeb", "#efdcaa"),
         PrintDocPalette("teal", "Deep teal", "#0f766e", "#eefaf7", "#b6e2d8"),
         PrintDocPalette("plum", "Plum", "#6b21a8", "#f8f2ff", "#dcc7f1"),
         PrintDocPalette("terracotta", "Terracotta", "#b8460f", "#fff3ec", "#f5cdb8"),

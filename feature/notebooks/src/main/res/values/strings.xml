@@ -98,4 +98,41 @@
     <string name="nb_stylus_hint">Stylus pressure controls pen width. Touch is ignored while the stylus is writing.</string>
     <string name="nb_previous_page">Previous page</string>
     <string name="nb_next_page">Next page</string>
+    <string name="nb_remove_bookmark">Remove bookmark from page</string>
+    <string name="nb_move_page_to_section">Move page to %1$s</string>
+    <string name="nb_import_image_failed">Could not import that image.</string>
+    <string name="nb_import_pdf_failed">Could not import that PDF.</string>
+    <string name="nb_width_desc">Stroke width %1$d</string>
+    <string name="nb_element_image_no_alt">Image with no description</string>
+    <string name="nb_selected_element_desc">Selected element: %1$s</string>
+    <plurals name="nb_canvas_strokes">
+        <item quantity="one">%1$d handwritten stroke</item>
+        <item quantity="other">%1$d handwritten strokes</item>
+    </plurals>
+    <plurals name="nb_canvas_more_elements">
+        <item quantity="one">and %1$d more element</item>
+        <item quantity="other">and %1$d more elements</item>
+    </plurals>
+    <string name="nb_color_ink">Ink</string>
+    <string name="nb_color_blue">Blue</string>
+    <string name="nb_color_red">Red</string>
+    <string name="nb_color_green">Green</string>
+    <string name="nb_color_purple">Purple</string>
+    <string name="nb_color_amber">Amber</string>
+    <string name="nb_color_white">White</string>
+    <string name="nb_color_grey">Grey</string>
+    <string name="nb_color_pale_yellow">Pale yellow</string>
+    <string name="nb_color_pale_green">Pale green</string>
+    <string name="nb_color_pale_blue">Pale blue</string>
+    <string name="nb_color_pale_pink">Pale pink</string>
+    <string name="nb_color_pale_purple">Pale purple</string>
+    <string name="nb_color_periwinkle">Periwinkle</string>
+    <string name="nb_color_teal">Teal</string>
+    <string name="nb_color_orange">Orange</string>
+    <string name="nb_color_pink">Pink</string>
+    <string name="nb_color_violet">Violet</string>
+    <string name="nb_color_coral">Coral red</string>
+    <string name="nb_color_sky">Sky blue</string>
+    <string name="nb_color_olive">Olive green</string>
+    <string name="nb_element_stroke">Handwritten stroke</string>
 </resources>

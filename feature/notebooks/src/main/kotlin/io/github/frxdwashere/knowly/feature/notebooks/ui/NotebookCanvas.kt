@@ -828,8 +828,20 @@ private fun DrawScope.drawBoxedText(
     if (text.isBlank() || bounds.width <= 0 || bounds.height <= 0) return
     val style = TextStyle(
         color = color,
-        fontSize = (fontSize * scale).toFloat().sp,
-        lineHeight = (fontSize * 1.35 * scale).toFloat().sp,
+        // Canvas coordinates are px; TextStyle fontSize is sp,
+        // which Compose multiplies by density * fontScale.
+        // Passing fontSize*scale as sp rendered page text
+        // density x too large (and 2x again at 200% system
+        // text), re-wrapping/clipping inside its box — the
+        // same bug the print preview fixed in
+        // previewFontSizeSp. Page text is paper: divide both
+        // back out so rendered px = fontSize * scale exactly.
+        fontSize = canvasTextSizeSp(
+            fontSize, scale, density, fontScale,
+        ).sp,
+        lineHeight = canvasTextSizeSp(
+            fontSize * 1.35, scale, density, fontScale,
+        ).sp,
         fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
         fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
         textAlign = when (align) {
@@ -900,4 +912,83 @@ fun DrawScope.drawStrokePoints(
             ),
         )
     }
+}
+
+/**
+ * Canvas text size in sp for a page-unit [fontSize] at [scale]
+ * canvas px per page unit. Compose converts sp to px by
+ * multiplying by [density] * [fontScale], so both divide back
+ * out: rendered px is exactly fontSize * scale, matching the
+ * stored page geometry and independent of system font scale
+ * (the page is paper; zoom is the magnification control).
+ * Degenerate density/fontScale fall back to the px size.
+ */
+internal fun canvasTextSizeSp(
+    fontSize: Double,
+    scale: Float,
+    density: Float,
+    fontScale: Float,
+): Float {
+    val divisor = density.toDouble() * fontScale.toDouble()
+    val px = fontSize * scale
+    return (if (divisor > 0.0) px / divisor else px).toFloat()
+}
+
+/**
+ * Elements a screen reader may hear about, in reading order
+ * (top-to-bottom, then left-to-right). Handwriting strokes are
+ * excluded (summarised as a count by the caller); blank text
+ * boxes carry nothing to announce. An element whose centre sits
+ * under a hidden study tape is withheld: the tape's whole point
+ * is hiding that content until reveal, and the canvas summary
+ * must not leak the answer to TalkBack users before they tap
+ * to reveal it. The tape itself stays, so its hidden/revealed
+ * state is announced.
+ */
+internal fun accessibleNotebookElements(
+    elements: List<NoteElement>,
+): List<NoteElement> {
+    val hiddenTapes = elements.filterIsInstance<NoteElement.Tape>()
+        .filter { !it.revealed }
+    return elements
+        .filter { element ->
+            when {
+                element is NoteElement.Stroke -> false
+                element is NoteElement.Tape -> true
+                hiddenTapes.any { tape ->
+                    val b = element.bounds()
+                    tape.bounds().contains(b.centerX, b.centerY)
+                } -> false
+                element is NoteElement.TextBox ->
+                    element.text.isNotBlank()
+                else -> true
+            }
+        }
+        .sortedWith(
+            compareBy<NoteElement> { it.bounds().y }
+                .thenBy { it.bounds().x },
+        )
+}
+
+/**
+ * Join element descriptions into one canvas announcement,
+ * capped so a dense page does not produce an unbounded
+ * TalkBack utterance. [moreDescription] is the caller's
+ * localised "and N more elements" for the omitted tail;
+ * it is only appended when something was actually omitted.
+ */
+internal fun canvasAccessibilitySummary(
+    base: String,
+    elementDescriptions: List<String>,
+    moreDescription: (Int) -> String,
+    maxElements: Int = 12,
+): String {
+    val shown = elementDescriptions
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+    if (shown.isEmpty()) return base
+    val parts = shown.take(maxElements).toMutableList()
+    val omitted = shown.size - parts.size
+    if (omitted > 0) parts += moreDescription(omitted)
+    return base + " " + parts.joinToString(". ") + "."
 }

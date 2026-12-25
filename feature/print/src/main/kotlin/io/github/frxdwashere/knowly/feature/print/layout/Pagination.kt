@@ -739,7 +739,9 @@ object PrintPaginator {
                             fontSizePt = fontSize,
                             italic = true,
                             align = PlacedAlign.CENTER,
-                            colorHex = theme.mutedHex,
+                            // On the wash cell: ink, not muted
+                            // (muted-on-wash < 4.5:1 in 7 themes).
+                            colorHex = theme.inkHex,
                         )
                     }
                     figureY += slotHeight
@@ -751,7 +753,8 @@ object PrintPaginator {
                 yPt = y + cellHeight - inset - 10.0,
                 widthPt = textWidth,
                 fontSizePt = 8.0,
-                colorHex = theme.mutedHex,
+                // On the wash cell: ink, not muted.
+                colorHex = theme.inkHex,
                 align = PlacedAlign.RIGHT,
             )
             // Accent tick so fronts and backs read as one set.
@@ -1378,7 +1381,8 @@ object PrintPaginator {
                     fontSizePt = body,
                     italic = true,
                     align = PlacedAlign.CENTER,
-                    colorHex = theme.mutedHex,
+                    // On the wash figure box: ink, not muted.
+                    colorHex = theme.inkHex,
                 )
             }
             captionLines.forEachIndexed { i, line ->

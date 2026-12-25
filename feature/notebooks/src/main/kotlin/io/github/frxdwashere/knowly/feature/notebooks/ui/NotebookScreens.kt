@@ -49,8 +49,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -88,6 +90,7 @@ import io.github.frxdwashere.knowly.feature.notebooks.model.HIGHLIGHTER_COLORS
 import io.github.frxdwashere.knowly.feature.notebooks.model.NOTE_COLORS
 import io.github.frxdwashere.knowly.feature.notebooks.model.NoteBounds
 import io.github.frxdwashere.knowly.feature.notebooks.model.NoteElement
+import io.github.frxdwashere.knowly.feature.notebooks.model.NotePage
 import io.github.frxdwashere.knowly.feature.notebooks.model.NoteTool
 import io.github.frxdwashere.knowly.feature.notebooks.model.NotebookMeta
 import io.github.frxdwashere.knowly.feature.notebooks.model.PEN_COLORS
@@ -185,7 +188,15 @@ fun NotebookLibraryScreen(
             }
             message?.let {
                 Spacer(Modifier.height(KnowlySpacing.Xs))
-                Text(it, style = MaterialTheme.typography.bodyMedium)
+                // Async import result: announce it, do not leave
+                // it as silent text a TalkBack user must hunt for.
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.semantics {
+                        liveRegion = LiveRegionMode.Polite
+                    },
+                )
             }
             Spacer(Modifier.height(KnowlySpacing.Sm))
         }
@@ -407,10 +418,7 @@ private fun NotebookCreateDialog(
                     ColorSwatch(
                         color = option,
                         selected = color == option,
-                        contentDescription = stringResource(
-                            R.string.nb_color,
-                            option,
-                        ),
+                        contentDescription = colorDescription(option),
                         onClick = { color = option },
                     )
                 }
@@ -465,6 +473,141 @@ private fun ColorSwatch(
     )
 }
 
+/**
+ * Named colour for every palette swatch. The old label was the
+ * raw hex ("Colour #2563eb"), which TalkBack reads as digits —
+ * useless for choosing a pen colour. Unknown/imported colours
+ * keep the hex fallback so nothing is misnamed.
+ */
+internal fun colorNameRes(color: String): Int? =
+    when (color.trim().lowercase()) {
+        "#1f2937" -> R.string.nb_color_ink
+        "#2563eb" -> R.string.nb_color_blue
+        "#dc2626" -> R.string.nb_color_red
+        "#059669" -> R.string.nb_color_green
+        "#7c3aed" -> R.string.nb_color_purple
+        "#d97706" -> R.string.nb_color_amber
+        "#f8fafc" -> R.string.nb_color_white
+        "#cbd5e1" -> R.string.nb_color_grey
+        "#fde68a" -> R.string.nb_color_pale_yellow
+        "#bbf7d0" -> R.string.nb_color_pale_green
+        "#bfdbfe" -> R.string.nb_color_pale_blue
+        "#fecdd3" -> R.string.nb_color_pale_pink
+        "#e9d5ff" -> R.string.nb_color_pale_purple
+        "#6d8cff" -> R.string.nb_color_periwinkle
+        "#35c2a1" -> R.string.nb_color_teal
+        "#f2a65a" -> R.string.nb_color_orange
+        "#e06c9f" -> R.string.nb_color_pink
+        "#9b7bf7" -> R.string.nb_color_violet
+        "#e35d6a" -> R.string.nb_color_coral
+        "#42a5f5" -> R.string.nb_color_sky
+        "#8aa35a" -> R.string.nb_color_olive
+        else -> null
+    }
+
+@Composable
+private fun colorDescription(color: String): String {
+    val nameRes = colorNameRes(color)
+    return if (nameRes != null) {
+        stringResource(R.string.nb_color, stringResource(nameRes))
+    } else {
+        stringResource(R.string.nb_color, color)
+    }
+}
+
+/** Screen-reader name for one canvas element. */
+@Composable
+private fun elementDescription(element: NoteElement): String =
+    when (element) {
+        is NoteElement.TextBox -> element.text.trim()
+        is NoteElement.Sticky -> if (element.text.isBlank()) {
+            stringResource(R.string.nb_tool_sticky)
+        } else {
+            stringResource(
+                R.string.nb_element_sticky, element.text.trim(),
+            )
+        }
+        is NoteElement.Tape -> {
+            val state = stringResource(
+                if (element.revealed) {
+                    R.string.nb_element_tape_shown
+                } else {
+                    R.string.nb_element_tape_hidden
+                },
+            )
+            // The label is painted on the hidden tape, so it is
+            // part of the cue; the covered content is not.
+            val label = element.label?.trim().orEmpty()
+            if (label.isEmpty()) state else "$state $label"
+        }
+        is NoteElement.Shape -> stringResource(
+            R.string.nb_element_shape,
+        ) + ": " + stringResource(
+            when (element.shape) {
+                ShapeKind.RECT -> R.string.nb_shape_rect
+                ShapeKind.ELLIPSE -> R.string.nb_shape_ellipse
+                ShapeKind.LINE -> R.string.nb_shape_line
+                ShapeKind.ARROW -> R.string.nb_shape_arrow
+            },
+        )
+        is NoteElement.ImageBox -> {
+            val alt = element.alt?.trim().orEmpty()
+            if (alt.isEmpty()) {
+                stringResource(R.string.nb_element_image_no_alt)
+            } else {
+                stringResource(R.string.nb_element_image, alt)
+            }
+        }
+        is NoteElement.AudioBox -> {
+            val base = stringResource(
+                R.string.nb_element_audio, element.label,
+            )
+            val transcript = element.transcript?.trim().orEmpty()
+            if (transcript.isEmpty()) base else "$base. $transcript"
+        }
+        is NoteElement.Stroke -> stringResource(
+            R.string.nb_element_stroke,
+        )
+    }
+
+/**
+ * Canvas announcement: what the page is, then its readable
+ * elements in reading order, then the handwriting count.
+ * Before this the canvas was one generic sentence and every
+ * text box, sticky, image alt and voice note on the page was
+ * invisible to TalkBack.
+ */
+@Composable
+private fun canvasDescription(page: NotePage): String {
+    val descriptions = accessibleNotebookElements(page.elements)
+        .map { elementDescription(it) }
+        .toMutableList()
+    val strokes = page.elements.count {
+        it is NoteElement.Stroke
+    }
+    if (strokes > 0) {
+        descriptions += pluralStringResource(
+            R.plurals.nb_canvas_strokes, strokes, strokes,
+        )
+    }
+    // Resolve the overflow wording here: the summary helper is
+    // pure, string resources are not. Cap matches the helper's
+    // default maxElements.
+    val omitted = (descriptions.size - 12).coerceAtLeast(0)
+    val more = if (omitted > 0) {
+        pluralStringResource(
+            R.plurals.nb_canvas_more_elements, omitted, omitted,
+        )
+    } else {
+        ""
+    }
+    return canvasAccessibilitySummary(
+        base = stringResource(R.string.nb_canvas_desc),
+        elementDescriptions = descriptions,
+        moreDescription = { more },
+    )
+}
+
 // ------------------------------------------------------------ editor
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -502,6 +645,10 @@ fun NotebookEditorScreen(
         }
     }
     val micDenied = stringResource(R.string.nb_mic_permission)
+    val imageImportFailed =
+        stringResource(R.string.nb_import_image_failed)
+    val pdfImportFailed =
+        stringResource(R.string.nb_import_pdf_failed)
     val pdfTruncatedText = stringResource(R.string.nb_pdf_truncated, 100)
 
     val imageLauncher = rememberLauncherForActivityResult(
@@ -526,7 +673,7 @@ fun NotebookEditorScreen(
                         ),
                     )
                 }
-                .onFailure { message = it.message }
+                .onFailure { message = imageImportFailed }
         }
     }
     val pdfLauncher = rememberLauncherForActivityResult(
@@ -544,7 +691,7 @@ fun NotebookEditorScreen(
             }.onSuccess { result ->
                 controller.addPages(result.pages)
                 if (result.truncated) message = pdfTruncatedText
-            }.onFailure { message = it.message }
+            }.onFailure { message = pdfImportFailed }
         }
     }
     val micPermissionLauncher = rememberLauncherForActivityResult(
@@ -611,6 +758,11 @@ fun NotebookEditorScreen(
                         ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = LocalKnowlyPalette.current.mutedForeground,
+                        // Page flips announce the new page instead
+                        // of leaving focus on the chevron in silence.
+                        modifier = Modifier.semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        },
                     )
                 }
             }
@@ -628,7 +780,13 @@ fun NotebookEditorScreen(
             )
             KnowlyIconButton(
                 icon = KnowlyIcons.Bookmark,
-                contentDescription = stringResource(R.string.nb_bookmark_page),
+                contentDescription = stringResource(
+                    if (controller.currentPageBookmarked) {
+                        R.string.nb_remove_bookmark
+                    } else {
+                        R.string.nb_bookmark_page
+                    },
+                ),
                 onClick = { controller.toggleBookmarkCurrentPage() },
                 tint = if (controller.currentPageBookmarked) {
                     LocalKnowlyPalette.current.primary
@@ -688,7 +846,7 @@ fun NotebookEditorScreen(
                         ColorSwatch(
                             color = color,
                             selected = state.penColor == color,
-                            contentDescription = stringResource(R.string.nb_color, color),
+                            contentDescription = colorDescription(color),
                             onClick = { controller.setColor(color) },
                         )
                     }
@@ -698,7 +856,7 @@ fun NotebookEditorScreen(
                         ColorSwatch(
                             color = color,
                             selected = state.highlighterColor == color,
-                            contentDescription = stringResource(R.string.nb_color, color),
+                            contentDescription = colorDescription(color),
                             onClick = { controller.setColor(color) },
                         )
                     }
@@ -738,7 +896,10 @@ fun NotebookEditorScreen(
                     stringResource(R.string.nb_width),
                     style = MaterialTheme.typography.labelMedium,
                 )
-                val strokeWidthDescription = stringResource(R.string.nb_width)
+                val strokeWidthDescription = stringResource(
+                    R.string.nb_width_desc,
+                    state.strokeWidth.toInt(),
+                )
                 KnowlySlider(
                     value = state.strokeWidth.toFloat(),
                     onValueChange = { controller.setStrokeWidth(it.toDouble()) },
@@ -756,7 +917,11 @@ fun NotebookEditorScreen(
             Text(
                 it,
                 style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(horizontal = KnowlySpacing.Md),
+                modifier = Modifier
+                    .padding(horizontal = KnowlySpacing.Md)
+                    .semantics {
+                        liveRegion = LiveRegionMode.Polite
+                    },
             )
         }
 
@@ -771,7 +936,7 @@ fun NotebookEditorScreen(
                     strokeWidth = state.strokeWidth,
                     selectedElementId = state.selectedElementId,
                     mediaBitmaps = mediaBitmaps,
-                    contentDescription = stringResource(R.string.nb_canvas_desc),
+                    contentDescription = canvasDescription(page),
                     fitSignal = fitSignal,
                     callbacks = CanvasCallbacks(
                         onStrokeFinished = { controller.addStroke(it) },
@@ -857,9 +1022,16 @@ fun NotebookEditorScreen(
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    stringResource(R.string.nb_selected),
+                    stringResource(
+                        R.string.nb_selected_element_desc,
+                        elementDescription(selected),
+                    ),
                     style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(top = 14.dp),
+                    modifier = Modifier
+                        .padding(top = 14.dp)
+                        .semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        },
                 )
                 if (selected !is NoteElement.Stroke && selected !is NoteElement.Shape) {
                     KnowlyChip(
@@ -1036,6 +1208,7 @@ fun NotebookEditorScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SectionBar(
     sections: List<io.github.frxdwashere.knowly.feature.notebooks.model.NotebookSection>,
@@ -1046,9 +1219,11 @@ private fun SectionBar(
 ) {
     var newName by remember { mutableStateOf("") }
     Column(modifier = Modifier.padding(horizontal = KnowlySpacing.Sm)) {
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
+        // Wrap, never scroll sideways: a section chip hidden
+        // past the edge has no affordance at 200% text.
+        FlowRow(
             horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs),
         ) {
             sections.forEach { section ->
                 KnowlyChip(
@@ -1058,7 +1233,10 @@ private fun SectionBar(
                 )
                 if (section.id != currentSectionId) {
                     KnowlyChip(
-                        text = "→ " + section.name,
+                        text = stringResource(
+                        R.string.nb_move_page_to_section,
+                        section.name,
+                    ),
                         onClick = { onMovePageHere(section.id) },
                     )
                 }
@@ -1089,6 +1267,7 @@ private fun SectionBar(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ElementEditDialog(
     element: NoteElement,
@@ -1157,7 +1336,14 @@ private fun ElementEditDialog(
                 )
             }
             if (element is NoteElement.Sticky || element is NoteElement.Tape) {
-                Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xxs)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(
+                        KnowlySpacing.Xxs,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(
+                        KnowlySpacing.Xxs,
+                    ),
+                ) {
                     HIGHLIGHTER_COLORS.forEach { color ->
                         ColorSwatch(
                             color = color,
@@ -1166,7 +1352,7 @@ private fun ElementEditDialog(
                                 is NoteElement.Tape -> element.color == color
                                 else -> false
                             },
-                            contentDescription = stringResource(R.string.nb_color, color),
+                            contentDescription = colorDescription(color),
                             onClick = {
                                 onSave(
                                     when (element) {

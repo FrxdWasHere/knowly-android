@@ -134,4 +134,11 @@
         <item quantity="one">%1$d card</item>
         <item quantity="other">%1$d cards</item>
     </plurals>
+    <string name="pr_font_size_exact_desc">Exact font size %1$s points</string>
+    <string name="pr_number_dot">Number followed by a dot</string>
+    <string name="pr_number_q">Q followed by the number and a dot</string>
+    <string name="pr_number_paren">Number in parentheses</string>
+    <string name="pr_option_upper">Uppercase option letters</string>
+    <string name="pr_option_lower">Lowercase option letters</string>
+    <string name="pr_custom_invalid">Enter a number above zero.</string>
 </resources>

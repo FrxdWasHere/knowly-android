@@ -640,6 +640,11 @@ class NotebooksQaTest {
         clickDesc("Undo")
         clickDesc("Redo")
         clickDesc("Bookmark page")
+        // Bookmark state is in the label, not tint alone.
+        rule.onNodeWithContentDescription(
+            "Remove bookmark from page",
+        ).assertExists()
+        clickDesc("Remove bookmark from page")
         clickDesc("Export bundle")
         assertTrue(exportedJson)
         click("Export ZIP bundle")
@@ -673,7 +678,7 @@ class NotebooksQaTest {
             }
         }
         // addElement selected the text box; the selection bar is up.
-        assertShown("Selected element")
+        assertShown("Selected element: Mitochondria")
         click("Duplicate element")
         click("Edit element")
         assertShown("Text")
@@ -690,6 +695,25 @@ class NotebooksQaTest {
             true,
             controller.state.value.notebook != null,
         )
+    }
+
+    @Test(timeout = 120_000)
+    fun editor_canvasDescription_namesPageElements() {
+        val controller = seededController()
+        rule.setContent {
+            KnowlyTheme {
+                NotebookEditorScreen(controller, onBack = {})
+            }
+        }
+        // The seeded text box is part of the canvas announcement,
+        // not invisible canvas paint.
+        rule.onAllNodesWithContentDescription(
+            "Mitochondria", substring = true,
+        ).onFirst().assertExists()
+        // Colour swatches are named, never raw hex.
+        rule.onAllNodesWithContentDescription(
+            "Colour Ink",
+        ).onFirst().assertExists()
     }
 
     @Test(timeout = 120_000)

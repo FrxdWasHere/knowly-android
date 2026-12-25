@@ -98,4 +98,41 @@
     <string name="nb_stylus_hint">Ang pressure ng stylus ang kumokontrol sa kapal ng panulat. Hindi pinapansin ang touch habang nagsusulat ang stylus.</string>
     <string name="nb_previous_page">Nakaraang pahina</string>
     <string name="nb_next_page">Susunod na pahina</string>
+    <string name="nb_remove_bookmark">Alisin ang bookmark sa pahina</string>
+    <string name="nb_move_page_to_section">Ilipat ang pahina sa %1$s</string>
+    <string name="nb_import_image_failed">Hindi ma-import ang larawang iyon.</string>
+    <string name="nb_import_pdf_failed">Hindi ma-import ang PDF na iyon.</string>
+    <string name="nb_width_desc">Kapal ng guhit %1$d</string>
+    <string name="nb_element_image_no_alt">Larawang walang paglalarawan</string>
+    <string name="nb_selected_element_desc">Piniling elemento: %1$s</string>
+    <plurals name="nb_canvas_strokes">
+        <item quantity="one">%1$d sulat-kamay na guhit</item>
+        <item quantity="other">%1$d sulat-kamay na guhit</item>
+    </plurals>
+    <plurals name="nb_canvas_more_elements">
+        <item quantity="one">at %1$d pang elemento</item>
+        <item quantity="other">at %1$d pang elemento</item>
+    </plurals>
+    <string name="nb_color_ink">Tinta</string>
+    <string name="nb_color_blue">Asul</string>
+    <string name="nb_color_red">Pula</string>
+    <string name="nb_color_green">Berde</string>
+    <string name="nb_color_purple">Lila</string>
+    <string name="nb_color_amber">Amber</string>
+    <string name="nb_color_white">Puti</string>
+    <string name="nb_color_grey">Abo</string>
+    <string name="nb_color_pale_yellow">Maputlang dilaw</string>
+    <string name="nb_color_pale_green">Maputlang berde</string>
+    <string name="nb_color_pale_blue">Maputlang asul</string>
+    <string name="nb_color_pale_pink">Maputlang rosas</string>
+    <string name="nb_color_pale_purple">Maputlang lila</string>
+    <string name="nb_color_periwinkle">Periwinkle</string>
+    <string name="nb_color_teal">Teal</string>
+    <string name="nb_color_orange">Kahel</string>
+    <string name="nb_color_pink">Rosas</string>
+    <string name="nb_color_violet">Bayoleta</string>
+    <string name="nb_color_coral">Pulang korales</string>
+    <string name="nb_color_sky">Asul-langit</string>
+    <string name="nb_color_olive">Berdeng oliba</string>
+    <string name="nb_element_stroke">Sulat-kamay na guhit</string>
 </resources>

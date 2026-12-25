@@ -392,6 +392,11 @@ fun PrintStudioScreen(
                     stringResource(R.string.pr_page_of, page.number, page.totalPages),
                     style = MaterialTheme.typography.bodyMedium,
                     color = LocalKnowlyPalette.current.foreground,
+                    // Paging announces the new page; focus stays
+                    // on the chevron that was pressed.
+                    modifier = Modifier.semantics {
+                        liveRegion = LiveRegionMode.Polite
+                    },
                 )
                 KnowlyIconButton(
                     icon = KnowlyIcons.ChevronRight,
@@ -668,7 +673,19 @@ fun PrintStudioScreen(
             stringResource(R.string.pr_font_size_exact) +
                 " · ${formatPt(options.bodyPt)} pt",
         )
-        val exactFontDescription = stringResource(R.string.pr_font_size_exact)
+        val exactFontDescription = stringResource(
+            R.string.pr_font_size_exact_desc, formatPt(options.bodyPt),
+        )
+        val numberDotDescription =
+            stringResource(R.string.pr_number_dot)
+        val numberQDescription =
+            stringResource(R.string.pr_number_q)
+        val numberParenDescription =
+            stringResource(R.string.pr_number_paren)
+        val optionUpperDescription =
+            stringResource(R.string.pr_option_upper)
+        val optionLowerDescription =
+            stringResource(R.string.pr_option_lower)
         KnowlySlider(
             value = options.bodyPt.toFloat().coerceIn(8f, 16f),
             onValueChange = { value ->
@@ -766,32 +783,54 @@ fun PrintStudioScreen(
                 )
             }
         }
+        // Two different settings, two labelled groups: they used
+        // to share one "Numbering" row, so TalkBack heard two
+        // selected chips with no hint that A./a. were a separate
+        // choice (pr_option_case existed but was never shown).
         OptionLabel(stringResource(R.string.pr_number_style))
         ChipRow {
             KnowlyChip(
                 text = "1.",
                 selected = options.numberStyle == NumberStyle.DOT,
                 onClick = { options = options.copy(numberStyle = NumberStyle.DOT) },
+                modifier = Modifier.semantics {
+                    contentDescription = numberDotDescription
+                },
             )
             KnowlyChip(
                 text = "Q1.",
                 selected = options.numberStyle == NumberStyle.Q,
                 onClick = { options = options.copy(numberStyle = NumberStyle.Q) },
+                modifier = Modifier.semantics {
+                    contentDescription = numberQDescription
+                },
             )
             KnowlyChip(
                 text = "(1)",
                 selected = options.numberStyle == NumberStyle.PAREN,
                 onClick = { options = options.copy(numberStyle = NumberStyle.PAREN) },
+                modifier = Modifier.semantics {
+                    contentDescription = numberParenDescription
+                },
             )
+        }
+        OptionLabel(stringResource(R.string.pr_option_case))
+        ChipRow {
             KnowlyChip(
                 text = "A.",
                 selected = options.optionCase == OptionCase.UPPER,
                 onClick = { options = options.copy(optionCase = OptionCase.UPPER) },
+                modifier = Modifier.semantics {
+                    contentDescription = optionUpperDescription
+                },
             )
             KnowlyChip(
                 text = "a.",
                 selected = options.optionCase == OptionCase.LOWER,
                 onClick = { options = options.copy(optionCase = OptionCase.LOWER) },
+                modifier = Modifier.semantics {
+                    contentDescription = optionLowerDescription
+                },
             )
         }
         OptionLabel(stringResource(R.string.pr_answer_lines) + " · ${options.answerLines}")
@@ -1256,6 +1295,17 @@ private fun CustomPaperFields(
     var heightText by remember(custom.unitInches) {
         mutableStateOf(formatPt(custom.height))
     }
+    val unitLabel = stringResource(
+        if (custom.unitInches) {
+            R.string.pr_unit_inches
+        } else {
+            R.string.pr_unit_mm
+        },
+    )
+    val invalidText = stringResource(R.string.pr_custom_invalid)
+    fun invalid(raw: String): Boolean =
+        raw.isNotBlank() &&
+            raw.toDoubleOrNull()?.let { it > 0.0 && it.isFinite() } != true
     Row(horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs)) {
         KnowlyTextField(
             value = widthText,
@@ -1271,7 +1321,15 @@ private fun CustomPaperFields(
                     }
             },
             label = stringResource(R.string.pr_custom_width),
+            // Unit in the field itself: the unit chips below are
+            // a separate stop, so the field alone must say
+            // whether 210 means millimetres or inches.
+            supportingText = unitLabel,
+            errorText = if (invalid(widthText)) invalidText else null,
             modifier = Modifier.weight(1f),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                keyboardType = KeyboardType.Decimal,
+            ),
         )
         KnowlyTextField(
             value = heightText,
@@ -1287,7 +1345,12 @@ private fun CustomPaperFields(
                     }
             },
             label = stringResource(R.string.pr_custom_height),
+            supportingText = unitLabel,
+            errorText = if (invalid(heightText)) invalidText else null,
             modifier = Modifier.weight(1f),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                keyboardType = KeyboardType.Decimal,
+            ),
         )
     }
     OptionLabel(stringResource(R.string.pr_custom_unit))
@@ -1461,7 +1524,16 @@ fun PrintPagePreview(
             .clip(RoundedCornerShape(4.dp))
             .background(parsePrintColor(page.paperHex))
             .border(1.dp, palette.border, RoundedCornerShape(4.dp))
-            .semantics { this.contentDescription = contentDescription },
+            .semantics {
+                // The sheet is a canvas: without the placed text
+                // in the description a TalkBack user hears only
+                // "page 1 of 4" and cannot check what will print.
+                this.contentDescription =
+                    printPreviewDescription(
+                        contentDescription,
+                        page.texts.map { it.text },
+                    )
+            },
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val scale = size.width / page.geometry.widthPt.toFloat()
@@ -1591,4 +1663,33 @@ fun parsePrintColor(hex: String): Color {
         8 -> Color(value)
         else -> Color(0xFF1F2937)
     }
+}
+
+/**
+ * TalkBack description for one preview sheet: the caller's
+ * "page X of Y" plus the sheet's placed text in placement
+ * order, capped so a dense page stays one listenable
+ * utterance. Blank/duplicate-adjacent runs (rules, repeated
+ * headers) are dropped; an ellipsis marks truncation.
+ */
+internal fun printPreviewDescription(
+    base: String,
+    placedTexts: List<String>,
+    maxChars: Int = 600,
+): String {
+    val runs = placedTexts
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .fold(mutableListOf<String>()) { acc, run ->
+            if (acc.lastOrNull() != run) acc += run
+            acc
+        }
+    if (runs.isEmpty()) return base
+    val joined = runs.joinToString(". ")
+    val shown = if (joined.length <= maxChars) {
+        joined
+    } else {
+        joined.take(maxChars).trimEnd() + "…"
+    }
+    return "$base $shown"
 }

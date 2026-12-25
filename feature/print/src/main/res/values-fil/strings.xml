@@ -134,4 +134,11 @@
         <item quantity="one">%1$d card</item>
         <item quantity="other">%1$d card</item>
     </plurals>
+    <string name="pr_font_size_exact_desc">Eksaktong laki ng font %1$s puntos</string>
+    <string name="pr_number_dot">Numero na sinusundan ng tuldok</string>
+    <string name="pr_number_q">Q na sinusundan ng numero at tuldok</string>
+    <string name="pr_number_paren">Numero sa panaklong</string>
+    <string name="pr_option_upper">Malalaking letra ng pagpipilian</string>
+    <string name="pr_option_lower">Maliliit na letra ng pagpipilian</string>
+    <string name="pr_custom_invalid">Maglagay ng numerong higit sa zero.</string>
 </resources>

@@ -273,6 +273,12 @@ class PrintQaTest {
             .forEach { click(it) }
         // Numbering + option-case chips.
         listOf("1.", "Q1.", "(1)", "A.", "a.").forEach { click(it) }
+        // Option letters are their own labelled group, and the
+        // punctuation chips carry spoken names.
+        assertShown("Option letters")
+        rule.onAllNodesWithContentDescription(
+            "Uppercase option letters",
+        ).onFirst().assertExists()
         assertShown("Answer lines · 2")
         rule.onAllNodesWithContentDescription("Answer lines", substring = true)
             .onFirst().performScrollTo().assertExists()
