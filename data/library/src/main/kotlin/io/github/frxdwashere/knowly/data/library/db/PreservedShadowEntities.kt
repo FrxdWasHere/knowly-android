@@ -14,9 +14,12 @@ import androidx.room.Index
  * These rows are a derived mirror, rewritten in the same
  * transaction as every blob write (see the blob-write seam in
  * `Daos.kt`: SettingsDao upsert/delete, GenerationDao copy/prune,
- * EraseDao erase), so a later slice can flip reads to rows and
- * drop the blob without a data migration. Until then nothing
- * reads this table in production; parity is pinned by tests.
+ * EraseDao erase), and backfilled on preserved-blob read when
+ * missing or stale (SettingsDao.preservedBlobJsonBackfillingShadows,
+ * for pre-v7 generations), so a later slice can flip reads to
+ * rows and drop the blob without a data migration. Until then
+ * no read treats this table as authority — it is only checked
+ * against the blob; parity is pinned by tests.
  *
  * Identity columns are projections of [rawEntryJson] (the whole
  * blob entry, verbatim as parsed): container kind/id, question

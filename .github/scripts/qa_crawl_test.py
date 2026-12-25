@@ -501,6 +501,63 @@ class QaCrawlVerifiedScreenshotTest(unittest.TestCase):
                   if c[:3] == ("shell", "input", "swipe")]
         self.assertLessEqual(len(swipes), 4)
 
+    def _scripted(self, ys, label="Create and read"):
+        # Dump sequence: heading top at each y in `ys` (last one
+        # repeats), recording swipes. hide_keyboard's dumpsys
+        # probe gets a keyboard-down answer.
+        state = {"i": 0, "swipes": []}
+
+        def dump():
+            y = ys[min(state["i"], len(ys) - 1)]
+            state["i"] += 1
+            return tab_nodes() + [
+                node(label, bounds=(53, y, 900, y + 100))]
+
+        def adb(*args):
+            if args[:3] == ("shell", "input", "swipe"):
+                state["swipes"].append(args)
+            out = ("mInputShown=false mShowRequested=false"
+                   if args[:2] == ("shell", "dumpsys")
+                   else "Physical size: 1080x1920"
+                   if args[:2] == ("shell", "wm") else "")
+            return types.SimpleNamespace(stdout=out, returncode=0)
+
+        qa.dump_nodes = dump
+        qa.adb = adb
+        return state
+
+    def test_scroll_to_top_pin_keeps_swiping_past_compose(self):
+        # Pixel reports dbe1804/df6eba8: the needle composes (in
+        # the dump) long before the list reaches its top, so the
+        # unpinned return captured 154-more-filipino-top at a
+        # run-dependent offset. pin_top must keep swiping until
+        # the signature stops moving.
+        state = self._scripted(
+            [900, 700, 500, 300, 200, 200, 200],
+            label="Hanapin sa mabilisang access")
+        self.assertTrue(qa.scroll_to_top_until(
+            ("Hanapin sa mabilisang access",), pin_top=True))
+        # Swipes continued past first compose (dump 1) until the
+        # top repeated; an unpinned call returns with 0 swipes.
+        self.assertGreaterEqual(len(state["swipes"]), 4)
+
+    def test_scroll_aligned_waits_for_settle_and_lands_tight(self):
+        # Heading glides 600 -> 500 -> 300 under momentum, rests
+        # at 175 after one capped correction: no swipe may fire
+        # while bounds are changing, and acceptance is the tight
+        # settled band, not the old +/-40 first sighting.
+        state = self._scripted([600, 500, 300, 300, 175, 175])
+        self.assertTrue(qa.scroll_aligned("Create and read"))
+        self.assertEqual(len(state["swipes"]), 1)
+
+    def test_scroll_aligned_micro_corrections_bounded(self):
+        # Settled 30px off and micro-corrections never move it
+        # (touch slop): accept the reproducible in-band rest
+        # after bounded corrections instead of burning attempts.
+        state = self._scripted([200])
+        self.assertTrue(qa.scroll_aligned("Create and read"))
+        self.assertLessEqual(len(state["swipes"]), 4)
+
     def test_scroll_to_top_until_never_swipes_launcher(self):
         device = self.install("launcher")
         self.assertFalse(qa.scroll_to_top_until(("Search quick access",)))

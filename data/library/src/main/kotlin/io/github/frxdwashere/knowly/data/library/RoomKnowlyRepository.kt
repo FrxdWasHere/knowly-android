@@ -228,6 +228,85 @@ class RoomKnowlyRepository(
     }
 
     /**
+     * Last (generation, blob text) proven to have P3 shadow rows
+     * in exact parity, by a backfill-on-read check or a rewrite.
+     * Single-slot like the caches above: alternating generations
+     * (demo/local) simply re-run the parity check, which writes
+     * nothing when rows already mirror the blob. Benign race:
+     * concurrent checks agree, and a lost update only rechecks.
+     */
+    @Volatile
+    private var shadowParityProven: Pair<String, String?>? = null
+
+    /**
+     * Read the preserved blob for [generationId], backfilling its
+     * P3 shadow rows from the blob first when they are missing
+     * or stale (pre-v7 generations gain rows lazily; see
+     * SettingsDao.preservedBlobJsonBackfillingShadows). The blob
+     * remains authoritative — the returned text is the blob as
+     * stored, never reassembled from rows — so this changes no
+     * read result; it only keeps the derived rows trustworthy
+     * for the future read flip. Steady state is one blob read
+     * plus the proven-cache hit. Safe inside a caller's read
+     * snapshot transaction (the check/rewrite joins it, so rows
+     * and snapshot agree); deliberately not used on write paths
+     * that read the blob before rewriting it, where the DAO
+     * write seam already syncs rows. A backfill failure never
+     * fails the read: the blob is returned, parity stays
+     * unproven, and the next read retries.
+     */
+    private suspend fun readPreservedBlobJson(
+        generationId: String,
+    ): String? {
+        val blobJson = database.settingsDao().opaqueBlob(
+            generationId, "state:$PRESERVED_QUESTIONS_KEY",
+        )?.blobJson
+        if (shadowParityProven == generationId to blobJson) {
+            return blobJson
+        }
+        return backfillPreservedShadows(generationId) ?: blobJson
+    }
+
+    /**
+     * [readPreservedBlobJson] for callers that already hold the
+     * blob text (list reads, the observed-blob flow): prove or
+     * repair shadow parity for that generation without changing
+     * what the caller reads.
+     */
+    private suspend fun ensurePreservedShadowsBackfilled(
+        generationId: String,
+        blobJson: String?,
+    ) {
+        if (shadowParityProven == generationId to blobJson) return
+        backfillPreservedShadows(generationId)
+    }
+
+    /**
+     * Run the DAO backfill transaction and record the proven
+     * (generation, blob) pair it checked. Returns the blob text
+     * the transaction read (fresher than any pre-read when not
+     * nested in a snapshot), or null when the backfill failed —
+     * including a legitimately absent blob, which callers treat
+     * the same as their own null read.
+     */
+    private suspend fun backfillPreservedShadows(
+        generationId: String,
+    ): String? = try {
+        val blobJson = database.settingsDao()
+            .preservedBlobJsonBackfillingShadows(generationId)
+        shadowParityProven = generationId to blobJson
+        blobJson
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        // Blob-authoritative: a failed derived-row repair (disk
+        // full, locked DB) must not fail a read that succeeded
+        // before backfill existed. Parity stays unproven, so
+        // the next preserved read retries the repair.
+        null
+    }
+
+    /**
      * Generations proven to need no legacy promotion; guarded by
      * [writeMutex] like every promotion check. See
      * [LegacyPromotionGate] for why generation-keying is safe.
@@ -341,9 +420,7 @@ class RoomKnowlyRepository(
                     .questionCount(generationId),
                 progress = database.progressDao()
                     .progress(generationId)?.toModel() ?: Progress(),
-                preservedBlobJson = database.settingsDao().opaqueBlob(
-                    generationId, "state:$PRESERVED_QUESTIONS_KEY",
-                )?.blobJson,
+                preservedBlobJson = readPreservedBlobJson(generationId),
             )
         }
         val examGrade = preservedDeckQuestions(snapshot.preservedBlobJson)
@@ -401,9 +478,7 @@ class RoomKnowlyRepository(
             } else {
                 emptyList()
             },
-            preservedBlobJson = database.settingsDao().opaqueBlob(
-                generationId, "state:$PRESERVED_QUESTIONS_KEY",
-            )?.blobJson,
+            preservedBlobJson = readPreservedBlobJson(generationId),
         )
     }
 
@@ -498,11 +573,7 @@ class RoomKnowlyRepository(
                     .filter { it.deckId in wantedSet },
                 cards = database.srsDao().cards(generationId)
                     .filter { it.deckId in wantedSet },
-                preservedBlobJson = database.settingsDao()
-                    .opaqueBlob(
-                        generationId,
-                        "state:$PRESERVED_QUESTIONS_KEY",
-                    )?.blobJson,
+                preservedBlobJson = readPreservedBlobJson(generationId),
             )
         } ?: return emptyMap()
         val preservedByDeck = preservedDeckQuestions(
@@ -612,10 +683,7 @@ class RoomKnowlyRepository(
                                 ) {
                                     null
                                 } else {
-                                    database.settingsDao().opaqueBlob(
-                                        generationId,
-                                        "state:$PRESERVED_QUESTIONS_KEY",
-                                    )?.blobJson
+                                    readPreservedBlobJson(generationId)
                                 }
                             }
                             examGradeIdsOf(
@@ -870,9 +938,7 @@ class RoomKnowlyRepository(
                     )
                 },
                 deckCount = database.deckDao().deckCount(generationId),
-                preservedBlobJson = database.settingsDao().opaqueBlob(
-                    generationId, "state:$PRESERVED_QUESTIONS_KEY",
-                )?.blobJson,
+                preservedBlobJson = readPreservedBlobJson(generationId),
             )
         }
         return snapshot
@@ -917,9 +983,7 @@ class RoomKnowlyRepository(
         val questions = database.questionDao().questionsForGeneration(generationId)
         val cardByKey = database.srsDao().cards(generationId)
             .associateBy { it.deckId to it.questionId }
-        val blob = database.settingsDao()
-            .opaqueBlob(generationId, "state:$PRESERVED_QUESTIONS_KEY")
-            ?.blobJson
+        val blob = readPreservedBlobJson(generationId)
         val examGrade = preservedDeckQuestions(blob)
 
         data class Candidate(
@@ -1041,9 +1105,7 @@ class RoomKnowlyRepository(
         // (they live in the opaque blob, not the questions table);
         // merge query-time hits so their prompt text is findable
         // and reranked on the same scale. FTS wins a docId tie.
-        val preservedBlob = database.settingsDao()
-            .opaqueBlob(generationId, "state:$PRESERVED_QUESTIONS_KEY")
-            ?.blobJson
+        val preservedBlob = readPreservedBlobJson(generationId)
         val examHits = examGradeSearchHits(
             preserved = preservedDeckQuestions(preservedBlob),
             deckTitles = deckTitles,
@@ -2007,6 +2069,10 @@ class RoomKnowlyRepository(
         val settings = database.settingsDao().settings(generationId)
         val blobs = database.settingsDao().opaqueBlobs(generationId)
             .associate { it.blobKey to it.blobJson }
+        ensurePreservedShadowsBackfilled(
+            generationId,
+            blobs["state:$PRESERVED_QUESTIONS_KEY"],
+        )
         val sessions = database.progressDao().sessionSummaries(generationId)
         val answerEvents = database.progressDao().answerEvents(generationId)
         val structuredSnapshot = readStructuredSnapshot(generationId)
@@ -2454,6 +2520,7 @@ class RoomKnowlyRepository(
                         ),
                     ) { _, _, _, blob -> generationId to blob?.blobJson }
                         .map { (id, blobJson) ->
+                            ensurePreservedShadowsBackfilled(id, blobJson)
                             structuredLibraryState(
                                 readStructuredSnapshot(id),
                                 checkpointExamCounts(blobJson),
@@ -2471,9 +2538,7 @@ class RoomKnowlyRepository(
         promoteLegacyStructuredLocked(profile)
         val generationId = activeGenerationId(profile)
             ?: return@withLock StructuredLibraryState()
-        val blobJson = database.settingsDao().opaqueBlob(
-            generationId, "state:$PRESERVED_QUESTIONS_KEY",
-        )?.blobJson
+        val blobJson = readPreservedBlobJson(generationId)
         structuredLibraryState(
             readStructuredSnapshot(generationId),
             checkpointExamCounts(blobJson),
@@ -2962,9 +3027,8 @@ questionCount = countExportedQuestions(json),
     private suspend fun preservedEntries(
         generationId: String,
     ): List<JsonObject> {
-        val blob = database.settingsDao()
-            .opaqueBlob(generationId, "state:$PRESERVED_QUESTIONS_KEY")
-            ?.blobJson ?: return emptyList()
+        val blob = readPreservedBlobJson(generationId)
+            ?: return emptyList()
         val array = runCatching {
             kotlinx.serialization.json.Json
                 .parseToJsonElement(blob) as? JsonArray
@@ -2997,9 +3061,7 @@ questionCount = countExportedQuestions(json),
     ): String? = database.withTransaction {
         val generationId = activeGenerationId(profile)
             ?: return@withTransaction null
-        database.settingsDao().opaqueBlob(
-            generationId, "state:$PRESERVED_QUESTIONS_KEY",
-        )?.blobJson
+        readPreservedBlobJson(generationId)
     }
 
     override suspend fun preservedExamQuestions(
@@ -3496,6 +3558,7 @@ questionCount = countExportedQuestions(json),
             val blob = database.settingsDao().opaqueBlobs(generationId)
                 .firstOrNull { it.blobKey == "state:$PRESERVED_QUESTIONS_KEY" }
                 ?.blobJson
+            ensurePreservedShadowsBackfilled(generationId, blob)
             val examGradeItems = parsePreservedExamQuestions(blob, container = "deck")
                 .mapNotNull {
                     item(it.containerId, it.question.id, it.question.concept)

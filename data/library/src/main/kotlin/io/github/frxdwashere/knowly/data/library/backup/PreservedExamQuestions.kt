@@ -609,3 +609,41 @@ fun preservedShadowRows(
         )
     }
 }
+
+/**
+ * Exact parity between a generation's preserved blob and its
+ * P3 shadow [rows]: same generation, one row per blob entry,
+ * every identity column and raw entry JSON identical to a fresh
+ * derivation. Row order does not matter (rows are compared in
+ * entry-index order), so a DAO read in any order can be checked.
+ * A null/blank/corrupt/non-array blob is in parity only with
+ * zero rows — stale rows left beside a deleted or emptied blob
+ * are a mismatch, not a harmless extra.
+ */
+fun preservedShadowsInParity(
+    generationId: String,
+    blobJson: String?,
+    rows: List<PreservedExamQuestionShadowEntity>,
+): Boolean = rows.sortedBy { it.entryIndex } ==
+    preservedShadowRows(generationId, blobJson)
+
+/**
+ * Backfill decision for one generation: null when [existing]
+ * rows already mirror [blobJson] exactly (nothing to write),
+ * otherwise the full derived row set to replace them with —
+ * possibly empty, when the blob is gone/empty but stale rows
+ * remain and must be cleared. Pure and total, so the DAO
+ * transaction that applies it stays a thin read-check-rewrite.
+ */
+fun preservedShadowRewrite(
+    generationId: String,
+    blobJson: String?,
+    existing: List<PreservedExamQuestionShadowEntity>,
+): List<PreservedExamQuestionShadowEntity>? {
+    val derived = preservedShadowRows(generationId, blobJson)
+    return if (existing.sortedBy { it.entryIndex } == derived) {
+        null
+    } else {
+        derived
+    }
+}

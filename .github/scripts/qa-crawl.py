@@ -295,8 +295,19 @@ def _visible_signature(nodes):
     )
 
 
-def scroll_to_top_until(needles, attempts=32):
+def scroll_to_top_until(needles, attempts=32, pin_top=False):
     """Swipe toward the list top until one of `needles` composes.
+
+    With pin_top, composing is not enough: a LazyColumn keeps
+    items composed (and in the dump) well past the viewport, so
+    the needle can compose while the list is still hundreds of
+    pixels from its top, and a screenshot taken then lands at a
+    run-dependent offset (154-more-filipino-top changed 42-47%
+    across the dbe1804/df6eba8 pixel reports; the baseline frame
+    itself is clipped mid-header). Pinning keeps swiping until a
+    full swipe moves nothing -- the visible signature is
+    unchanged -- which only happens at the true top, so the
+    captured offset is the same every run.
 
     Fixed swipe counts break when the layout grows: 4 swipes from
     the Filipino language card no longer reached the More top
@@ -333,12 +344,19 @@ def scroll_to_top_until(needles, attempts=32):
         if app_state(nodes) == "away":
             ensure_app_foreground("scroll to top")
             return False
-        if any(find_containing(nodes, needle) is not None
-               for needle in needles):
+        needle_present = any(
+            find_containing(nodes, needle) is not None
+            for needle in needles)
+        if needle_present and not pin_top:
             return True
         current = _visible_signature(nodes)
         if current == signature:
             still += 1
+            if pin_top and needle_present and still >= 2:
+                # Two full swipes (different drag columns, so an
+                # eaten drag cannot fake it) moved nothing and
+                # the needle is composed: pinned at the true top.
+                return True
             if still >= 3:
                 return False
         else:
@@ -356,7 +374,7 @@ def scroll_to_top_until(needles, attempts=32):
                for needle in needles)
 
 
-def scroll_aligned(label, top=170, attempts=28):
+def scroll_aligned(label, top=170, attempts=48):
     """Scroll so `label` rests near the top of the viewport.
 
     Tile-grid proof frames must not be captured mid-row: a row
@@ -368,7 +386,21 @@ def scroll_aligned(label, top=170, attempts=28):
     the attempt budget runs out (e74d53c crawl failure, layout
     itself fine in 118-more-tiles-tools.png). Cap each step so the
     list settles where the swipe ends, and re-measure every time.
+
+    Acceptance is tight and settled, not just in-band: the old
+    +/-40px band let the heading rest anywhere in an 80px window
+    and the screenshot fired while swipe momentum could still be
+    moving it, so the More-tiles frames changed 2-15% between
+    the dbe1804/df6eba8 pixel reports with ratios swinging
+    run to run. Now the heading must sit within 8px of `top`
+    with bounds unchanged across two dumps (momentum done)
+    before the caller captures. The loose end-of-budget fallback
+    stays: a frame 100px off still proves the surface, and
+    failing the whole crawl over alignment would lose the rest
+    of the evidence.
     """
+    prev_bounds = None
+    corrections = 0
     for _ in range(attempts):
         nodes = dump_nodes()
         if app_state(nodes) == "away":
@@ -378,12 +410,31 @@ def scroll_aligned(label, top=170, attempts=28):
         bounds = find(nodes, label)
         height = screen_height(nodes) if nodes else 1920
         if bounds is None:
+            prev_bounds = None
             swipe_up(height)
             continue
+        if bounds != prev_bounds:
+            # First sighting, or still moving under swipe
+            # momentum: never measure (or capture) mid-flight.
+            # Wait and re-dump until the bounds repeat.
+            prev_bounds = bounds
+            time.sleep(1)
+            continue
+        # Settled: bounds identical across two dumps.
         delta = bounds[1] - top
-        if abs(delta) <= 40:
+        if abs(delta) <= 8:
             return True
+        if abs(delta) <= 40 and corrections >= 3:
+            # Micro-corrections are not converging tighter (touch
+            # slop eats sub-32px drags); a settled in-band rest
+            # reached by the same approach from a pinned top is
+            # reproducible, which is what the pixel report needs.
+            return True
+        if abs(delta) <= 40:
+            corrections += 1
         step = max(-480, min(480, delta))
+        if abs(step) < 32:
+            step = 32 if step > 0 else -32
         # Direction-aware start point, clear of the search field
         # that sits mid-viewport at the More top and eats drags.
         start = int(height * (0.80 if step > 0 else 0.35))
@@ -774,7 +825,8 @@ def go_more():
     # that fell short of the search label in CI 51456908821.
     # The placeholder needle covers the label-merged dump shape
     # find_search_field also accepts.
-    scroll_to_top_until(("Search quick access", "notebooks, tags"))
+    scroll_to_top_until(("Search quick access", "notebooks, tags"),
+                        pin_top=True)
     hide_keyboard()
     time.sleep(1)
     # Tile/entry steps tap coordinates the keyboard covers when
@@ -1634,6 +1686,13 @@ def main():
     # --- Dark variant ---
     if tap_label("Dark"):
         time.sleep(2)
+        # Pin the frame to the Theme heading: capturing wherever
+        # tap_label's scroll-hunt stopped left 131-more-dark at a
+        # run-dependent offset (13% changed in both pixel
+        # reports). Best-effort: verified_screenshot still gates
+        # the content, and skipping the capture would renumber
+        # every later frame.
+        scroll_aligned("Theme")
         verified_screenshot("more-dark", MORE_LIST_HEADINGS)
         go_more()
         if scroll_aligned("Create and read"):
@@ -1671,6 +1730,11 @@ def main():
     # --- Potato variant (device-local switch in More) ---
     if tap_label("Potato mode", attempts=24):
         time.sleep(2)
+        # Same pin as more-dark: 144-more-potato changed 38-44%
+        # across the pixel reports from scroll-offset variance
+        # alone. Aligning the heading keeps the switch (the
+        # variant proof) in frame at a fixed position.
+        scroll_aligned("Potato mode")
         verified_screenshot("more-potato", MORE_LIST_HEADINGS)
         go_more()
         if scroll_aligned("Create and read"):
@@ -1693,6 +1757,10 @@ def main():
     go_more()
     if tap_label("Filipino", attempts=20):
         time.sleep(2)
+        # Pin to the language card's first row, as more-dark /
+        # more-potato: 153-more-filipino changed ~39% in both
+        # pixel reports from wherever the chip tap left the list.
+        scroll_aligned("Wika ng system")
         record_screen("more-filipino")
         verified_screenshot(
             "more-filipino",
@@ -1700,7 +1768,8 @@ def main():
         # Scroll target is the search label alone: it sits at the
         # very top, whereas a "Mga setting" tile lower down could
         # stop the scroll mid-list and still pass verification.
-        scroll_to_top_until(("Hanapin sa mabilisang access",))
+        scroll_to_top_until(("Hanapin sa mabilisang access",),
+                            pin_top=True)
         verified_screenshot(
             "more-filipino-top",
             ("Hanapin sa mabilisang access", "Mabilisang access",
@@ -1720,7 +1789,8 @@ def main():
         # Scroll target is the search label alone: it sits at the
         # very top, whereas a "Mga setting" tile lower down could
         # stop the scroll mid-list and still pass verification.
-        scroll_to_top_until(("Hanapin sa mabilisang access",))
+        scroll_to_top_until(("Hanapin sa mabilisang access",),
+                            pin_top=True)
         hide_keyboard()
         if not tap_label("English", attempts=24):
             visible = [n["text"] or n["desc"] for n in dump_nodes()

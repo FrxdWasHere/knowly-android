@@ -7,6 +7,18 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- P3 shadow-row backfill-on-read prep (2026-12-26): preserved-
+  blob reads through the repository now prove or repair
+  `preserved_exam_question_shadows` parity in one transaction
+  (exact parity check; missing/stale rows rewritten from the
+  blob, stale rows beside a gone/empty blob cleared), so
+  pre-v7 generations gain correct rows on first read instead
+  of only on next write/copy. The blob remains authoritative
+  and no read result changes; a failed repair never fails the
+  read and retries on the next one. JVM tests 1,274; 254
+  instrumentation tests. Honest recount unchanged ~84-85%
+  (storage-split prep, not new surface; ceiling ~88-89%
+  without sync/social gate).
 - P3 storage-split shadow rows (2026-12-26): DB v6→v7 adds
   `preserved_exam_question_shadows` (create table only) — one
   derived row per preserved exam-grade blob entry

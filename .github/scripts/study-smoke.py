@@ -221,6 +221,88 @@ def wait_for(needle, attempts=12):
     return None
 
 
+def _signature(nodes):
+    return tuple(nodes)
+
+
+def scroll_to_top(attempts=10):
+    """Swipe toward the top until a full swipe moves nothing.
+
+    Pixel-report hardening: 11-exam-sitting was captured wherever
+    the Submit hunt's variable swipe count stopped (4.7% changed
+    in one report, 14.5% in the next, vs the 12b9808 baseline).
+    Pinning to the true top -- visible signature unchanged across
+    a swipe -- makes the captured offset reproducible. The live
+    countdown digits still vary; that is the documented
+    known-noisy part, not the scroll offset. Best-effort: the
+    smoke's job is navigation proof, so a miss only prints.
+    """
+    signature = None
+    still = 0
+    for _ in range(attempts):
+        nodes = dump_nodes()
+        current = _signature(nodes)
+        if current == signature:
+            still += 1
+            if still >= 2:
+                return True
+        else:
+            signature = current
+            still = 0
+        height = screen_height(nodes) if nodes else 1920
+        adb("shell", "input", "swipe", "500",
+            str(int(height * 0.30)), "500",
+            str(int(height * 0.80)), "500")
+        time.sleep(1)
+    print("study smoke: scroll_to_top did not pin; capturing anyway")
+    return False
+
+
+def align_containing(needle, top, attempts=24):
+    """Scroll so the first node containing `needle` rests at `top`.
+
+    Same hardening for 07-study-check-feedback (1.4% vs 17.8%
+    changed across the two pixel reports): the conditional
+    swipe-up before capture left the feedback card at a
+    run-dependent offset. Settled acceptance mirrors qa-crawl's
+    scroll_aligned: bounds unchanged across two dumps and within
+    8px of target, or settled in-band after micro-corrections
+    stop converging. Best-effort, never fails the smoke.
+    """
+    prev_bounds = None
+    corrections = 0
+    for _ in range(attempts):
+        nodes = dump_nodes()
+        bounds = find_containing(nodes, needle)
+        height = screen_height(nodes) if nodes else 1920
+        if bounds is None:
+            prev_bounds = None
+            swipe_up(height)
+            continue
+        if bounds != prev_bounds:
+            prev_bounds = bounds
+            time.sleep(1)
+            continue
+        delta = bounds[1] - top
+        if abs(delta) <= 8:
+            return True
+        if abs(delta) <= 40 and corrections >= 3:
+            return True
+        if abs(delta) <= 40:
+            corrections += 1
+        step = max(-480, min(480, delta))
+        if abs(step) < 32:
+            step = 32 if step > 0 else -32
+        start = int(height * (0.80 if step > 0 else 0.35))
+        end = max(240, min(height - 240, start - step))
+        adb("shell", "input", "swipe", "500", str(start),
+            "500", str(end), "900")
+        time.sleep(1)
+    print(f"study smoke: align {needle!r} did not settle; "
+          "capturing anyway")
+    return False
+
+
 def screenshot(name):
     """Real emulator rendering capture (Fred asked for screenshots)."""
     os.makedirs(SHOTS_DIR, exist_ok=True)
@@ -352,6 +434,9 @@ def main():
             fail("feedback shown but neither Next nor Finish present",
                  nodes)
     print("study smoke: feedback card and Next/Finish present")
+    # Pin the feedback card to a fixed offset before capturing;
+    # the conditional swipe-up above left it run-dependent.
+    align_containing("Correct answer:", top=1200)
     screenshot("07-study-check-feedback")
 
     # Wave 2 destinations: back to Home, then every new route must
@@ -408,6 +493,9 @@ def main():
     else:
         fail("exam sitting never showed Submit exam", dump_nodes())
     print("study smoke: exam sitting composed with Submit exam")
+    # Capture from the pinned top, not wherever the Submit hunt
+    # stopped scrolling; only the countdown digits should vary.
+    scroll_to_top()
     screenshot("11-exam-sitting")
     back(3)  # sitting -> surface -> hub -> Home
     if not tap_label("More"):

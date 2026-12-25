@@ -137,6 +137,58 @@ documented known-noisy declarations for frames within the
 cap — most of these are far above it). Until then, do not
 enable `--fail-on-diff`.
 
+### Root cause of the 20 changed frames (2026-12-26 analysis)
+
+The 20 split into two classes, by whether the ratio moved
+between the two reports:
+
+- **Deterministic (5 Home frames).** `01-home.png`,
+  `01-home-final.png`, `101-home-light.png`,
+  `102-bottom-bar-light.png` changed by exactly 0.4723% in both
+  runs (`133-home-dark.png` 0.4749%, `146-home-potato.png`
+  0.4724%). Identical ratios across independent runs are a real,
+  fixed UI difference from the `12b9808` baseline (the Home
+  ellipsis / caught-up era changes), not capture noise. These
+  justify a reviewed baseline refresh — but only from a
+  post-hardening artifact (below); refreshing from the
+  `dbe1804`/`df6eba8` artifacts would bake the second class's
+  arbitrary scroll offsets into the baseline.
+- **Capture-offset nondeterminism (13 More frames +
+  `07-study-check-feedback.png` + `11-exam-sitting.png`).**
+  Ratios swing widely run to run (e.g. `119-more-tiles-account`
+  2.19% -> 10.52%, `07` 1.38% -> 17.78%, `11` 4.65% -> 14.51%),
+  while `115-more-light.png` — the one More frame captured
+  after a scroll-to-top reset — stayed ok (0% / 0.0138%). The
+  changed frames were captured wherever a scroll-hunt stopped:
+  variant More frames right after the Dark/Potato/Filipino chip
+  tap, `154-more-filipino-top` when the search label merely
+  composed in the dump (LazyColumn keeps off-viewport items
+  composed), tile frames inside a +/-40px alignment band with
+  swipe momentum possibly still moving, `07` after a conditional
+  swipe-up, `11` after a variable-count Submit hunt. The
+  baseline frames themselves show it (clipped headers, mid-list
+  cards). Hardened in the capture scripts, not by threshold or
+  known-noisy declarations: `scroll_to_top_until(pin_top=True)`
+  swipes until the visible signature stops moving (true top),
+  `scroll_aligned` requires settled bounds within 8px (bounded
+  micro-corrections, settled in-band rest accepted), variant
+  More frames align to their Theme/Potato/language heading
+  before capture, and study-smoke pins `07`'s feedback card to
+  a fixed offset and captures `11` from the pinned top. What
+  hardening cannot remove: `11`'s live countdown digits (and
+  any question-order seed variance) and the More search field's
+  focus ring/cursor — if those still exceed the 2% known-noisy
+  cap after hardening, they block READY honestly; do not raise
+  the cap.
+
+Resolution sequence: land the capture hardening, collect the
+next report(s) from hardened runs, review the Home diff in
+that artifact, refresh baselines from it (provenance updated
+in the same commit), then collect >=5 reports against the new
+baseline for the READY verdict. The 2 reports above predate
+the hardening and the refresh, so they do not count toward
+the 5.
+
 Collect `screenshots/pixel-diff.json` from the
 `knowly-screenshots` artifact of at least 3 more CI runs
 (≥5 total; same threshold/tolerance/ignore-top settings,

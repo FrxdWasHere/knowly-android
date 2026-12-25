@@ -257,3 +257,31 @@ itself is Room-side and covered by CI compile/instrumentation,
 not host tests. `QuestionType` widening remains the deliberate
 later step; flipping reads to shadow rows and dropping the
 blob is the step after that, once backfill is proven.
+
+Backfill-on-read prep 2026-12-26: preserved-blob reads through
+`RoomKnowlyRepository` (`readPreservedBlobJson` /
+`ensurePreservedShadowsBackfilled`, covering library/deck/batch
+snapshots, review queue, search, readiness, structured-library
+observe + read, export input, preserved entries, and the
+`preservedExamQuestions` seam) now prove or repair shadow parity
+before returning the blob: `SettingsDao
+.preservedBlobJsonBackfillingShadows` reads blob + rows in one
+transaction and rewrites rows from the blob when
+`preservedShadowRewrite` finds them missing or stale (exact
+parity via `preservedShadowsInParity` — same-count drift and
+identity-column drift count, stale rows beside a gone/empty
+blob clear). The blob stays authoritative: returned text is the
+blob as stored, never reassembled from rows, a backfill failure
+never fails the read (parity stays unproven, next read retries),
+and a single-slot (generation, blob) proven cache keeps the
+steady state at one blob read. Write-path blob reads (editor
+save, amend-answer orphan guard, flag write) and ImportApplier
+candidate reads deliberately skip backfill — the DAO write seam
+already syncs rows there, and a repair failure must never poison
+a write transaction. Remaining gap for the flip slice: a
+generation never read or written since v7 still has no rows, so
+the flip must still backfill (or derive-on-read) before trusting
+rows for such generations; every generation actually read since
+v7 is now proven. Parity/rewrite decision pinned by
+`PreservedShadowRowsTest`; DAO transaction wiring is Room-side,
+covered by CI compile/instrumentation, not host tests.

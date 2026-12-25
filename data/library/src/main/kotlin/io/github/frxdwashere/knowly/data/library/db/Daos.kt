@@ -7,6 +7,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import io.github.frxdwashere.knowly.data.library.backup.PRESERVED_BLOB_KEY
 import io.github.frxdwashere.knowly.data.library.backup.preservedShadowRows
+import io.github.frxdwashere.knowly.data.library.backup.preservedShadowRewrite
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -709,14 +710,49 @@ interface SettingsDao {
     ): List<PreservedExamQuestionShadowEntity>
 
     /**
+     * Backfill-on-read prep for the future shadow-row read flip:
+     * read the preserved blob and, in the same transaction,
+     * rewrite its P3 shadow rows from the blob when they are
+     * missing or stale for [generationId] (a pre-v7 generation
+     * that has not been written or copied since the v7 migration
+     * has a blob with no rows; a same-count stale set is caught
+     * by the exact parity check, not a count). Returns the blob
+     * text exactly as stored — the blob stays authoritative and
+     * no caller reads the rows yet; this only guarantees that a
+     * generation whose preserved pool has been read since v7 has
+     * rows mirroring its blob, so the flip slice's remaining
+     * backfill set is generations never read or written since.
+     * In parity (the steady state) this writes nothing.
+     */
+    @Transaction
+    suspend fun preservedBlobJsonBackfillingShadows(
+        generationId: String,
+    ): String? {
+        val blobJson = opaqueBlob(generationId, PRESERVED_BLOB_KEY)
+            ?.blobJson
+        val rewrite = preservedShadowRewrite(
+            generationId,
+            blobJson,
+            preservedShadows(generationId),
+        )
+        if (rewrite != null) {
+            deletePreservedShadows(generationId)
+            if (rewrite.isNotEmpty()) insertPreservedShadows(rewrite)
+        }
+        return blobJson
+    }
+
+    /**
      * The central preserved-blob write seam: every blob upsert in
      * the app flows through here (import apply, backup restore,
      * editor save, deck tools), so rewriting the P3 shadow rows
      * for any preserved-blob entry in the same transaction keeps
      * shadows == blob entries without scattering sync calls over
-     * write paths. The blob remains authoritative; reads never
-     * consult the shadows yet. A list carrying the preserved key
-     * twice for one generation ends with the last entry's rows,
+     * write paths. The blob remains authoritative; reads consult
+     * the shadows only to backfill them (see
+     * [preservedBlobJsonBackfillingShadows]), never as authority.
+     * A list carrying the preserved key twice for one generation
+     * ends with the last entry's rows,
      * matching REPLACE semantics on the blob row itself.
      */
     @Transaction

@@ -11,11 +11,12 @@ import org.junit.Test
 
 /**
  * P3 storage split: shadow rows mirror the preserved blob
- * exactly (blob authoritative, rows derived). The DAO seam that
- * rewrites rows on every blob write needs Room, which this
- * module's host tests do not run; these tests pin the derivation
- * the seam calls, the blob transforms the import / editor-save /
- * backup-restore paths feed it, and the additive migration.
+ * exactly (blob authoritative, rows derived). The DAO seams that
+ * rewrite rows on every blob write and backfill them on read
+ * need Room, which this module's host tests do not run; these
+ * tests pin the derivation and parity/rewrite decision those
+ * seams call, the blob transforms the import / editor-save /
+ * backup-restore paths feed them, and the additive migration.
  */
 class PreservedShadowRowsTest {
 
@@ -133,6 +134,72 @@ class PreservedShadowRowsTest {
         assertEquals(
             entries,
             JsonArray(rows.map { Json.parseToJsonElement(it.rawEntryJson) }),
+        )
+    }
+
+    @Test
+    fun `parity holds for derived rows in any order`() {
+        val rows = preservedShadowRows("gen-1", blob)
+        assertTrue(preservedShadowsInParity("gen-1", blob, rows))
+        assertTrue(
+            preservedShadowsInParity("gen-1", blob, rows.reversed()),
+        )
+        assertNull(preservedShadowRewrite("gen-1", blob, rows))
+    }
+
+    @Test
+    fun `missing rows for a pre-v7 blob rewrite from the blob`() {
+        // Pre-v7 generation: blob present, no shadow rows yet.
+        assertFalse(preservedShadowsInParity("gen-1", blob, emptyList()))
+        assertEquals(
+            preservedShadowRows("gen-1", blob),
+            preservedShadowRewrite("gen-1", blob, emptyList()),
+        )
+    }
+
+    @Test
+    fun `same-count stale rows are not parity`() {
+        // A count-only check would pass this set: same size, one
+        // entry's content drifted from the blob.
+        val rows = preservedShadowRows("gen-1", blob).toMutableList()
+        rows[0] = rows[0].copy(rawEntryJson = """{"container":"deck"}""")
+        assertFalse(preservedShadowsInParity("gen-1", blob, rows))
+        assertEquals(
+            preservedShadowRows("gen-1", blob),
+            preservedShadowRewrite("gen-1", blob, rows),
+        )
+    }
+
+    @Test
+    fun `identity column drift alone is not parity`() {
+        val rows = preservedShadowRows("gen-1", blob).toMutableList()
+        rows[1] = rows[1].copy(wireType = "computation")
+        assertFalse(preservedShadowsInParity("gen-1", blob, rows))
+        assertTrue(preservedShadowRewrite("gen-1", blob, rows) != null)
+    }
+
+    @Test
+    fun `stale rows beside an absent or empty blob clear`() {
+        val rows = preservedShadowRows("gen-1", blob)
+        for (gone in listOf(null, "", "[]", "not json")) {
+            assertFalse(preservedShadowsInParity("gen-1", gone, rows))
+            assertTrue(
+                preservedShadowRewrite("gen-1", gone, rows)!!.isEmpty(),
+            )
+        }
+        // No blob and no rows is already parity: nothing to write.
+        assertTrue(preservedShadowsInParity("gen-1", null, emptyList()))
+        assertNull(preservedShadowRewrite("gen-1", null, emptyList()))
+        assertNull(preservedShadowRewrite("gen-1", "[]", emptyList()))
+    }
+
+    @Test
+    fun `rows of another generation are not parity`() {
+        val rows = preservedShadowRows("gen-other", blob)
+        assertFalse(preservedShadowsInParity("gen-1", blob, rows))
+        assertEquals(
+            preservedShadowRows("gen-1", blob),
+            preservedShadowRewrite("gen-1", blob, rows),
         )
     }
 
