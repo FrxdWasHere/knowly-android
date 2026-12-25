@@ -765,7 +765,8 @@ class ProductivityLogicTest {
             studyTimeMs = 3_600_000,
             studyDays = mapOf("2026-12-20" to 25, "2026-12-19" to 10),
             conceptStats = mapOf(
-                "Cells" to ConceptStat(correct = 9, total = 10),
+                " Cells " to ConceptStat(correct = 4, total = 5),
+                "Cells" to ConceptStat(correct = 5, total = 5),
                 "Forces" to ConceptStat(correct = 2, total = 10),
                 "Tiny" to ConceptStat(correct = 1, total = 1),
             ),
@@ -781,6 +782,10 @@ class ProductivityLogicTest {
         assertEquals(0.8f, stats.accuracy!!, 0.001f)
         assertEquals(60L, stats.studyMinutes)
         assertEquals("Cells", stats.strengths.first().concept)
+        // Padded + unpadded keys merge into one 9/10 line.
+        assertEquals(9, stats.strengths.first().correct)
+        assertEquals(10, stats.strengths.first().total)
+        assertEquals(1, stats.strengths.count { it.concept == "Cells" })
         assertEquals("Forces", stats.focusAreas.first().concept)
         assertEquals(2, stats.recentDays.size)
     }

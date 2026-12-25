@@ -165,9 +165,21 @@ fun summarizeStats(
 ): StatsSummary {
     val goal = dailyGoal.coerceAtLeast(1)
     val answeredToday = progress.studyDays[todayKey] ?: 0
-    val concepts = progress.conceptStats.entries
-        .filter { it.value.total >= 3 }
-        .map { ConceptLine(it.key, it.value.correct, it.value.total) }
+    // Writers record authored concepts verbatim; merge keys that
+    // differ only by padding so one concept is one strength/focus
+    // line (same trim join as Weak Spots). Blank keys drop.
+    val merged = LinkedHashMap<String, ConceptLine>()
+    for ((concept, stat) in progress.conceptStats) {
+        val key = concept.trim()
+        if (key.isEmpty()) continue
+        val previous = merged[key]
+        merged[key] = ConceptLine(
+            key,
+            (previous?.correct ?: 0) + stat.correct,
+            (previous?.total ?: 0) + stat.total,
+        )
+    }
+    val concepts = merged.values.filter { it.total >= 3 }
     return StatsSummary(
         level = levelFromXp(progress.lifetimeXp),
         xp = progress.xp,
