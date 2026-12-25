@@ -502,6 +502,12 @@ fun TimetableScreen(
     val slotsByDay = remember(sorted) {
         (0..6).map { day -> TimetableLogic.slotsForDay(sorted, day) }
     }
+    // Today chip: computed once per entry, not from a ticking clock.
+    val todayIndex = remember {
+        TimetableLogic.mondayIndex(
+            Calendar.getInstance().get(Calendar.DAY_OF_WEEK),
+        )
+    }
     var draft by remember { mutableStateOf<TimetableSlot?>(null) }
     var confirmDelete by remember { mutableStateOf<TimetableSlot?>(null) }
 

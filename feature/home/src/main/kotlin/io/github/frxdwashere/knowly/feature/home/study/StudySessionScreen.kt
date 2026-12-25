@@ -1302,11 +1302,6 @@ private fun QuestionControls(
                         },
                     )
                 }
-                KnowlySectionHeader(stringResource(R.string.w3s_matching_lefts))
-                Column(
-                    modifier = Modifier.selectableGroup(),
-                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
-                ) {
                 // Paired sides as sets once, not an any{} scan of
                 // matchPairs per row (twice for lefts) per recomposition.
                 val pairedLefts = remember(draft.matchPairs) {
@@ -1315,6 +1310,11 @@ private fun QuestionControls(
                 val pairedRights = remember(draft.matchPairs) {
                     draft.matchPairs.mapTo(HashSet()) { it.right }
                 }
+                KnowlySectionHeader(stringResource(R.string.w3s_matching_lefts))
+                Column(
+                    modifier = Modifier.selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+                ) {
                 presented.matchingLefts.forEach { left ->
                     KnowlyOptionRow(
                         text = left,
