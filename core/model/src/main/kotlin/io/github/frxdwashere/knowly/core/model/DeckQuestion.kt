@@ -72,20 +72,35 @@ data class DeckQuestion(
 
     val wordBank: List<String> get() = native?.wordBank ?: preserved!!.wordBank
 
+    // Nullable shared fields branch on which half is present,
+    // never `native?.x ?: preserved!!.x`: a native question with
+    // a null concept/explanation/hint/tutor would fall through
+    // the elvis into the absent preserved half and crash.
     val explanation: String?
-        get() = native?.explanation ?: preserved!!.explanation
+        get() = if (native != null) {
+            native.explanation
+        } else {
+            preserved!!.explanation
+        }
 
     val incorrectExplanation: String?
-        get() = native?.incorrectExplanation
-            ?: preserved!!.incorrectExplanation
+        get() = if (native != null) {
+            native.incorrectExplanation
+        } else {
+            preserved!!.incorrectExplanation
+        }
 
-    val concept: String? get() = native?.concept ?: preserved!!.concept
+    val concept: String?
+        get() = if (native != null) native.concept
+        else preserved!!.concept
 
-    val hint: String? get() = native?.hint ?: preserved!!.hint
+    val hint: String?
+        get() = if (native != null) native.hint else preserved!!.hint
 
     val tags: List<String> get() = native?.tags ?: preserved!!.tags
 
-    val tutor: TutorNotes? get() = native?.tutor ?: preserved!!.tutor
+    val tutor: TutorNotes?
+        get() = if (native != null) native.tutor else preserved!!.tutor
 
     /**
      * Marks on a paper. The native deck wire carries no points, so

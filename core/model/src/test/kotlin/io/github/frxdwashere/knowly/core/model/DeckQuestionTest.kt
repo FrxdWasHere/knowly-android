@@ -198,4 +198,34 @@ class DeckQuestionTest {
             ),
         )
     }
+
+    @Test fun nullNullableFieldsReadAsNullOnBothHalves() {
+        // Regression: nullable accessors must not elvis-fall
+        // through from a native question with null fields into
+        // the absent preserved half (NPE). Bare questions carry
+        // null explanation / incorrectExplanation / concept /
+        // hint / tutor on both halves.
+        val bareNative = Question(
+            id = QuestionId("bare-n"),
+            type = QuestionType.FLASHCARD,
+            question = "Front",
+            answer = "Back",
+        ).toDeckQuestion()
+        assertNull(bareNative.explanation)
+        assertNull(bareNative.incorrectExplanation)
+        assertNull(bareNative.concept)
+        assertNull(bareNative.hint)
+        assertNull(bareNative.tutor)
+
+        val barePreserved = ExamQuestion(
+            id = "bare-e",
+            type = ExamQuestionType.ESSAY,
+            question = "Discuss.",
+        ).toDeckQuestionOrNull()!!
+        assertNull(barePreserved.explanation)
+        assertNull(barePreserved.incorrectExplanation)
+        assertNull(barePreserved.concept)
+        assertNull(barePreserved.hint)
+        assertNull(barePreserved.tutor)
+    }
 }

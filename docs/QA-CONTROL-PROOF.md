@@ -10,14 +10,53 @@ keep the two in sync when status changes.
 
 ## Counts (updated 2026-12-25)
 
-- Tracked rows: **92** (83 control IDs + 9 study question types) —
-  this inventory predates the bottom-bar/login-first shell, the
-  29-type exam surfaces, and the exam paper editor, and has not
-  been recounted for them; treat it as a floor, not the current
-  control total.
+- Tracked rows: **92** (83 control IDs + 9 study question types) in
+  the plan-side matrix — that hand-kept inventory predates the
+  bottom-bar/login-first shell, the 29-type exam surfaces, and the
+  exam paper editor. It is superseded as a control total by the
+  static recount below; keep it only as the per-control status
+  table for the rows it covers.
+- Static control recount (2026-12-25,
+  `scripts/qa/control_inventory.py`, planted-fixture tests in
+  `scripts/qa/test_control_inventory.py`): **582 interactive-control
+  call sites** in shipped UI modules (`:app` + the seven
+  `:feature:*`) = 555 design-system primitives (KnowlyChip 199,
+  KnowlyButton 106, KnowlySecondaryButton 72,
+  KnowlyPrimaryButton 58, KnowlyTextField 49, KnowlyOptionRow 29,
+  KnowlyIconButton 22, KnowlySwitch 6, KnowlySearchField 6,
+  KnowlySlider 5, KnowlySegmented 3) + 0 direct Material controls
+  + 13 modifier clickables (`.clickable` 7, `.selectable` 4,
+  `.toggleable` 2) + 14 `KnowlyCard(onClick = …)` of 108 cards.
+  Per module: `:feature:home` 160, `:feature:study-systems` 122,
+  `:feature:reader` 64, `:feature:print` 61, `:feature:create` 57,
+  `:feature:social` 46, `:feature:notebooks` 46, `:app` 26.
+  Excluded from the headline: 47 composite containers
+  (KnowlyConfirmDialog 18, KnowlyDialog 13, LabelChipsRow 6,
+  LabelPickerDialog 4, LabelFilterRow 3, KnowlySheet 2,
+  KnowlyBottomBar 1 — each renders a variable number of controls,
+  e.g. the bottom bar's five tabs) and all 49
+  `:core:designsystem` sites (implementation/delegation plus the
+  not-shipped Gallery component sheet; counting them would
+  double-count the same controls). Cross-checks (overlapping,
+  never added): 522 `onClick =`, 204 `onValueChange =`,
+  25 `onCheckedChange =`, 153 `.semantics` blocks, 13 `Role.*`
+  in shipped modules. Method limits, honestly: this counts call
+  sites in `src/main`, not rendered controls and not UI-tested
+  controls — one site in a loop/list renders many controls (chip
+  rows per label/type, option rows per answer), a site behind a
+  condition may render none, and a feature-local wrapper is
+  counted once in its body, not per call site (visible in
+  `:feature:create`, where 88 `onClick =` handler sites pass
+  through editor wrappers vs 57 headline sites). Question types
+  are not control sites: 9 deck types (`QuestionType`) + 20
+  exam-grade = 29 (`ExamQuestionType`), each rendering its own
+  input controls through the sites above.
 - Implemented in code: **92** of the tracked rows. Placeholder
   effect: **0** (More → Potato mode feeds KnowlyTheme's
-  motion/flattening path, with system reduced-motion).
+  motion/flattening path, with system reduced-motion). The 582
+  static sites above are implemented-by-construction (they are
+  the code), which says nothing about whether each one works —
+  that proof is the UI-tested count below and the CI crawl.
 - UI-tested (tapped/typed in a Compose or instrumentation test):
   **241** androidTest `@Test`s in 24 files across 8 modules
   (`:app` + home/reader/create/study-systems/notebooks/print/
@@ -37,7 +76,7 @@ keep the two in sync when status changes.
   nine-type Check matrix. Plus the CI real-app QA crawl with
   dark/Potato/Filipino/200% screenshots. Live social/sync and
   system surfaces remain gated (see Wave 3 doc).
-- JVM unit tests: 1,231 `@Test`s across 152 files under
+- JVM unit tests: 1,235 `@Test`s across 152 files under
   `src/test`, spanning all 16 modules (recounted 2026-12-25;
   per-module table in `docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`).
   Instrumentation by module: `:app` 30, `:feature:home` 78,
@@ -47,15 +86,20 @@ keep the two in sync when status changes.
   These are source counts; a green CI run for the commit in
   question is the tested proof, and device proof stays
   separate (see blockers below).
-- testTags: 136 `.testTag(` call sites in 16 main-source files
-  across 6 modules (recounted 2026-12-25: `:app` 13,
-  `:core:designsystem` 8, `:feature:home` 47, `:feature:reader`
-  1, `:feature:social` 66, `:feature:print` 1), plus 22
-  `fieldTestTag` literals. 117 distinct static tag literals sit
-  at definition sites (incl. field/prefix params) and 79 of them
-  are referenced directly by tag in androidTest; the rest are
-  reached by semantics, are prefixes of referenced tags, or are
-  unreferenced markers. Coverage is concentrated in
+- testTags: 136 `.testTag(` call sites across 6 modules
+  (recounted 2026-12-25 by `scripts/qa/control_inventory.py`:
+  `:app` 13, `:core:designsystem` 8, `:feature:home` 47,
+  `:feature:reader` 1, `:feature:social` 66, `:feature:print` 1;
+  106 static literals, 25 string templates, 5 non-literal
+  expressions), plus 22 `fieldTestTag` literals. 124 distinct
+  definition literals (102 static `.testTag` + 22 `fieldTestTag`,
+  no overlap). androidTest references tags by literal at 132
+  sites / 93 distinct values, 69 of which match a definition
+  literal; the other 24 are template-expanded instance tags
+  (e.g. `chat_message_m1` from a `"chat_message_$id"` site).
+  The rest of the defined tags are reached by semantics, are
+  template prefixes, or are unreferenced markers. Coverage is
+  concentrated in
   `:feature:social` account/social/moderation screens,
   `:feature:home` hub/labels/papers/import, onboarding, and the
   bottom bar; most other suites still select by semantics.
@@ -103,7 +147,22 @@ keep the two in sync when status changes.
    Repeated labels (Back, Dismiss, Check, dynamic rows) are handled
    by nth-clickable/scroll helpers. Catalog proposal is ready.
 4. Screenshot capture harness landed (qa-crawl.py, non-blank gate,
-   contact sheet); pixel-diff baselines still absent.
+   contact sheet). Pixel-diff tooling landed 2026-12-25
+   (`scripts/qa/pixel_diff.py` + `test_pixel_diff.py`, run in CI;
+   Pillow fast path with a stdlib PNG-decoder fallback, per-image
+   changed-pixel ratio vs threshold, JSON/Markdown report,
+   `--ignore-top-pixels` for the status-bar clock,
+   `--update-baseline` to refresh baselines from a known-good crawl
+   artifact). The emulator job runs it report-only
+   (`continue-on-error`, summary + artifact) and it is deliberately
+   not a gate. What is still absent: the baselines themselves — no
+   `qa-baselines/screenshots/` is committed yet, so CI currently
+   only records that absence. Remaining proof: commit baselines
+   from a known-good crawl, watch the report across several runs
+   for clock/animation/renumbering noise (crawl filenames carry a
+   sequence number, so crawl-step changes renumber later frames),
+   tune threshold/tolerance from that data, and only then consider
+   `--fail-on-diff` as a gate.
 
 ## Rules
 

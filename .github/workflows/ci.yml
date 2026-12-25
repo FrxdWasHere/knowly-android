@@ -70,6 +70,11 @@ jobs:
         # crawl script fails here in seconds, not 36 minutes into
         # the emulator job.
         run: python3 .github/scripts/qa_crawl_test.py
+      - name: Pixel-diff tool tests
+        # Stdlib-encoder regression tests for scripts/qa/pixel_diff.py
+        # (decoder filters/colour types, diff ratios, exit codes);
+        # the emulator job's report step depends on this tool.
+        run: python3 scripts/qa/test_pixel_diff.py
       - name: Verify release metadata
         # versionCode/versionName/changelog gate (docs/RELEASING.md);
         # the release workflow runs the same script bound to the tag.
@@ -223,6 +228,27 @@ jobs:
             if adb logcat -d | grep -E "FATAL EXCEPTION|Process io.github.frxdwashere.knowly .* has died"; then echo "::error::app crashed during demo review study smoke"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
             mkdir -p screenshots; adb shell dumpsys gfxinfo io.github.frxdwashere.knowly framestats > screenshots/gfxinfo-framestats.txt || true; grep -E "Total frames rendered|Janky frames|50th percentile|90th percentile|95th percentile|99th percentile|Number Missed Vsync|Number Slow UI thread|Number Slow draw commands" screenshots/gfxinfo-framestats.txt || true
             echo "Emulator smoke OK: process alive, MainActivity resumed, past loading screen, demo review reached feedback, QA crawl destinations/variant screenshots captured, no fatal crash in logcat. Instrumentation runs in the parallel instrumentation-api26 job."
+      - name: Pixel-diff baseline report (report-only)
+        # docs/QA-CONTROL-PROOF.md blocker 4. Never gates: baselines
+        # (qa-baselines/screenshots, refreshed from a known-good crawl
+        # artifact via pixel_diff.py --update-baseline) must first
+        # prove stable across runs. Until that dir exists this only
+        # records its absence. Top 80px cropped for the status-bar
+        # clock. Report lands in screenshots/ so it rides the
+        # artifact upload below, and in the job summary.
+        if: always()
+        continue-on-error: true
+        run: |
+          python3 -m pip install --quiet pillow || true
+          mkdir -p screenshots
+          if [ -d qa-baselines/screenshots ]; then
+            python3 scripts/qa/pixel_diff.py qa-baselines/screenshots screenshots \
+              --ignore-top-pixels 80 \
+              --report-json screenshots/pixel-diff.json \
+              --report-md screenshots/pixel-diff.md | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Pixel-diff: no qa-baselines/screenshots baselines committed yet; skipping comparison (report-only)." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Upload emulator screenshots
         if: always()
         uses: actions/upload-artifact@v4

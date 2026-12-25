@@ -2,6 +2,7 @@ package io.github.frxdwashere.knowly.feature.studysystems
 
 import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.DeckId
+import io.github.frxdwashere.knowly.core.model.DeckWireRoute
 import io.github.frxdwashere.knowly.core.model.Difficulty
 import io.github.frxdwashere.knowly.core.model.ExamQuestion
 import io.github.frxdwashere.knowly.core.model.ExamQuestionType
@@ -11,6 +12,8 @@ import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.core.model.SrsCard
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -270,5 +273,142 @@ class QuestionBankTest {
                 entries, flag = CardFlag.LEECH, nowMs = 10_000L,
             ).map { it.questionId.value },
         )
+    }
+
+    @Test
+    fun entries_deckQuestionAccessorSpansBothPools() {
+        val entries = library().questionBankEntries()
+        val native = entries.single { it.questionId.value == "mc" }
+        assertEquals(
+            DeckWireRoute.NATIVE, native.deckQuestion?.route,
+        )
+        assertEquals("multiple-choice", native.deckQuestion?.wireName)
+        assertSame(
+            native.nativeCard?.question, native.deckQuestion?.native,
+        )
+        assertNull(native.deckQuestion?.preserved)
+        assertTrue(!native.examGrade)
+        val exam = entries.single { it.questionId.value == "eq1" }
+        assertEquals(
+            DeckWireRoute.PRESERVED_EXAM_GRADE,
+            exam.deckQuestion?.route,
+        )
+        assertEquals("computation", exam.deckQuestion?.wireName)
+        // Identity pass-through: the preserved payload is the
+        // same object, never a coerced copy.
+        assertSame(exam.examQuestion, exam.deckQuestion?.preserved)
+        assertNull(exam.deckQuestion?.native)
+        assertTrue(exam.examGrade)
+        // A bare row (neither pool half) has no accessor and is
+        // not exam-grade.
+        val bare = QuestionBankEntry(
+            deckId = DeckId("d"), deckTitle = "D", subject = "S",
+            questionId = QuestionId("q"), wireType = "essay",
+            difficulty = Difficulty.MEDIUM, prompt = "P",
+        )
+        assertNull(bare.deckQuestion)
+        assertTrue(!bare.examGrade)
+    }
+
+    @Test
+    fun entries_nativeTypedPreservedRefDroppedNotCoerced() {
+        // The preserved side-channel only carries exam-grade
+        // types (import routes by wire name); a native-typed ref
+        // is malformed pool content and drops, exactly as it
+        // drops from deckQuestionPool — the native pool and the
+        // valid preserved pool are unaffected.
+        val lib = StudyLibrary(
+            decks = listOf(
+                Deck(
+                    id = DeckId("d"), title = "D", subject = "S",
+                    questions = listOf(
+                        Question(
+                            id = QuestionId("nat"),
+                            type = QuestionType.FLASHCARD,
+                            question = "Front", answer = "Back",
+                        ),
+                    ),
+                ),
+            ),
+            progress = Progress(),
+            examGrade = listOf(
+                ExamGradeCardRef(
+                    DeckId("d"), QuestionId("bad"),
+                    question = ExamQuestion(
+                        id = "bad",
+                        type = ExamQuestionType.MULTIPLE_CHOICE,
+                        question = "Native type in the side channel?",
+                    ),
+                    position = 1,
+                ),
+                ExamGradeCardRef(
+                    DeckId("d"), QuestionId("eq"),
+                    question = ExamQuestion(
+                        id = "eq", type = ExamQuestionType.ESSAY,
+                        question = "Discuss.",
+                    ),
+                    position = 2,
+                ),
+            ),
+        )
+        assertEquals(
+            listOf("nat", "eq"),
+            lib.questionBankEntries().map { it.questionId.value },
+        )
+    }
+
+    @Test
+    fun query_haystackFieldSetsUnchangedPerPool() {
+        // Routing both halves through DeckQuestion must not
+        // change search results: the native haystack keeps its
+        // long-standing fields (option text unsearchable), the
+        // preserved haystack keeps its structured payloads.
+        val lib = StudyLibrary(
+            decks = listOf(
+                Deck(
+                    id = DeckId("d"), title = "Deck", subject = "S",
+                    tags = listOf("decktag"),
+                    questions = listOf(
+                        Question(
+                            id = QuestionId("nat"),
+                            type = QuestionType.MULTIPLE_CHOICE,
+                            question = "Pick one", answer = "4",
+                            options = listOf("zebrawood", "4"),
+                            concept = "addition",
+                            tags = listOf("qtag", "decktag"),
+                        ),
+                    ),
+                    bookmarks = setOf(QuestionId("nat")),
+                    notes = mapOf(QuestionId("nat") to "native note"),
+                ),
+            ),
+            progress = Progress(),
+            examGrade = listOf(
+                ExamGradeCardRef(
+                    DeckId("d"), QuestionId("eq"),
+                    question = ExamQuestion(
+                        id = "eq",
+                        type = ExamQuestionType.COMPUTATION,
+                        question = "Compute", answer = "4",
+                        options = listOf("zebrawood"),
+                    ),
+                    position = 1,
+                ),
+            ),
+        )
+        val entries = lib.questionBankEntries()
+        fun ids(text: String) = queryQuestionBank(entries, text = text)
+            .map { it.questionId.value }
+        // Option text: preserved payload searchable, native not.
+        assertEquals(listOf("eq"), ids("zebrawood"))
+        // Shared head fields stay searchable for the native half.
+        assertEquals(listOf("nat"), ids("addition"))
+        assertEquals(listOf("nat"), ids("native note"))
+        // State/tag join derives identically for the native half:
+        // question tags then deck tags, de-duplicated.
+        val native = entries.single { it.questionId.value == "nat" }
+        assertTrue(native.bookmarked)
+        assertEquals("native note", native.note)
+        assertEquals(listOf("qtag", "decktag"), native.tags)
     }
 }

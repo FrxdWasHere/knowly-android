@@ -150,3 +150,30 @@ duplicate positions keep input order); deck-wire export's
 `interleaveByAuthoredPosition` now delegates to it instead of
 carrying its own copy. Storage split and `QuestionType`
 widening remain the deliberate later steps.
+
+Question-Bank step 2026-12-25: the bank / Card Browser cluster
+(`feature/study-systems/.../QuestionBank.kt`) no longer carries
+per-pool copies of entry construction, per-card state join, or
+search-haystack building. Both halves build one row through
+`DeckQuestion` (wire type, difficulty, prompt, concept, tags off
+the shared shape; SRS/bookmark/suspend/mastered/note join by
+question id from the deck, identical for both pools), and
+`QuestionBankEntry.deckQuestion` exposes the unified accessor
+with `examGrade` derived from its route. Behaviour preserved:
+deck-grouped native-then-preserved order, de-duplication and
+native-id collision rules, and each pool's exact haystack field
+set (native option/item text stays unsearchable; preserved
+structured payloads stay searchable — the payload tail is gated
+on the preserved route). A native-typed preserved ref now drops
+here exactly as it drops from `deckQuestionPool` (the
+side-channel only ever carries exam-grade types; import routes
+by wire name), instead of being listed as a coerced bank row.
+Routing the native half through the accessor also exposed a
+latent `DeckQuestion` bug: nullable shared fields
+(explanation / incorrectExplanation / concept / hint / tutor)
+used `native?.x ?: preserved!!.x`, so a native question with a
+null field fell through into the absent preserved half and
+crashed; they now branch on which half is present, pinned by
+`DeckQuestionTest.nullNullableFieldsReadAsNullOnBothHalves`.
+Storage split and `QuestionType` widening remain the deliberate
+later steps.

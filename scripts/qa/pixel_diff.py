@@ -1,0 +1,455 @@
+#!/usr/bin/env python3
+"""Pixel-diff baseline comparison for qa-crawl screenshots.
+
+Compares a baseline screenshot directory against a candidate one
+(matched by relative ``*.png`` path) and reports, per image, the
+fraction of pixels that changed beyond a per-channel tolerance.
+This is the baseline half of docs/QA-CONTROL-PROOF.md blocker 4:
+qa-crawl.py already captures labelled frames with a non-blank gate
+and a contact sheet; this tool is what turns two captures into a
+regression signal.
+
+Report-only by default: exit 0 even when images changed, so CI can
+publish the report without a flaky gate. Pass --fail-on-diff to exit
+1 when any image is changed/missing/size-mismatched (only sensible
+once baselines have proven stable across several CI runs).
+
+Typical flow:
+  # create/refresh baselines from a known-good crawl artifact
+  python3 scripts/qa/pixel_diff.py qa-baselines/screenshots screenshots \\
+      --update-baseline
+  # compare a fresh crawl against the baselines
+  python3 scripts/qa/pixel_diff.py qa-baselines/screenshots screenshots \\
+      --report-json screenshots/pixel-diff.json \\
+      --report-md screenshots/pixel-diff.md
+
+Decoding uses Pillow when importable (fast, handles every PNG
+variant) and falls back to a stdlib decoder covering what
+``adb screencap`` produces (8-bit, non-interlaced, colour types
+0/2/3/4/6). The fallback is correct but pure-Python slow on
+full-screen frames; CI pip-installs Pillow for the report step.
+
+Screenshot filenames carry qa-crawl's sequence number, so adding or
+removing a crawl step renumbers later frames and shows up here as
+missing+new pairs until baselines are refreshed. The status-bar
+clock changes every run: --ignore-top-pixels crops it out.
+"""
+
+import argparse
+import fnmatch
+import json
+import shutil
+import struct
+import sys
+import zlib
+from pathlib import Path
+
+SCHEMA = "knowly-pixel-diff/1"
+# qa-crawl writes optional "<name>-unverified.png" frames when a
+# variant check could not be verified; they are diagnostics, not
+# baseline material, so they never count as new/changed.
+DEFAULT_EXCLUDES = ("*-unverified.png",)
+CHANNELS = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
+
+
+class PngError(ValueError):
+    pass
+
+
+# ---------------------------------------------------------------- PNG decode
+
+def _unfilter(raw, width, height, bpp):
+    """Undo PNG scanline filters. raw includes one filter byte/row."""
+    stride = width * bpp
+    if len(raw) < height * (stride + 1):
+        raise PngError("truncated IDAT data")
+    out = bytearray(height * stride)
+    prev = bytearray(stride)
+    pos = 0
+    for y in range(height):
+        ftype = raw[pos]
+        pos += 1
+        row = bytearray(raw[pos:pos + stride])
+        pos += stride
+        if ftype == 0:
+            pass
+        elif ftype == 1:  # Sub
+            for i in range(bpp, stride):
+                row[i] = (row[i] + row[i - bpp]) & 0xFF
+        elif ftype == 2:  # Up
+            for i in range(stride):
+                row[i] = (row[i] + prev[i]) & 0xFF
+        elif ftype == 3:  # Average
+            for i in range(stride):
+                left = row[i - bpp] if i >= bpp else 0
+                row[i] = (row[i] + ((left + prev[i]) >> 1)) & 0xFF
+        elif ftype == 4:  # Paeth
+            for i in range(stride):
+                a = row[i - bpp] if i >= bpp else 0
+                b = prev[i]
+                c = prev[i - bpp] if i >= bpp else 0
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pred = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                row[i] = (row[i] + pred) & 0xFF
+        else:
+            raise PngError(f"unknown PNG filter type {ftype}")
+        out[y * stride:(y + 1) * stride] = row
+        prev = row
+    return bytes(out)
+
+
+def decode_png_stdlib(data):
+    """Decode an 8-bit non-interlaced PNG to (width, height, channels, bytes).
+
+    Palette images are expanded to RGB. Raises PngError for anything
+    outside that envelope (16-bit, interlaced) so the caller can
+    report it instead of silently mis-diffing.
+    """
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise PngError("not a PNG file")
+    pos = 8
+    width = height = bit_depth = color_type = interlace = None
+    palette = None
+    idat = bytearray()
+    while pos + 8 <= len(data):
+        length = struct.unpack(">I", data[pos:pos + 4])[0]
+        ctype = data[pos + 4:pos + 8]
+        chunk = data[pos + 8:pos + 8 + length]
+        if len(chunk) < length:
+            raise PngError("truncated PNG chunk")
+        if ctype == b"IHDR":
+            (width, height, bit_depth, color_type,
+             _comp, _filt, interlace) = struct.unpack(">IIBBBBB", chunk[:13])
+        elif ctype == b"PLTE":
+            palette = chunk
+        elif ctype == b"IDAT":
+            idat += chunk
+        elif ctype == b"IEND":
+            break
+        pos += 12 + length
+    if width is None:
+        raise PngError("missing IHDR")
+    if bit_depth != 8:
+        raise PngError(f"unsupported bit depth {bit_depth} (stdlib decoder)")
+    if interlace:
+        raise PngError("interlaced PNG (stdlib decoder)")
+    if color_type not in CHANNELS:
+        raise PngError(f"unsupported colour type {color_type}")
+    channels = CHANNELS[color_type]
+    try:
+        raw = zlib.decompress(bytes(idat))
+    except zlib.error as exc:
+        raise PngError(f"corrupt IDAT: {exc}") from exc
+    pixels = _unfilter(raw, width, height, channels)
+    if color_type == 3:
+        if palette is None:
+            raise PngError("palette image without PLTE")
+        rgb = bytearray(width * height * 3)
+        for i, idx in enumerate(pixels):
+            base = idx * 3
+            if base + 2 >= len(palette):
+                raise PngError("palette index out of range")
+            rgb[i * 3:i * 3 + 3] = palette[base:base + 3]
+        return width, height, 3, bytes(rgb)
+    return width, height, channels, pixels
+
+
+def decode_png_pillow(data):
+    import io
+
+    from PIL import Image
+
+    with Image.open(io.BytesIO(data)) as img:
+        img = img.convert("RGBA") if img.mode in ("RGBA", "LA", "PA") \
+            else img.convert("RGB")
+        return img.width, img.height, len(img.getbands()), img.tobytes()
+
+
+def pillow_available():
+    try:
+        import PIL  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def decode_png(data, use_pillow=None):
+    """Decode PNG bytes; use_pillow=None auto-detects Pillow."""
+    if use_pillow is None:
+        use_pillow = pillow_available()
+    if use_pillow:
+        try:
+            return decode_png_pillow(data)
+        except Exception as exc:  # Pillow raises many exception types
+            raise PngError(f"Pillow decode failed: {exc}") from exc
+    return decode_png_stdlib(data)
+
+
+# -------------------------------------------------------------------- diffing
+
+def _diff_pixels_pillow(a, b, channels, tolerance):
+    from PIL import Image, ImageChops
+
+    mode = {1: "L", 2: "LA", 3: "RGB", 4: "RGBA"}[channels]
+    total = len(a) // channels
+    size = (total, 1)
+    diff = ImageChops.difference(Image.frombytes(mode, size, a),
+                                 Image.frombytes(mode, size, b))
+    histogram = diff.histogram()
+    abs_sum = sum((i % 256) * count for i, count in enumerate(histogram))
+    lut = [255 if v > tolerance else 0 for v in range(256)]
+    mask = None
+    for band in diff.split():
+        flagged = band.point(lut)
+        mask = flagged if mask is None else ImageChops.lighter(mask, flagged)
+    changed = mask.histogram()[255]
+    return changed, total, abs_sum / max(1, len(a))
+
+
+def diff_pixels(a, b, channels, tolerance, use_pillow=None):
+    """Return (changed_pixels, total_pixels, mean_abs_channel_diff).
+
+    a and b are same-length decoded pixel bytes. A pixel counts as
+    changed when any channel differs by more than tolerance.
+    """
+    total = len(a) // channels
+    if a == b:
+        return 0, total, 0.0
+    if use_pillow is None:
+        use_pillow = pillow_available()
+    if use_pillow:
+        return _diff_pixels_pillow(a, b, channels, tolerance)
+    changed = 0
+    abs_sum = 0
+    for i in range(0, len(a), channels):
+        pixel_changed = False
+        for c in range(channels):
+            d = a[i + c] - b[i + c]
+            if d < 0:
+                d = -d
+            abs_sum += d
+            if d > tolerance:
+                pixel_changed = True
+        if pixel_changed:
+            changed += 1
+    return changed, total, abs_sum / max(1, len(a))
+
+
+def _crop_top(pixels, width, height, channels, ignore_top):
+    if ignore_top <= 0:
+        return pixels, height
+    keep = max(0, height - ignore_top)
+    return pixels[ignore_top * width * channels:], keep
+
+
+def compare_image(baseline_bytes, candidate_bytes, tolerance,
+                  ignore_top=0, use_pillow=None):
+    """Compare two PNG payloads; returns a result dict (no name)."""
+    if baseline_bytes == candidate_bytes:
+        return {"status": "identical", "diff_ratio": 0.0,
+                "changed_pixels": 0, "mean_abs_diff": 0.0}
+    bw, bh, bc, bpix = decode_png(baseline_bytes, use_pillow)
+    cw, ch, cc, cpix = decode_png(candidate_bytes, use_pillow)
+    if (bw, bh) != (cw, ch):
+        return {"status": "size-mismatch", "diff_ratio": 1.0,
+                "baseline_size": [bw, bh], "candidate_size": [cw, ch]}
+    if bc != cc:
+        # e.g. baseline RGB vs candidate RGBA: compare shared channels
+        # by dropping alpha from the wider image.
+        def drop_alpha(pix, chans):
+            if chans == 4:
+                return b"".join(pix[i:i + 3] for i in range(0, len(pix), 4))
+            if chans == 2:
+                return pix[0::2]
+            return pix
+        bpix, cpix = drop_alpha(bpix, bc), drop_alpha(cpix, cc)
+        bc = cc = min(bc, cc)
+    bpix, kept = _crop_top(bpix, bw, bh, bc, ignore_top)
+    cpix, _ = _crop_top(cpix, cw, ch, cc, ignore_top)
+    if kept == 0:
+        return {"status": "identical", "diff_ratio": 0.0,
+                "changed_pixels": 0, "mean_abs_diff": 0.0,
+                "note": "entire frame inside ignored top rows"}
+    changed, total, mean_abs = diff_pixels(bpix, cpix, bc, tolerance,
+                                           use_pillow)
+    return {"status": "compared", "diff_ratio": changed / total,
+            "changed_pixels": changed, "total_pixels": total,
+            "mean_abs_diff": round(mean_abs, 4)}
+
+
+def collect_pngs(root, excludes):
+    root = Path(root)
+    found = {}
+    if not root.is_dir():
+        return found
+    for path in sorted(root.rglob("*.png")):
+        rel = path.relative_to(root).as_posix()
+        if any(fnmatch.fnmatch(rel, pat) or
+               fnmatch.fnmatch(path.name, pat) for pat in excludes):
+            continue
+        found[rel] = path
+    return found
+
+
+def compare_dirs(baseline_dir, candidate_dir, threshold=0.002,
+                 tolerance=8, ignore_top=0, excludes=DEFAULT_EXCLUDES,
+                 use_pillow=None):
+    baseline = collect_pngs(baseline_dir, excludes)
+    candidate = collect_pngs(candidate_dir, excludes)
+    images = []
+    for name in sorted(set(baseline) | set(candidate)):
+        if name not in candidate:
+            images.append({"name": name, "status": "missing-in-candidate"})
+            continue
+        if name not in baseline:
+            images.append({"name": name, "status": "new-in-candidate"})
+            continue
+        try:
+            result = compare_image(
+                baseline[name].read_bytes(), candidate[name].read_bytes(),
+                tolerance, ignore_top, use_pillow)
+        except (PngError, OSError) as exc:
+            images.append({"name": name, "status": "error",
+                           "error": str(exc)})
+            continue
+        if result["status"] == "compared":
+            result["status"] = ("changed" if result["diff_ratio"] > threshold
+                                else "ok")
+        result["name"] = name
+        result["diff_ratio"] = round(result.get("diff_ratio", 0.0), 6)
+        images.append(result)
+    counts = {}
+    for img in images:
+        counts[img["status"]] = counts.get(img["status"], 0) + 1
+    return {
+        "schema": SCHEMA,
+        "baseline_dir": str(baseline_dir),
+        "candidate_dir": str(candidate_dir),
+        "threshold": threshold,
+        "channel_tolerance": tolerance,
+        "ignore_top_pixels": ignore_top,
+        "decoder": "pillow" if (use_pillow or
+                                (use_pillow is None and pillow_available()))
+                   else "stdlib",
+        "counts": counts,
+        "images": images,
+    }
+
+
+def render_markdown(report):
+    counts = report["counts"]
+    lines = [
+        "## Pixel-diff baseline report",
+        "",
+        f"Baseline `{report['baseline_dir']}` vs candidate "
+        f"`{report['candidate_dir']}` — threshold "
+        f"{report['threshold']:.4%} of pixels, channel tolerance "
+        f"{report['channel_tolerance']}, ignore-top "
+        f"{report['ignore_top_pixels']}px, decoder {report['decoder']}.",
+        "",
+        "| Status | Count |",
+        "|---|---|",
+    ]
+    for status in sorted(counts):
+        lines.append(f"| {status} | {counts[status]} |")
+    flagged = [i for i in report["images"]
+               if i["status"] not in ("identical", "ok")]
+    if flagged:
+        lines += ["", "| Image | Status | Diff ratio | Mean abs diff |",
+                  "|---|---|---|---|"]
+        for img in flagged:
+            ratio = (f"{img['diff_ratio']:.4%}"
+                     if "diff_ratio" in img else "—")
+            mean = img.get("mean_abs_diff", "—")
+            extra = f" ({img['error']})" if img.get("error") else ""
+            lines.append(f"| {img['name']} | {img['status']}{extra} "
+                         f"| {ratio} | {mean} |")
+    else:
+        lines += ["", "All compared images identical or within threshold."]
+    return "\n".join(lines) + "\n"
+
+
+def update_baseline(baseline_dir, candidate_dir, excludes=DEFAULT_EXCLUDES):
+    candidate = collect_pngs(candidate_dir, excludes)
+    if not candidate:
+        raise PngError(f"no candidate PNGs under {candidate_dir}; "
+                       "refusing to empty the baselines")
+    baseline_dir = Path(baseline_dir)
+    for rel, path in candidate.items():
+        dest = baseline_dir / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, dest)
+    return len(candidate)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("baseline_dir")
+    parser.add_argument("candidate_dir")
+    parser.add_argument("--threshold", type=float, default=0.002,
+                        help="max changed-pixel ratio counted as ok "
+                             "(default 0.002 = 0.2%%)")
+    parser.add_argument("--channel-tolerance", type=int, default=8,
+                        help="per-channel delta ignored as noise (default 8)")
+    parser.add_argument("--ignore-top-pixels", type=int, default=0,
+                        help="crop this many top rows before diffing "
+                             "(status-bar clock)")
+    parser.add_argument("--exclude", action="append", default=None,
+                        help="extra filename glob to exclude (repeatable); "
+                             "*-unverified.png is always excluded")
+    parser.add_argument("--report-json", help="write JSON report here")
+    parser.add_argument("--report-md", help="write Markdown report here")
+    parser.add_argument("--update-baseline", action="store_true",
+                        help="copy candidate PNGs over the baseline dir "
+                             "instead of comparing")
+    parser.add_argument("--fail-on-diff", action="store_true",
+                        help="exit 1 on changed/missing/size-mismatch/error "
+                             "(default: report-only, always exit 0)")
+    parser.add_argument("--no-pillow", action="store_true",
+                        help="force the stdlib PNG decoder")
+    args = parser.parse_args(argv)
+
+    excludes = DEFAULT_EXCLUDES + tuple(args.exclude or ())
+    if args.update_baseline:
+        try:
+            copied = update_baseline(args.baseline_dir, args.candidate_dir,
+                                     excludes)
+        except PngError as exc:
+            print(f"::error::pixel-diff: {exc}", file=sys.stderr)
+            return 1
+        print(f"pixel-diff: copied {copied} baseline PNG(s) into "
+              f"{args.baseline_dir}")
+        return 0
+
+    if not Path(args.baseline_dir).is_dir():
+        print(f"pixel-diff: no baseline dir {args.baseline_dir}; "
+              "nothing to compare (create baselines with "
+              "--update-baseline from a known-good crawl)")
+        return 1 if args.fail_on_diff else 0
+
+    report = compare_dirs(
+        args.baseline_dir, args.candidate_dir,
+        threshold=args.threshold, tolerance=args.channel_tolerance,
+        ignore_top=args.ignore_top_pixels, excludes=excludes,
+        use_pillow=False if args.no_pillow else None)
+    markdown = render_markdown(report)
+    print(markdown)
+    if args.report_json:
+        Path(args.report_json).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.report_json).write_text(
+            json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    if args.report_md:
+        Path(args.report_md).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.report_md).write_text(markdown, encoding="utf-8")
+    bad = sum(report["counts"].get(s, 0) for s in
+              ("changed", "missing-in-candidate", "size-mismatch", "error"))
+    if bad and args.fail_on_diff:
+        print(f"::error::pixel-diff: {bad} image(s) changed/missing/"
+              "mismatched", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

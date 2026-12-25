@@ -7,6 +7,19 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Pixel/control/deck P2 gaps (2026-12-25, web re-check: main
+  still `1f31f7c`, no open PRs): pixel-diff tooling
+  (`scripts/qa/pixel_diff.py`, report-only CI step, baselines
+  not yet committed — not a gate); static control inventory
+  recount (`scripts/qa/control_inventory.py`: 582 shipped-UI
+  control call sites, method limits documented, not UI-tested
+  proof); Question Bank/Card Browser routed through the unified
+  `DeckQuestion` accessor, fixing a latent NPE on native
+  questions with null nullable fields. QA counts: 1,235 JVM +
+  241 instrumentation tests. Honest recount unchanged at
+  ~84–85% (proof infrastructure, not new parity surface);
+  90 still needs the Infinix verdicts, sync/social gates, and
+  signing keystore.
 - Widening guard + pixel label fixes (2026-12-25):
   `QuestionTypeRegistry.nativeFromWireName` is now the only
   native-pool wire lookup in main code (exam-grade wires route

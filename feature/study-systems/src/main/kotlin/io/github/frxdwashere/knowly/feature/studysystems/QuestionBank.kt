@@ -2,7 +2,9 @@ package io.github.frxdwashere.knowly.feature.studysystems
 
 import io.github.frxdwashere.knowly.core.domain.isDue
 import io.github.frxdwashere.knowly.core.domain.normalizeAnswerText
+import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.DeckId
+import io.github.frxdwashere.knowly.core.model.DeckQuestion
 import io.github.frxdwashere.knowly.core.model.DeckWireRoute
 import io.github.frxdwashere.knowly.core.model.Difficulty
 import io.github.frxdwashere.knowly.core.model.ExamQuestion
@@ -10,6 +12,8 @@ import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.QuestionSurface
 import io.github.frxdwashere.knowly.core.model.QuestionTypeRegistry
 import io.github.frxdwashere.knowly.core.model.SrsCard
+import io.github.frxdwashere.knowly.core.model.toDeckQuestion
+import io.github.frxdwashere.knowly.core.model.toDeckQuestionOrNull
 
 /**
  * One Question Bank row: a native nine-type deck question or a
@@ -49,7 +53,23 @@ data class QuestionBankEntry(
 ) {
     /** Stable cross-deck identity: question ids are only unique per deck. */
     val key: String get() = "${deckId.value}\u0001${questionId.value}"
-    val examGrade: Boolean get() = examQuestion != null
+
+    /**
+     * The unified 29-type accessor over whichever pool half this
+     * row came from (identity pass-through for preserved items),
+     * or null for a bare row carrying neither half. Shared-shape
+     * readers (prompt, answer, payloads, route) go through here
+     * instead of branching on [nativeCard] / [examQuestion]; the
+     * two halves stay for the surfaces that render/grade per pool.
+     */
+    val deckQuestion: DeckQuestion?
+        get() = nativeCard?.question?.toDeckQuestion()
+            ?: examQuestion?.toDeckQuestionOrNull()
+
+    /** Route-derived, not re-derived from which field is set. */
+    val examGrade: Boolean
+        get() = deckQuestion?.route ==
+            DeckWireRoute.PRESERVED_EXAM_GRADE
     val isNew: Boolean get() = srs == null || srs.reps <= 0
     fun isDueAt(nowMs: Long): Boolean = !suspended && isDue(srs, nowMs)
 }
@@ -63,7 +83,8 @@ data class QuestionBankEntry(
  * grouping by deck keeps every question findable without inventing
  * an order. Refs are de-duplicated and never re-list an id the deck
  * already holds natively (same rule as stats); refs without parsed
- * question content, or to a deck not in the library, are skipped —
+ * question content, native-typed refs (never valid preserved-pool
+ * content), or refs to a deck not in the library, are skipped —
  * identity-only refs still count in stats, they just have no prompt
  * to browse.
  *
@@ -80,56 +101,38 @@ fun StudyLibrary.questionBankEntries(
     return decks.flatMap { deck ->
         val nativeIds = deck.questions.mapTo(HashSet()) { it.id }
         val native = deck.toStudyCards().map { card ->
-            QuestionBankEntry(
-                deckId = deck.id, deckTitle = deck.title,
-                subject = deck.subject, questionId = card.question.id,
-                wireType = card.question.type.wireName,
-                difficulty = card.question.difficulty,
-                prompt = card.question.question,
-                srs = card.srs, bookmarked = card.bookmarked,
-                suspended = card.suspended, mastered = card.mastered,
-                note = card.note, tags = card.allTags,
-                concept = card.question.concept,
+            bankEntry(
+                deck = deck,
+                question = card.question.toDeckQuestion(),
+                questionId = card.question.id,
                 nativeCard = card,
-                searchHaystack = if (!includeSearchHaystack) "" else
-                normalizeAnswerText(buildString {
-                    append(card.question.question).append(' ')
-                    append(card.question.canonicalAnswer()).append(' ')
-                    append(card.question.explanation.orEmpty()).append(' ')
-                    append(card.question.concept.orEmpty()).append(' ')
-                    append(card.allTags.joinToString(" ")).append(' ')
-                    append(deck.title).append(' ')
-                    append(card.note.orEmpty())
-                }),
+                includeSearchHaystack = includeSearchHaystack,
             )
         }
         val seen = HashSet<QuestionId>()
         val exam = examByDeck[deck.id].orEmpty()
-            .filter { it.question != null }
             .filter { it.questionId !in nativeIds }
-            .filter { seen.add(it.questionId) }
+            // Through the unified accessor: a native-typed ref is
+            // not a preserved-pool question (the side-channel only
+            // ever carries exam-grade types — import routes by
+            // wire name), so it drops here exactly as it drops
+            // from deckQuestionPool, never coerced into the bank.
+            .mapNotNull { ref ->
+                ref.question?.toDeckQuestionOrNull()?.let { ref to it }
+            }
+            .filter { (ref, _) -> seen.add(ref.questionId) }
             .sortedWith(
-                compareBy<ExamGradeCardRef> { it.position ?: Int.MAX_VALUE },
+                compareBy<Pair<ExamGradeCardRef, DeckQuestion>> {
+                    it.first.position ?: Int.MAX_VALUE
+                },
             )
-            .map { ref ->
-                val q = ref.question!!
-                val tags = (q.tags + deck.tags).distinct()
-                val note = deck.notes[ref.questionId]
-                QuestionBankEntry(
-                    deckId = deck.id, deckTitle = deck.title,
-                    subject = deck.subject, questionId = ref.questionId,
-                    wireType = q.type.wireName, difficulty = q.difficulty,
-                    prompt = q.question,
-                    srs = deck.srs[ref.questionId],
-                    bookmarked = ref.questionId in deck.bookmarks,
-                    suspended = ref.questionId in deck.suspended,
-                    mastered = ref.questionId in deck.masteredIds,
-                    note = note, tags = tags, concept = q.concept,
-                    examQuestion = q,
-                    searchHaystack = if (!includeSearchHaystack) "" else
-                    normalizeAnswerText(
-                        examSearchText(q, deck.title, tags, note),
-                    ),
+            .map { (ref, question) ->
+                bankEntry(
+                    deck = deck,
+                    question = question,
+                    questionId = ref.questionId,
+                    examQuestion = question.preserved,
+                    includeSearchHaystack = includeSearchHaystack,
                 )
             }
         native + exam
@@ -137,16 +140,57 @@ fun StudyLibrary.questionBankEntries(
 }
 
 /**
- * Searchable text for one exam-grade question: prompt, canonical
- * answer, explanation, concept, tags, deck title and note (the
- * native haystack fields), plus every structured payload a learner
- * might search by — stimulus, options, items, pairs, blanks, word
- * bank, assertion/reason, diagram, parts, rubric, checklist, grid
- * and tier-2. Searching only the prompt would make a passage-set
- * question unfindable by its passage.
+ * One bank row from either pool half, through the unified
+ * [DeckQuestion] accessor: wire type, difficulty, prompt, concept
+ * and tags read off the shared shape, and per-card state joins by
+ * question id from the deck — the same join [Deck.toStudyCards]
+ * makes for native cards, so both halves derive it identically
+ * instead of each pool re-deriving its own copy.
  */
-private fun examSearchText(
-    q: ExamQuestion,
+private fun bankEntry(
+    deck: Deck,
+    question: DeckQuestion,
+    questionId: QuestionId,
+    nativeCard: StudyCard? = null,
+    examQuestion: ExamQuestion? = null,
+    includeSearchHaystack: Boolean,
+): QuestionBankEntry {
+    val tags = (question.tags + deck.tags).distinct()
+    val note = deck.notes[questionId]
+    return QuestionBankEntry(
+        deckId = deck.id, deckTitle = deck.title,
+        subject = deck.subject, questionId = questionId,
+        wireType = question.wireName,
+        difficulty = question.difficulty,
+        prompt = question.question,
+        srs = deck.srs[questionId],
+        bookmarked = questionId in deck.bookmarks,
+        suspended = questionId in deck.suspended,
+        mastered = questionId in deck.masteredIds,
+        note = note, tags = tags, concept = question.concept,
+        nativeCard = nativeCard,
+        examQuestion = examQuestion,
+        searchHaystack = if (!includeSearchHaystack) "" else
+        normalizeAnswerText(
+            bankSearchText(question, deck.title, tags, note),
+        ),
+    )
+}
+
+/**
+ * Searchable text for one bank row, either pool: prompt, canonical
+ * answer, explanation, concept, tags, deck title and note. The
+ * preserved half additionally carries every structured payload a
+ * learner might search by — stimulus, options, items, pairs,
+ * blanks, word bank, assertion/reason, diagram, parts, rubric,
+ * checklist, grid and tier-2 — because searching only the prompt
+ * would make a passage-set question unfindable by its passage.
+ * The native haystack keeps its long-standing field set exactly
+ * (native option/item text stays unsearchable here), so routing
+ * both halves through [DeckQuestion] changes no search result.
+ */
+private fun bankSearchText(
+    q: DeckQuestion,
     deckTitle: String,
     tags: List<String>,
     note: String?,
@@ -155,7 +199,11 @@ private fun examSearchText(
     append(q.explanation.orEmpty()).append(' ')
     append(q.concept.orEmpty()).append(' ')
     append(tags.joinToString(" ")).append(' ')
-    append(deckTitle).append(' ').append(note.orEmpty()).append(' ')
+    append(deckTitle).append(' ').append(note.orEmpty())
+    if (q.route != DeckWireRoute.PRESERVED_EXAM_GRADE) {
+        return@buildString
+    }
+    append(' ')
     append(q.stimulus.orEmpty()).append(' ')
     q.stimulusTable?.let { table ->
         append(table.columns.joinToString(" ")).append(' ')

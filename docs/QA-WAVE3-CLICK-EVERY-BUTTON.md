@@ -71,7 +71,7 @@ for a commit still comes from CI running them (see status line).
 | Module | JVM `@Test` | Instrumentation `@Test` |
 |---|---:|---:|
 | `:app` | 40 | 30 |
-| `:core:model` | 30 | — |
+| `:core:model` | 31 | — |
 | `:core:contracts` | 106 | — |
 | `:core:domain` | 109 | — |
 | `:core:designsystem` | 54 | — |
@@ -82,11 +82,11 @@ for a commit still comes from CI running them (see status line).
 | `:feature:home` | 120 | 78 |
 | `:feature:reader` | 47 | 24 |
 | `:feature:create` | 127 | 14 |
-| `:feature:study-systems` | 94 | 45 |
+| `:feature:study-systems` | 97 | 45 |
 | `:feature:social` | 14 | 32 |
 | `:feature:notebooks` | 48 | 10 |
 | `:feature:print` | 156 | 8 |
-| **Total** | **1,231** | **241** |
+| **Total** | **1,235** | **241** |
 
 Instrumentation lives in 24 files across 8 modules. `:app`'s 30
 are `ShellNavigationTest` 8, `KnowlyShellComposeTest` 9 (the real
