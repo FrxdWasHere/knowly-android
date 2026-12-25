@@ -79,6 +79,61 @@ data class HomeLayout(
 
     fun withVisible(tile: HomeTile, visible: Boolean): HomeLayout =
         copy(hidden = if (visible) hidden - tile else hidden + tile)
+
+    /** Tiles belonging to [section], in current layout order. */
+    fun sectionTiles(section: DashboardSection): List<HomeTile> =
+        order.filter { it.section == section }
+
+    /** Sections present, by first tile occurrence in the order. */
+    fun sectionsInOrder(): List<DashboardSection> =
+        order.mapNotNull { it.section }.distinct()
+
+    /** True only when every tile in [section] is shown. */
+    fun isSectionFullyVisible(section: DashboardSection): Boolean =
+        sectionTiles(section).all { it !in hidden }
+
+    /** True when at least one tile in [section] is shown. */
+    fun isSectionPartlyVisible(section: DashboardSection): Boolean =
+        sectionTiles(section).any { it !in hidden }
+
+    /** Show or hide every tile in [section] as one unit. */
+    fun withSectionVisible(
+        section: DashboardSection,
+        visible: Boolean,
+    ): HomeLayout {
+        val tiles = sectionTiles(section).toSet()
+        return copy(
+            hidden = if (visible) hidden - tiles else hidden + tiles,
+        )
+    }
+
+    /**
+     * Move [section] one place among the sections ([delta] -1 up,
+     * +1 down), regrouping its tiles contiguously while keeping
+     * each section's internal tile order. Section-less tiles
+     * (Profile) keep their exact slots: only sectioned slots are
+     * refilled, so a section move never drags Profile with it.
+     * Clamps at the ends, like [moved].
+     */
+    fun movedSection(
+        section: DashboardSection,
+        delta: Int,
+    ): HomeLayout {
+        val sections = sectionsInOrder()
+        val from = sections.indexOf(section)
+        val to = from + delta
+        if (from < 0 || to !in sections.indices) return this
+        val nextSections = sections.toMutableList()
+        nextSections.removeAt(from)
+        nextSections.add(to, section)
+        val regrouped = nextSections.flatMap { sectionTiles(it) }
+            .iterator()
+        return copy(
+            order = order.map { tile ->
+                if (tile.section == null) tile else regrouped.next()
+            },
+        )
+    }
 }
 
 /** The layout exactly as Home ships, featured tile first. */
@@ -181,8 +236,10 @@ internal fun homeTileLabelRes(tile: HomeTile): Int = when (tile) {
 }
 
 /**
- * Customize sheet: one spacious row per tile in current order —
- * label + shown/hidden, move up/down, show switch. Buttons rather
+ * Customize sheet: one spacious row per tile in current order,
+ * grouped under section header rows (Today / Progress / Tools)
+ * carrying whole-section move/show controls — label +
+ * shown/hidden, move up/down, show switch. Buttons rather
  * than drag so TalkBack, keyboard and 200% text all work; every
  * control is a full [KnowlyMinTarget]. Changes apply (and persist)
  * immediately, so Done only closes.
@@ -210,47 +267,53 @@ internal fun HomeLayoutEditorSheet(
         KnowlyCard(contentPadding = PaddingValues(CardPaddingCalm)) {
             Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
                 layout.order.forEachIndexed { index, tile ->
+                    // Section header whenever the section changes,
+                    // mirroring Home itself, with whole-section
+                    // move/show controls. An interleaved layout
+                    // repeats the header, exactly as Home repeats
+                    // its section labels; the controls always act
+                    // on the whole section. Profile has no section:
+                    // its tile row below is its only control.
+                    val section = tile.section
+                    if (section != null &&
+                        (index == 0 ||
+                            layout.order[index - 1].section != section)
+                    ) {
+                        HomeSectionHeaderRow(
+                            layout = layout,
+                            section = section,
+                            largeText = largeText,
+                            onLayoutChange = onLayoutChange,
+                        )
+                    }
                     val label = stringResource(homeTileLabelRes(tile))
                     val visible = tile !in layout.hidden
                     val controls: @Composable () -> Unit = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            KnowlyIconButton(
-                                icon = KnowlyIcons.ChevronDown,
-                                contentDescription = stringResource(
-                                    R.string.home_layout_move_up,
-                                    label,
-                                ),
-                                onClick = {
-                                    onLayoutChange(layout.moved(tile, -1))
-                                },
-                                enabled = index > 0,
-                                modifier = Modifier.rotate(180f),
-                            )
-                            KnowlyIconButton(
-                                icon = KnowlyIcons.ChevronDown,
-                                contentDescription = stringResource(
-                                    R.string.home_layout_move_down,
-                                    label,
-                                ),
-                                onClick = {
-                                    onLayoutChange(layout.moved(tile, 1))
-                                },
-                                enabled = index < layout.order.lastIndex,
-                            )
-                            Spacer(Modifier.width(KnowlySpacing.Sm))
-                            KnowlySwitch(
-                                checked = visible,
-                                onCheckedChange = { show ->
-                                    onLayoutChange(
-                                        layout.withVisible(tile, show),
-                                    )
-                                },
-                                contentDescription = stringResource(
-                                    R.string.home_layout_show_tile,
-                                    label,
-                                ),
-                            )
-                        }
+                        HomeLayoutControls(
+                            moveUpDescription = stringResource(
+                                R.string.home_layout_move_up,
+                                label,
+                            ),
+                            moveDownDescription = stringResource(
+                                R.string.home_layout_move_down,
+                                label,
+                            ),
+                            showDescription = stringResource(
+                                R.string.home_layout_show_tile,
+                                label,
+                            ),
+                            visible = visible,
+                            canMoveUp = index > 0,
+                            canMoveDown = index < layout.order.lastIndex,
+                            onMove = { delta ->
+                                onLayoutChange(layout.moved(tile, delta))
+                            },
+                            onVisibleChange = { show ->
+                                onLayoutChange(
+                                    layout.withVisible(tile, show),
+                                )
+                            },
+                        )
                     }
                     if (largeText) {
                         Column(
@@ -339,4 +402,141 @@ private fun HomeTileRowLabel(label: String, visible: Boolean) {
         style = KnowlyTextStyles.Meta,
         color = palette.mutedForeground,
     )
+}
+
+internal fun dashboardSectionLabelRes(section: DashboardSection): Int =
+    when (section) {
+        DashboardSection.TODAY -> R.string.dashboard_today
+        DashboardSection.PROGRESS -> R.string.dashboard_progress
+        DashboardSection.TOOLS -> R.string.dashboard_tools
+    }
+
+/** Move up/down + show switch, shared by tile and section rows. */
+@Composable
+private fun HomeLayoutControls(
+    moveUpDescription: String,
+    moveDownDescription: String,
+    showDescription: String,
+    visible: Boolean,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onMove: (Int) -> Unit,
+    onVisibleChange: (Boolean) -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        KnowlyIconButton(
+            icon = KnowlyIcons.ChevronDown,
+            contentDescription = moveUpDescription,
+            onClick = { onMove(-1) },
+            enabled = canMoveUp,
+            modifier = Modifier.rotate(180f),
+        )
+        KnowlyIconButton(
+            icon = KnowlyIcons.ChevronDown,
+            contentDescription = moveDownDescription,
+            onClick = { onMove(1) },
+            enabled = canMoveDown,
+        )
+        Spacer(Modifier.width(KnowlySpacing.Sm))
+        KnowlySwitch(
+            checked = visible,
+            onCheckedChange = onVisibleChange,
+            contentDescription = showDescription,
+        )
+    }
+}
+
+/**
+ * Whole-section row: section name + shown/partial/hidden, move the
+ * section among sections, show/hide all its tiles at once. The
+ * switch reads on only when every tile in the section shows, so a
+ * partial section's first tap shows the rest instead of hiding the
+ * visible remainder. Same 48dp controls and large-text stacking as
+ * the tile rows.
+ */
+@Composable
+private fun HomeSectionHeaderRow(
+    layout: HomeLayout,
+    section: DashboardSection,
+    largeText: Boolean,
+    onLayoutChange: (HomeLayout) -> Unit,
+) {
+    val palette = LocalKnowlyPalette.current
+    val label = stringResource(dashboardSectionLabelRes(section))
+    val fullyVisible = layout.isSectionFullyVisible(section)
+    val partlyVisible = layout.isSectionPartlyVisible(section)
+    val sections = layout.sectionsInOrder()
+    val sectionIndex = sections.indexOf(section)
+    val controls: @Composable () -> Unit = {
+        HomeLayoutControls(
+            moveUpDescription = stringResource(
+                R.string.home_layout_move_section_up,
+                label,
+            ),
+            moveDownDescription = stringResource(
+                R.string.home_layout_move_section_down,
+                label,
+            ),
+            showDescription = stringResource(
+                R.string.home_layout_show_section,
+                label,
+            ),
+            visible = fullyVisible,
+            canMoveUp = sectionIndex > 0,
+            canMoveDown = sectionIndex < sections.lastIndex,
+            onMove = { delta ->
+                onLayoutChange(layout.movedSection(section, delta))
+            },
+            onVisibleChange = { show ->
+                onLayoutChange(layout.withSectionVisible(section, show))
+            },
+        )
+    }
+    val labelColumn: @Composable () -> Unit = {
+        Text(
+            text = label,
+            modifier = Modifier.semantics { heading() },
+            style = KnowlyTextStyles.Eyebrow,
+            color = if (partlyVisible) {
+                palette.foreground
+            } else {
+                palette.mutedForeground
+            },
+        )
+        Text(
+            text = stringResource(
+                when {
+                    fullyVisible -> R.string.home_layout_shown
+                    partlyVisible -> R.string.home_layout_section_partial
+                    else -> R.string.home_layout_hidden
+                },
+            ),
+            style = KnowlyTextStyles.Meta,
+            color = palette.mutedForeground,
+        )
+    }
+    if (largeText) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = KnowlyMinTarget)
+                .padding(vertical = KnowlySpacing.Xs),
+        ) {
+            labelColumn()
+            Spacer(Modifier.height(KnowlySpacing.Xs))
+            controls()
+        }
+    } else {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = KnowlyMinTarget)
+                .padding(vertical = KnowlySpacing.Xs),
+        ) {
+            Column(modifier = Modifier.weight(1f)) { labelColumn() }
+            Spacer(Modifier.width(KnowlySpacing.Md))
+            controls()
+        }
+    }
 }

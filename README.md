@@ -5,8 +5,9 @@ measurable progress — offline first, no account required to study (the
 login page comes first; local/demo choices there need no account), no AI
 inside the app, no ads, no analytics, no subscriptions.
 
-> Status: **pre-release development** (web parity pin `654b6e9`,
-> merged through PR #124, no open PRs; see `docs/WEB-PARITY.md`).
+> Status: **pre-release development** (web parity pin `1f31f7c`,
+> merged through PR #124 plus one direct commit, no open PRs;
+> see `docs/WEB-PARITY.md`).
 > The offline study loop (import → library → study → Review/SRS →
 > export), bottom-bar shell with its own Import item, login-first entry
 > (new/local/demo → onboarding, existing account → dashboard),
@@ -14,10 +15,10 @@ inside the app, no ads, no analytics, no subscriptions.
 > all 29 question types (exam paper editor included), and print
 > (two-column flow, flattened printer-safe PDF, typable
 > cards-per-page N-up flashcards, real image/SVG embedding) are
-> built, with 955 JVM unit `@Test`s in 109 files across all 16
-> modules and 189 instrumentation `@Test`s in 18 files across
+> built, with 1,221 JVM unit `@Test`s in 152 files across all 16
+> modules and 235 instrumentation `@Test`s in 23 files across
 > 8 modules wired into CI (lint, R8 release assemble, and the
-> API 26 emulator job). Source counts recounted 2026-12-23;
+> API 26 emulator job). Source counts recounted 2026-12-25;
 > per-commit proof is that commit's green CI run, not this
 > line. Account login is wired fail-closed behind
 > build-time Supabase public config (docs/SUPABASE-AUTH.md);

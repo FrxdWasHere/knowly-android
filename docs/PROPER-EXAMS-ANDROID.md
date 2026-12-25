@@ -162,5 +162,5 @@ SyncEngineTest Keep both merge/fail-closed/stale-revision,
 reader BlockRendererTest exam-grade checkpoint, social
 sync-gate/conflict UI tests, `feature/create` ExamPaperTest +
 ExamSectionMoveTest (29-type payload editing, section moves),
-plus `ExamPaperQaTest` (Compose, androidTest; 184 androidTest
+plus `ExamPaperQaTest` (Compose, androidTest; 235 androidTest
 tests total across 8 modules).

@@ -3,7 +3,7 @@
     <!-- Home tile-layout customization, Filipino (draft, native review pending). -->
     <string name="home_layout_customize">I-customize ang Home</string>
     <string name="home_layout_title">Layout ng Home</string>
-    <string name="home_layout_body">Ilipat ang mga tile pataas o pababa at piliin kung alin ang lalabas sa Home. Naka-save ang layout mo sa device na ito lang.</string>
+    <string name="home_layout_body">Ilipat ang mga section at tile pataas o pababa at piliin kung alin ang lalabas sa Home. Naka-save ang layout mo sa device na ito lang.</string>
     <string name="home_layout_reset">I-reset ang layout</string>
     <string name="home_layout_done">Tapos na</string>
     <string name="home_layout_move_up">Ilipat ang %1$s pataas</string>
@@ -13,12 +13,16 @@
     <string name="home_layout_hidden">Nakatago</string>
     <string name="home_layout_all_hidden_title">Nakatago ang lahat ng tile</string>
     <string name="home_layout_all_hidden_body">Walang laman ang Home dahil nakatago ang lahat ng tile nito. I-customize ang Home para ibalik ang ilan.</string>
-    <string name="home_layout_settings_body">Ayusin ang puwesto o itago ang mga tile sa Home. Naka-save sa device na ito lang.</string>
+    <string name="home_layout_settings_body">Ayusin ang puwesto o itago ang mga section at tile sa Home. Naka-save sa device na ito lang.</string>
     <string name="home_layout_custom_note">Custom na layout ang gamit.</string>
     <string name="home_layout_default_note">Default na layout ang gamit.</string>
     <plurals name="home_layout_hidden_count">
         <item quantity="one">%1$d tile ang nakatago.</item>
         <item quantity="other">%1$d tile ang nakatago.</item>
     </plurals>
+    <string name="home_layout_move_section_up">Ilipat ang section na %1$s pataas</string>
+    <string name="home_layout_move_section_down">Ilipat ang section na %1$s pababa</string>
+    <string name="home_layout_show_section">Ipakita ang section na %1$s sa Home</string>
+    <string name="home_layout_section_partial">Ilang tile ang nakikita</string>
     <string name="home_layout_customize_short">I-customize</string>
 </resources>

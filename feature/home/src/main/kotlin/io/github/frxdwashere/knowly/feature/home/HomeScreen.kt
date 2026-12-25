@@ -484,7 +484,10 @@ fun HomeScreen(
             // due featured first when anything is due, otherwise
             // Continue leads). With no decks the Today tiles have
             // nothing to show and the empty card above stands in.
-            if (visibleTiles.isEmpty() && !state.isEmpty) {
+            // Also with an empty library: hiding every remaining
+            // tile must still explain itself (the empty card above
+            // only covers having no decks).
+            if (visibleTiles.isEmpty()) {
                 item(key = "all-hidden", contentType = "empty") {
                     EmptyStateCard(
                         title = stringResource(

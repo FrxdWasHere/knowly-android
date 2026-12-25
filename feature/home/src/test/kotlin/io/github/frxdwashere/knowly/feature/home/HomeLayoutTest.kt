@@ -89,4 +89,101 @@ class HomeLayoutTest {
         )
         assertEquals(setOf(HomeTile.ACTIVITY), repaired.hidden)
     }
+
+    @Test fun sectionHideAndShowActOnEveryTileInSection() {
+        val layout = defaultHomeLayout(dueCount = 1)
+            .withSectionVisible(DashboardSection.PROGRESS, false)
+        assertEquals(
+            setOf(HomeTile.PROGRESS, HomeTile.ACTIVITY),
+            layout.hidden,
+        )
+        assertEquals(
+            listOf(
+                HomeTile.DUE, HomeTile.CONTINUE,
+                HomeTile.TOOLS, HomeTile.PROFILE,
+            ),
+            layout.visibleTiles(),
+        )
+        assertEquals(
+            emptySet<HomeTile>(),
+            layout.withSectionVisible(DashboardSection.PROGRESS, true)
+                .hidden,
+        )
+    }
+
+    @Test fun sectionVisibilityDistinguishesPartial() {
+        val partial = defaultHomeLayout(dueCount = 1)
+            .withVisible(HomeTile.ACTIVITY, false)
+        assertEquals(
+            false,
+            partial.isSectionFullyVisible(DashboardSection.PROGRESS),
+        )
+        assertEquals(
+            true,
+            partial.isSectionPartlyVisible(DashboardSection.PROGRESS),
+        )
+        val hidden = partial
+            .withSectionVisible(DashboardSection.PROGRESS, false)
+        assertEquals(
+            false,
+            hidden.isSectionPartlyVisible(DashboardSection.PROGRESS),
+        )
+        // Showing a partial section reveals the rest, order intact.
+        assertEquals(
+            defaultHomeLayout(dueCount = 1),
+            partial.withSectionVisible(DashboardSection.PROGRESS, true),
+        )
+    }
+
+    @Test fun moveSectionRegroupsTilesAndClampsAtEnds() {
+        val layout = defaultHomeLayout(dueCount = 1)
+        assertEquals(
+            listOf(
+                DashboardSection.TODAY,
+                DashboardSection.PROGRESS,
+                DashboardSection.TOOLS,
+            ),
+            layout.sectionsInOrder(),
+        )
+        assertEquals(
+            listOf(
+                HomeTile.DUE, HomeTile.CONTINUE, HomeTile.TOOLS,
+                HomeTile.PROGRESS, HomeTile.ACTIVITY, HomeTile.PROFILE,
+            ),
+            layout.movedSection(DashboardSection.TOOLS, -1).order,
+        )
+        assertEquals(
+            layout,
+            layout.movedSection(DashboardSection.TODAY, -1),
+        )
+        assertEquals(
+            layout,
+            layout.movedSection(DashboardSection.TOOLS, 1),
+        )
+    }
+
+    @Test fun moveSectionKeepsProfileSlotAndHiddenSet() {
+        // Profile dragged to the top, Activity hidden, tiles
+        // interleaved: a section move regroups sectioned tiles but
+        // Profile stays first and the hidden set is untouched.
+        val layout = HomeLayout(
+            order = listOf(
+                HomeTile.PROFILE, HomeTile.TOOLS, HomeTile.DUE,
+                HomeTile.ACTIVITY, HomeTile.CONTINUE,
+                HomeTile.PROGRESS,
+            ),
+            hidden = setOf(HomeTile.ACTIVITY),
+        )
+        val moved = layout.movedSection(DashboardSection.TOOLS, 1)
+        assertEquals(
+            listOf(
+                HomeTile.PROFILE, HomeTile.DUE, HomeTile.CONTINUE,
+                HomeTile.TOOLS, HomeTile.ACTIVITY, HomeTile.PROGRESS,
+            ),
+            moved.order,
+        )
+        assertEquals(setOf(HomeTile.ACTIVITY), moved.hidden)
+        // Section edits persist through the same v1 encoding.
+        assertEquals(moved, decodeHomeLayout(encodeHomeLayout(moved), 0))
+    }
 }

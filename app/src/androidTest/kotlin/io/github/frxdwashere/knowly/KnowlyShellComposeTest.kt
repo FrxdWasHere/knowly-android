@@ -2,11 +2,14 @@ package io.github.frxdwashere.knowly
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -18,6 +21,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.frxdwashere.knowly.auth.AccountAuthGateway
@@ -30,6 +34,15 @@ import io.github.frxdwashere.knowly.core.model.Progress
 import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.SrsCard
 import io.github.frxdwashere.knowly.core.contracts.ValidationReport
+import io.github.frxdwashere.knowly.core.identity.AesGcmSessionCodec
+import io.github.frxdwashere.knowly.core.identity.CloudConfig
+import io.github.frxdwashere.knowly.core.identity.FakeAuthTransport
+import io.github.frxdwashere.knowly.core.identity.HttpExecutor
+import io.github.frxdwashere.knowly.core.identity.HttpRequest
+import io.github.frxdwashere.knowly.core.identity.HttpResponse
+import io.github.frxdwashere.knowly.core.identity.InMemoryPendingAuthStore
+import io.github.frxdwashere.knowly.core.identity.InMemorySessionStore
+import io.github.frxdwashere.knowly.core.identity.SessionKeyProvider
 import io.github.frxdwashere.knowly.data.library.AppProfile
 import io.github.frxdwashere.knowly.data.library.DeviceSettings
 import io.github.frxdwashere.knowly.data.library.DeviceSettingsStore
@@ -42,6 +55,8 @@ import io.github.frxdwashere.knowly.data.library.LibraryState
 import io.github.frxdwashere.knowly.data.library.ReviewItem
 import io.github.frxdwashere.knowly.data.library.SearchResult
 import io.github.frxdwashere.knowly.data.library.db.KnowlyDatabase
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
@@ -68,8 +83,12 @@ import org.junit.Test
  * [DeviceSettingsStore] fakes, an in-memory Room database (only
  * handed to pushed routes this suite never opens), and an
  * unconfigured [AccountAuthGateway] (blank public config = login
- * fail-closed, no network, no Keystore). KnowlyShell is `internal`
- * for this suite; nothing else in production changed.
+ * fail-closed, no network, no Keystore) — plus, for the live-login
+ * test, a configured gateway over [FakeAuthTransport] via the
+ * gateway's existing `forTest` wiring, so the shell's
+ * configured-config → live-form path is composed too, still with
+ * zero network. KnowlyShell is `internal` for this suite; nothing
+ * else in production changed.
  *
  * Not proved here: import preview/confirm/replace dialogs (still
  * need a staged-preview seam in feature:home or the real file
@@ -191,6 +210,26 @@ class KnowlyShellComposeTest {
         )
     }
 
+    /** Type into the text field carrying [tag] (LoginScreensTest shape). */
+    private fun typeInto(tag: String, text: String) {
+        rule.onNodeWithTag(tag).performScrollTo()
+        rule.onAllNodes(
+            hasSetTextAction() and
+                (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))),
+        ).onFirst().performTextInput(text)
+        rule.waitForIdle()
+    }
+
+    /** The clickable carrying [tag] is enabled exactly when [enabled]. */
+    private fun assertTagEnabled(tag: String, enabled: Boolean) {
+        rule.onNodeWithTag(tag).performScrollTo()
+        val node = rule.onAllNodes(
+            hasClickAction() and
+                (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))),
+        ).onFirst()
+        if (enabled) node.assertIsEnabled() else node.assertIsNotEnabled()
+    }
+
     /** Wait (bounded) for [text] to compose, then assert it exists. */
     private fun assertTextShown(text: String, substring: Boolean = false) {
         rule.waitUntil(timeoutMillis = 10_000) {
@@ -234,6 +273,7 @@ class KnowlyShellComposeTest {
     private fun setShell(
         settings: FakeSettingsStore,
         repository: FakeRepository = FakeRepository(),
+        authGateway: AccountAuthGateway? = null,
     ): FakeRepository {
         val context = InstrumentationRegistry.getInstrumentation()
             .targetContext
@@ -247,10 +287,12 @@ class KnowlyShellComposeTest {
                 repository = repository,
                 settingsStore = settings,
                 database = db,
-                // Blank public config: login fail-closed, and
-                // constructing the gateway makes no network request
-                // and touches no Keystore key.
-                authGateway = AccountAuthGateway.create(
+                // Default: blank public config, login fail-closed,
+                // and constructing the gateway makes no network
+                // request and touches no Keystore key. The
+                // live-login test passes a configured gateway over
+                // a fake transport instead.
+                authGateway = authGateway ?: AccountAuthGateway.create(
                     context = context,
                     projectUrl = "",
                     publishableKey = "",
@@ -261,6 +303,45 @@ class KnowlyShellComposeTest {
         }
         rule.waitForIdle()
         return repository
+    }
+
+    /**
+     * A configured gateway (valid public config, ACCOUNT gate open)
+     * over a fake transport: the same `forTest` wiring the JVM
+     * gateway suite uses. Any real HTTP attempt fails the test.
+     */
+    private fun configuredGateway(
+        transport: FakeAuthTransport,
+    ): AccountAuthGateway {
+        val keyProvider = object : SessionKeyProvider {
+            private val key: SecretKey = KeyGenerator
+                .getInstance("AES")
+                .apply { init(256) }
+                .generateKey()
+
+            override fun key(): SecretKey = key
+            override fun destroy() = Unit
+        }
+        return AccountAuthGateway.forTest(
+            config = CloudConfig(
+                projectUrl = "https://example.supabase.co",
+                publishableKey = "sb_publishable_testkey",
+            ),
+            transport = transport,
+            sessionStore = InMemorySessionStore(
+                AesGcmSessionCodec(keyProvider),
+            ),
+            pendingAuthStore = InMemoryPendingAuthStore(),
+            http = object : HttpExecutor {
+                override suspend fun execute(
+                    request: HttpRequest,
+                ): HttpResponse =
+                    throw AssertionError(
+                        "live-login shell test must make no network " +
+                            "request, got ${request.url}",
+                    )
+            },
+        )
     }
 
     private fun dashboardSettings() = FakeSettingsStore(
@@ -358,6 +439,71 @@ class KnowlyShellComposeTest {
         assertTextShown("Your study desk")
         assertBarSelected(0)
         assertTrue(settings.state.value.onboardingDone)
+    }
+
+    @Test
+    fun configuredGateway_loginFormLive_createAccountOnboards() {
+        // The Dec 24 failure class: config compiled in, yet the
+        // shipped login form stayed disabled. Every other shell
+        // test composes the blank-config (fail-closed) gateway and
+        // LoginScreensTest composes the screen with gateOpen handed
+        // to it — neither proves the shell derives a live form
+        // from a configured gateway. This does, over a fake
+        // transport (zero network; the HTTP executor fails loudly).
+        val transport = FakeAuthTransport(confirmationRequired = false)
+        val settings = FakeSettingsStore(
+            DeviceSettings(
+                theme = "light",
+                languageTag = "en",
+                activeProfile = AppProfile.LOCAL,
+                entryChoice = "",
+                onboardingDone = false,
+            ),
+        )
+        val repository = setShell(
+            settings,
+            authGateway = configuredGateway(transport),
+        )
+
+        // Login-first, no bar, and no gated banner: the account
+        // form is live in the real shell, not just present.
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodes(hasTestTag("login_email_field"))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        assertBarHidden()
+        rule.onNodeWithTag("account_gated_banner").assertDoesNotExist()
+        rule.onAllNodes(
+            hasSetTextAction() and
+                (hasTestTag("login_email_field") or
+                    hasAnyAncestor(hasTestTag("login_email_field"))),
+        ).onFirst().assertIsEnabled()
+        // Live but not submittable until the form validates.
+        assertTagEnabled("login_account_cta", enabled = false)
+
+        // Create-account mode through the shell's own wiring:
+        // valid credentials enable the CTA, submitting signs up
+        // against the fake transport and routes a new account to
+        // onboarding (never straight to the dashboard).
+        clickTag("login_mode_new")
+        typeInto("login_email_field", "new@example.com")
+        typeInto("login_password_field", "password-123")
+        typeInto("login_confirm_field", "password-123")
+        assertTagEnabled("login_account_cta", enabled = true)
+        clickTag("login_account_cta")
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodes(hasTestTag("onboarding"))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        assertBarHidden()
+        assertEquals("new_account", settings.state.value.entryChoice)
+        assertEquals(
+            AppProfile.LOCAL,
+            settings.state.value.activeProfile,
+        )
+        assertTrue(!settings.state.value.onboardingDone)
+        assertTrue(AppProfile.LOCAL in repository.ensured)
+        assertTrue(transport.requestCount >= 1)
     }
 
     @Test

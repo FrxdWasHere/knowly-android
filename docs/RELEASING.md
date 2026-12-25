@@ -160,7 +160,7 @@ Both files are attached to the GitHub Release.
    perf-pattern + instrumentation-coverage + release-metadata +
    SBOM licence gates, and the API 26 emulator job running all
    eight modules' `connectedDebugAndroidTest` tasks plus the QA
-   crawl — 184 instrumentation `@Test`s in source; the
+   crawl — 235 instrumentation `@Test`s in source; the
    coverage gate prints the exact count in CI).
 2. Bump `knowly.versionCode` (+1) and set `knowly.versionName` to the
    release version (drop `-dev`) in `gradle.properties`.

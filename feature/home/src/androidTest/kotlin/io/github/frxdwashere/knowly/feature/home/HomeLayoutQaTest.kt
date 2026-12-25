@@ -136,4 +136,45 @@ class HomeLayoutQaTest {
             .performScrollToNode(hasText("Last 7 days"))
         rule.onNodeWithText("Last 7 days").assertIsDisplayed()
     }
+
+    @Test
+    fun customize_sectionHideMovePersistsAndResets() {
+        setHome()
+        clickNode(rule.onNodeWithText("Customize"))
+        rule.onNodeWithText("Home layout").assertIsDisplayed()
+
+        // Hide the whole Progress section, move Tools above Today.
+        clickNode(
+            rule.onNodeWithContentDescription(
+                "Show Progress section on Home",
+            ),
+        )
+        clickNode(
+            rule.onNodeWithContentDescription("Move Tools section up"),
+        )
+        clickNode(
+            rule.onNodeWithContentDescription("Move Tools section up"),
+        )
+        clickNode(rule.onNodeWithText("Done"))
+
+        val saved = decodeHomeLayout(HomeLayoutStore.encoded, dueCount = 12)
+        assertEquals(
+            setOf(HomeTile.PROGRESS, HomeTile.ACTIVITY),
+            saved.hidden,
+        )
+        assertEquals(
+            listOf(
+                HomeTile.TOOLS, HomeTile.DUE, HomeTile.CONTINUE,
+                HomeTile.PROGRESS, HomeTile.ACTIVITY, HomeTile.PROFILE,
+            ),
+            saved.order,
+        )
+        // Both Progress tiles are gone from Home itself.
+        rule.onNodeWithText("Last 7 days").assertDoesNotExist()
+
+        clickNode(rule.onNodeWithText("Customize"))
+        clickNode(rule.onNodeWithText("Reset layout"))
+        clickNode(rule.onNodeWithText("Done"))
+        assertNull(HomeLayoutStore.encoded)
+    }
 }

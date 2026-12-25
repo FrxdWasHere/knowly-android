@@ -155,9 +155,11 @@
   - `0a3c628` "More commits" + merge `c3dced5` — dashboard tile
     heights/Metro spans + exam-readiness dashboard tile, proper
     exam print academic layout + 1/2 question columns. **Audited:**
-    Android Home is a single-column phone layout with no
-    dashboardLayout model, so tile resize/spans have no equivalent
-    (not faked); exam readiness already lives in Review
+    Android Home is a single-column phone layout; tile
+    resize/spans have no equivalent (not faked), but Home
+    layout customization has since landed natively — six tiles
+    plus Today/Progress/Tools sections, show/hide + reorder,
+    device-local persistence, Customize sheet on Home/More; exam readiness already lives in Review
     (`ExamReadinessPlanner`). Exam print already offers the
     1/2-column control for every non-flashcard subdivision incl.
     exams (#114); the forced academic serif override is not
@@ -474,8 +476,8 @@ percent would hide exactly the split that matters
 not been recounted feature by feature. What can be stated
 exactly, recounted 2026-12-25 by counting `@Test` declarations
 per module (method and table in
-`docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`): 1,208 JVM `@Test`s and
-233 instrumentation `@Test`s across 8 androidTest modules
+`docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`): 1,221 JVM `@Test`s and
+235 instrumentation `@Test`s across 8 androidTest modules
 (the instrumentation total is the one
 `scripts/qa/check_instrumentation_coverage.py` verifies).
 Those counts say how much is test-covered, not how close to

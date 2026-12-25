@@ -133,3 +133,12 @@ labels). Web re-check 2026-12-24: main still `654b6e9`
    PrintDocumentBuilders). Remaining surfaces convert the same
    way before the enum itself widens; widening remains a
    deliberate multi-wave refactor, not started.)
+
+Deck-wire step 2026-12-25: `DeckQuestion` (core:model) is the
+unified 29-type domain accessor over native `Question` +
+preserved `ExamQuestion` (identity pass-through for preserved,
+never coerced), and `DeckWirePool` is the single deck-wire pool
+serializer for deck + structured export (authored-position
+interleave, mirror strip, id-collision suffix avoiding native
+and preserved ids — fixing a structured-export duplicate-id
+bug). Storage split and `QuestionType` widening remain.

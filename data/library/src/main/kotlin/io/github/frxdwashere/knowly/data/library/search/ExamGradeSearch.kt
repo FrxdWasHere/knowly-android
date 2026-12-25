@@ -32,7 +32,9 @@ fun examGradeSearchHits(
     return preserved.mapNotNull { entry ->
         val deckTitle = deckTitles[entry.containerId]
             ?: return@mapNotNull null
-        val question = entry.question
+        // Unified deck-pool accessor: the same shared shape a
+        // native question exposes, exam-grade payloads included.
+        val question = entry.deckQuestion
         val titleShadow = ShadowText.shadowField(question.question)
         val tagsShadow = ShadowText.shadowField(
             question.concept,

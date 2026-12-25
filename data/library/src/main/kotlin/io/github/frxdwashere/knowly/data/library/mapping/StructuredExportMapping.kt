@@ -32,10 +32,6 @@ import io.github.frxdwashere.knowly.core.model.QuestionStat
 import io.github.frxdwashere.knowly.core.model.ReadingStatus
 import io.github.frxdwashere.knowly.core.model.SrsCard
 import io.github.frxdwashere.knowly.core.model.StudyModule
-import io.github.frxdwashere.knowly.data.library.backup.interleaveByAuthoredPosition
-import io.github.frxdwashere.knowly.data.library.backup.normalizePreservedEntries
-import io.github.frxdwashere.knowly.data.library.backup.preservedEntryPosition
-import io.github.frxdwashere.knowly.data.library.backup.stripPreservedPositionMirror
 import io.github.frxdwashere.knowly.data.library.importing.StagedAssessment
 import io.github.frxdwashere.knowly.data.library.importing.StagedAssessmentResult
 import io.github.frxdwashere.knowly.data.library.importing.StagedQuestionStat
@@ -159,36 +155,18 @@ private fun questionsJson(
 ): JsonArray {
     if (includePayload) return questionsJson(questions, includePayload)
     val native = questions.sortedBy { it.sortIndex }
-    val nativeIds = native.map { it.questionId }.toSet()
-    val exam = normalizePreservedEntries(
-        preserved.filter { entry ->
-            entry.stringOrNull("container") == container &&
-                entry.stringOrNull("containerId") == containerId
-        },
-    ).mapNotNull { entry ->
-        val question = entry["question"] as? JsonObject
-            ?: return@mapNotNull null
-        val clean = stripPotatoModeFromObject(
-            stripPreservedPositionMirror(question),
-        )
-        val id = clean.stringOrNull("id")
-        val resolved = if (id != null && id in nativeIds) {
-            var candidate = "$id-2"
-            var suffix = 3
-            while (candidate in nativeIds) {
-                candidate = "$id-$suffix"
-                suffix++
-            }
-            clean.overlay(mapOf("id" to JsonPrimitive(candidate)))
-        } else {
-            clean
-        }
-        preservedEntryPosition(entry) to resolved
-    }
+    // One unified 29-type pool serializer, shared with strict
+    // deck export: normalization, id-collision suffixing that
+    // also avoids preserved authored ids, and authored-position
+    // interleaving cannot drift between the two export shapes.
     return JsonArray(
-        interleaveByAuthoredPosition(
-            native.map { questionJson(it, includePayload) },
-            exam,
+        unifiedQuestionPoolJson(
+            native = native.map { questionJson(it, includePayload) },
+            nativeIds = native.map { it.questionId }.toSet(),
+            preservedEntries = preserved.filter { entry ->
+                entry.stringOrNull("container") == container &&
+                    entry.stringOrNull("containerId") == containerId
+            },
         ),
     )
 }

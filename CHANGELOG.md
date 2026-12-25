@@ -18,7 +18,7 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
   Keep-both copy ids never collide, corrupt-state repair
   saturates instead of wrapping, backup preview counts deduped);
   shell/onboarding instrumentation extended. Exact recount:
-  1,208 JVM + 233 instrumentation `@Test`s, 2,278 string entries
+  1,221 JVM + 235 instrumentation `@Test`s, 2,282 string entries
   per locale with EN/FIL parity exact. Live sync/social, Infinix
   device verdict, signed release and Filipino native review
   remain unverified/gated — not claimed by this wave.
@@ -27,9 +27,21 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
   five bottom-bar tabs, sign-out return, settings/library load
   failure + retry), closing the QA doc's shell-composing gap.
   Web re-check 2026-12-25: main still `1f31f7c`, no open PRs.
-- Home tile layout: reorder/show-hide six Home tiles with
-  device-local persistence and a Customize sheet on Home/More
-  (web dashboard-layout parity, EN/FIL).
+- Live-login shell proof (2026-12-25 QA audit): the real shell
+  composed with a configured auth gateway over a fake transport
+  shows a live login form (no gated banner, CTA enables on valid
+  input) and create-account routes to onboarding — the
+  configured-config path no shell test covered before. Stale
+  test/string counts in README, RELEASING, QA-CONTROL-PROOF,
+  ACCESSIBILITY, PERFORMANCE and PROPER-EXAMS docs recounted.
+- Home tile layout: reorder/show-hide six Home tiles and the
+  Today/Progress/Tools sections as units, device-local
+  persistence, Customize sheet on Home/More (web
+  dashboard-layout parity, EN/FIL).
+- Deck wire unification step: unified 29-type `DeckQuestion`
+  domain accessor + single deck-wire pool serializer for deck
+  and structured export (fixes a structured-export duplicate-id
+  collision); storage split and enum widening remain.
 - Print palette/header completion: DOCX running header part
   (cover suppression, palette rule), callout/heading palette,
   flattened/preview document-theme typeface.

@@ -8,9 +8,7 @@ import io.github.frxdwashere.knowly.core.model.Progress
 import io.github.frxdwashere.knowly.core.model.isExamPaperFingerprint
 import io.github.frxdwashere.knowly.data.library.backup.PRESERVED_ATTEMPT_FINGERPRINTS_KEY
 import io.github.frxdwashere.knowly.data.library.backup.PRESERVED_QUESTIONS_KEY
-import io.github.frxdwashere.knowly.data.library.backup.interleaveByAuthoredPosition
 import io.github.frxdwashere.knowly.data.library.backup.normalizePreservedEntries
-import io.github.frxdwashere.knowly.data.library.backup.preservedEntryPosition
 import io.github.frxdwashere.knowly.data.library.backup.stripPreservedPositionMirror
 import io.github.frxdwashere.knowly.data.library.backup.BackupSectionMarkers
 import io.github.frxdwashere.knowly.data.library.backup.ProductivityBackup
@@ -233,12 +231,17 @@ fun deckToStrictJson(
     preservedExamQuestions: List<JsonObject> = emptyList(),
 ): JsonObject? {
     // Preserved items may be bare question objects (position
-    // mirrored inside) or full side-channel entries; normalize
-    // either shape so blank-id questions are minted stable ids
-    // and exact duplicates cannot resurrect, then interleave at
-    // authored positions instead of appending the whole pool.
-    val preservedEntries = normalizePreservedEntries(
-        preservedExamQuestions.map { item ->
+    // mirrored inside) or full side-channel entries; wrap either
+    // shape into entries, then emit the unified 29-type pool
+    // (normalization, id-collision suffixing, authored-position
+    // interleaving) through the one shared serializer.
+    val questions = unifiedQuestionPoolJson(
+        native = deck.questions.map { question ->
+            parseJsonObjectOrNull(question.payloadJson)
+                ?.let { strictQuestionJson(it, question.questionId) }
+        },
+        nativeIds = deck.questions.map { it.questionId }.toSet(),
+        preservedEntries = preservedExamQuestions.map { item ->
             if (item["question"] is JsonObject &&
                 item.stringOrNull("container") != null
             ) {
@@ -247,49 +250,6 @@ fun deckToStrictJson(
                 preservedEntry("deck", deck.deckId, item)
             }
         },
-    )
-    val nativeIds = deck.questions.map { it.questionId }.toSet()
-    // Suffixing a preserved id that collides with a native one
-    // must also avoid every other preserved authored id (and ids
-    // already handed out), or the strict export itself carries a
-    // duplicate id and fails re-import.
-    val preservedAuthoredIds = preservedEntries.mapNotNull { entry ->
-        (entry["question"] as? JsonObject)?.stringOrNull("id")
-    }.toSet()
-    val usedPreservedIds = HashSet<String>()
-    val preserved = preservedEntries.mapNotNull { entry ->
-        val question = entry["question"] as? JsonObject
-            ?: return@mapNotNull null
-        val clean = stripPotatoModeFromObject(
-            stripPreservedPositionMirror(question),
-        )
-        val id = clean.stringOrNull("id")
-        val resolved = if (id != null &&
-            (id in nativeIds || id in usedPreservedIds)
-        ) {
-            var candidate = "$id-2"
-            var suffix = 3
-            while (candidate in nativeIds ||
-                candidate in preservedAuthoredIds ||
-                candidate in usedPreservedIds
-            ) {
-                candidate = "$id-$suffix"
-                suffix++
-            }
-            usedPreservedIds += candidate
-            clean.overlay(mapOf("id" to JsonPrimitive(candidate)))
-        } else {
-            if (id != null) usedPreservedIds += id
-            clean
-        }
-        preservedEntryPosition(entry) to resolved
-    }
-    val questions = interleaveByAuthoredPosition(
-        deck.questions.map { question ->
-            parseJsonObjectOrNull(question.payloadJson)
-                ?.let { strictQuestionJson(it, question.questionId) }
-        },
-        preserved,
     )
     if (questions.isEmpty()) return null
     val payload = parseJsonObjectOrNull(deck.payloadJson)

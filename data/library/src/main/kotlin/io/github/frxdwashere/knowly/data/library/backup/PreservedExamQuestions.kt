@@ -1,6 +1,7 @@
 package io.github.frxdwashere.knowly.data.library.backup
 
 import io.github.frxdwashere.knowly.core.contracts.ExamImportParser
+import io.github.frxdwashere.knowly.core.model.DeckQuestion
 import io.github.frxdwashere.knowly.core.model.ExamQuestion
 import io.github.frxdwashere.knowly.data.library.mapping.overlay
 import io.github.frxdwashere.knowly.data.library.mapping.stringOrNull
@@ -36,7 +37,16 @@ data class PreservedExamQuestion(
     val rawJson: String = "",
     /** Authored index in the full pool, when known. */
     val position: Int? = null,
-)
+) {
+    /**
+     * This entry as a unified deck-pool question (all-29-type
+     * accessor): shared-shape consumers read native and preserved
+     * questions through [DeckQuestion] instead of branching on
+     * the pool half. Storage is unchanged — this is a view.
+     */
+    val deckQuestion: DeckQuestion
+        get() = DeckQuestion(preserved = question)
+}
 
 /** Envelope key carrying the authored pool index of an entry. */
 const val PRESERVED_POSITION_KEY: String = "position"
