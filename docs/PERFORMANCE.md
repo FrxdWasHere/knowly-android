@@ -132,6 +132,21 @@ exists, and what still needs the physical device.
   glyph exceeded the bound (narrow table cell) — now one glyph
   per line. Custom measurers keep the measured algorithm.
 
+- **Perf-pattern gate hardened** (2026-12-25):
+  `scripts/qa/check_perf_patterns.py` now also bans `runBlocking`,
+  `Thread.sleep`, and `GlobalScope` in main sources (zero
+  occurrences when added; structured scopes + `delay()` are the
+  house pattern), and gained planted-violation regression tests
+  (`scripts/qa/test_check_perf_patterns.py`, 13 cases, run in CI
+  before the gate) so a broken gate cannot silently pass.
+- **Release-profile build type** (2026-12-25): `releaseProfile`
+  is release-identical (R8, resource shrinking, non-debuggable,
+  profileable) except debug-signed with a `-r8profile` version
+  suffix, so the minified build can be installed and profiled
+  without signing secrets — on the CI emulator and on Fred's
+  Infinix. Profiling a debug build measures the wrong thing;
+  this is the build to trace with Perfetto/simpleperf.
+
 ## Evidence
 
 - CI emulator job resets `gfxinfo` before the QA crawl and dumps
@@ -139,6 +154,12 @@ exists, and what still needs the physical device.
   (`screenshots/gfxinfo-framestats.txt`), printing total/janky frames
   and percentile frame times for the crawl. Emulator numbers are a
   regression smoke signal only — they do **not** prove device feel.
+- CI `release-profile-api26` job (2026-12-25) installs the R8
+  `releaseProfile` APK on the API 26 emulator, launches past
+  loading, drives the demo review to feedback, and uploads
+  minified-build framestats. Until its first green run this is
+  implemented, not yet CI-proven; even green, it proves R8
+  runtime correctness on an emulator, not Infinix frame feel.
 - No Macrobenchmark/Baseline Profile module yet: generating a real
   baseline profile needs a physical device (or a managed device with
   profile generation), which CI's API 26 emulator is not. Adding an

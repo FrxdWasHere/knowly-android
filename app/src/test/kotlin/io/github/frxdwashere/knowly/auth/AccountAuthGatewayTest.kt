@@ -12,10 +12,12 @@ import io.github.frxdwashere.knowly.core.identity.FakeAuthTransport
 import io.github.frxdwashere.knowly.core.identity.HttpExecutor
 import io.github.frxdwashere.knowly.core.identity.HttpRequest
 import io.github.frxdwashere.knowly.core.identity.HttpResponse
+import io.github.frxdwashere.knowly.core.identity.LiveProofOutcome
 import io.github.frxdwashere.knowly.core.identity.InMemoryPendingAuthStore
 import io.github.frxdwashere.knowly.core.identity.InMemorySessionStore
 import io.github.frxdwashere.knowly.core.identity.ProfileKind
 import io.github.frxdwashere.knowly.core.identity.SessionKeyProvider
+import io.github.frxdwashere.knowly.core.sync.SyncBlocker
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import kotlinx.coroutines.runBlocking
@@ -173,4 +175,36 @@ class AccountAuthGatewayTest {
             http.requests.single().url,
         )
     }
+
+    @Test
+    fun `diagnostics are boolean-only and sync stays evidence-blocked`() =
+        runBlocking {
+            val http = RecordingHttp()
+            val gateway = gateway(config, FakeAuthTransport(), http)
+            val diagnostics = gateway.diagnostics()
+            assertTrue(diagnostics.configPresent)
+            assertTrue(diagnostics.configValid)
+            assertTrue(diagnostics.accountGateOpen)
+            assertFalse(diagnostics.syncGateOpen)
+            assertFalse(diagnostics.socialGateOpen)
+            assertFalse(diagnostics.realtimeGateOpen)
+            assertFalse(diagnostics.signedIn)
+            assertFalse(
+                diagnostics.summaryLine().contains("sb_publishable_testkey"),
+            )
+            val readiness = gateway.syncReadiness()
+            assertFalse(readiness.ready)
+            assertTrue(SyncBlocker.MISSING_EVIDENCE in readiness.blockers)
+            assertEquals("run_authorization_harness_sync", readiness.nextStep)
+            // Diagnostics/readiness make no network requests.
+            assertTrue(http.requests.isEmpty())
+
+            val closedHttp = RecordingHttp()
+            val closed = gateway(config = null, fake = null, http = closedHttp)
+            assertFalse(closed.diagnostics().configPresent)
+            val proof = closed.runLiveProof()
+            assertEquals(LiveProofOutcome.FAIL, proof.steps.first().outcome)
+            assertEquals("config_missing", proof.firstFailureCode)
+            assertTrue(closedHttp.requests.isEmpty())
+        }
 }

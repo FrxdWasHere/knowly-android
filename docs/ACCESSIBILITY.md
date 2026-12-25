@@ -50,6 +50,14 @@ semantics state (`selected` / `toggleableState`) all carry it.
   buttons and switches expose a 48dp target; nav items ≥ 56dp.
 - Buttons use `heightIn(min = …)`, never a fixed height, so labels
   wrap and grow at 200% instead of clipping.
+- Bottom-bar labels no longer cap font scale at 1.3x (fixed
+  2026-12-25; it was the only `fontScale` cap in the tree, on the
+  app's only navigation chrome). Labels scale with the system
+  setting, wrap to two lines, and the bar grows taller.
+  `BottomBarTest.at200PercentFontScale_…` drives the bar at
+  fontScale 2.0 (labels displayed, items ≥ 48dp, still selects);
+  it runs in the CI instrumentation matrix — implemented, CI
+  proof pending its first green run.
 - The one `maxLines = 1` header title (notebook editor) now allows
   two lines. Remaining truncation risk is long user content in
   single-line rows, which TalkBack still reads in full via semantics.

@@ -47,7 +47,13 @@ jobs:
       - name: Perf-pattern gate
         # Plain collectAsState keeps collecting/recomposing while
         # backgrounded; UI flows must use collectAsStateWithLifecycle.
-        run: python3 scripts/qa/check_perf_patterns.py
+        # The gate also bans uncapped readBytes() and
+        # runBlocking/Thread.sleep/GlobalScope in main sources; its
+        # planted-violation tests run first so a broken gate cannot
+        # silently pass everything.
+        run: |
+          python3 scripts/qa/test_check_perf_patterns.py
+          python3 scripts/qa/check_perf_patterns.py
       - name: Instrumentation-coverage gate
         # Every module with src/androidTest sources must be named in
         # both the compile step below and the emulator job's connected
@@ -223,6 +229,94 @@ jobs:
         with:
           name: knowly-screenshots
           path: screenshots/
+          if-no-files-found: ignore
+
+  release-profile-api26:
+    # R8 runtime proof without secrets. The release APK was only
+    # ever assembled in CI, never executed: an R8-only failure
+    # (missing serializer, Room schema, Hilt binding) would first
+    # surface on a tester's phone. releaseProfile is identical to
+    # release (minify + resource shrinking + same proguard files,
+    # non-debuggable, profileable) except debug-signed, so it can
+    # install here. This job installs it on the API 26 floor,
+    # launches past loading, drives the demo review to feedback
+    # (study-smoke.py, same as the debug job), and dumps gfxinfo
+    # framestats from the minified build. It is not a release and
+    # proves nothing about signing (docs/RELEASING.md) or device
+    # feel (docs/PERFORMANCE.md).
+    name: API 26 release-profile (R8) smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android SDK platform 37.2
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-37.2" "build-tools;36.0.0" "platform-tools"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Assemble release-profile APK (before emulator boot)
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleReleaseProfile --stacktrace 2>&1 | tee /tmp/release-profile.log || {
+            grep -A12 -E "What went wrong" /tmp/release-profile.log | head -80 | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          apk="app/build/outputs/apk/releaseProfile/app-releaseProfile.apk"
+          test -f "$apk" || { echo "::error::releaseProfile APK not found at $apk"; ls app/build/outputs/apk/releaseProfile/ || true; exit 1; }
+          # R8 actually ran: a mapping file exists for this variant.
+          test -s app/build/outputs/mapping/releaseProfile/mapping.txt \
+            || { echo "::error::no R8 mapping.txt for releaseProfile; minification did not run"; exit 1; }
+          # Non-debuggable and honestly labelled: badging carries
+          # the -r8profile suffix and no debuggable flag.
+          badging="$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")"
+          echo "$badging" | head -5
+          echo "$badging" | grep -q "versionName='[^']*-r8profile'" \
+            || { echo "::error::releaseProfile versionName lacks -r8profile suffix"; exit 1; }
+          if echo "$badging" | grep -q "application-debuggable"; then
+            echo "::error::releaseProfile APK is debuggable; it must match release"
+            exit 1
+          fi
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$apk" | head -5
+          ls -lh "$apk"
+      - name: Install and smoke on API 26 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 26
+          arch: x86_64
+          profile: Nexus 5X
+          script: |
+            adb install -r app/build/outputs/apk/releaseProfile/app-releaseProfile.apk
+            adb logcat -c || echo "logcat clear failed (API 26 emulator); continuing, fatal check still applies"
+            adb shell am start -W -n io.github.frxdwashere.knowly/.MainActivity > /tmp/am_start.txt; cat /tmp/am_start.txt; grep -q "Status: ok" /tmp/am_start.txt || (echo "::error::am start did not report Status ok"; cat /tmp/am_start.txt | while IFS= read -r line; do echo "::error::$line"; done; exit 1)
+            sleep 15
+            adb shell pidof io.github.frxdwashere.knowly || (echo "::error::app process not running after launch (R8 build); logcat tail:"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1)
+            for i in 1 2 3 4 5 6 7 8 9 10 11 12; do adb shell uiautomator dump /sdcard/window_dump.xml > /dev/null 2>&1; adb shell cat /sdcard/window_dump.xml > /tmp/window_dump.xml 2>/dev/null; if ! grep -q "Loading Knowly" /tmp/window_dump.xml; then break; fi; sleep 5; done
+            if grep -q "Loading Knowly" /tmp/window_dump.xml; then echo "::error::R8 build still on loading screen after polling"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
+            adb shell dumpsys gfxinfo io.github.frxdwashere.knowly reset > /dev/null || true
+            KNOWLY_SCREENSHOTS_DIR=screenshots-release-profile python3 .github/scripts/study-smoke.py || (echo "::error::demo review study smoke failed on R8 build; logcat tail:"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1)
+            if adb logcat -d | grep -E "FATAL EXCEPTION|Process io.github.frxdwashere.knowly .* has died"; then echo "::error::app crashed during R8 smoke; logcat tail:"; adb logcat -d -t 300 | grep -iE "knowly|AndroidRuntime|FATAL" | tail -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
+            mkdir -p screenshots-release-profile; adb shell dumpsys gfxinfo io.github.frxdwashere.knowly framestats > screenshots-release-profile/gfxinfo-framestats.txt || true; grep -E "Total frames rendered|Janky frames|50th percentile|90th percentile|95th percentile|99th percentile" screenshots-release-profile/gfxinfo-framestats.txt || true
+            echo "Release-profile smoke OK: R8 APK installed, launched past loading, demo review reached feedback, no fatal crash in logcat."
+      - name: Upload release-profile framestats
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: knowly-release-profile-framestats
+          path: screenshots-release-profile/
           if-no-files-found: ignore
 
   instrumentation-api26:

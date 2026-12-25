@@ -1,5 +1,8 @@
 package io.github.frxdwashere.knowly.feature.studysystems
 
+import io.github.frxdwashere.knowly.core.model.DeckWireRoute
+import io.github.frxdwashere.knowly.core.model.QuestionSurface
+import io.github.frxdwashere.knowly.core.model.QuestionType
 import io.github.frxdwashere.knowly.core.model.QuestionTypeRegistry
 
 /**
@@ -91,6 +94,26 @@ data class StudyStrings(
     fun stageLabel(wireName: String): String = stageLabels[wireName] ?: wireName
 
     companion object {
+        /**
+         * EN sentence-case native labels, keyed by native type.
+         * The keys/order of [EN.typeLabels] derive from the
+         * registry capability flags (unification step 3, study
+         * surface); only these label strings are local, because
+         * they differ from the registry's Title Case exam labels.
+         */
+        private val EN_NATIVE_TYPE_LABELS: Map<QuestionType, String> =
+            mapOf(
+                QuestionType.MULTIPLE_CHOICE to "Multiple choice",
+                QuestionType.MULTIPLE_SELECT to "Multiple select",
+                QuestionType.TRUE_FALSE to "True or false",
+                QuestionType.FILL_BLANK to "Fill in the blank",
+                QuestionType.SHORT_ANSWER to "Short answer",
+                QuestionType.FLASHCARD to "Flashcard",
+                QuestionType.MATCHING to "Matching",
+                QuestionType.ORDERING to "Ordering",
+                QuestionType.WORD_BANK to "Word bank",
+            )
+
         fun forTag(tag: String?): StudyStrings =
             if (tag?.lowercase()?.startsWith("fil") == true ||
                 tag?.lowercase()?.startsWith("tl") == true) FIL else EN
@@ -159,17 +182,19 @@ data class StudyStrings(
             noAchievementsMatch = "No achievements here",
             noAchievementsMatchBody = "Nothing matches this filter yet. Keep studying, or show everything.",
             showAll = "Show all",
-            typeLabels = mapOf(
-                "multiple-choice" to "Multiple choice",
-                "multiple-select" to "Multiple select",
-                "true-false" to "True or false",
-                "fill-blank" to "Fill in the blank",
-                "short-answer" to "Short answer",
-                "flashcard" to "Flashcard",
-                "matching" to "Matching",
-                "ordering" to "Ordering",
-                "word-bank" to "Word bank",
-            ),
+            // Native-route types on DECK_STUDY, in QuestionType
+            // order as always; a native type without a local
+            // override falls back to its registry label instead
+            // of vanishing from the map.
+            typeLabels = QuestionTypeRegistry
+                .typesFor(QuestionSurface.DECK_STUDY)
+                .filter { it.deckWireRoute == DeckWireRoute.NATIVE }
+                .sortedBy { it.native!!.ordinal }
+                .associate { info ->
+                    info.wireName to
+                        (EN_NATIVE_TYPE_LABELS[info.native]
+                            ?: info.labelEn)
+                },
             difficultyLabels = mapOf(
                 "easy" to "Easy", "medium" to "Medium", "hard" to "Hard",
             ),
@@ -265,10 +290,12 @@ data class StudyStrings(
             noAchievementsMatchBody = "Walang tumutugma sa filter na ito. Mag-aral pa, o ipakita ang lahat.",
             showAll = "Ipakita ang lahat",
             // Identical to the registry's FIL native labels; derive
-            // rather than duplicate (EN above differs, so it stays).
-            typeLabels = QuestionTypeRegistry.nativeTypes.associate {
-                it.wireName to it.labelFil
-            },
+            // from the same DECK_STUDY native-route flags as EN
+            // (registry order, as before) rather than duplicate.
+            typeLabels = QuestionTypeRegistry
+                .typesFor(QuestionSurface.DECK_STUDY)
+                .filter { it.deckWireRoute == DeckWireRoute.NATIVE }
+                .associate { it.wireName to it.labelFil },
             difficultyLabels = mapOf(
                 "easy" to "Madali", "medium" to "Katamtaman",
                 "hard" to "Mahirap",

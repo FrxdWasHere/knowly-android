@@ -3,9 +3,11 @@ package io.github.frxdwashere.knowly.feature.studysystems
 import io.github.frxdwashere.knowly.core.domain.isDue
 import io.github.frxdwashere.knowly.core.domain.normalizeAnswerText
 import io.github.frxdwashere.knowly.core.model.DeckId
+import io.github.frxdwashere.knowly.core.model.DeckWireRoute
 import io.github.frxdwashere.knowly.core.model.Difficulty
 import io.github.frxdwashere.knowly.core.model.ExamQuestion
 import io.github.frxdwashere.knowly.core.model.QuestionId
+import io.github.frxdwashere.knowly.core.model.QuestionSurface
 import io.github.frxdwashere.knowly.core.model.QuestionTypeRegistry
 import io.github.frxdwashere.knowly.core.model.SrsCard
 
@@ -202,8 +204,16 @@ fun questionBankTypeFilters(
     entries: List<QuestionBankEntry>,
 ): List<String> {
     val present = entries.mapTo(HashSet()) { it.wireType }
-    return QuestionTypeRegistry.all
-        .filter { it.native != null || it.wireName in present }
+    // Unification step 3 (study surface): the chip list derives
+    // from the DECK_STUDY capability flags + deck-wire route —
+    // native-route types always, preserved-route types only when
+    // present — in registry order, as before.
+    return QuestionTypeRegistry
+        .typesFor(QuestionSurface.DECK_STUDY)
+        .filter {
+            it.deckWireRoute == DeckWireRoute.NATIVE ||
+                it.wireName in present
+        }
         .map { it.wireName }
 }
 

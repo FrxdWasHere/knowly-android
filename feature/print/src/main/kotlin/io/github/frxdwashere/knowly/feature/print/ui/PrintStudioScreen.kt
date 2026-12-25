@@ -84,7 +84,11 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextField
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.designsystem.rememberKnowlyFocus
 import io.github.frxdwashere.knowly.core.designsystem.PaperSurface
+import io.github.frxdwashere.knowly.core.model.DeckWireRoute
 import io.github.frxdwashere.knowly.core.model.ExamQuestionType
+import io.github.frxdwashere.knowly.core.model.QuestionSurface
+import io.github.frxdwashere.knowly.core.model.QuestionType
+import io.github.frxdwashere.knowly.core.model.QuestionTypeInfo
 import io.github.frxdwashere.knowly.core.model.QuestionTypeRegistry
 import io.github.frxdwashere.knowly.feature.print.R
 import io.github.frxdwashere.knowly.feature.print.builders.FlashcardSelection
@@ -128,6 +132,44 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/**
+ * Flashcard type-filter chips (unification step 3, print
+ * surface): both lists derive from the registry PRINT capability
+ * flags split by deck-wire route, instead of a hardcoded
+ * native-nine list. Native chips keep their resource labels
+ * (keyed by native type) and QuestionType order; exam-grade
+ * chips keep registry order and EN/FIL registry labels. Exact
+ * contents/order pinned by PrintTypeFilterSurfaceTest.
+ */
+internal val PRINT_NATIVE_TYPE_LABEL_RES:
+    List<Pair<ExamQuestionType, Int>> = run {
+    val labelRes = mapOf(
+        QuestionType.MULTIPLE_CHOICE to R.string.pr_type_mc,
+        QuestionType.MULTIPLE_SELECT to R.string.pr_type_ms,
+        QuestionType.TRUE_FALSE to R.string.pr_type_tf,
+        QuestionType.FILL_BLANK to R.string.pr_type_fill,
+        QuestionType.SHORT_ANSWER to R.string.pr_type_short,
+        QuestionType.FLASHCARD to R.string.pr_type_flashcard,
+        QuestionType.MATCHING to R.string.pr_type_matching,
+        QuestionType.ORDERING to R.string.pr_type_ordering,
+        QuestionType.WORD_BANK to R.string.pr_type_wordbank,
+    )
+    QuestionTypeRegistry
+        .typesFor(QuestionSurface.PRINT)
+        .filter { it.deckWireRoute == DeckWireRoute.NATIVE }
+        .sortedBy { it.native!!.ordinal }
+        .mapNotNull { info ->
+            labelRes[info.native]?.let { info.exam to it }
+        }
+}
+
+internal val PRINT_EXAM_GRADE_TYPES: List<QuestionTypeInfo> =
+    QuestionTypeRegistry
+        .typesFor(QuestionSurface.PRINT)
+        .filter {
+            it.deckWireRoute == DeckWireRoute.PRESERVED_EXAM_GRADE
+        }
 
 /**
  * Print studio: options + live paginated preview + print/share/save.
@@ -949,20 +991,10 @@ private fun FlashcardControls(
                 onOptionsChange(options.copy(flashcardTypeFilter = null))
             },
         )
-        // All 29 deck-wire types: the native nine keep their
-        // resource labels; the twenty exam-grade types take the
-        // registry EN/FIL labels (same source as the editors).
-        listOf(
-            ExamQuestionType.MULTIPLE_CHOICE to R.string.pr_type_mc,
-            ExamQuestionType.MULTIPLE_SELECT to R.string.pr_type_ms,
-            ExamQuestionType.TRUE_FALSE to R.string.pr_type_tf,
-            ExamQuestionType.FILL_BLANK to R.string.pr_type_fill,
-            ExamQuestionType.SHORT_ANSWER to R.string.pr_type_short,
-            ExamQuestionType.FLASHCARD to R.string.pr_type_flashcard,
-            ExamQuestionType.MATCHING to R.string.pr_type_matching,
-            ExamQuestionType.ORDERING to R.string.pr_type_ordering,
-            ExamQuestionType.WORD_BANK to R.string.pr_type_wordbank,
-        ).forEach { (type, labelRes) ->
+        // All 29 deck-wire types, derived from the registry
+        // PRINT flags (see PRINT_NATIVE_TYPE_LABEL_RES /
+        // PRINT_EXAM_GRADE_TYPES above).
+        PRINT_NATIVE_TYPE_LABEL_RES.forEach { (type, labelRes) ->
             KnowlyChip(
                 text = stringResource(labelRes),
                 selected = options.flashcardTypeFilter == type,
@@ -974,7 +1006,7 @@ private fun FlashcardControls(
         val language = LocalConfiguration.current.locales[0].language
         val filipino = language.startsWith("fil") ||
             language.startsWith("tl")
-        QuestionTypeRegistry.examGradeTypes.forEach { info ->
+        PRINT_EXAM_GRADE_TYPES.forEach { info ->
             KnowlyChip(
                 text = info.label(filipino),
                 selected = options.flashcardTypeFilter == info.exam,

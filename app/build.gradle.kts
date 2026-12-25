@@ -159,6 +159,27 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
+        // R8 runtime proof + profiling build, no secrets needed.
+        // Identical to release (minify, resource shrinking, same
+        // proguard files, non-debuggable, <profileable> in the
+        // manifest) except it is debug-signed so CI and Fred can
+        // actually install and run the minified code on the API 26
+        // emulator / Infinix. Before this, the release APK was only
+        // ever assembled, never executed, in CI: an R8-only failure
+        // (missing serializer, Room schema, Hilt binding) would
+        // first surface on a tester's phone. The CI
+        // release-profile-api26 job installs this APK, launches it
+        // past loading, and drives the demo review to feedback.
+        // It is NOT a release: debug signature, "-r8profile"
+        // version suffix, never published, cannot upgrade a signed
+        // install (docs/RELEASING.md, docs/PERFORMANCE.md).
+        create("releaseProfile") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            versionNameSuffix = "-r8profile"
+            // Library modules ship only debug/release variants.
+            matchingFallbacks += listOf("release")
+        }
     }
 
     lint {

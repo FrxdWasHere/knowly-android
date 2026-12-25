@@ -1,5 +1,6 @@
 package io.github.frxdwashere.knowly.feature.print.settings
 
+import io.github.frxdwashere.knowly.core.model.QuestionSurface
 import io.github.frxdwashere.knowly.core.model.QuestionTypeRegistry
 import io.github.frxdwashere.knowly.feature.print.model.CustomPaperSize
 import io.github.frxdwashere.knowly.feature.print.model.DeckPrintMode
@@ -247,10 +248,16 @@ object PrintOptionsCodec {
             flashcardSubset = enumOr(
                 values["flashcardSubset"], defaults.flashcardSubset,
             ),
-            // Wire-name filter over all 29 types; a legacy native
-            // wire name loads as itself, an unknown one as All.
+            // Wire-name filter over the types that print
+            // (registry PRINT capability; all 29 today): a legacy
+            // native wire name loads as itself, an unknown one
+            // as All.
             flashcardTypeFilter = values["flashcardTypeFilter"]
-                ?.let { QuestionTypeRegistry.fromWireName(it)?.exam },
+                ?.let { wire ->
+                    QuestionTypeRegistry.fromWireName(wire)
+                        ?.takeIf { it.supports(QuestionSurface.PRINT) }
+                        ?.exam
+                },
             flashcardSelectionMode = enumOr(
                 values["flashcardSelectionMode"],
                 defaults.flashcardSelectionMode,

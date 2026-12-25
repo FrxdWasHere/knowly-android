@@ -10,6 +10,7 @@ import io.github.frxdwashere.knowly.core.identity.AuthFailure
 import io.github.frxdwashere.knowly.core.identity.AuthFlow
 import io.github.frxdwashere.knowly.core.identity.AuthProbeResult
 import io.github.frxdwashere.knowly.core.identity.AuthState
+import io.github.frxdwashere.knowly.core.identity.CloudDiagnostics
 import io.github.frxdwashere.knowly.core.identity.AuthTransport
 import io.github.frxdwashere.knowly.core.identity.CallbackResult
 import io.github.frxdwashere.knowly.core.identity.CloudConfig
@@ -20,6 +21,8 @@ import io.github.frxdwashere.knowly.core.identity.FileSessionStore
 import io.github.frxdwashere.knowly.core.identity.GateEvidence
 import io.github.frxdwashere.knowly.core.identity.HttpExecutor
 import io.github.frxdwashere.knowly.core.identity.IdentityRepository
+import io.github.frxdwashere.knowly.core.identity.LiveProofReport
+import io.github.frxdwashere.knowly.core.identity.LiveProofRunner
 import io.github.frxdwashere.knowly.core.identity.PendingAuthStore
 import io.github.frxdwashere.knowly.core.identity.ProfileKind
 import io.github.frxdwashere.knowly.core.identity.Session
@@ -28,6 +31,7 @@ import io.github.frxdwashere.knowly.core.identity.SignOutScope
 import io.github.frxdwashere.knowly.core.identity.SupabaseAuthProbe
 import io.github.frxdwashere.knowly.core.identity.SupabaseAuthTransport
 import io.github.frxdwashere.knowly.core.identity.UrlConnectionHttpExecutor
+import io.github.frxdwashere.knowly.core.sync.SyncReadiness
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -65,6 +69,8 @@ class AccountAuthGateway internal constructor(
     private val repository: IdentityRepository?,
     private val probe: SupabaseAuthProbe,
     private val profileGate: ProfileGate,
+    private val gates: FeatureGates = FeatureGates.closed(),
+    private val http: HttpExecutor = UrlConnectionHttpExecutor(),
 ) {
     /** True only when a valid public config was compiled in. */
     val isConfigured: Boolean get() = config != null && repository != null
@@ -150,6 +156,41 @@ class AccountAuthGateway internal constructor(
      */
     suspend fun probeAuthEndpoint(): AuthProbeResult = probe.probe()
 
+    /**
+     * Boolean-only cloud diagnostics for support/diagnostics
+     * surfaces: config presence/validity and per-feature gate state.
+     * Never carries the URL, key, email, or any token. No network.
+     */
+    fun diagnostics(): CloudDiagnostics = CloudDiagnostics.from(
+        config = config,
+        gates = gates,
+        signedIn = currentSession != null,
+    )
+
+    /**
+     * Why sync cannot run yet, layer by layer, plus the next proof
+     * step. Read-only: evaluating readiness enables nothing and
+     * makes no request. A proven login still reports
+     * MISSING_EVIDENCE until the sync authorization harness passes.
+     */
+    fun syncReadiness(): SyncReadiness = SyncReadiness.evaluate(
+        config = config,
+        gates = gates,
+        profile = profileGate.active,
+        signedIn = currentSession != null,
+    )
+
+    /**
+     * Explicit-call, read-only live proof: Auth health, server-side
+     * session proof, owner-scoped sync read, anonymous sync-table
+     * denial. Never runs at startup, writes nothing, opens no gate,
+     * and creates no harness evidence (see LiveProofRunner). The
+     * stranger step is SKIPPED in-app; it needs a disposable second
+     * account in the manual harness.
+     */
+    suspend fun runLiveProof(): LiveProofReport =
+        LiveProofRunner(config, gates, http).run(owner = currentSession)
+
     private fun requireRepository(): IdentityRepository =
         repository ?: throw AuthException(AuthFailure.GATE_CLOSED)
 
@@ -226,6 +267,8 @@ class AccountAuthGateway internal constructor(
                 repository = repository,
                 probe = SupabaseAuthProbe(config, http),
                 profileGate = profileGate,
+                gates = gates,
+                http = http,
             )
         }
 
@@ -256,6 +299,8 @@ class AccountAuthGateway internal constructor(
                 repository = repository,
                 probe = SupabaseAuthProbe(config, http),
                 profileGate = profileGate,
+                gates = gates,
+                http = http,
             )
         }
 

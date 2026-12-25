@@ -20,16 +20,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
@@ -185,25 +182,22 @@ private fun BottomBarItem(
                 )
             }
         }
-        // Cap label scaling: at 200% font scale a full-size label
-        // ellipsizes in a fifth of the bar; 1.3x stays legible and
-        // whole, and the merged semantics still announce the label.
-        val density = LocalDensity.current
-        CompositionLocalProvider(
-            LocalDensity provides Density(
-                density = density.density,
-                fontScale = density.fontScale.coerceAtMost(1.3f),
-            ),
-        ) {
+        // No fontScale cap: capping at 1.3x (the old behaviour)
+        // silently defeated the user's 200% font-size setting on
+        // the app's only navigation chrome. Labels now scale with
+        // the system setting and wrap to two lines instead; the
+        // item's heightIn(min = KnowlyBottomBarHeight) lets the bar
+        // grow taller rather than clip, and the merged semantics
+        // still announce the full label. Proven at fontScale 2.0
+        // in BottomBarTest (docs/ACCESSIBILITY.md).
         Text(
             text = item.label,
             style = MaterialTheme.typography.labelMedium,
             color = content,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
         )
-        }
     }
 }

@@ -69,6 +69,19 @@ keep the two in sync when status changes.
   instrumentation-coverage gate fails CI if a module gains
   androidTest sources without being wired into both the compile
   step and the emulator job.
+- CI release-profile smoke (2026-12-25, first green run pending):
+  the R8-minified `releaseProfile` APK (debug-signed, never
+  published) is installed on the API 26 emulator, launched past
+  loading, and driven through the demo review to feedback, with
+  mapping-file / non-debuggable / `-r8profile` badging asserts.
+  Before this, minified code was assembled in CI but never run.
+- Perf-pattern gate bans plain `collectAsState`, uncapped
+  `readBytes()`, and (2026-12-25) `runBlocking` / `Thread.sleep` /
+  `GlobalScope` in main sources, with planted-violation tests
+  (`scripts/qa/test_check_perf_patterns.py`) run before the gate.
+- Bottom bar at 200% font scale is instrumentation-covered
+  (`BottomBarTest.at200PercentFontScale_…`, 2026-12-25) after
+  removing its 1.3x fontScale cap; CI proof pending first run.
 
 ## What proof does not exist yet (blockers)
 

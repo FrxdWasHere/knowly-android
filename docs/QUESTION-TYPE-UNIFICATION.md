@@ -109,6 +109,27 @@ labels). Web re-check 2026-12-24: main still `654b6e9`
    type unions (deck native-nine, exam all-29) now derive from
    the registry capability flags instead of hardcoded wire lists,
    with exact contents/order pinned by
-   `UnificationStep3SurfaceTest`. Remaining surfaces convert the
-   same way before the enum itself widens; widening remains a
+   `UnificationStep3SurfaceTest`.
+   Study/print surfaces converted 2026-12-25 (behaviour-
+   preserving): StudyStrings EN/FIL native type-label maps
+   (keys/order from DECK_STUDY flags + native route; EN
+   sentence-case labels ride as overrides keyed by native type,
+   FIL labels from the registry), Question Bank type-filter
+   chips (native-route always, preserved-route when present),
+   deck→exam type mapping and the preserved exam-grade pool
+   filter in ExamSitting (EXAM_SITTING flag + preserved route,
+   replacing `type.examGrade` re-derivation), Print Studio
+   flashcard type-filter chips (PRINT flags split by route;
+   native resource labels keyed by native type, exam-grade
+   registry labels), and the persisted print type-filter parse
+   (PRINT capability gate). Contents/labels/order pinned by
+   `UnificationStep3StudySurfaceTest` and
+   `PrintTypeFilterSurfaceTest`. Reader audited the same day:
+   it has no type list/label surface — checkpoint labels already
+   span the preserved pool, and what remains is per-type
+   rendering/grading `when`s (QuestionView, ReaderLogic), which
+   stay exhaustive until the enum itself widens; same for the
+   study/print rendering `when`s (QuestionInput, ExamPaperScreen,
+   PrintDocumentBuilders). Remaining surfaces convert the same
+   way before the enum itself widens; widening remains a
    deliberate multi-wave refactor, not started.)

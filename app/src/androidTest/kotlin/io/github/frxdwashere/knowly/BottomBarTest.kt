@@ -3,11 +3,14 @@ package io.github.frxdwashere.knowly
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -305,5 +308,71 @@ class BottomBarTest {
             "bar should be wider than tall: $bar",
             bar.width > bar.height,
         )
+    }
+
+    /**
+     * 200% font scale: labels must scale with the system setting
+     * (the old 1.3x cap silently defeated it on the only
+     * navigation chrome), wrap instead of vanishing, keep every
+     * item at least 48dp tall, stay on the bottom edge, and still
+     * select. The bar growing taller is the correct outcome.
+     */
+    @Test
+    fun at200PercentFontScale_labelsShown_items48dp_stillSelects() {
+        val selected = mutableListOf<Int>()
+        var density = 1f
+        rule.setContent {
+            KnowlyTheme {
+                val current = LocalDensity.current
+                density = current.density
+                CompositionLocalProvider(
+                    LocalDensity provides Density(
+                        density = current.density,
+                        fontScale = 2f,
+                    ),
+                ) {
+                    var selectedIndex by remember {
+                        mutableIntStateOf(0)
+                    }
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Box(modifier = Modifier.weight(1f))
+                        KnowlyBottomBar(
+                            items = items,
+                            selectedIndex = selectedIndex,
+                            onSelect = {
+                                selectedIndex = it
+                                selected += it
+                            },
+                            navigationLabel = "Navigation",
+                        )
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        for (item in items) {
+            rule.onNodeWithText(item.label, useUnmergedTree = true)
+                .assertIsDisplayed()
+        }
+        for (index in items.indices) {
+            val bounds = rule.onNodeWithTag(
+                KnowlyBottomBarTags.item(index),
+            ).fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "item $index height ${bounds.height / density}dp < 48dp",
+                bounds.height / density >= 48f,
+            )
+        }
+        val bar = rule.onNodeWithTag(KnowlyBottomBarTags.ROOT)
+            .fetchSemanticsNode().boundsInRoot
+        val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "bar bottom ${bar.bottom} vs window ${root.bottom}",
+            root.bottom - bar.bottom <= 2f,
+        )
+        clickTag(KnowlyBottomBarTags.item(2))
+        assertEquals(listOf(2), selected)
+        rule.onNodeWithTag(KnowlyBottomBarTags.item(2))
+            .assertIsSelected()
     }
 }

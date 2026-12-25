@@ -60,4 +60,6 @@
         <item quantity="one">%1$d section</item>
         <item quantity="other">%1$d sections</item>
     </plurals>
+    <string name="cloud_diagnostics_title">Cloud diagnostics</string>
+    <string name="cloud_live_proof_run">Run live proof (read-only)</string>
 </resources>

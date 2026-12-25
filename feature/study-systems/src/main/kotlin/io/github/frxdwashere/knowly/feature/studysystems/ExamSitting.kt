@@ -20,6 +20,9 @@ import io.github.frxdwashere.knowly.core.model.ExamSourceKind
 import io.github.frxdwashere.knowly.core.model.MAX_EXAM_QUESTIONS
 import io.github.frxdwashere.knowly.core.model.MatchPair
 import io.github.frxdwashere.knowly.core.model.NumericAnswer
+import io.github.frxdwashere.knowly.core.model.DeckWireRoute
+import io.github.frxdwashere.knowly.core.model.QuestionSurface
+import io.github.frxdwashere.knowly.core.model.QuestionTypeRegistry
 import io.github.frxdwashere.knowly.core.model.RubricCriterion
 import io.github.frxdwashere.knowly.core.model.examPaperFingerprint
 
@@ -250,14 +253,29 @@ data class ExamSittingState(
  * course or module questions already in [ExamQuestion] shape).
  */
 /**
+ * The preserved exam-grade slice of a pool, by registry flags
+ * (unification step 3, exam-sitting surface): types that sit on
+ * EXAM_SITTING and travel the preserved deck-wire route. Same
+ * twenty types the old `type.examGrade` filter kept, in pool
+ * order; native-route items in the pool stay out, as before.
+ */
+private fun List<ExamQuestion>.preservedExamGrade(): List<ExamQuestion> =
+    filter { question ->
+        val info = QuestionTypeRegistry.of(question.type)
+        info.supports(QuestionSurface.EXAM_SITTING) &&
+            info.deckWireRoute == DeckWireRoute.PRESERVED_EXAM_GRADE
+    }
+
+/**
  * Deck question -> exam question (original nine map 1:1 by wire
  * name). Canonical answer is re-derived from structured fields so
  * grading binds to the same answer deck study uses.
  */
 fun Question.toExamQuestion(): ExamQuestion = ExamQuestion(
     id = id.value,
-    type = ExamQuestionType.fromWireName(type.wireName)
-        ?: ExamQuestionType.FLASHCARD,
+    // Registry lookup (unification step 3): every native type has
+    // an exam counterpart, so no wire-name fallback is needed.
+    type = QuestionTypeRegistry.of(type).exam,
     question = question,
     answer = canonicalAnswer(),
     difficulty = difficulty,
@@ -291,7 +309,7 @@ fun buildExamFromDeck(
     examGradePool: List<ExamQuestion> = emptyList(),
 ): Exam? {
     val pool = deck.activeQuestions.map { it.toExamQuestion() } +
-        examGradePool.filter { it.type.examGrade }
+        examGradePool.preservedExamGrade()
     if (pool.isEmpty()) return null
     return buildExamFromQuestions(
         title = "${deck.title} — Exam",
@@ -354,7 +372,7 @@ fun buildExamFromCourse(
             finalPool
     }
     val preserved = fresh(
-        examGradePool.filter { it.type.examGrade },
+        examGradePool.preservedExamGrade(),
     )
     if (preserved.isNotEmpty()) {
         if (sectionPools.isEmpty()) {
@@ -396,7 +414,7 @@ fun buildExamFromModule(
 ): Exam? {
     val seen = mutableSetOf<String>()
     val pool = (module.questions.map { it.toExamQuestion() } +
-        examGradePool.filter { it.type.examGrade })
+        examGradePool.preservedExamGrade())
         .filter { seen.add(it.id) }
     return buildSectionedExam(
         title = "${module.title} — Exam",

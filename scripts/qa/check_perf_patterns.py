@@ -15,6 +15,15 @@ allowlisted files read app-owned files whose length is checked
 first (notebook media) or that only this app writes (identity
 stores) — a new `readBytes()` anywhere else fails the gate.
 
+Blocking/thread escapes are gated too (zero occurrences in main
+sources when added, 2026-12-25): `runBlocking` and `Thread.sleep`
+on a UI-adjacent path freeze frames/input, and `GlobalScope`
+launches outlive the screen that started them with no
+cancellation. Main code uses structured scopes
+(viewModelScope / lifecycleScope / rememberCoroutineScope) and
+suspending delay instead. Test sources stay exempt: runBlocking
+is the normal way to drive a suspend function from a JVM test.
+
 Usage: python3 scripts/qa/check_perf_patterns.py [repo-root]
 Exit 0 = clean, 1 = violations listed on stdout.
 """
@@ -32,6 +41,14 @@ READ_BYTES_ALLOWLIST = {
     "SessionStore.kt",  # app-owned encrypted session file
     "FilePendingAuthStore.kt",  # app-owned encrypted pending-auth file
 }
+BLOCKING = [
+    (re.compile(r"\brunBlocking\s*[({]"),
+     "runBlocking in main sources — suspend instead"),
+    (re.compile(r"\bThread\.sleep\s*\("),
+     "Thread.sleep in main sources — use delay()"),
+    (re.compile(r"\bGlobalScope\b"),
+     "GlobalScope in main sources — use a structured scope"),
+]
 
 
 def main() -> int:
@@ -51,21 +68,29 @@ def main() -> int:
                     f"{kt.relative_to(root)}:{lineno}: {line.strip()}"
                 )
             stripped = line.strip()
+            if stripped.startswith(("*", "//")):
+                continue
             if (
                 READ_BYTES.search(line)
                 and kt.name not in READ_BYTES_ALLOWLIST
-                and not stripped.startswith(("*", "//"))
             ):
                 violations.append(
                     f"{kt.relative_to(root)}:{lineno}: uncapped readBytes() "
                     f"— use a capped reader: {stripped}"
                 )
+            for pattern, message in BLOCKING:
+                if pattern.search(line):
+                    violations.append(
+                        f"{kt.relative_to(root)}:{lineno}: {message}: "
+                        f"{stripped}"
+                    )
     if violations:
         print("perf-pattern violations in main sources:")
         print("\n".join(violations))
         return 1
     print("perf-pattern gate: no non-lifecycle collectAsState, "
-          "no uncapped readBytes() in main sources")
+          "no uncapped readBytes(), no runBlocking/Thread.sleep/"
+          "GlobalScope in main sources")
     return 0
 
 

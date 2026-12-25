@@ -6,7 +6,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -1597,6 +1599,9 @@ internal data class AuthSurfaceState(
     val error: String? = null,
     val awaitingConfirmationEmail: String? = null,
     val resetLinkSentEmail: String? = null,
+    val diagnosticsLine: String = "",
+    val liveProofLines: List<String> = emptyList(),
+    val liveProofBusy: Boolean = false,
 )
 
 private fun AppProfile.kind(): ProfileKind =
@@ -1673,9 +1678,11 @@ internal fun AccountRoute(
     onSignInExisting: (String, String) -> Unit = { _, _ -> },
     onForgotPassword: (String) -> Unit = {},
     onSignOut: () -> Unit = {},
+    onRunLiveProof: () -> Unit = {},
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         Wave2BackBar(onBack)
+        Box(modifier = Modifier.weight(1f)) {
         AccountScreen(
             state = AccountUiState(
                 profileKind = profile.kind(),
@@ -1703,6 +1710,30 @@ internal fun AccountRoute(
                 onSignOutEverywhere = onSignOut,
             ),
         )
+        }
+        KnowlyCard(
+            modifier = Modifier.fillMaxWidth().padding(KnowlySpacing.GutterCompact),
+            variant = KnowlyCardVariant.Flat,
+        ) {
+            Column(modifier = Modifier.padding(KnowlySpacing.CardPadding)) {
+                Text(
+                    text = stringResource(R.string.cloud_diagnostics_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                if (auth.diagnosticsLine.isNotEmpty()) {
+                    Text(auth.diagnosticsLine, style = MaterialTheme.typography.bodySmall)
+                }
+                auth.liveProofLines.forEach { line ->
+                    Text(line, style = MaterialTheme.typography.bodySmall)
+                }
+                Spacer(Modifier.height(KnowlySpacing.Sm))
+                KnowlySecondaryButton(
+                    text = stringResource(R.string.cloud_live_proof_run),
+                    onClick = onRunLiveProof,
+                    enabled = !auth.liveProofBusy,
+                )
+            }
+        }
     }
 }
 

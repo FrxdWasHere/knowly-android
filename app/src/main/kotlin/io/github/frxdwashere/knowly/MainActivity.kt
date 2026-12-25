@@ -824,6 +824,8 @@ private fun KnowlyShellContent(
     // session; the repository's recent-auth window still applies).
     var passwordResetPending by rememberSaveable { mutableStateOf(false) }
     var resetLinkSentEmail by rememberSaveable { mutableStateOf<String?>(null) }
+    var liveProofLines by remember { mutableStateOf<List<String>>(emptyList()) }
+    var liveProofBusy by remember { mutableStateOf(false) }
     val authErrorText = authError?.let { failure ->
         stringResource(
             when (failure) {
@@ -852,6 +854,9 @@ private fun KnowlyShellContent(
         awaitingConfirmationEmail =
             (authState as? AuthState.AwaitingConfirmation)?.email,
         resetLinkSentEmail = resetLinkSentEmail,
+        diagnosticsLine = authGateway.diagnostics().summaryLine(),
+        liveProofLines = liveProofLines,
+        liveProofBusy = liveProofBusy,
     )
 
     fun beginAuthFlow(): Boolean {
@@ -2167,6 +2172,25 @@ private fun KnowlyShellContent(
                                     onSignInExisting = ::signInExisting,
                                     onForgotPassword = ::forgotPassword,
                                     onSignOut = { signOutAccount(false) },
+                                    onRunLiveProof = {
+                                        if (!liveProofBusy) {
+                                            liveProofBusy = true
+                                            scope.launch {
+                                                try {
+                                                    liveProofLines =
+                                                        authGateway.runLiveProof()
+                                                            .summaryLines()
+                                                } catch (e: CancellationException) {
+                                                    throw e
+                                                } catch (e: Exception) {
+                                                    liveProofLines =
+                                                        listOf("live_proof=FAIL detail=unknown")
+                                                } finally {
+                                                    liveProofBusy = false
+                                                }
+                                            }
+                                        }
+                                    },
                                 )
                             }
                             entry<SocialKey> {

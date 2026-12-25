@@ -7,6 +7,30 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Live-proof diagnostics: Account screen now shows boolean-only
+  cloud config/gate state and a read-only "Run live proof"
+  action (Auth health, server session proof, owner-scoped sync
+  read, anonymous sync-table denial; stranger step skipped
+  in-app, unseeded empty reads inconclusive, never evidence,
+  sync/social gates unchanged).
+- Release-profile proof: CI now assembles the R8-minified
+  releaseProfile build, verifies mapping/badging/signature,
+  and launches + study-smokes it on API 26 with framestats;
+  bottom-bar labels no longer cap font scale (200% test added);
+  perf gate also bans runBlocking/Thread.sleep/GlobalScope.
+- QuestionType unification step 3, study/print surfaces:
+  StudyStrings EN/FIL native type-label maps, Question Bank
+  type-filter chips, the deck→exam type mapping and preserved
+  exam-grade pool filter, Print Studio flashcard type-filter
+  chips (native resource labels + exam-grade registry labels),
+  and the persisted print type-filter parse now derive from the
+  registry capability flags / deck-wire route instead of
+  hardcoded native-nine/wire lists — exact contents, labels, and
+  order unchanged, pinned by `UnificationStep3StudySurfaceTest`
+  and `PrintTypeFilterSurfaceTest`. Reader has no type list/label
+  surface to convert (its per-type rendering/grading `when`s stay
+  until the enum widens). Web re-check 2026-12-25: main still
+  `1f31f7c`, no open PRs.
 - QuestionType unification step 3, first surfaces: editor type
   lists (native pool editor, exam-grade pool editor, paper
   editor all-29) and both Forge prompt type unions now derive

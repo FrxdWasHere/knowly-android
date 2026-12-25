@@ -60,4 +60,6 @@
         <item quantity="one">%1$d section</item>
         <item quantity="other">%1$d section</item>
     </plurals>
+    <string name="cloud_diagnostics_title">Diagnostics ng cloud</string>
+    <string name="cloud_live_proof_run">Patakbuhin ang live proof (read-only)</string>
 </resources>

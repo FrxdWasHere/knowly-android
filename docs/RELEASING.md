@@ -116,9 +116,18 @@ obfuscated crash report from a tester cannot be retraced.
 
 Before tagging, smoke-test the *release* APK, not just debug: R8-only
 failures (missing serializer, Room schema, Hilt binding) do not show
-up in debug builds. The API 26 emulator job in CI covers debug; the
-release APK gets installed and launched by hand (or on the Infinix
-test device) before publish.
+up in debug builds. Since 2026-12-25 CI covers the minified code on
+every push: the `releaseProfile` build type is release-identical
+(minify, resource shrinking, same proguard files, non-debuggable)
+except debug-signed with a `-r8profile` version suffix, and the
+`release-profile-api26` job installs it on the API 26 emulator,
+launches past loading, drives the demo review to feedback, and
+asserts the R8 mapping file exists and the APK is not debuggable.
+That proves R8 runtime behaviour without any signing secret; it
+proves nothing about the signed artifact itself, so the signed
+release APK still gets installed and launched by hand (or on the
+Infinix test device) before publish. `releaseProfile` is never
+published and cannot upgrade a signed install.
 
 ## SBOM and third-party notices
 
