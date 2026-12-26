@@ -1870,7 +1870,7 @@ object PrintDocumentBuilders {
         // Strict reading is image extraction only; the link
         // scan is only ever used leniently, for stripping.
         if (!image) return null
-        fun isLegacySpace(c: Char): Boolean = c in " \t\n\u000B\f\r"
+        fun isLegacySpace(c: Char): Boolean = c in " \t\n\u000B\u000C\r"
         var i = close + 2
         while (i < text.length && isLegacySpace(text[i])) i++
         val sourceStart = i
