@@ -931,7 +931,7 @@ object PrintPaginator {
             var lines = wrapPrintText(
                 text, textWidth, fontSize, bold, serif, measurer,
             )
-            fun fits(size: Double, wrapped: List<String>): Boolean =
+            fun fits(size: Double, wrapped: List<List<RichLineRun>>): Boolean =
                 wrapped.size * size * 1.35 <=
                     cellHeight - inset * 2 - 14.0 - figureAreaHeight
             while (!fits(fontSize, lines) && fontSize > 7.0) {

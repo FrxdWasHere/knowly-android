@@ -1773,9 +1773,13 @@ object PrintDocumentBuilders {
                         val cells = splitTableRow(lines[i])
                         // Pad short rows / truncate long ones to
                         // the header width, as the reader does.
-                        rows += List(header.size) { index ->
-                            cells.getOrElse(index) { "" }
-                        }
+                        rows.add(
+                            List(header.size) { index ->
+                                cells.getOrElse(index) {
+                                    PrintText.EMPTY
+                                }
+                            },
+                        )
                         i++
                     }
                     blocks += PrintBlock.Table(columns = header, rows = rows)
@@ -1886,7 +1890,7 @@ object PrintDocumentBuilders {
      * literal `|` inside its cell. Cells then strip inline
      * markdown like every other printed text.
      */
-    private fun splitTableRow(line: String): List<String> {
+    private fun splitTableRow(line: String): List<PrintText> {
         var row = line.trim()
         if (row.startsWith("|")) row = row.substring(1)
         if (row.endsWith("|") && !row.endsWith("\\|")) {
