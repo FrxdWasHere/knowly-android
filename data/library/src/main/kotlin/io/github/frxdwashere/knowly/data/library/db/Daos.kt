@@ -7,6 +7,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import io.github.frxdwashere.knowly.data.library.backup.PRESERVED_BLOB_KEY
 import io.github.frxdwashere.knowly.data.library.backup.PreservedShadowBackfillReport
+import io.github.frxdwashere.knowly.data.library.backup.preservedBlobJsonFromShadowRows
 import io.github.frxdwashere.knowly.data.library.backup.preservedShadowBackfillPlan
 import io.github.frxdwashere.knowly.data.library.backup.preservedShadowRows
 import io.github.frxdwashere.knowly.data.library.backup.preservedShadowRewrite
@@ -712,19 +713,26 @@ interface SettingsDao {
     ): List<PreservedExamQuestionShadowEntity>
 
     /**
-     * Backfill-on-read prep for the future shadow-row read flip:
-     * read the preserved blob and, in the same transaction,
-     * rewrite its P3 shadow rows from the blob when they are
+     * Shadow-row read flip, with the blob as fallback authority:
+     * read the preserved blob and its P3 shadow rows in one
+     * transaction, rewrite the rows from the blob when they are
      * missing or stale for [generationId] (a pre-v7 generation
      * that has not been written or copied since the v7 migration
      * has a blob with no rows; a same-count stale set is caught
-     * by the exact parity check, not a count). Returns the blob
-     * text exactly as stored — the blob stays authoritative and
-     * no caller reads the rows yet; this only guarantees that a
-     * generation whose preserved pool has been read since v7 has
-     * rows mirroring its blob, so the flip slice's remaining
-     * backfill set is generations never read or written since.
-     * In parity (the steady state) this writes nothing.
+     * by the exact parity check, not a count), re-read the rows
+     * after any repair, and return the JSON reassembled from
+     * those rows in entry-index order — but only when
+     * [preservedBlobJsonFromShadowRows] proves them in exact
+     * parity with an array blob. Any remaining mismatch, and a
+     * null/blank/corrupt/non-array blob, returns the blob text
+     * exactly as stored. A failure anywhere in here propagates
+     * (rolling the repair back); the repository catches it and
+     * falls back to the blob text it already read, so a flip
+     * failure never fails a read. In parity (the steady state)
+     * this writes nothing, but it does read blob + rows and
+     * re-derive parity on every call — the transitional cost
+     * of proving rows against a blob that is still dual-written
+     * and not yet dropped.
      */
     @Transaction
     suspend fun preservedBlobJsonBackfillingShadows(
@@ -732,16 +740,28 @@ interface SettingsDao {
     ): String? {
         val blobJson = opaqueBlob(generationId, PRESERVED_BLOB_KEY)
             ?.blobJson
+        val existing = preservedShadows(generationId)
         val rewrite = preservedShadowRewrite(
             generationId,
             blobJson,
-            preservedShadows(generationId),
+            existing,
         )
-        if (rewrite != null) {
+        val rows = if (rewrite == null) {
+            existing
+        } else {
             deletePreservedShadows(generationId)
             if (rewrite.isNotEmpty()) insertPreservedShadows(rewrite)
+            // Re-read rather than trusting the derived list:
+            // the returned JSON must come from rows actually
+            // stored, proven against the blob in this same
+            // transaction.
+            preservedShadows(generationId)
         }
-        return blobJson
+        return preservedBlobJsonFromShadowRows(
+            generationId,
+            blobJson,
+            rows,
+        )
     }
 
     /** Every generation id, all profiles and states. */
@@ -779,10 +799,12 @@ interface SettingsDao {
      * unlike backfill-on-read, a failed sweep must never look
      * like proof. Idempotent: in parity everywhere, this
      * writes nothing and reports zero rewrites. The blob is
-     * never written and no read flips to rows here; the flip
-     * slice calls this (and handles failure) before trusting
-     * rows, or derives on read instead. Deliberately not wired
-     * into startup or read paths yet, and not a hot path: it
+     * never written here. The read flip does not need this
+     * sweep — it proves/repairs parity per generation in the
+     * read transaction itself — so this remains the unwired
+     * one-shot proof a future blob-drop slice would gate on.
+     * Deliberately not wired into startup or read paths, and
+     * not a hot path: it
      * loads every preserved blob and shadow row at once, which
      * is bounded by retained generations but still a one-shot
      * gate, not per-read work.
@@ -811,9 +833,11 @@ interface SettingsDao {
      * editor save, deck tools), so rewriting the P3 shadow rows
      * for any preserved-blob entry in the same transaction keeps
      * shadows == blob entries without scattering sync calls over
-     * write paths. The blob remains authoritative; reads consult
-     * the shadows only to backfill them (see
-     * [preservedBlobJsonBackfillingShadows]), never as authority.
+     * write paths. Dual-write continues after the read flip:
+     * reads reassemble from the shadows only under exact parity
+     * with the blob and fall back to the blob text otherwise
+     * (see [preservedBlobJsonBackfillingShadows]), so the blob
+     * remains the fallback authority and is not dropped yet.
      * A list carrying the preserved key twice for one generation
      * ends with the last entry's rows,
      * matching REPLACE semantics on the blob row itself.

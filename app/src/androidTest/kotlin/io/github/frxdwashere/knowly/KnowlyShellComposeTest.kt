@@ -442,6 +442,37 @@ class KnowlyShellComposeTest {
     }
 
     @Test
+    fun loginFirst_filipinoDarkPotato_shellComposesLogin() {
+        // Filipino login could not be fixture-composed in
+        // LoginScreensTest (swapping LocalContext there hides the
+        // activity owners); the real shell carries owners across
+        // its locale provider, so prove it here, with dark theme
+        // and Potato Mode on at the same time. This is composition
+        // proof, not a baseline PNG: login stays unreachable in
+        // the demo crawl (Exit demo lands on the local dashboard,
+        // not login), so its variant frames remain pending.
+        val settings = FakeSettingsStore(
+            DeviceSettings(
+                theme = "dark",
+                languageTag = "fil",
+                potatoMode = true,
+                activeProfile = AppProfile.LOCAL,
+                entryChoice = "",
+                onboardingDone = false,
+            ),
+        )
+        setShell(settings)
+
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodes(hasTestTag("login_local_cta"))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("login_hero").assertExists()
+        assertTextShown("Panatilihing nagliliyab.")
+        assertBarHidden()
+    }
+
+    @Test
     fun configuredGateway_loginFormLive_createAccountOnboards() {
         // The Dec 24 failure class: config compiled in, yet the
         // shipped login form stayed disabled. Every other shell

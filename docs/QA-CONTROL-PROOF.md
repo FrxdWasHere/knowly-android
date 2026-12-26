@@ -58,7 +58,7 @@ keep the two in sync when status changes.
   the code), which says nothing about whether each one works —
   that proof is the UI-tested count below and the CI crawl.
 - UI-tested (tapped/typed in a Compose or instrumentation test):
-  **255** androidTest `@Test`s in 24 files across 8 modules
+  **256** androidTest `@Test`s in 24 files across 8 modules
   (`:app` + home/reader/create/study-systems/notebooks/print/
   social), counted by
   `scripts/qa/check_instrumentation_coverage.py`, which also
@@ -76,13 +76,13 @@ keep the two in sync when status changes.
   nine-type Check matrix. Plus the CI real-app QA crawl with
   dark/Potato/Filipino/200% screenshots. Live social/sync and
   system surfaces remain gated (see Wave 3 doc).
-- JVM unit tests: 1,318 `@Test`s across 159 files under
+- JVM unit tests: 1,328 `@Test`s across 159 files under
   `src/test`, spanning all 16 modules (recounted 2026-12-25;
   per-module table in `docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`).
-  Instrumentation by module: `:app` 30, `:feature:home` 82,
+  Instrumentation by module: `:app` 31, `:feature:home` 82,
   `:feature:reader` 26, `:feature:create` 15,
   `:feature:study-systems` 47, `:feature:social` 36,
-  `:feature:notebooks` 11, `:feature:print` 8 (sum 255).
+  `:feature:notebooks` 11, `:feature:print` 8 (sum 256).
   These are source counts; a green CI run for the commit in
   question is the tested proof, and device proof stays
   separate (see blockers below).
@@ -94,7 +94,7 @@ keep the two in sync when status changes.
   expressions), plus 22 `fieldTestTag` literals (21 static + 1
   template). 123 distinct static definition literals (102
   `.testTag` + 21 `fieldTestTag`, no overlap). androidTest
-  references tags by literal at 338 sites / 159 distinct values,
+  references tags by literal at 340 sites / 159 distinct values,
   123 of which match a definition literal; the other 36 are
   template-expanded instance tags (e.g. `chat_message_m1` from a
   `"chat_message_$id"` site) or non-literal definition sites.

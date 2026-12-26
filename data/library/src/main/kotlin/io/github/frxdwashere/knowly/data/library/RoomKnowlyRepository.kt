@@ -228,31 +228,26 @@ class RoomKnowlyRepository(
     }
 
     /**
-     * Last (generation, blob text) proven to have P3 shadow rows
-     * in exact parity, by a backfill-on-read check or a rewrite.
-     * Single-slot like the caches above: alternating generations
-     * (demo/local) simply re-run the parity check, which writes
-     * nothing when rows already mirror the blob. Benign race:
-     * concurrent checks agree, and a lost update only rechecks.
-     */
-    @Volatile
-    private var shadowParityProven: Pair<String, String?>? = null
-
-    /**
-     * Read the preserved blob for [generationId], backfilling its
-     * P3 shadow rows from the blob first when they are missing
-     * or stale (pre-v7 generations gain rows lazily; see
-     * SettingsDao.preservedBlobJsonBackfillingShadows). The blob
-     * remains authoritative — the returned text is the blob as
-     * stored, never reassembled from rows — so this changes no
-     * read result; it only keeps the derived rows trustworthy
-     * for the future read flip. Steady state is one blob read
-     * plus the proven-cache hit. Safe inside a caller's read
-     * snapshot transaction (the check/rewrite joins it, so rows
-     * and snapshot agree); deliberately not used on write paths
-     * that read the blob before rewriting it, where the DAO
-     * write seam already syncs rows. A backfill failure never
-     * fails the read: the blob is returned, parity stays
+     * Read the preserved JSON for [generationId] through the
+     * shadow-row flip: the DAO transaction proves or repairs
+     * P3 shadow-row parity against the blob (pre-v7 generations
+     * gain rows lazily) and returns the JSON reassembled from
+     * the rows in entry-index order when parity is proven, the
+     * blob text exactly as stored otherwise (see
+     * SettingsDao.preservedBlobJsonBackfillingShadows). The
+     * blob is still dual-written and remains the fallback
+     * authority — it is not dropped — so entry-for-entry the
+     * result equals the blob; only text formatting compacts.
+     * No proven-parity cache: a cached proof would return blob
+     * text without reading rows, which is exactly the unflipped
+     * read this replaces, so every read pays blob + rows +
+     * parity derivation until the blob can drop. Safe inside a
+     * caller's read snapshot transaction (the check/repair
+     * joins it, so rows and snapshot agree); deliberately not
+     * used on write paths that read the blob before rewriting
+     * it, where the DAO write seam already syncs rows. A flip
+     * failure never fails the read: the pre-read blob text is
+     * returned exactly as before the flip, parity stays
      * unproven, and the next read retries.
      */
     private suspend fun readPreservedBlobJson(
@@ -261,49 +256,34 @@ class RoomKnowlyRepository(
         val blobJson = database.settingsDao().opaqueBlob(
             generationId, "state:$PRESERVED_QUESTIONS_KEY",
         )?.blobJson
-        if (shadowParityProven == generationId to blobJson) {
-            return blobJson
-        }
-        return backfillPreservedShadows(generationId) ?: blobJson
+        return flippedPreservedBlobJson(generationId, blobJson)
     }
 
     /**
      * [readPreservedBlobJson] for callers that already hold the
-     * blob text (list reads, the observed-blob flow): prove or
-     * repair shadow parity for that generation without changing
-     * what the caller reads.
+     * blob text (list reads, the observed-blob flow): run the
+     * same prove/repair/flip transaction and return what the
+     * caller should read — reassembled from shadow rows under
+     * proven parity, [blobJson] itself on any mismatch or
+     * failure. Callers must use the return value, not the text
+     * they passed in, or their read stays unflipped.
      */
-    private suspend fun ensurePreservedShadowsBackfilled(
+    private suspend fun flippedPreservedBlobJson(
         generationId: String,
         blobJson: String?,
-    ) {
-        if (shadowParityProven == generationId to blobJson) return
-        backfillPreservedShadows(generationId)
-    }
-
-    /**
-     * Run the DAO backfill transaction and record the proven
-     * (generation, blob) pair it checked. Returns the blob text
-     * the transaction read (fresher than any pre-read when not
-     * nested in a snapshot), or null when the backfill failed —
-     * including a legitimately absent blob, which callers treat
-     * the same as their own null read.
-     */
-    private suspend fun backfillPreservedShadows(
-        generationId: String,
     ): String? = try {
-        val blobJson = database.settingsDao()
+        database.settingsDao()
             .preservedBlobJsonBackfillingShadows(generationId)
-        shadowParityProven = generationId to blobJson
-        blobJson
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
-        // Blob-authoritative: a failed derived-row repair (disk
-        // full, locked DB) must not fail a read that succeeded
-        // before backfill existed. Parity stays unproven, so
-        // the next preserved read retries the repair.
-        null
+        // Blob fallback: a failed derived-row repair or row
+        // read (disk full, locked DB) must not fail a read that
+        // succeeded before the flip existed. The blob text the
+        // caller already holds is returned exactly as stored;
+        // parity stays unproven, so the next preserved read
+        // retries the repair and the flip.
+        blobJson
     }
 
     /**
@@ -2069,10 +2049,22 @@ class RoomKnowlyRepository(
         val settings = database.settingsDao().settings(generationId)
         val blobs = database.settingsDao().opaqueBlobs(generationId)
             .associate { it.blobKey to it.blobJson }
-        ensurePreservedShadowsBackfilled(
+        // Export reads the preserved pool through the flip too:
+        // reassembled from shadow rows under proven parity, the
+        // stored blob text on any mismatch/failure. An absent
+        // blob stays absent — the flip never invents an entry.
+        val preservedKey = "state:$PRESERVED_QUESTIONS_KEY"
+        val flippedPreserved = flippedPreservedBlobJson(
             generationId,
-            blobs["state:$PRESERVED_QUESTIONS_KEY"],
+            blobs[preservedKey],
         )
+        val exportBlobs = if (
+            preservedKey in blobs && flippedPreserved != null
+        ) {
+            blobs + (preservedKey to flippedPreserved)
+        } else {
+            blobs
+        }
         val sessions = database.progressDao().sessionSummaries(generationId)
         val answerEvents = database.progressDao().answerEvents(generationId)
         val structuredSnapshot = readStructuredSnapshot(generationId)
@@ -2086,7 +2078,7 @@ class RoomKnowlyRepository(
             progress = progress?.toModel() ?: Progress(),
             progressPayloadJson = progress?.payloadJson,
             settingsJson = settings?.settingsJson,
-            opaqueBlobs = blobs,
+            opaqueBlobs = exportBlobs,
             historyEntryJson = sessions.map { it.toHistoryJson() },
             answerHistory = answerEvents.map { event ->
                 ExportAnswerHistoryInput(
@@ -2520,10 +2512,13 @@ class RoomKnowlyRepository(
                         ),
                     ) { _, _, _, blob -> generationId to blob?.blobJson }
                         .map { (id, blobJson) ->
-                            ensurePreservedShadowsBackfilled(id, blobJson)
                             structuredLibraryState(
                                 readStructuredSnapshot(id),
-                                checkpointExamCounts(blobJson),
+                                checkpointExamCounts(
+                                    flippedPreservedBlobJson(
+                                        id, blobJson,
+                                    ),
+                                ),
                             )
                         }
                 }
@@ -3558,8 +3553,10 @@ questionCount = countExportedQuestions(json),
             val blob = database.settingsDao().opaqueBlobs(generationId)
                 .firstOrNull { it.blobKey == "state:$PRESERVED_QUESTIONS_KEY" }
                 ?.blobJson
-            ensurePreservedShadowsBackfilled(generationId, blob)
-            val examGradeItems = parsePreservedExamQuestions(blob, container = "deck")
+            val examGradeItems = parsePreservedExamQuestions(
+                flippedPreservedBlobJson(generationId, blob),
+                container = "deck",
+            )
                 .mapNotNull {
                     item(it.containerId, it.question.id, it.question.concept)
                 }

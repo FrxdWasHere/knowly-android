@@ -88,6 +88,87 @@ class StoresTest {
     }
 
     @Test
+    fun collidingDraftIdsKeepSeparateDrafts() = runBlocking {
+        // "deck:Aa" and "deck:BB" collide under String.hashCode()
+        // (the legacy filename); SHA-256 names must keep both.
+        val dir = Files.createTempDirectory("draft-collision").toFile()
+        try {
+            val store = FileDraftStore(dir)
+            fun envelope(id: String, title: String, nowMs: Long) =
+                DeckDraft(title = title).toEnvelope(id, nowMs = nowMs)
+            store.save(envelope("deck:Aa", "First", 1L))
+            store.save(envelope("deck:BB", "Second", 2L))
+            assertEquals(2, store.list().size)
+            assertEquals(
+                "First",
+                store.load("deck:Aa")?.decodeDeck()?.title,
+            )
+            assertEquals(
+                "Second",
+                store.load("deck:BB")?.decodeDeck()?.title,
+            )
+            store.delete("deck:Aa")
+            assertNull(store.load("deck:Aa"))
+            assertEquals(
+                "Second",
+                store.load("deck:BB")?.decodeDeck()?.title,
+            )
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun legacyHashNamedDraftMigratesWithoutTouchingSibling() =
+        runBlocking {
+            val dir = Files.createTempDirectory("draft-legacy").toFile()
+            try {
+                val store = FileDraftStore(dir)
+                // Hand-write deck:Aa under the legacy hash name
+                // (deck:Aa / deck:BB share hashCode 0x5bed38b1).
+                val legacy = File(dir, "draft-5bed38b1.json")
+                val aa = DeckDraft(title = "Legacy")
+                    .toEnvelope("deck:Aa", nowMs = 1L)
+                legacy.writeText(
+                    kotlinx.serialization.json.Json
+                        .encodeToString(
+                            DraftEnvelope.serializer(), aa,
+                        ),
+                )
+                assertEquals(
+                    "Legacy",
+                    store.load("deck:Aa")?.decodeDeck()?.title,
+                )
+                // Saving the colliding sibling must not delete or
+                // overwrite the legacy file.
+                store.save(
+                    DeckDraft(title = "Sibling")
+                        .toEnvelope("deck:BB", nowMs = 2L),
+                )
+                assertTrue(legacy.isFile)
+                assertEquals(
+                    "Legacy",
+                    store.load("deck:Aa")?.decodeDeck()?.title,
+                )
+                assertEquals(2, store.list().size)
+                // Saving the owner migrates and removes the legacy
+                // file; the draft still lists exactly once.
+                store.save(
+                    DeckDraft(title = "Migrated")
+                        .toEnvelope("deck:Aa", nowMs = 3L),
+                )
+                assertFalse(legacy.isFile)
+                assertEquals(
+                    "Migrated",
+                    store.load("deck:Aa")?.decodeDeck()?.title,
+                )
+                assertEquals(2, store.list().size)
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+
+    @Test
     fun fileProductivityStorePersistsGoalAndJournal() = runBlocking {
         val dir = Files.createTempDirectory("productivity").toFile()
         try {

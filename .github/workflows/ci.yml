@@ -211,7 +211,10 @@ jobs:
     # its own parallel job below instead of queueing behind the
     # crawl inside this 60m budget (job was cancelled at timeout
     # with app instrumentation never run).
-    timeout-minutes: 75
+    # 75m cancelled b510435's crawl after its artifact uploaded
+    # (report complete, job masked as cancelled); crawl alone
+    # now runs ~70m with variant frames.
+    timeout-minutes: 90
     env:
       SUPABASE_URL: ${{ vars.SUPABASE_URL }}
       SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}

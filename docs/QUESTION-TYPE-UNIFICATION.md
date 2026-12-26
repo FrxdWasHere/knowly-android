@@ -313,3 +313,40 @@ transaction wiring itself is Room-side, covered by CI
 compile/instrumentation, not host tests. `QuestionType`
 widening and the read flip + blob drop remain the deliberate
 later steps.
+
+Read-flip step 2026-12-26: preserved reads through
+`RoomKnowlyRepository` (`readPreservedBlobJson` /
+`flippedPreservedBlobJson`, covering library/deck/batch
+snapshots, review queue, search, readiness, structured-library
+observe + read, export input, preserved entries, and the
+`preservedExamQuestions` seam) now return JSON reassembled
+from shadow rows — but only under proof. In one transaction
+`SettingsDao.preservedBlobJsonBackfillingShadows` reads blob +
+rows, repairs rows from the blob when missing/stale (the
+backfill-on-read decision), re-reads the stored rows after any
+repair, and `preservedBlobJsonFromShadowRows` reassembles
+`raw_entry_json` in entry-index order only when the rows are
+in exact parity with an array blob (generation, indices,
+identity columns, raw JSON). Any remaining mismatch — stale,
+missing, extra, or identity-drifted rows — and any
+null/blank/corrupt/non-array blob returns the blob text
+exactly as stored (absent stays absent, corrupt is never
+sanitized into `[]`; an actual empty array flips to `[]`),
+and a transaction failure falls back to the blob text the
+repository already holds, so the flip never fails a read and
+never loses data. Entry-for-entry the reassembled array
+equals the blob array (malformed, duplicate-id, and blank-id
+entries round-trip); only text formatting compacts. Honest
+limits: the blob is still dual-written and NOT dropped — it
+remains the fallback authority every read proves rows
+against, so each read now pays blob + rows + parity
+derivation (the proven-parity cache is gone; a cached proof
+would have returned unflipped blob text), and the
+all-generations sweep stays unwired as the future blob-drop
+gate. Write-path blob reads (editor save, amend-answer orphan
+guard, flag write) and ImportApplier candidate reads still
+read the blob directly, as before. Reassembly/flip decision
+pinned by `PreservedShadowRowsTest`; DAO transaction wiring
+is Room-side, covered by CI compile/instrumentation, not host
+tests. `QuestionType` widening and the blob drop remain the
+deliberate later steps.

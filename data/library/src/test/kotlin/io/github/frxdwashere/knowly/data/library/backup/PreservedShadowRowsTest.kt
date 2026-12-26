@@ -12,11 +12,14 @@ import org.junit.Test
 
 /**
  * P3 storage split: shadow rows mirror the preserved blob
- * exactly (blob authoritative, rows derived). The DAO seams that
- * rewrite rows on every blob write, backfill them on read, and
- * sweep every generation need Room, which this module's host
- * tests do not run; these tests pin the derivation, the
- * parity/rewrite decision, and the all-generations backfill
+ * exactly, and preserved reads flip to rows reassembled in
+ * entry-index order only under exact parity with the blob
+ * (blob text exactly as stored otherwise; blob dual-written,
+ * not dropped). The DAO seams that rewrite rows on every blob
+ * write, prove/repair/flip on read, and sweep every generation
+ * need Room, which this module's host tests do not run; these
+ * tests pin the derivation, the parity/rewrite decision, the
+ * reassembly + flip decision, and the all-generations backfill
  * plan those seams call, the blob transforms the import /
  * editor-save / backup-restore paths feed them, and the
  * additive migration.
@@ -365,6 +368,220 @@ class PreservedShadowRowsTest {
         assertTrue(plan.rewrites.isEmpty())
         assertEquals(
             PreservedShadowBackfillReport(0, 0, 0), plan.report,
+        )
+    }
+
+
+    @Test
+    fun `flip reassembles blob entries from parity rows`() {
+        val rows = preservedShadowRows("gen-1", otherBlob)
+        val flipped = preservedBlobJsonFromShadowRows(
+            "gen-1", otherBlob, rows,
+        )
+        // Entry-for-entry the blob array, compacted: the blob
+        // fixture is pretty-printed, the reassembly is not.
+        assertEquals(
+            Json.parseToJsonElement(otherBlob),
+            Json.parseToJsonElement(flipped!!),
+        )
+        assertEquals(
+            "[{\"container\":\"deck\",\"containerId\":\"deck-2\"," +
+                "\"question\":{\"id\":\"q-1\",\"type\":\"essay\"," +
+                "\"question\":\"Why?\",\"answer\":\"Model\"}}]",
+            flipped,
+        )
+        // Rows arriving out of order still reassemble in
+        // entry-index order.
+        val many = preservedShadowRows("gen-1", blob)
+        assertEquals(
+            Json.parseToJsonElement(blob),
+            Json.parseToJsonElement(
+                preservedBlobJsonFromShadowRows(
+                    "gen-1", blob, many.reversed(),
+                )!!,
+            ),
+        )
+    }
+
+    @Test
+    fun `reassembly joins raw entry json verbatim in index order`() {
+        val rows = preservedShadowRows("gen-1", blob)
+        assertEquals(
+            "[" + rows.joinToString(",") { it.rawEntryJson } + "]",
+            reassemblePreservedBlobJson(rows.reversed()),
+        )
+        assertEquals("[]", reassemblePreservedBlobJson(emptyList()))
+    }
+
+    @Test
+    fun `flip round-trips malformed duplicate and blank-id entries`() {
+        // The fixture carries a duplicate question id, a blank
+        // id, a non-entry object, and non-object junk: all of
+        // it flips, nothing filtered or collapsed.
+        val flipped = preservedBlobJsonFromShadowRows(
+            "gen-1", blob, preservedShadowRows("gen-1", blob),
+        )!!
+        val entries = Json.parseToJsonElement(flipped) as JsonArray
+        assertEquals(
+            Json.parseToJsonElement(blob) as JsonArray, entries,
+        )
+        assertEquals(7, entries.size)
+    }
+
+    @Test
+    fun `flip of empty array blob is empty array`() {
+        assertEquals(
+            "[]",
+            preservedBlobJsonFromShadowRows(
+                "gen-1", "[]", emptyList(),
+            ),
+        )
+        assertEquals(
+            "[]",
+            preservedBlobJsonFromShadowRows(
+                "gen-1", "[ ]", emptyList(),
+            ),
+        )
+        // Stale rows beside an empty array do not flip.
+        assertEquals(
+            "[]",
+            preservedBlobJsonFromShadowRows(
+                "gen-1",
+                "[]",
+                preservedShadowRows("gen-1", otherBlob),
+            ),
+        )
+    }
+
+    @Test
+    fun `gone blank and corrupt blobs fall back exactly`() {
+        val stale = preservedShadowRows("gen-1", otherBlob)
+        // Absent blob stays absent, never invented as [] —
+        // with no rows and with stale rows alike.
+        assertNull(
+            preservedBlobJsonFromShadowRows(
+                "gen-1", null, emptyList(),
+            ),
+        )
+        assertNull(
+            preservedBlobJsonFromShadowRows("gen-1", null, stale),
+        )
+        // Blank/corrupt/non-array text returns byte-for-byte,
+        // never sanitized into an empty pool.
+        for (gone in listOf("", "  ", "not json", "{\"a\":1}")) {
+            assertEquals(
+                gone,
+                preservedBlobJsonFromShadowRows(
+                    "gen-1", gone, emptyList(),
+                ),
+            )
+            assertEquals(
+                gone,
+                preservedBlobJsonFromShadowRows(
+                    "gen-1", gone, stale,
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun `stale or missing rows fall back to blob text`() {
+        // Pre-v7 generation before repair: no rows, no flip.
+        assertEquals(
+            blob,
+            preservedBlobJsonFromShadowRows(
+                "gen-1", blob, emptyList(),
+            ),
+        )
+        // Same-count content drift.
+        val drifted = preservedShadowRows("gen-1", blob)
+            .toMutableList()
+        drifted[0] = drifted[0].copy(
+            rawEntryJson = "{\"container\":\"deck\"}",
+        )
+        assertEquals(
+            blob,
+            preservedBlobJsonFromShadowRows(
+                "gen-1", blob, drifted,
+            ),
+        )
+        // A row short and a row extra both fall back.
+        val rows = preservedShadowRows("gen-1", blob)
+        assertEquals(
+            blob,
+            preservedBlobJsonFromShadowRows(
+                "gen-1", blob, rows.dropLast(1),
+            ),
+        )
+        assertEquals(
+            blob,
+            preservedBlobJsonFromShadowRows(
+                "gen-1",
+                blob,
+                rows + rows.last().copy(entryIndex = rows.size),
+            ),
+        )
+    }
+
+    @Test
+    fun `identity drift alone falls back to blob text`() {
+        // Raw entry JSON identical; only projection columns (or
+        // the generation stamp) drifted. Exact parity fails, so
+        // the flip must not trust these rows.
+        val rows = preservedShadowRows("gen-1", blob)
+        val drifts = listOf(
+            rows.mapIndexed { i, row ->
+                if (i == 1) row.copy(wireType = "computation")
+                else row
+            },
+            rows.mapIndexed { i, row ->
+                if (i == 0) row.copy(containerId = "deck-9")
+                else row
+            },
+            rows.mapIndexed { i, row ->
+                if (i == 0) row.copy(authoredPosition = 9) else row
+            },
+            rows.mapIndexed { i, row ->
+                if (i == 0) row.copy(questionId = null) else row
+            },
+            preservedShadowRows("gen-other", blob),
+        )
+        for (drifted in drifts) {
+            assertEquals(
+                blob,
+                preservedBlobJsonFromShadowRows(
+                    "gen-1", blob, drifted,
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun `repair then flip reassembles pre-v7 and stale rows`() {
+        // The DAO sequence, in memory: rewrite decision applied
+        // (rows replaced), then the flip decision over the
+        // stored rows. Missing and stale sets both end flipped,
+        // entry-for-entry equal to the blob.
+        val stale = preservedShadowRows("gen-1", otherBlob)
+        for (existing in listOf(emptyList(), stale)) {
+            val rewrite = preservedShadowRewrite(
+                "gen-1", blob, existing,
+            )
+            assertTrue(rewrite != null)
+            val flipped = preservedBlobJsonFromShadowRows(
+                "gen-1", blob, rewrite!!,
+            )
+            assertEquals(
+                Json.parseToJsonElement(blob),
+                Json.parseToJsonElement(flipped!!),
+            )
+        }
+        // Already in parity: no rewrite, flip reads the rows.
+        val rows = preservedShadowRows("gen-1", blob)
+        assertNull(preservedShadowRewrite("gen-1", blob, rows))
+        assertEquals(
+            reassemblePreservedBlobJson(rows),
+            preservedBlobJsonFromShadowRows("gen-1", blob, rows),
         )
     }
 

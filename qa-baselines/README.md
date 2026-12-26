@@ -105,7 +105,7 @@ excluded by the tool.
 
 ## Gating readiness (when may `--fail-on-diff` turn on?)
 
-Not yet — **0 of the required ≥5 candidate reports collected
+Not yet — **1 of the required ≥5 candidate reports collected
 against the current baseline** (2026-12-26). Reports are stored
 verbatim (JSON + Markdown) under `qa-baselines/reports/` as
 `<commit>-<run-id>.{json,md}`, taken from each run's
@@ -123,6 +123,21 @@ count toward the 5; the comparison stays report-only until
 |---|---|---:|---:|---:|---:|---|---|
 | `dbe1804-51841122239` | success (attempt 2) | 73 | 20 | 0 | 0 | `ok`, 93 images, provenance `12b9808` / `51833283721` | threshold 0.002, tolerance 8, ignore-top 80 |
 | `df6eba8-51849958979` | success (11/11 jobs) | 73 | 20 | 0 | 0 | `ok`, 93 images, provenance `12b9808` / `51833283721` | threshold 0.002, tolerance 8, ignore-top 80 |
+| `b510435-51893210646` | crawl job cancelled at 75m timeout after artifact upload; other 10 jobs success | 81 | 12 | 0 | 0 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
+
+Report 1/5 against the refreshed baseline is
+`b510435-51893210646` (collected verbatim): 81 ok /
+12 changed / 0 missing / 0 new. The changed set is the
+More/More-tiles scroll-offset class (2.3-12.3%, worst
+`153-more-filipino.png`) plus `11-exam-sitting.png`
+countdown timing (11.8%) — Home frames are now ok, so the
+refresh held. More offsets still move run to run despite
+pinning; that, not Home, is what blocks READY. The crawl
+job was cancelled by its 75-minute timeout after the
+screenshots artifact (with this report) uploaded, so the
+report is complete but the job conclusion is cancelled;
+the timeout is raised to 90 minutes so a finished crawl
+is not masked as cancelled.
 
 Both reports cover the same 93 frames with no
 `size-mismatch`/`error` frames, and the **same 20 frames are

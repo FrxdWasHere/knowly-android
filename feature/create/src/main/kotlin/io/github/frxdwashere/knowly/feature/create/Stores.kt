@@ -2,6 +2,7 @@ package io.github.frxdwashere.knowly.feature.create
 
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -99,14 +100,39 @@ fun draftSlotId(kind: ArtifactKind, existingId: String?, sessionId: String): Str
 
 /**
  * File-backed [DraftStore]: one JSON file per draft in [directory].
- * File names are derived from a hash of the draft id so arbitrary
- * imported ids can never escape the directory.
+ * File names are the SHA-256 of the draft id so arbitrary imported
+ * ids can never escape the directory — and, unlike the previous
+ * 32-bit `hashCode()` names, colliding ids (`deck:Aa` / `deck:BB`)
+ * can never overwrite or delete each other's autosaved draft.
+ * Legacy hash-named files stay readable (id-guarded) and migrate
+ * on the owning draft's next save; a legacy file holding the
+ * colliding sibling is never touched by the other draft.
  */
 class FileDraftStore(private val directory: File) : DraftStore {
     private val mutex = Mutex()
 
-    private fun fileFor(draftId: String): File =
+    private fun fileFor(draftId: String): File {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(draftId.toByteArray(Charsets.UTF_8))
+        val hex = digest.joinToString("") { "%02x".format(it) }
+        return File(directory, "draft-$hex.json")
+    }
+
+    private fun legacyFileFor(draftId: String): File =
         File(directory, "draft-${draftId.hashCode().toUInt().toString(16)}.json")
+
+    private fun readEnvelope(file: File): DraftEnvelope? {
+        if (!file.isFile) return null
+        return runCatching {
+            storeJson.decodeFromString<DraftEnvelope>(
+                file.readTextCapped(CreateStoreLimits.MAX_DRAFT_BYTES)
+                    ?: error("draft file exceeds cap"),
+            )
+        }.getOrNull()
+    }
+
+    private fun readIfIdMatches(file: File, draftId: String): DraftEnvelope? =
+        readEnvelope(file)?.takeIf { it.draftId == draftId }
 
     override suspend fun list(): List<DraftEnvelope> = withContext(Dispatchers.IO) {
         mutex.withLock {
@@ -114,28 +140,21 @@ class FileDraftStore(private val directory: File) : DraftStore {
                 file.isFile && file.name.startsWith("draft-") &&
                     file.name.endsWith(".json")
             } ?: return@withLock emptyList()
-            files.mapNotNull { file ->
-                runCatching {
-                    storeJson.decodeFromString<DraftEnvelope>(
-                        file.readTextCapped(CreateStoreLimits.MAX_DRAFT_BYTES)
-                            ?: error("draft file exceeds cap"),
-                    )
-                }.getOrNull()
-            }.sortedByDescending { it.updatedAtMs }
+            // Dedupe by draftId (newest wins): during migration a
+            // draft can exist under both its legacy and SHA-256
+            // names and must list once.
+            files.mapNotNull { readEnvelope(it) }
+                .groupBy { it.draftId }
+                .values.map { copies -> copies.maxByOrNull { it.updatedAtMs }!! }
+                .sortedByDescending { it.updatedAtMs }
         }
     }
 
     override suspend fun load(draftId: String): DraftEnvelope? =
         withContext(Dispatchers.IO) {
             mutex.withLock {
-                val file = fileFor(draftId)
-                if (!file.isFile) return@withLock null
-                runCatching {
-                    storeJson.decodeFromString<DraftEnvelope>(
-                        file.readTextCapped(CreateStoreLimits.MAX_DRAFT_BYTES)
-                            ?: error("draft file exceeds cap"),
-                    )
-                }.getOrNull()?.takeIf { it.draftId == draftId }
+                readIfIdMatches(fileFor(draftId), draftId)
+                    ?: readIfIdMatches(legacyFileFor(draftId), draftId)
             }
         }
 
@@ -152,13 +171,28 @@ class FileDraftStore(private val directory: File) : DraftStore {
                     target.writeText(storeJson.encodeToString(envelope))
                     temp.delete()
                 }
+                // Migrate: drop the legacy file only when it holds
+                // this draft; a colliding sibling's legacy draft
+                // stays untouched and loadable via the fallback.
+                val legacy = legacyFileFor(envelope.draftId)
+                if (legacy != target &&
+                    readIfIdMatches(legacy, envelope.draftId) != null
+                ) {
+                    legacy.delete()
+                }
             }
         }
     }
 
     override suspend fun delete(draftId: String) {
         withContext(Dispatchers.IO) {
-            mutex.withLock { fileFor(draftId).delete() }
+            mutex.withLock {
+                fileFor(draftId).delete()
+                val legacy = legacyFileFor(draftId)
+                if (readIfIdMatches(legacy, draftId) != null) {
+                    legacy.delete()
+                }
+            }
         }
     }
 }

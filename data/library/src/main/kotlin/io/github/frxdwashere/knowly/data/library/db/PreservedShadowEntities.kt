@@ -10,19 +10,21 @@ import androidx.room.Index
  * (`state:__knowlyPreservedExamQuestions` in `opaque_blobs`),
  * generation-scoped like every other content table.
  *
- * The blob remains authoritative — every read still parses it.
- * These rows are a derived mirror, rewritten in the same
- * transaction as every blob write (see the blob-write seam in
- * `Daos.kt`: SettingsDao upsert/delete, GenerationDao copy/prune,
- * EraseDao erase), backfilled on preserved-blob read when
- * missing or stale (SettingsDao.preservedBlobJsonBackfillingShadows,
- * for pre-v7 generations), and backfillable for every generation
- * at once — including never-read ones — through
- * SettingsDao.backfillPreservedShadowsForAllGenerations, so a
- * later slice can flip reads to rows and drop the blob without
- * a data migration. Until then
- * no read treats this table as authority — it is only checked
- * against the blob; parity is pinned by tests.
+ * Reads have flipped to these rows, with the blob as fallback
+ * authority: a preserved read proves or repairs parity in one
+ * transaction and returns the JSON reassembled from rows in
+ * entry-index order only under exact parity with an array
+ * blob, the blob text exactly as stored otherwise
+ * (SettingsDao.preservedBlobJsonBackfillingShadows). The blob
+ * is still dual-written and not dropped — dropping it is the
+ * later slice, gated on a proof sweep
+ * (SettingsDao.backfillPreservedShadowsForAllGenerations,
+ * still unwired) rather than per-read repair. These rows are
+ * a derived mirror, rewritten in the same transaction as
+ * every blob write (see the blob-write seam in `Daos.kt`:
+ * SettingsDao upsert/delete, GenerationDao copy/prune,
+ * EraseDao erase) and backfilled on read when missing or
+ * stale (pre-v7 generations); parity is pinned by tests.
  *
  * Identity columns are projections of [rawEntryJson] (the whole
  * blob entry, verbatim as parsed): container kind/id, question

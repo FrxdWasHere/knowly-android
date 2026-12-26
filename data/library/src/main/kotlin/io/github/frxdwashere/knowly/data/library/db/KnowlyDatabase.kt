@@ -42,8 +42,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * `preserved_exam_question_shadows` — one derived row per entry
  * of the preserved exam-grade blob, generation-scoped. Create
  * table only; existing data untouched and the blob remains
- * authoritative (reads unchanged). Shadow rows are rewritten in
- * the same transaction as every preserved-blob write (the
+ * the fallback authority (reads now flip to rows under exact
+ * parity, blob text otherwise; blob not dropped). Shadow
+ * rows are rewritten in the same transaction as every
+ * preserved-blob write (the
  * blob-write seam in Daos.kt); a pre-v7 generation gains rows on
  * its next preserved-blob write or generation copy, the same
  * lazy-promotion shape as v3.

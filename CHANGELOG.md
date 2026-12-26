@@ -7,6 +7,33 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Draft-store collision fix (2026-12-26): Create autosave
+  draft files were named by 32-bit `hashCode()`, so colliding
+  draft ids (`deck:Aa` / `deck:BB`) silently overwrote and
+  deleted each other's drafts. Files are now SHA-256-named;
+  legacy hash-named drafts stay loadable (id-guarded), migrate
+  on the owner's next save, and are never touched by the
+  colliding sibling; list dedupes across both names.
+  Filipino/dark/Potato login now also composes through the
+  real shell in instrumentation (composition proof only;
+  login variant baseline PNGs remain pending — login is
+  unreachable in the demo crawl).
+- Deck-wire read flip (2026-12-26): preserved exam-grade
+  reads now return JSON reassembled from
+  `preserved_exam_question_shadows` rows in entry-index order,
+  but only after parity with the blob is proven or repaired
+  in the same transaction (exact parity: generation, indices,
+  identity columns, raw entry JSON). Any mismatch or failure
+  falls back to the blob text exactly as stored — absent
+  stays absent, corrupt is never sanitized into `[]` — so no
+  read fails and no data is lost; malformed/duplicate/blank-id
+  entries round-trip entry-for-entry (text formatting
+  compacts). The blob is still dual-written and NOT dropped;
+  it remains the fallback authority, and each preserved read
+  now pays blob + rows + parity derivation (proven-parity
+  cache removed). JVM tests 1,328; 256 instrumentation tests.
+  Honest recount unchanged ~84-85% (storage read flip, not
+  new surface; ceiling ~88-89% without sync/social gate).
 - Print markdown leniency (2026-12-26): print tables now
   parse like Reader (no outer pipes required, short/colon
   separators, escaped `\|` in cells, rows padded to header

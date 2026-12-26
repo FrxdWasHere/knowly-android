@@ -577,8 +577,10 @@ const val PRESERVED_BLOB_KEY: String = "state:$PRESERVED_QUESTIONS_KEY"
  * per blob array element, in blob order, mirroring the blob as
  * stored (no normalization, no filtering — malformed, duplicate,
  * and native-type entries are mirrored too, with null identity
- * fields where extraction fails). The blob stays authoritative;
- * these rows exist so a later slice can read entries as rows.
+ * fields where extraction fails). Reads flip to these rows only
+ * under exact parity with the blob (see
+ * [preservedBlobJsonFromShadowRows]); the blob stays the
+ * fallback authority and is still dual-written, not dropped.
  * A null/blank/corrupt/non-array blob derives zero rows, matching
  * what every blob reader already sees. Total: never throws.
  */
@@ -590,7 +592,14 @@ fun preservedShadowRows(
     val entries = runCatching {
         Json.parseToJsonElement(blobJson) as? JsonArray
     }.getOrNull() ?: return emptyList()
-    return entries.mapIndexed { index, element ->
+    return preservedShadowRows(generationId, entries)
+}
+
+private fun preservedShadowRows(
+    generationId: String,
+    entries: JsonArray,
+): List<PreservedExamQuestionShadowEntity> =
+    entries.mapIndexed { index, element ->
         val entry = element as? JsonObject
         val question = entry?.get("question") as? JsonObject
         PreservedExamQuestionShadowEntity(
@@ -608,7 +617,6 @@ fun preservedShadowRows(
             rawEntryJson = element.toString(),
         )
     }
-}
 
 /**
  * Exact parity between a generation's preserved blob and its
@@ -649,9 +657,60 @@ fun preservedShadowRewrite(
 }
 
 /**
+ * Reassemble the preserved-blob JSON array from shadow [rows]:
+ * each row's raw entry JSON verbatim, in entry-index order,
+ * whatever order the rows arrived in. Pure text join — callers
+ * must only trust the result for rows proven in exact parity
+ * with the blob (see [preservedBlobJsonFromShadowRows]), since
+ * a drifted row's raw JSON is joined just as faithfully.
+ */
+fun reassemblePreservedBlobJson(
+    rows: List<PreservedExamQuestionShadowEntity>,
+): String = rows.sortedBy { it.entryIndex }
+    .joinToString(separator = ",", prefix = "[", postfix = "]") {
+        it.rawEntryJson
+    }
+
+/**
+ * Read-flip decision for one generation: the preserved JSON a
+ * read returns, reassembled from shadow [rows] — but only when
+ * the rows are proven in exact parity with [blobJson] (same
+ * generation, entry indices, identity columns, and raw entry
+ * JSON as a fresh derivation) and the blob is a JSON array.
+ * Every other case returns [blobJson] exactly as stored:
+ * missing/stale/drifted rows, and a null/blank/corrupt/
+ * non-array blob (never sanitized into `[]`, and an absent
+ * blob never invented as one — export and other callers that
+ * distinguish absent from empty keep doing so; an actual empty
+ * array flips to `[]`). Entry-for-entry the reassembled array
+ * equals the blob array; only text formatting compacts, since
+ * raw entry JSON is stored as parsed. The DAO seam repairs
+ * rows from the blob and re-reads them in the same transaction
+ * before calling this, so a repairable mismatch still flips;
+ * this helper alone never repairs and never throws. The blob
+ * remains the fallback authority and is still dual-written —
+ * this flip drops nothing.
+ */
+fun preservedBlobJsonFromShadowRows(
+    generationId: String,
+    blobJson: String?,
+    rows: List<PreservedExamQuestionShadowEntity>,
+): String? {
+    if (blobJson.isNullOrBlank()) return blobJson
+    val entries = runCatching {
+        Json.parseToJsonElement(blobJson) as? JsonArray
+    }.getOrNull() ?: return blobJson
+    val sorted = rows.sortedBy { it.entryIndex }
+    if (sorted != preservedShadowRows(generationId, entries)) {
+        return blobJson
+    }
+    return reassemblePreservedBlobJson(sorted)
+}
+
+/**
  * Outcome of one all-generations shadow backfill sweep (see
- * [preservedShadowBackfillPlan]): the proof denominator the
- * future read-flip slice gates on. A sweep that returns a
+ * [preservedShadowBackfillPlan]): the proof denominator a
+ * sweep-gated read would need. A sweep that returns a
  * report has proven every checked generation; a sweep that
  * throws has proven nothing (its transaction rolled back).
  */
@@ -675,7 +734,8 @@ data class PreservedShadowBackfillReport(
  * replaces their rows (empty = clear stale rows beside a
  * gone/empty/corrupt blob). Applying every rewrite makes a
  * second plan over the result empty — idempotent. The blob
- * is only read, never rewritten: it stays authoritative.
+ * is only read, never rewritten: it stays the fallback
+ * authority the flipped read checks rows against.
  */
 data class PreservedShadowBackfillPlan(
     val checkedGenerationIds: List<String>,
