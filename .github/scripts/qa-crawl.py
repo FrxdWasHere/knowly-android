@@ -1205,6 +1205,25 @@ VARIANT_TABS = {
 # w2_back / shell_back: the sole back affordance on pushed
 # destinations (Wave2BackBar), in both languages.
 VARIANT_BACK_LABEL = {"en": "Back", "fil": "Bumalik"}
+# List-internal top needles for the entry roots (library_search_
+# label / library_results, home_start_review / review_by_deck /
+# w3l_review_empty_title, values + values-fil verbatim). The
+# scaffold eyebrow/title/description are fixed header, composed
+# at any scroll offset, so they prove nothing about the list
+# position; these sit in the first list items and are disposed
+# when the preserved scroll is deep. pin_top does the actual
+# positioning (swipe until the signature stops moving); the
+# needle only gates success, so a stuck list cannot pass.
+VARIANT_ROOT_TOP_NEEDLES = {
+    "en": {"library": ("Search decks and cards", "decks shown"),
+           "review": ("Start Daily Review", "Review one deck",
+                      "Nothing to review")},
+    "fil": {"library": ("Maghanap ng deck at card",
+                        "deck ang ipinapakita"),
+            "review": ("Simulan ang Daily Review",
+                       "Balikan ang isang deck",
+                       "Walang babalikan")},
+}
 VARIANT_SURFACES = (
     {"surface": "reader", "root": "library",
      "entry": {"en": "Courses & modules",
@@ -1376,10 +1395,35 @@ def _fil_go_tab(root):
     return True
 
 
+def _variant_scroll_root_to_top(lang, root):
+    """Pin an entry root (Library/Review) to its list top.
+
+    Returning from a variant surface preserves the root scroll
+    where its entry row was tapped, and tap_label only scrolls
+    down the list: at 200% font scale that preserved offset is
+    screens deep (tall deck rows above the Explore entries), so
+    go_library's fixed 3 swipe_downs left Create/Notebooks
+    above the viewport and the downward hunt scrolled away from
+    them (CI 51865735580: create/notebooks 200pct entries not
+    found, while reader -- hunted first, from the shallower
+    library-200pct position -- and exams -- below the stranded
+    offset -- captured). Needle-driven and pinned, like go_more,
+    so the entry hunt always starts at the true top and scrolls
+    down to the row, in either language. Best-effort: a needle
+    that never composes returns False and the entry hunt's own
+    failure names the surface, instead of double-failing here.
+    """
+    needles = VARIANT_ROOT_TOP_NEEDLES.get(lang, {}).get(root)
+    if not needles:
+        return True
+    return scroll_to_top_until(needles, pin_top=True)
+
+
 def _variant_go_root(lang, root):
     if lang == "fil":
-        return _fil_go_tab(root)
-    if root == "library":
+        if not _fil_go_tab(root):
+            return False
+    elif root == "library":
         go_library()
     elif root == "review":
         # Entry is on Review (light tour); go_home first so a
@@ -1391,6 +1435,8 @@ def _variant_go_root(lang, root):
         go_more()
     else:
         go_home()
+    if root in ("library", "review"):
+        return _variant_scroll_root_to_top(lang, root)
     return True
 
 
@@ -1458,7 +1504,9 @@ def variant_surface_visits(variant, lang="en"):
         _variant_go_root(lang, root)
         # Generous attempts: at 200% the entry rows wrap taller
         # and sit further down the root list; tap_label scrolls
-        # to them exactly as it does for the light tour entries.
+        # down to them from the pinned root top (see
+        # _variant_scroll_root_to_top -- without the pin, a deep
+        # preserved scroll strands rows above the viewport).
         if not tap_label(entry, attempts=24):
             fail(f"variant '{variant}': entry '{entry}' for "
                  f"{surface} not found/tappable")

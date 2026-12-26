@@ -805,6 +805,131 @@ class QaCrawlVariantSurfaceTest(unittest.TestCase):
         self.assertTrue(any("Create & Forge" in f
                             for f in qa.inventory["failures"]))
 
+    def test_root_top_needles_are_shipped_list_internal_strings(self):
+        # CI 51865735580: create/notebooks 200pct entries stranded
+        # above the viewport. The pin needles must be the real
+        # values/values-fil strings from the first list items --
+        # never a tab/entry label (composed at any offset or on
+        # the wrong root) and never fixed-header text.
+        self.assertEqual(qa.VARIANT_ROOT_TOP_NEEDLES, {
+            "en": {"library": ("Search decks and cards",
+                               "decks shown"),
+                   "review": ("Start Daily Review",
+                              "Review one deck",
+                              "Nothing to review")},
+            "fil": {"library": ("Maghanap ng deck at card",
+                                "deck ang ipinapakita"),
+                    "review": ("Simulan ang Daily Review",
+                               "Balikan ang isang deck",
+                               "Walang babalikan")},
+        })
+        entries = {s["entry"][lang] for s in qa.VARIANT_SURFACES
+                   for lang in ("en", "fil")}
+        tabs = set(qa.TAB_LABELS) | set(qa.FIL_TAB_LABELS)
+        for roots in qa.VARIANT_ROOT_TOP_NEEDLES.values():
+            self.assertEqual(set(roots), {"library", "review"})
+            for needles in roots.values():
+                self.assertTrue(needles)
+                self.assertFalse(set(needles) & entries)
+                self.assertFalse(set(needles) & tabs)
+
+    def test_go_root_pins_library_and_review_both_languages(self):
+        calls = []
+        with mock.patch.object(qa, "go_library"), \
+                mock.patch.object(qa, "go_home"), \
+                mock.patch.object(qa, "go_more"), \
+                mock.patch.object(qa, "_fil_go_tab",
+                                  return_value=True), \
+                mock.patch.object(qa, "tap_label",
+                                  return_value=True), \
+                mock.patch.object(
+                    qa, "scroll_to_top_until",
+                    side_effect=lambda needles, pin_top=False:
+                    calls.append((needles, pin_top)) or True):
+            for lang in ("en", "fil"):
+                for root in ("library", "review"):
+                    self.assertTrue(qa._variant_go_root(lang, root))
+            # More/Home carry no entry hunt (go_more already
+            # pins); they must not gain a second scroll-to-top.
+            self.assertTrue(qa._variant_go_root("en", "more"))
+            self.assertTrue(qa._variant_go_root("en", "home"))
+            self.assertTrue(qa._variant_go_root("fil", "more"))
+        self.assertEqual(calls, [
+            (qa.VARIANT_ROOT_TOP_NEEDLES[lang][root], True)
+            for lang in ("en", "fil")
+            for root in ("library", "review")])
+
+    def test_go_root_fil_tab_failure_skips_pin(self):
+        # A Filipino tab that never tapped means we may not be on
+        # the root at all; pinning would swipe a pushed
+        # destination hunting a root needle.
+        with mock.patch.object(qa, "_fil_go_tab",
+                               return_value=False), \
+                mock.patch.object(qa, "scroll_to_top_until") as pin:
+            self.assertFalse(qa._variant_go_root("fil", "library"))
+        pin.assert_not_called()
+
+    def _deep_library(self, top_label, steps=9):
+        # Preserved Library scroll `steps` screens deep at 200%
+        # (CI 51865735580): the search label is disposed until
+        # the list reaches its top, deck-row bounds shift as it
+        # moves, and only the true top repeats a signature.
+        state = {"steps": steps, "swipes": []}
+
+        def dump():
+            if state["steps"] == 0:
+                return tab_nodes() + [
+                    node(top_label, bounds=(53, 300, 900, 420)),
+                    node("Demo: Science 10 Essentials",
+                         bounds=(53, 600, 900, 900))]
+            y = 300 + state["steps"] * 10
+            return tab_nodes() + [
+                node("Demo: Science 10 Essentials",
+                     bounds=(53, y, 900, y + 300))]
+
+        def adb(*args):
+            if args[:3] == ("shell", "input", "swipe"):
+                state["swipes"].append(args)
+                if int(args[6]) > int(args[4]):
+                    state["steps"] = max(0, state["steps"] - 1)
+            out = ("mInputShown=false mShowRequested=false"
+                   if args[:2] == ("shell", "dumpsys")
+                   else "Physical size: 1080x1920"
+                   if args[:2] == ("shell", "wm") else "")
+            return types.SimpleNamespace(stdout=out, returncode=0)
+
+        qa.dump_nodes = dump
+        qa.adb = adb
+        return state
+
+    def test_go_root_library_pins_from_deep_preserved_scroll(self):
+        # The old path (go_library 3 swipe_downs, twice) travels
+        # 6 screens; this root sits 9 deep, so Create/Notebooks
+        # stayed above the viewport. The pin must keep swiping
+        # until the top needle composes and the list stops.
+        state = self._deep_library("Search decks and cards")
+        with mock.patch.object(qa, "go_library"):
+            self.assertTrue(qa._variant_go_root("en", "library"))
+        self.assertEqual(state["steps"], 0)
+        self.assertGreater(len(state["swipes"]), 6)
+        self.assertIsNotNone(qa.find_containing(
+            qa.dump_nodes(), "Search decks and cards"))
+        self.assertEqual(qa.inventory["failures"], [])
+
+    def test_go_root_fil_library_pins_from_deep_scroll(self):
+        # Filipino worked before the pin; it must keep working
+        # through the same needle-driven path with FIL needles,
+        # never system back at the root.
+        state = self._deep_library("Maghanap ng deck at card")
+        with mock.patch.object(qa, "_fil_go_tab",
+                               return_value=True):
+            self.assertTrue(qa._variant_go_root("fil", "library"))
+        self.assertEqual(state["steps"], 0)
+        self.assertGreater(len(state["swipes"]), 6)
+        self.assertIsNotNone(qa.find_containing(
+            qa.dump_nodes(), "Maghanap ng deck at card"))
+        self.assertEqual(qa.inventory["failures"], [])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

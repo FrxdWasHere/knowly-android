@@ -285,3 +285,31 @@ rows for such generations; every generation actually read since
 v7 is now proven. Parity/rewrite decision pinned by
 `PreservedShadowRowsTest`; DAO transaction wiring is Room-side,
 covered by CI compile/instrumentation, not host tests.
+
+Backfill-all-generations prep 2026-12-26: the remaining gap
+above now has a seam, deliberately not yet wired into startup
+or any read path and flipping no read —
+`SettingsDao.backfillPreservedShadowsForAllGenerations` runs
+the pure `preservedShadowBackfillPlan` over one snapshot
+(generations table ∪ preserved blobs ∪ shadow rows, so
+never-read pre-v7 generations, orphan blobs/rows with no
+generations-table entry, and stale rows beside a gone blob
+are all checked; no-blob/no-row generations count as checked)
+and applies every rewrite in that single transaction.
+Blob-authoritative (blob never written), idempotent (parity
+everywhere writes nothing), and failure propagates with full
+rollback — unlike backfill-on-read, a failed sweep must never
+look like proof; it returns a `PreservedShadowBackfillReport`
+(checked / rewritten / rows written) only on success.
+Generations created after a sweep are born in parity through
+the blob write/copy seams, so one successful sweep plus those
+seams is the flip slice's proof; the flip must still call the
+sweep (and handle its failure) before trusting rows, or
+derive-on-read. Cost is a one-shot gate, not a hot path: the
+sweep loads every preserved blob and shadow row at once,
+bounded by retained generations. Plan coverage/idempotence/
+blob-authority pinned by `PreservedShadowRowsTest`; the DAO
+transaction wiring itself is Room-side, covered by CI
+compile/instrumentation, not host tests. `QuestionType`
+widening and the read flip + blob drop remain the deliberate
+later steps.

@@ -6,6 +6,8 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import io.github.frxdwashere.knowly.data.library.backup.PRESERVED_BLOB_KEY
+import io.github.frxdwashere.knowly.data.library.backup.PreservedShadowBackfillReport
+import io.github.frxdwashere.knowly.data.library.backup.preservedShadowBackfillPlan
 import io.github.frxdwashere.knowly.data.library.backup.preservedShadowRows
 import io.github.frxdwashere.knowly.data.library.backup.preservedShadowRewrite
 import kotlinx.coroutines.flow.Flow
@@ -740,6 +742,67 @@ interface SettingsDao {
             if (rewrite.isNotEmpty()) insertPreservedShadows(rewrite)
         }
         return blobJson
+    }
+
+    /** Every generation id, all profiles and states. */
+    @Query("SELECT generation_id FROM generations")
+    suspend fun allGenerationIds(): List<String>
+
+    /** Every blob row under [blobKey], across generations. */
+    @Query("SELECT * FROM opaque_blobs WHERE blob_key = :blobKey")
+    suspend fun opaqueBlobsForKey(
+        blobKey: String,
+    ): List<OpaqueBlobEntity>
+
+    /** Every P3 shadow row, in generation/blob order. */
+    @Query(
+        "SELECT * FROM preserved_exam_question_shadows " +
+            "ORDER BY generation_id ASC, entry_index ASC",
+    )
+    suspend fun allPreservedShadows(
+    ): List<PreservedExamQuestionShadowEntity>
+
+    /**
+     * Read-flip prep seam: backfill P3 shadow rows for EVERY
+     * generation in one transaction, including generations
+     * never read or written since schema v7 (blob but no rows),
+     * orphan blobs/rows with no generations-table entry, and
+     * stale rows beside a gone blob (cleared). The checked set
+     * and rewrite decision are the pure
+     * [preservedShadowBackfillPlan] over one snapshot read
+     * inside this transaction, so a concurrent blob write
+     * either commits before the snapshot (and is checked) or
+     * after it (and syncs its own rows through the write
+     * seam); generations created after the sweep are likewise
+     * born in parity through the write/copy seams. Atomic:
+     * any failure rolls every rewrite back and propagates —
+     * unlike backfill-on-read, a failed sweep must never look
+     * like proof. Idempotent: in parity everywhere, this
+     * writes nothing and reports zero rewrites. The blob is
+     * never written and no read flips to rows here; the flip
+     * slice calls this (and handles failure) before trusting
+     * rows, or derives on read instead. Deliberately not wired
+     * into startup or read paths yet, and not a hot path: it
+     * loads every preserved blob and shadow row at once, which
+     * is bounded by retained generations but still a one-shot
+     * gate, not per-read work.
+     */
+    @Transaction
+    suspend fun backfillPreservedShadowsForAllGenerations(
+    ): PreservedShadowBackfillReport {
+        val plan = preservedShadowBackfillPlan(
+            generationIds = allGenerationIds(),
+            preservedBlobsByGeneration = opaqueBlobsForKey(
+                PRESERVED_BLOB_KEY,
+            ).associate { it.generationId to it.blobJson },
+            existingRowsByGeneration = allPreservedShadows()
+                .groupBy { it.generationId },
+        )
+        for ((generationId, rows) in plan.rewrites) {
+            deletePreservedShadows(generationId)
+            if (rows.isNotEmpty()) insertPreservedShadows(rows)
+        }
+        return plan.report
     }
 
     /**

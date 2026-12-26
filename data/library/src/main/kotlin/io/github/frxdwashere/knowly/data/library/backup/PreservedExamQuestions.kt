@@ -647,3 +647,87 @@ fun preservedShadowRewrite(
         derived
     }
 }
+
+/**
+ * Outcome of one all-generations shadow backfill sweep (see
+ * [preservedShadowBackfillPlan]): the proof denominator the
+ * future read-flip slice gates on. A sweep that returns a
+ * report has proven every checked generation; a sweep that
+ * throws has proven nothing (its transaction rolled back).
+ */
+data class PreservedShadowBackfillReport(
+    /** Generations checked, including no-blob/no-row ones. */
+    val checkedGenerations: Int,
+    /** Generations whose rows were rewritten (clears count). */
+    val rewrittenGenerations: Int,
+    /** Shadow rows inserted across rewrites; clears count 0. */
+    val rowsWritten: Int,
+)
+
+/**
+ * Pure plan for backfilling P3 shadow rows across every
+ * generation, closing the gap backfill-on-read cannot: a
+ * generation never read or written since schema v7 still has
+ * a preserved blob with no shadow rows. [checkedGenerationIds]
+ * is the sorted union of every generation id the caller knows
+ * about; [rewrites] holds only the generations not already in
+ * exact parity, mapped to the full derived row set that
+ * replaces their rows (empty = clear stale rows beside a
+ * gone/empty/corrupt blob). Applying every rewrite makes a
+ * second plan over the result empty — idempotent. The blob
+ * is only read, never rewritten: it stays authoritative.
+ */
+data class PreservedShadowBackfillPlan(
+    val checkedGenerationIds: List<String>,
+    val rewrites: Map<String, List<PreservedExamQuestionShadowEntity>>,
+) {
+    /** Report for a sweep that applied this plan whole. */
+    val report: PreservedShadowBackfillReport
+        get() = PreservedShadowBackfillReport(
+            checkedGenerations = checkedGenerationIds.size,
+            rewrittenGenerations = rewrites.size,
+            rowsWritten = rewrites.values.sumOf { it.size },
+        )
+}
+
+/**
+ * Plan the all-generations backfill from one snapshot:
+ * [generationIds] from the generations table (every profile
+ * and state — active, previous, candidate, pinned, demo),
+ * [preservedBlobsByGeneration] the preserved blob text per
+ * generation that has one, and [existingRowsByGeneration]
+ * the current shadow rows per generation that has any. The
+ * checked set is the union of all three, because there are
+ * no foreign keys: the generations table alone would miss an
+ * orphan blob or orphan stale rows, blobs alone would miss
+ * stale rows beside a deleted blob, and rows alone would
+ * miss exactly the pre-v7 blob this sweep exists for.
+ * Generations with neither blob nor rows are already in
+ * parity and are checked-but-not-rewritten, so the report
+ * denominator covers them. Deterministic: checked ids and
+ * rewrite iteration are sorted by generation id, whatever
+ * order the snapshot arrived in. Pure and total.
+ */
+fun preservedShadowBackfillPlan(
+    generationIds: Collection<String>,
+    preservedBlobsByGeneration: Map<String, String?>,
+    existingRowsByGeneration: Map<
+        String,
+        List<PreservedExamQuestionShadowEntity>,
+        >,
+): PreservedShadowBackfillPlan {
+    val checked = (generationIds +
+        preservedBlobsByGeneration.keys +
+        existingRowsByGeneration.keys).distinct().sorted()
+    val rewrites =
+        LinkedHashMap<String, List<PreservedExamQuestionShadowEntity>>()
+    for (generationId in checked) {
+        val rewrite = preservedShadowRewrite(
+            generationId,
+            preservedBlobsByGeneration[generationId],
+            existingRowsByGeneration[generationId].orEmpty(),
+        )
+        if (rewrite != null) rewrites[generationId] = rewrite
+    }
+    return PreservedShadowBackfillPlan(checked, rewrites)
+}

@@ -189,6 +189,26 @@ baseline for the READY verdict. The 2 reports above predate
 the hardening and the refresh, so they do not count toward
 the 5.
 
+First hardened report (2026-12-26, `74b3765-51865735580`,
+collected verbatim under `reports/`): 68 ok / 20 changed /
+5 missing / 3 new, manifest ok. The Home frames changed at
+the same deterministic 0.4723% a third time, confirming the
+reviewed-refresh justification. But the crawl step itself
+FAILED: at 200% the Create & Forge and Notebooks Library
+entries were not found/tappable (entry hunt only scrolls
+down; preserved Library scroll at 200% leaves entries above
+the viewport), so create/notebooks 200% frames are missing
+and later 200% frames renumbered. More/More-tiles frames
+still changed 9-49% against the pre-hardening baseline --
+one hardened run cannot distinguish a new pinned offset
+(expected, refreshable) from remaining nondeterminism.
+Baseline refresh is therefore NOT justified from this
+incomplete artifact. Next: fix the 200% entry hunt
+(needle-driven scroll-to-top for variant roots), collect a
+complete hardened report, then refresh from that artifact
+if the changed set is Home + pinned-offset More + timing
+frames only.
+
 Collect `screenshots/pixel-diff.json` from the
 `knowly-screenshots` artifact of at least 3 more CI runs
 (≥5 total; same threshold/tolerance/ignore-top settings,

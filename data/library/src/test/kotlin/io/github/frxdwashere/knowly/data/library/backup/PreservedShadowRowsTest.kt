@@ -1,6 +1,7 @@
 package io.github.frxdwashere.knowly.data.library.backup
 
 import io.github.frxdwashere.knowly.data.library.db.KnowlyDatabaseFactory
+import io.github.frxdwashere.knowly.data.library.db.PreservedExamQuestionShadowEntity
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import org.junit.Assert.assertEquals
@@ -12,11 +13,13 @@ import org.junit.Test
 /**
  * P3 storage split: shadow rows mirror the preserved blob
  * exactly (blob authoritative, rows derived). The DAO seams that
- * rewrite rows on every blob write and backfill them on read
- * need Room, which this module's host tests do not run; these
- * tests pin the derivation and parity/rewrite decision those
- * seams call, the blob transforms the import / editor-save /
- * backup-restore paths feed them, and the additive migration.
+ * rewrite rows on every blob write, backfill them on read, and
+ * sweep every generation need Room, which this module's host
+ * tests do not run; these tests pin the derivation, the
+ * parity/rewrite decision, and the all-generations backfill
+ * plan those seams call, the blob transforms the import /
+ * editor-save / backup-restore paths feed them, and the
+ * additive migration.
  */
 class PreservedShadowRowsTest {
 
@@ -200,6 +203,168 @@ class PreservedShadowRowsTest {
         assertEquals(
             preservedShadowRows("gen-1", blob),
             preservedShadowRewrite("gen-1", blob, rows),
+        )
+    }
+
+    private val otherBlob = """
+        [{"container":"deck","containerId":"deck-2","question":{
+          "id":"q-1","type":"essay","question":"Why?",
+          "answer":"Model"}}]
+    """.trimIndent()
+
+    /** In-memory apply of a plan, mirroring the DAO sweep. */
+    private fun applyPlan(
+        existing: Map<String, List<PreservedExamQuestionShadowEntity>>,
+        plan: PreservedShadowBackfillPlan,
+    ): Map<String, List<PreservedExamQuestionShadowEntity>> {
+        val next = existing.toMutableMap()
+        for ((generationId, rows) in plan.rewrites) {
+            if (rows.isEmpty()) {
+                next.remove(generationId)
+            } else {
+                next[generationId] = rows
+            }
+        }
+        return next
+    }
+
+    @Test
+    fun `sweep plan covers never-read orphan and stale generations`() {
+        // gen-never-read: pre-v7 blob, no rows, never read since
+        // v7 — the gap backfill-on-read cannot close.
+        // gen-orphan-blob: blob with no generations-table entry.
+        // gen-stale: rows beside a deleted blob (must clear).
+        // gen-parity: already mirrored. gen-empty: neither.
+        val parityRows = preservedShadowRows("gen-parity", otherBlob)
+        val staleRows = preservedShadowRows("gen-stale", otherBlob)
+        val plan = preservedShadowBackfillPlan(
+            generationIds = listOf(
+                "gen-parity", "gen-never-read", "gen-empty",
+                "gen-stale", "gen-never-read",
+            ),
+            preservedBlobsByGeneration = mapOf(
+                "gen-never-read" to blob,
+                "gen-parity" to otherBlob,
+                "gen-orphan-blob" to otherBlob,
+            ),
+            existingRowsByGeneration = mapOf(
+                "gen-parity" to parityRows,
+                "gen-stale" to staleRows,
+            ),
+        )
+        // Checked set is the sorted union of all three sources,
+        // duplicates collapsed.
+        assertEquals(
+            listOf(
+                "gen-empty", "gen-never-read", "gen-orphan-blob",
+                "gen-parity", "gen-stale",
+            ),
+            plan.checkedGenerationIds,
+        )
+        // Only out-of-parity generations rewrite, in sorted order.
+        assertEquals(
+            listOf("gen-never-read", "gen-orphan-blob", "gen-stale"),
+            plan.rewrites.keys.toList(),
+        )
+        assertEquals(
+            preservedShadowRows("gen-never-read", blob),
+            plan.rewrites["gen-never-read"],
+        )
+        assertEquals(
+            preservedShadowRows("gen-orphan-blob", otherBlob),
+            plan.rewrites["gen-orphan-blob"],
+        )
+        // Stale rows beside a gone blob clear, not survive.
+        assertTrue(plan.rewrites.getValue("gen-stale").isEmpty())
+        assertEquals(5, plan.report.checkedGenerations)
+        assertEquals(3, plan.report.rewrittenGenerations)
+        assertEquals(
+            preservedShadowRows("gen-never-read", blob).size + 1,
+            plan.report.rowsWritten,
+        )
+    }
+
+    @Test
+    fun `sweep plan is idempotent once applied`() {
+        val blobs = mapOf(
+            "gen-a" to blob,
+            "gen-b" to otherBlob,
+            // Corrupt blob derives zero rows; its stale rows
+            // clear and stay cleared (blob itself untouched).
+            "gen-corrupt" to "not json",
+        )
+        val existing = mapOf(
+            "gen-b" to preservedShadowRows("gen-b", otherBlob)
+                .map { it.copy(wireType = "computation") },
+            "gen-corrupt" to
+                preservedShadowRows("gen-corrupt", otherBlob),
+        )
+        val first = preservedShadowBackfillPlan(
+            listOf("gen-a", "gen-b", "gen-corrupt"), blobs, existing,
+        )
+        assertEquals(3, first.report.rewrittenGenerations)
+        assertTrue(first.rewrites.getValue("gen-corrupt").isEmpty())
+        val second = preservedShadowBackfillPlan(
+            listOf("gen-a", "gen-b", "gen-corrupt"),
+            blobs,
+            applyPlan(existing, first),
+        )
+        assertEquals(first.checkedGenerationIds, second.checkedGenerationIds)
+        assertTrue(second.rewrites.isEmpty())
+        assertEquals(0, second.report.rewrittenGenerations)
+        assertEquals(0, second.report.rowsWritten)
+        // Every checked generation is in exact parity afterwards.
+        val applied = applyPlan(existing, first)
+        for (generationId in second.checkedGenerationIds) {
+            assertTrue(
+                preservedShadowsInParity(
+                    generationId,
+                    blobs[generationId],
+                    applied[generationId].orEmpty(),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun `sweep plan derives from blob never from existing rows`() {
+        // Rows claiming content the blob does not carry lose:
+        // the rewrite is a fresh derivation from the blob.
+        val lyingRows = preservedShadowRows("gen-a", otherBlob)
+        val plan = preservedShadowBackfillPlan(
+            generationIds = listOf("gen-a"),
+            preservedBlobsByGeneration = mapOf("gen-a" to blob),
+            existingRowsByGeneration = mapOf("gen-a" to lyingRows),
+        )
+        assertEquals(
+            preservedShadowRows("gen-a", blob),
+            plan.rewrites["gen-a"],
+        )
+    }
+
+    @Test
+    fun `sweep plan restamps rows filed under another generation`() {
+        val misfiled = preservedShadowRows("gen-other", otherBlob)
+        val plan = preservedShadowBackfillPlan(
+            generationIds = listOf("gen-a"),
+            preservedBlobsByGeneration = mapOf("gen-a" to otherBlob),
+            existingRowsByGeneration = mapOf("gen-a" to misfiled),
+        )
+        assertEquals(
+            preservedShadowRows("gen-a", otherBlob),
+            plan.rewrites["gen-a"],
+        )
+    }
+
+    @Test
+    fun `empty sweep plan checks and rewrites nothing`() {
+        val plan = preservedShadowBackfillPlan(
+            emptyList(), emptyMap(), emptyMap(),
+        )
+        assertTrue(plan.checkedGenerationIds.isEmpty())
+        assertTrue(plan.rewrites.isEmpty())
+        assertEquals(
+            PreservedShadowBackfillReport(0, 0, 0), plan.report,
         )
     }
 

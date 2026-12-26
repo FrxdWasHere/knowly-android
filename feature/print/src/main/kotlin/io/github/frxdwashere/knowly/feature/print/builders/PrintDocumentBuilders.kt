@@ -1635,9 +1635,278 @@ object PrintDocumentBuilders {
     private fun splitTableRow(line: String): List<String> =
         line.trim().trim('|').split('|').map { stripMarkdown(it.trim()) }
 
-    /** `![alt](source)` / `![alt](source "title")` in markdown. */
-    private val MARKDOWN_IMAGE =
-        Regex("""!\[([^\]]*)\]\(\s*([^)\s]+)(?:\s+"[^"]*")?\s*\)""")
+    /**
+     * One markdown link/image construct found by [scanMarkdown]:
+     * [label] is the bracket text (image alt / link text),
+     * [destination] the source/url, and [start] until [end]
+     * (exclusive) the span it occupied in the source text.
+     */
+    private data class MarkdownConstruct(
+        val label: String,
+        val destination: String,
+        val start: Int,
+        val end: Int,
+    )
+
+    /**
+     * Every markdown construct of one kind in [text], in order.
+     *
+     * Print-local port of the reader's balanced link scanner
+     * (`feature/reader` Markdown.kt): `:feature:print` must not
+     * depend on `:feature:reader`, so the scan lives here too
+     * rather than being shared. The label scan is
+     * bracket-balanced (`![see [1]](img.png)`) and the
+     * destination scan is paren-balanced, so sources that
+     * legitimately contain parentheses — `img_(1).png`,
+     * Wikipedia's `…/wiki/Foo_(bar)` — are not truncated at the
+     * first `)` with a stray `)` left in the printed text.
+     * Angle-bracket destinations (`![alt](<source>)`), an
+     * optional quoted title after the destination, and `\(` /
+     * `\)` escapes in the destination are honoured.
+     *
+     * Anything the balanced scan cannot make sense of falls
+     * back to the legacy regex reading at the same position
+     * ([legacyMarkdownAt]), so content that parsed before
+     * still parses the same way. [stripLenient] selects which
+     * legacy reading that is: image extraction used the strict
+     * `![alt](source "title")` pattern, while [stripMarkdown]
+     * used the lenient `![alt](anything)` / `[label](anything)`
+     * patterns that also accept an empty or space-containing
+     * destination.
+     */
+    private fun scanMarkdown(
+        text: String,
+        image: Boolean,
+        stripLenient: Boolean,
+    ): List<MarkdownConstruct> {
+        val constructs = mutableListOf<MarkdownConstruct>()
+        var i = 0
+        while (i < text.length) {
+            val starts = if (image) {
+                text[i] == '!' && i + 1 < text.length && text[i + 1] == '['
+            } else {
+                text[i] == '['
+            }
+            val construct = if (starts) {
+                parseMarkdownAt(text, i, image, stripLenient)
+            } else {
+                null
+            }
+            if (construct == null) {
+                i++
+            } else {
+                constructs += construct
+                i = construct.end
+            }
+        }
+        return constructs
+    }
+
+    /** Every markdown image construct in [text], in order. */
+    private fun scanMarkdownImages(text: String): List<MarkdownConstruct> =
+        scanMarkdown(text, image = true, stripLenient = false)
+
+    /**
+     * A link/image construct at [start] (the `!` for an image,
+     * the `[` for a link), or null when the text there is not
+     * one under either the balanced scan or the legacy reading.
+     */
+    private fun parseMarkdownAt(
+        text: String,
+        start: Int,
+        image: Boolean,
+        stripLenient: Boolean,
+    ): MarkdownConstruct? {
+        val bracket = if (image) start + 1 else start
+        var close = -1
+        var depth = 0
+        var j = bracket + 1
+        while (j < text.length) {
+            when (text[j]) {
+                '\\' -> j++
+                '[' -> depth++
+                ']' -> if (depth == 0) {
+                    close = j
+                    break
+                } else {
+                    depth--
+                }
+            }
+            j++
+        }
+        if (close >= 0 && close + 1 < text.length && text[close + 1] == '(') {
+            val label = text.substring(bracket + 1, close)
+            // An empty image alt always parsed; an empty link
+            // label stayed literal under the legacy strip
+            // pattern (`[^\]]+`), so it still does.
+            if (image || label.isNotEmpty()) {
+                parseMarkdownDestination(text, close + 2)?.let { (destination, end) ->
+                    return MarkdownConstruct(label, destination, start, end)
+                }
+            }
+        }
+        return legacyMarkdownAt(text, start, image, stripLenient)
+    }
+
+    /**
+     * Link destination starting just after `](`: returns the
+     * destination and the index just past the closing `)`, or
+     * null when the text is not a well-formed destination (the
+     * caller then falls back to the legacy reading).
+     */
+    private fun parseMarkdownDestination(
+        text: String,
+        from: Int,
+    ): Pair<String, Int>? {
+        var i = from
+        while (i < text.length && text[i].isWhitespace()) i++
+        if (i >= text.length) return null
+        val destination: String
+        if (text[i] == '<') {
+            val gt = text.indexOf('>', i + 1)
+            if (gt < 0) return null
+            destination = text.substring(i + 1, gt)
+            i = gt + 1
+        } else {
+            val destinationStart = i
+            var depth = 0
+            var destinationEnd = -1
+            while (i < text.length) {
+                val c = text[i]
+                when {
+                    c == '\\' && i + 1 < text.length &&
+                        text[i + 1] in "()\\" -> i++
+                    c == '(' -> depth++
+                    c == ')' -> if (depth == 0) {
+                        destinationEnd = i
+                        break
+                    } else {
+                        depth--
+                    }
+                    c.isWhitespace() -> if (depth == 0) {
+                        destinationEnd = i
+                        break
+                    } else {
+                        // A space inside unbalanced parens is not
+                        // a destination; let the fallback read it.
+                        return null
+                    }
+                }
+                i++
+            }
+            if (destinationEnd < 0) return null
+            // Single-pass unescape: sequential replaces would
+            // re-read an escaped backslash as escaping the paren
+            // after it (`\\\)` is `\)`, not `)`).
+            val raw = text.substring(destinationStart, destinationEnd)
+            val unescaped = StringBuilder(raw.length)
+            var k = 0
+            while (k < raw.length) {
+                if (raw[k] == '\\' && k + 1 < raw.length &&
+                    raw[k + 1] in "()\\"
+                ) {
+                    unescaped.append(raw[k + 1])
+                    k += 2
+                } else {
+                    unescaped.append(raw[k])
+                    k++
+                }
+            }
+            destination = unescaped.toString()
+            i = destinationEnd
+        }
+        if (destination.isEmpty()) return null
+        // Optional quoted title between destination and closing paren.
+        while (i < text.length && text[i].isWhitespace()) i++
+        if (i < text.length && (text[i] == '"' || text[i] == '\'')) {
+            val quoteEnd = text.indexOf(text[i], i + 1)
+            if (quoteEnd < 0) return null
+            i = quoteEnd + 1
+            while (i < text.length && text[i].isWhitespace()) i++
+        }
+        if (i >= text.length || text[i] != ')') return null
+        return destination to i + 1
+    }
+
+    /**
+     * The pre-scanner regex reading of a construct at [start],
+     * reproduced without a regex so inputs the balanced scan
+     * rejects keep parsing exactly as they did before:
+     *
+     * - strict image extraction
+     *   (`!\[([^\]]*)\]\(\s*([^\s)]+)(?:\s+"[^"]*")?\s*\)`):
+     *   alt up to the first `]`, a non-space source, an optional
+     *   double-quoted title. This is what keeps an unbalanced
+     *   source such as `![alt](img_(1.png)` or an alt with an
+     *   unbalanced `[` extracting as it always did.
+     * - lenient stripping (`!\[([^\]]*)\]\([^)]*\)` /
+     *   `\[([^\]]+)\]\([^)]*\)`): label up to the first `]`,
+     *   destination up to the first `)`, empty or
+     *   space-containing destinations included.
+     */
+    private fun legacyMarkdownAt(
+        text: String,
+        start: Int,
+        image: Boolean,
+        stripLenient: Boolean,
+    ): MarkdownConstruct? {
+        val bracket = if (image) start + 1 else start
+        val close = text.indexOf(']', bracket + 1)
+        if (close < 0 || close + 1 >= text.length || text[close + 1] != '(') {
+            return null
+        }
+        val label = text.substring(bracket + 1, close)
+        if (!image && label.isEmpty()) return null
+        if (stripLenient) {
+            val end = text.indexOf(')', close + 2)
+            if (end < 0) return null
+            return MarkdownConstruct(
+                label = label,
+                destination = text.substring(close + 2, end),
+                start = start,
+                end = end + 1,
+            )
+        }
+        // Strict reading is image extraction only; the link
+        // scan is only ever used leniently, for stripping.
+        if (!image) return null
+        fun isLegacySpace(c: Char): Boolean = c in " \t\n\u000B\f\r"
+        var i = close + 2
+        while (i < text.length && isLegacySpace(text[i])) i++
+        val sourceStart = i
+        while (i < text.length && !isLegacySpace(text[i]) && text[i] != ')') i++
+        if (i == sourceStart) return null
+        val source = text.substring(sourceStart, i)
+        var k = i
+        while (k < text.length && isLegacySpace(text[k])) k++
+        if (k < text.length && text[k] == ')') {
+            return MarkdownConstruct(label, source, start, k + 1)
+        }
+        // Optional double-quoted title, which the legacy pattern
+        // required whitespace before (an adjacent quote would
+        // have been eaten into the source above).
+        if (k == i || k >= text.length || text[k] != '"') return null
+        val quoteEnd = text.indexOf('"', k + 1)
+        if (quoteEnd < 0) return null
+        var m = quoteEnd + 1
+        while (m < text.length && isLegacySpace(text[m])) m++
+        if (m >= text.length || text[m] != ')') return null
+        return MarkdownConstruct(label, source, start, m + 1)
+    }
+
+    /** [markdown] with every markdown image construct removed. */
+    private fun removeMarkdownImages(markdown: String): String {
+        val images = scanMarkdownImages(markdown)
+        if (images.isEmpty()) return markdown
+        val out = StringBuilder(markdown.length)
+        var cursor = 0
+        for (image in images) {
+            out.append(markdown.substring(cursor, image.start))
+            cursor = image.end
+        }
+        out.append(markdown.substring(cursor))
+        return out.toString()
+    }
 
     /**
      * Prompt text with its markdown images taken out: the images
@@ -1651,7 +1920,7 @@ object PrintDocumentBuilders {
         // Strip line by line: an exam prompt joins sub-questions
         // with newlines, and whole-text stripping could pair
         // underscores/bold markers across those lines.
-        val text = markdown.replace(MARKDOWN_IMAGE, "")
+        val text = removeMarkdownImages(markdown)
             .lines().joinToString("\n") { line ->
                 stripMarkdown(line)
                     .replace(Regex("[ \t]+"), " ").trim()
@@ -1671,17 +1940,17 @@ object PrintDocumentBuilders {
      * leaves blank text next to its figure.
      */
     fun textWithoutImages(markdown: String): String =
-        stripMarkdown(markdown.replace(MARKDOWN_IMAGE, ""))
+        stripMarkdown(removeMarkdownImages(markdown))
             .replace(Regex("[ \t]+"), " ").trim()
 
     /** Every markdown image in [markdown], as figure blocks. */
     fun markdownImages(markdown: String): List<PrintBlock.Image> =
-        MARKDOWN_IMAGE.findAll(markdown).map { match ->
+        scanMarkdownImages(markdown).map { image ->
             PrintBlock.Image(
-                source = match.groupValues[2],
-                alt = match.groupValues[1].takeIf { it.isNotBlank() },
+                source = image.destination,
+                alt = image.label.takeIf { it.isNotBlank() },
             )
-        }.toList()
+        }
 
     /**
      * Paragraph text split around its markdown images: text segments
@@ -1689,8 +1958,8 @@ object PrintDocumentBuilders {
      * A paragraph with no image is the plain paragraph it always was.
      */
     fun splitMarkdownImages(text: String): List<PrintBlock> {
-        val matches = MARKDOWN_IMAGE.findAll(text).toList()
-        if (matches.isEmpty()) {
+        val images = scanMarkdownImages(text)
+        if (images.isEmpty()) {
             val stripped = stripMarkdown(text)
             return if (stripped.isEmpty()) {
                 emptyList()
@@ -1700,14 +1969,14 @@ object PrintDocumentBuilders {
         }
         val blocks = mutableListOf<PrintBlock>()
         var cursor = 0
-        for (match in matches) {
-            val before = stripMarkdown(text.substring(cursor, match.range.first))
+        for (image in images) {
+            val before = stripMarkdown(text.substring(cursor, image.start))
             if (before.isNotEmpty()) blocks += PrintBlock.Paragraph(before)
             blocks += PrintBlock.Image(
-                source = match.groupValues[2],
-                alt = match.groupValues[1].takeIf { it.isNotBlank() },
+                source = image.destination,
+                alt = image.label.takeIf { it.isNotBlank() },
             )
-            cursor = match.range.last + 1
+            cursor = image.end
         }
         val after = stripMarkdown(text.substring(cursor))
         if (after.isNotEmpty()) blocks += PrintBlock.Paragraph(after)
@@ -1716,9 +1985,7 @@ object PrintDocumentBuilders {
 
     /** Strip inline markdown, keeping the readable text. */
     fun stripMarkdown(text: String): String {
-        var out = text
-        out = out.replace(Regex("""!\[([^\]]*)\]\([^)]*\)"""), "$1")
-        out = out.replace(Regex("""\[([^\]]+)\]\([^)]*\)"""), "$1")
+        var out = stripMarkdownConstructs(text, depth = 0)
         out = out.replace(Regex("""\*\*([^*]+)\*\*"""), "$1")
         out = out.replace(Regex("""__([^_]+)__"""), "$1")
         out = out.replace(Regex("""\*([^*]+)\*"""), "$1")
@@ -1728,6 +1995,55 @@ object PrintDocumentBuilders {
         out = out.replace(Regex("""^#{1,6}\s+""", RegexOption.MULTILINE), "")
         return out.trim()
     }
+
+    /**
+     * Images and links in [text] replaced by their label text:
+     * images first, then links, as the legacy regex passes did,
+     * so `[![alt](img.png)](url)` still reduces to `alt`. A
+     * label that itself contains a construct
+     * (`[see [docs](url)](outer)`) is reduced the same way,
+     * bounded by [MAX_NESTED_LABEL_DEPTH] so pathological
+     * nesting cannot recurse without limit.
+     */
+    private fun stripMarkdownConstructs(text: String, depth: Int): String {
+        fun labelText(label: String): String =
+            if (depth >= MAX_NESTED_LABEL_DEPTH) {
+                label
+            } else {
+                stripMarkdownConstructs(label, depth + 1)
+            }
+        val withoutImages = replaceMarkdownConstructs(
+            text,
+            image = true,
+            labelText = ::labelText,
+        )
+        return replaceMarkdownConstructs(
+            withoutImages,
+            image = false,
+            labelText = ::labelText,
+        )
+    }
+
+    /** [text] with each construct of one kind replaced by its label. */
+    private fun replaceMarkdownConstructs(
+        text: String,
+        image: Boolean,
+        labelText: (String) -> String,
+    ): String {
+        val constructs = scanMarkdown(text, image = image, stripLenient = true)
+        if (constructs.isEmpty()) return text
+        val out = StringBuilder(text.length)
+        var cursor = 0
+        for (construct in constructs) {
+            out.append(text.substring(cursor, construct.start))
+            out.append(labelText(construct.label))
+            cursor = construct.end
+        }
+        out.append(text.substring(cursor))
+        return out.toString()
+    }
+
+    private const val MAX_NESTED_LABEL_DEPTH = 16
 
     private fun formatNumber(value: Double): String =
         if (value == value.toLong().toDouble()) value.toLong().toString() else value.toString()
