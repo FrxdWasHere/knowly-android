@@ -6,7 +6,7 @@ The suites and crawl below were authored 2026-12-20; since then
 the CI API 26 emulator job runs all eight modules'
 `connectedDebugAndroidTest` tasks (`:app` plus the seven
 features) plus the crawl, behind an instrumentation-coverage
-gate (`scripts/qa/check_instrumentation_coverage.py`: 254
+gate (`scripts/qa/check_instrumentation_coverage.py`: 255
 `@Test`s at the 2026-12-25 recount, every androidTest module
 compiled and run). The matrix below is the Wave 3 record with
 per-suite counts updated at that recount; newer coverage
@@ -64,7 +64,7 @@ recount below.
 Method: count `@Test\b` occurrences in `*.kt` under each module's
 `src/test` (JVM) and `src/androidTest` (instrumentation) — the
 same count `scripts/qa/check_instrumentation_coverage.py`
-reports for instrumentation (254). No `.java` test sources exist.
+reports for instrumentation (255). No `.java` test sources exist.
 Counts are of test methods declared, not of tests passed: proof
 for a commit still comes from CI running them (see status line).
 
@@ -72,21 +72,21 @@ for a commit still comes from CI running them (see status line).
 |---|---:|---:|
 | `:app` | 41 | 30 |
 | `:core:model` | 31 | — |
-| `:core:contracts` | 106 | — |
+| `:core:contracts` | 107 | — |
 | `:core:domain` | 110 | — |
 | `:core:designsystem` | 54 | — |
 | `:core:navigation` | 8 | — |
 | `:core:identity` | 63 | — |
 | `:core:sync` | 23 | — |
-| `:data:library` | 220 | — |
+| `:data:library` | 222 | — |
 | `:feature:home` | 121 | 82 |
-| `:feature:reader` | 50 | 25 |
+| `:feature:reader` | 51 | 26 |
 | `:feature:create` | 130 | 15 |
 | `:feature:study-systems` | 97 | 47 |
 | `:feature:social` | 14 | 36 |
 | `:feature:notebooks` | 54 | 11 |
-| `:feature:print` | 171 | 8 |
-| **Total** | **1,293** | **254** |
+| `:feature:print` | 177 | 8 |
+| **Total** | **1,303** | **255** |
 
 Instrumentation lives in 24 files across 8 modules. `:app`'s 30
 are `ShellNavigationTest` 8, `KnowlyShellComposeTest` 9 (the real

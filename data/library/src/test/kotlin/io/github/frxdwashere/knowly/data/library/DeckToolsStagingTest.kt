@@ -273,6 +273,38 @@ class DeckToolsStagingTest {
         )
     }
 
+    @Test fun splitDuplicateQuestionIdNeverStealsAuthoredSuffix() {
+        // [q, q, q-2] in one piece: the duplicate suffixes to
+        // q-3, so the authored q-2 keeps its id and card row.
+        val original = Deck(
+            id = DeckId("d"), title = "Bio",
+            questions = listOf(q("q"), q("q"), q("q-2"), q("x"), q("y")),
+        )
+        var nextId = 0
+        val plan = planDeckSplit(
+            profileId = "local",
+            source = source(
+                original,
+                cards = listOf(card("d", "q-2", reps = 7)),
+            ),
+            mode = DeckSplitMode.SIZE,
+            size = 3.0,
+            pickedTags = emptyList(),
+            newDeckId = { "piece-${++nextId}" },
+            preservedBlobJson = null,
+        )!!
+        assertEquals(
+            listOf("q", "q-3", "q-2", "x", "y"),
+            plan.staged.questions.map { it.questionId },
+        )
+        assertEquals(
+            listOf("piece-1" to "q-2"),
+            plan.staged.srsCards.map { it.deckId to it.questionId },
+        )
+        assertEquals(7, plan.staged.srsCards[0].reps)
+        assertEquals(emptyList<String>(), validateStagedImport(plan.staged))
+    }
+
     @Test fun splitExamGradeOnlyPiecesStillCount() {
         // One native card, three exam-grade: size-1 split makes
         // three pieces, two of them exam-grade only.

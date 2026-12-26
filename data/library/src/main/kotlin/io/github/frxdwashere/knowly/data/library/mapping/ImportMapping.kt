@@ -422,15 +422,33 @@ private fun backupDeckToStaged(
 /** state.history entries -> session summaries (payload kept verbatim). */
 fun historyToStagedSessions(history: JsonElement?): List<StagedSessionSummary> {
     val entries = history as? JsonArray ?: return emptyList()
+    // Authored ids reserved up front, as in dedupeIds: a minted
+    // or suffixed id must never steal a later entry's authored id.
+    val reserved = entries.mapNotNull { el ->
+        (el as? JsonObject)?.stringOrNull("id")
+            ?.takeIf { it.isNotBlank() }
+    }.toSet()
     val seen = HashSet<String>()
+    val seenAuthored = HashSet<String>()
     return entries.mapIndexedNotNull { index, el ->
         val entry = el as? JsonObject ?: return@mapIndexedNotNull null
-        var sessionId = entry.stringOrNull("id")?.takeIf { it.isNotBlank() }
-            ?: "history-${index + 1}"
-        if (!seen.add(sessionId)) {
+        val authoredId = entry.stringOrNull("id")
+            ?.takeIf { it.isNotBlank() }
+        val sessionId = if (
+            authoredId != null && seenAuthored.add(authoredId)
+        ) {
+            seen += authoredId
+            authoredId
+        } else {
+            val base = authoredId ?: "history-${index + 1}"
+            var candidate = base
             var suffix = 2
-            while (!seen.add("$sessionId-$suffix")) suffix++
-            sessionId = "$sessionId-$suffix"
+            while (candidate in seen || candidate in reserved) {
+                candidate = "$base-$suffix"
+                suffix++
+            }
+            seen += candidate
+            candidate
         }
         val createdAt = entry.longOrNull("createdAt") ?: 0L
         val durationMs = entry.longOrNull("durationMs") ?: 0L
@@ -518,13 +536,34 @@ fun parsedBackupToStagedImport(
     val questions = mutableListOf<StagedQuestion>()
     val srsCards = mutableListOf<StagedSrsCard>()
     val usedDeckIds = HashSet<String>()
+    // Mirrors BackupParser: authored deck ids are reserved up
+    // front so a minted/suffixed id never steals a later deck's.
+    val reservedDeckIds = backup.decks.mapNotNull { dto ->
+        dto.id?.takeIf { it.isNotBlank() }
+    }.toSet()
+    val seenAuthoredDeckIds = HashSet<String>()
 
     backup.decks.forEachIndexed { index, dto ->
-        var deckId = dto.id?.takeIf { it.isNotBlank() } ?: "deck-restored-${index + 1}"
-        if (!usedDeckIds.add(deckId)) {
+        val authoredDeckId = dto.id?.takeIf { it.isNotBlank() }
+        val deckId = if (
+            authoredDeckId != null &&
+            seenAuthoredDeckIds.add(authoredDeckId)
+        ) {
+            usedDeckIds += authoredDeckId
+            authoredDeckId
+        } else {
+            val base = authoredDeckId
+                ?: "deck-restored-${index + 1}"
+            var candidate = base
             var suffix = 2
-            while (!usedDeckIds.add("$deckId-$suffix")) suffix++
-            deckId = "$deckId-$suffix"
+            while (candidate in usedDeckIds ||
+                candidate in reservedDeckIds
+            ) {
+                candidate = "$base-$suffix"
+                suffix++
+            }
+            usedDeckIds += candidate
+            candidate
         }
         val (deck, deckQuestions) = backupDeckToStaged(dto, deckId, index)
         decks += deck

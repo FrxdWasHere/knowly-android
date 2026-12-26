@@ -58,7 +58,7 @@ keep the two in sync when status changes.
   the code), which says nothing about whether each one works —
   that proof is the UI-tested count below and the CI crawl.
 - UI-tested (tapped/typed in a Compose or instrumentation test):
-  **254** androidTest `@Test`s in 24 files across 8 modules
+  **255** androidTest `@Test`s in 24 files across 8 modules
   (`:app` + home/reader/create/study-systems/notebooks/print/
   social), counted by
   `scripts/qa/check_instrumentation_coverage.py`, which also
@@ -76,13 +76,13 @@ keep the two in sync when status changes.
   nine-type Check matrix. Plus the CI real-app QA crawl with
   dark/Potato/Filipino/200% screenshots. Live social/sync and
   system surfaces remain gated (see Wave 3 doc).
-- JVM unit tests: 1,293 `@Test`s across 157 files under
+- JVM unit tests: 1,303 `@Test`s across 158 files under
   `src/test`, spanning all 16 modules (recounted 2026-12-25;
   per-module table in `docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`).
   Instrumentation by module: `:app` 30, `:feature:home` 82,
-  `:feature:reader` 25, `:feature:create` 15,
+  `:feature:reader` 26, `:feature:create` 15,
   `:feature:study-systems` 47, `:feature:social` 36,
-  `:feature:notebooks` 11, `:feature:print` 8 (sum 254).
+  `:feature:notebooks` 11, `:feature:print` 8 (sum 255).
   These are source counts; a green CI run for the commit in
   question is the tested proof, and device proof stays
   separate (see blockers below).

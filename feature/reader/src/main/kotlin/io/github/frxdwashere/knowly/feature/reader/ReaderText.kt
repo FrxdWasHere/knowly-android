@@ -280,6 +280,13 @@ private fun MarkdownTable(
     onOpenUrl: ((String) -> Unit)?,
 ) {
     val palette = LocalKnowlyPalette.current
+    // One width per column for header + body alike (see
+    // markdownTableColumnWidthsDp): content-sized cells put every
+    // row's column boundaries at a different x. Horizontal cell
+    // padding matches too, so header and body text share an edge.
+    val columnWidths = remember(table) {
+        markdownTableColumnWidthsDp(table)
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -290,34 +297,45 @@ private fun MarkdownTable(
             .horizontalScroll(rememberScrollState()),
     ) {
         Row(modifier = Modifier.background(palette.surface2)) {
-            table.headers.forEach { header ->
+            table.headers.forEachIndexed { column, header ->
                 Text(
                     text = annotatedInlines(header, onOpenUrl),
                     style = style,
                     fontWeight = FontWeight.Bold,
                     color = color,
                     modifier = Modifier
-                        .widthIn(min = 140.dp, max = 260.dp)
-                        .padding(KnowlySpacing.Sm),
+                        .width(columnWidths[column].dp)
+                        .padding(
+                            horizontal = KnowlySpacing.Sm,
+                            vertical = KnowlySpacing.Sm,
+                        ),
                 )
             }
         }
         table.rows.forEach { row ->
             Box(
                 Modifier
-                    .fillMaxWidth()
+                    // Table width, not fillMaxWidth: inside the
+                    // horizontal scroll that is the viewport, so
+                    // the rule ended mid-table once scrolled.
+                    .width(columnWidths.sum().dp)
                     .height(KnowlyBorder.Hairline)
                     .background(palette.border),
             )
             Row {
-                row.forEach { cell ->
+                row.forEachIndexed { column, cell ->
                     Text(
                         text = annotatedInlines(cell, onOpenUrl),
                         style = style,
                         color = color,
                         modifier = Modifier
-                            .widthIn(min = 120.dp, max = 240.dp)
-                            .padding(KnowlySpacing.Xs),
+                            .width(
+                                columnWidths.getOrElse(column) { 120 }.dp,
+                            )
+                            .padding(
+                                horizontal = KnowlySpacing.Sm,
+                                vertical = KnowlySpacing.Xs,
+                            ),
                     )
                 }
             }

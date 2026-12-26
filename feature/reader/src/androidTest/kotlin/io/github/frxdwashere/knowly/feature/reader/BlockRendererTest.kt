@@ -448,6 +448,29 @@ class BlockRendererTest {
     }
 
     @Test
+    fun markdownTableColumnsAlignHeaderAndBody() {
+        // Header cells were widthIn(140..260) and body cells
+        // widthIn(120..240), so the second column started at a
+        // different x in the header than in every body row.
+        rule.setContent {
+            KnowlyTheme {
+                MarkdownText(
+                    markdown = "| Name | Value |\n" +
+                        "| --- | --- |\n" +
+                        "| a | 42 |\n" +
+                        "| Alexander | 7 |",
+                )
+            }
+        }
+        val header = rule.onNodeWithText("Value")
+            .fetchSemanticsNode().boundsInRoot
+        val body = rule.onNodeWithText("42")
+            .fetchSemanticsNode().boundsInRoot
+        assertEquals(header.left, body.left, 1f)
+        assertEquals(header.width, body.width, 1f)
+    }
+
+    @Test
     fun rendersAt200PercentFontScale() {
         rule.setContent {
             val density = LocalDensity.current

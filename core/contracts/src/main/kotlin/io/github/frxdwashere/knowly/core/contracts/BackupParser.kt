@@ -262,6 +262,15 @@ object BackupParser {
         // web -> Android -> web round-trip loses nothing.
         val preservedExamQuestions = mutableListOf<JsonObject>()
         val usedDeckIds = HashSet<String>()
+        // Authored deck ids are reserved up front: a minted or
+        // suffixed id must never steal one a later deck authored
+        // ([d, d, d-2] would otherwise rename the authored d-2
+        // deck and point every d-2 reference at the duplicate).
+        val reservedDeckIds = rawDecks.mapNotNull { element ->
+            (element as? JsonObject)?.stringOrNull("id")
+                ?.takeIf { it.isNotBlank() }
+        }.toSet()
+        val seenAuthoredDeckIds = HashSet<String>()
         for (i in rawDecks.indices) {
             val el = rawDecks[i]
             val deck = el as? JsonObject
@@ -293,12 +302,25 @@ object BackupParser {
             // and resolves to the same id.
             val authoredDeckId = deck.stringOrNull("id")
                 ?.takeIf { it.isNotBlank() }
-            var deckId = authoredDeckId
-                ?: "deck-restored-${deckDtos.size + 1}"
-            if (!usedDeckIds.add(deckId)) {
+            val deckId = if (
+                authoredDeckId != null &&
+                seenAuthoredDeckIds.add(authoredDeckId)
+            ) {
+                usedDeckIds += authoredDeckId
+                authoredDeckId
+            } else {
+                val base = authoredDeckId
+                    ?: "deck-restored-${deckDtos.size + 1}"
+                var candidate = base
                 var suffix = 2
-                while (!usedDeckIds.add("$deckId-$suffix")) suffix++
-                deckId = "$deckId-$suffix"
+                while (candidate in usedDeckIds ||
+                    candidate in reservedDeckIds
+                ) {
+                    candidate = "$base-$suffix"
+                    suffix++
+                }
+                usedDeckIds += candidate
+                candidate
             }
             if (deckId != authoredDeckId) {
                 repairs.repairedEntries++

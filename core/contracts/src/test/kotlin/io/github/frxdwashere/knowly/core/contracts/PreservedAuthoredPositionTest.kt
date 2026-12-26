@@ -331,6 +331,31 @@ class PreservedAuthoredPositionTest {
     }
 
     @Test
+    fun `backup deck id minting never steals a later authored id`() {
+        // [deck-restored-2, blank, d, d, d-2]: the blank deck's
+        // fallback and the duplicate's suffix would both steal an
+        // authored id if authored ids were not reserved up front.
+        val parsed = assertReparseIsNoOp(
+            backup(
+                """"decks":[
+                  {"id":"deck-restored-2","title":"Authored","questions":[]},
+                  {"title":"Blank","questions":[]},
+                  {"id":"d","title":"First","questions":[]},
+                  {"id":"d","title":"Duplicate","questions":[]},
+                  {"id":"d-2","title":"Authored suffix","questions":[]}
+                ],"settings":{},"history":[]""",
+            ),
+        )
+        assertEquals(
+            listOf(
+                "deck-restored-2", "deck-restored-2-2",
+                "d", "d-3", "d-2",
+            ),
+            parsed.decks.map { it.id },
+        )
+    }
+
+    @Test
     fun `backup blob merge keeps distinct blanks and drops exact dupes`() {
         val parsed = assertReparseIsNoOp(
             backup(

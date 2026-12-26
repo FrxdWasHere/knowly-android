@@ -327,16 +327,32 @@ private fun buildPlan(
         )
 
         // Native questions; a duplicate id inside one piece is
-        // suffixed (import's rule) so storage can hold both copies.
+        // suffixed (import's rule) so storage can hold both
+        // copies. Authored ids are reserved up front so the
+        // suffix never steals a later question's id ([q, q, q-2]
+        // keeps the authored q-2; its card row stays attached).
+        val reservedIds = deck.questions.mapTo(HashSet()) {
+            it.id.value
+        }
         val usedIds = HashSet<String>()
+        val seenAuthoredIds = HashSet<String>()
         val resolvedIds = deck.questions.map { question ->
-            var candidate = question.id.value
-            var suffix = 2
-            while (!usedIds.add(candidate)) {
-                candidate = "${question.id.value}-$suffix"
-                suffix++
+            val authoredId = question.id.value
+            if (seenAuthoredIds.add(authoredId)) {
+                usedIds += authoredId
+                authoredId
+            } else {
+                var candidate = authoredId
+                var suffix = 2
+                while (candidate in usedIds ||
+                    candidate in reservedIds
+                ) {
+                    candidate = "$authoredId-$suffix"
+                    suffix++
+                }
+                usedIds += candidate
+                candidate
             }
-            candidate
         }
         deck.questions.forEachIndexed { index, question ->
             val resolvedId = resolvedIds[index]

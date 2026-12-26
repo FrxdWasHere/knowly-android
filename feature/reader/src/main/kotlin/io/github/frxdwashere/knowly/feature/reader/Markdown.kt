@@ -611,3 +611,25 @@ fun List<MdInline>.plainText(): String = joinToString("") { inline ->
         is MdInline.Math -> latexPlainText(inline.latex)
     }
 }
+
+/**
+ * One width (dp) per table column, shared by the header and every
+ * body row. Cells must not size to their own content: header cells
+ * were `widthIn(140..260)` and body cells `widthIn(120..240)`, so
+ * column boundaries landed at different x in every row and the
+ * table never lined up. Width follows the longest cell in the
+ * column (~8dp/char at body size plus cell padding), clamped so
+ * short columns stay scannable and long prose wraps instead of
+ * pushing the table ever wider (it scrolls horizontally).
+ */
+internal fun markdownTableColumnWidthsDp(
+    table: MdNode.Table,
+): List<Int> = table.headers.indices.map { column ->
+    val longest = maxOf(
+        table.headers[column].plainText().length,
+        table.rows.maxOfOrNull { row ->
+            row.getOrNull(column)?.plainText()?.length ?: 0
+        } ?: 0,
+    )
+    (longest * 8 + 24).coerceIn(120, 260)
+}

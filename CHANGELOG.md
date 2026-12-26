@@ -7,6 +7,16 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Correctness wave (2026-12-26): duplicate-id minting in
+  backup restore / import staging / deck split now reserves
+  authored ids up front, so a duplicate can no longer steal a
+  later authored id (`[d, d, d-2]` -> `[d, d-3, d-2]`, refs
+  stay attached); Reader markdown tables share one width per
+  column (header/body aligned, divider spans table width);
+  print underscore emphasis is word-boundary aware, so
+  snake_case, LaTeX subscripts and `___` fill-in blanks print
+  literally instead of being eaten. JVM tests 1,303; 255
+  instrumentation tests. Honest recount unchanged ~84-85%.
 - Data-integrity hardening (2026-12-26): notebook media ids
   fail closed (authored `media:a/b` no longer binds to a
   sibling `a_b.*` file on canvas/export); timetable decode

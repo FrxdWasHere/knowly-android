@@ -59,6 +59,31 @@ class MarkdownLatexTest {
     }
 
     @Test
+    fun tableColumnWidthsAreSharedAndClamped() {
+        // One width per column (header + body), driven by the
+        // longest cell in that column only, clamped 120..260dp so
+        // rows line up instead of sizing cells to their content.
+        val table = parseMarkdown(
+            """
+            | Name | A very long header cell that keeps going |
+            | --- | --- |
+            | a | 1 |
+            | Alexander the Great of Macedon | 2 |
+            """.trimIndent(),
+        )[0] as MdNode.Table
+        val widths = markdownTableColumnWidthsDp(table)
+        assertEquals(2, widths.size)
+        // 30-char body cell: 30 * 8 + 24 = 264, capped at 260.
+        assertEquals(260, widths[0])
+        // 40-char header: also capped, not wider than the body cap.
+        assertEquals(260, widths[1])
+        val short = parseMarkdown(
+            "| Name | Value |\n| --- | --- |\n| a | 1 |",
+        )[0] as MdNode.Table
+        assertEquals(listOf(120, 120), markdownTableColumnWidthsDp(short))
+    }
+
+    @Test
     fun inlineMathAndCurrency() {
         val math = parseInlines("Energy is ${'$'}E = mc^2${'$'} here")
         assertTrue(math.any { it is MdInline.Math && it.latex == "E = mc^2" })

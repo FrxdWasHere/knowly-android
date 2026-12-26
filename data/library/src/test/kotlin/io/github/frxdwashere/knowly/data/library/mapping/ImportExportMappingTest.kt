@@ -621,6 +621,42 @@ class ImportExportMappingTest {
         assertEquals(2, model.tutor?.whyWrong?.size)
     }
 
+    @Test fun backupIdMintingNeverStealsLaterAuthoredIds() {
+        // Deck ids [d, d, d-2] and history ids
+        // [history-2, blank, s, s, s-2]: minted/suffixed ids must
+        // skip authored ids, or references to d-2 / s-2 / history-2
+        // would point at the duplicate/fallback entry instead.
+        val parsed = BackupParser.parse(
+            """{"kind":"knowly-backup","version":2,"state":{
+              "decks":[
+                {"id":"d","title":"First","questions":[]},
+                {"id":"d","title":"Duplicate","questions":[]},
+                {"id":"d-2","title":"Authored suffix","questions":[]}
+              ],
+              "settings":{},
+              "history":[
+                {"id":"history-2"},
+                {},
+                {"id":"s"},
+                {"id":"s"},
+                {"id":"s-2"}
+              ]},
+              "notes":{"notebooks":[],"pages":[]},
+              "localContent":{"restorePoints":[],
+                "modulePrintPages":{}}}""",
+        )
+        assertTrue(parsed.report.errors.toString(), parsed.isValid)
+        val staged = parsedBackupToStagedImport(parsed.backup!!)
+        assertEquals(
+            listOf("d", "d-3", "d-2"),
+            staged.decks.map { it.deckId },
+        )
+        assertEquals(
+            listOf("history-2", "history-2-2", "s", "s-3", "s-2"),
+            staged.sessionSummaries.map { it.sessionId },
+        )
+    }
+
     @Test fun stripPotatoModeIsRecursive() {
         val obj = parseJsonObjectOrNull(
             """{"potatoMode": true, "nested": {"potatoMode": false, "keep": 1},

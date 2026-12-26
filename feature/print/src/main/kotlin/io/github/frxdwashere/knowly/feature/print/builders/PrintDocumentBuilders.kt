@@ -1987,9 +1987,44 @@ object PrintDocumentBuilders {
     fun stripMarkdown(text: String): String {
         var out = stripMarkdownConstructs(text, depth = 0)
         out = out.replace(Regex("""\*\*([^*]+)\*\*"""), "$1")
-        out = out.replace(Regex("""__([^_]+)__"""), "$1")
+        // Underscore emphasis/strong only at word boundaries, as
+        // in the reader (`feature/reader` Markdown.kt): the old
+        // boundary-free patterns paired up intraword underscores
+        // and printed `snake_case_name` as `snakecasename`,
+        // `$x_1 + y_2$` as `$x1 + y2$`, and a two-blank prompt
+        // (`___ and ___`) with both blanks gone. An underscore
+        // flanked by word characters inside the span is content
+        // (`_a_b_` emphasises `a_b`), and a run of three or more
+        // underscores hugging no text is a fill-in blank, never
+        // a marker: the boundary lookarounds exclude `_` itself,
+        // and the triple pattern requires its content to hug
+        // the markers, so `___bold___` still strips while
+        // `___ and ___` stays literal.
+        out = out.replace(
+            Regex(
+                """(?<![\p{L}\p{N}_])___""" +
+                    """([^\s_](?:[^_]|(?<=[\p{L}\p{N}])_(?=[\p{L}\p{N}]))*?[^\s_]|[^\s_])""" +
+                    """___(?![\p{L}\p{N}_])""",
+            ),
+            "$1",
+        )
+        out = out.replace(
+            Regex(
+                """(?<![\p{L}\p{N}_])__""" +
+                    """((?:[^_]|(?<=[\p{L}\p{N}])_(?=[\p{L}\p{N}]))+)""" +
+                    """__(?![\p{L}\p{N}_])""",
+            ),
+            "$1",
+        )
         out = out.replace(Regex("""\*([^*]+)\*"""), "$1")
-        out = out.replace(Regex("""_([^_]+)_"""), "$1")
+        out = out.replace(
+            Regex(
+                """(?<![\p{L}\p{N}_])_""" +
+                    """((?:[^_]|(?<=[\p{L}\p{N}])_(?=[\p{L}\p{N}]))+)""" +
+                    """_(?![\p{L}\p{N}_])""",
+            ),
+            "$1",
+        )
         out = out.replace(Regex("""~~([^~]+)~~"""), "$1")
         out = out.replace(Regex("""`([^`]+)`"""), "$1")
         out = out.replace(Regex("""^#{1,6}\s+""", RegexOption.MULTILINE), "")
