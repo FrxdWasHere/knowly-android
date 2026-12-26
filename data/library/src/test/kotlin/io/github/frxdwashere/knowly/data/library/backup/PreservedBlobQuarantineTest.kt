@@ -1,6 +1,7 @@
 package io.github.frxdwashere.knowly.data.library.backup
 
 import io.github.frxdwashere.knowly.data.library.db.KnowlyDatabaseFactory
+import io.github.frxdwashere.knowly.data.library.db.PreservedBlobPresenceEntity
 import io.github.frxdwashere.knowly.data.library.db.PreservedBlobQuarantineEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -334,6 +335,17 @@ class PreservedBlobQuarantineTest {
                         preservedShadowRows("gen-1", blob),
                 ),
                 mapOf("gen-1" to stale),
+                // Empty-array variants carry their marker, so
+                // the only blocker is the stale quarantine.
+                presenceByGeneration =
+                    if (preservedBlobIsPresentEmptyArray(blob)) {
+                        mapOf(
+                            "gen-1" to
+                                PreservedBlobPresenceEntity("gen-1"),
+                        )
+                    } else {
+                        emptyMap()
+                    },
             )
             assertFalse(blob, report.passed)
             assertEquals(
@@ -405,6 +417,10 @@ class PreservedBlobQuarantineTest {
             ),
             existingRowsByGeneration = mapOf(
                 "gen-ok" to preservedShadowRows("gen-ok", arrayBlob),
+            ),
+            presenceByGeneration = mapOf(
+                "gen-empty" to
+                    PreservedBlobPresenceEntity("gen-empty"),
             ),
         )
         assertTrue(report.passed)

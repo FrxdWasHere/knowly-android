@@ -26,12 +26,11 @@ import kotlinx.serialization.json.JsonArray
  * [String] equality — blank whitespace included) plus the
  * derived [PreservedBlobQuarantineReason]. A representable
  * (array, empty included) or explicitly deleted blob has
- * no quarantine row; nothing about representable/absent
- * blobs changes, the blob itself is never written or
- * dropped by quarantine sync, and the quarantine table is
- * local-only — it is not an opaque blob, so backup export
- * is unchanged (a present blob still exports verbatim
- * under the web state key).
+ * no quarantine row; nothing about representable blobs
+ * changes, the blob itself is never written or dropped by
+ * quarantine sync, and the quarantine table is local-only
+ * — it is not an opaque blob, so backup export still
+ * emits a present blob verbatim under the web state key.
  *
  * An absent blob beside a quarantine row is the one state
  * sync deliberately leaves alone: it cannot arise through
@@ -39,12 +38,17 @@ import kotlinx.serialization.json.JsonArray
  * re-derives it), so it means either a missed seam or the
  * future post-drop state where the quarantine is the only
  * copy. Clearing it could destroy that copy, so sweeps
- * keep it and the drop gate surfaces it; the drop slice
- * still owes reading/exporting the quarantine verbatim
- * when the blob is absent, before it may delete any blob
- * row. Likewise generation copy carries an absent-blob
- * quarantine row-wise ([preservedBlobQuarantineForCopy])
- * so copying a generation cannot lose the only copy.
+ * keep it and the drop gate surfaces it. Readers and
+ * backup export now find it there
+ * ([preservedBlobQuarantineTextForAbsentBlob]): a
+ * self-consistent row beside an absent blob is read and
+ * exported verbatim, exactly as if that text were still
+ * the present blob, while a stale or self-inconsistent
+ * row is never trusted (the gate's STALE_QUARANTINE
+ * semantics). Likewise generation copy carries an
+ * absent-blob quarantine row-wise
+ * ([preservedBlobQuarantineForCopy]) so copying a
+ * generation cannot lose the only copy.
  *
  * All decisions here are pure and total: a corrupt blob is
  * a quarantine reason, never an exception, and no blob
@@ -204,4 +208,35 @@ fun preservedBlobQuarantineIsSelfConsistent(
     val reason = preservedBlobQuarantineReason(quarantine.blobJson)
         ?: return false
     return quarantine.reason == reason.name
+}
+
+/**
+ * The verbatim preserved text for [generationId] when the
+ * blob is absent and [quarantine] is its only copy: the
+ * row's text exactly as stored (blank whitespace and
+ * corrupt bytes included) when the row is self-consistent
+ * for this generation, null in every other case. Null
+ * covers three distinct states the callers keep apart by
+ * what they already hold: a present [blobJson] (the blob
+ * always wins — present text is the authority, and a row
+ * beside it is either its exact copy or stale text that
+ * must not resurrect), an absent blob with no row (absence
+ * stays absence), and an absent blob beside a stale or
+ * self-inconsistent row (wrong generation, representable
+ * text, or a reason that does not match its text — never
+ * trusted, matching the drop gate's STALE_QUARANTINE
+ * fail-closed semantics). Pure and total.
+ */
+fun preservedBlobQuarantineTextForAbsentBlob(
+    generationId: String,
+    blobJson: String?,
+    quarantine: PreservedBlobQuarantineEntity?,
+): String? {
+    if (blobJson != null || quarantine == null) return null
+    return quarantine.blobJson.takeIf {
+        preservedBlobQuarantineIsSelfConsistent(
+            generationId,
+            quarantine,
+        )
+    }
 }

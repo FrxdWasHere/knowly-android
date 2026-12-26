@@ -1,5 +1,6 @@
 package io.github.frxdwashere.knowly.data.library.backup
 
+import io.github.frxdwashere.knowly.data.library.db.PreservedBlobPresenceEntity
 import io.github.frxdwashere.knowly.data.library.db.PreservedExamQuestionShadowEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -296,10 +297,15 @@ class PreservedBlobDropGateTest {
             listOf("gen-empty-array", "gen-absent"),
             mapOf("gen-empty-array" to "[]"),
             emptyMap(),
+            presenceByGeneration = mapOf(
+                "gen-empty-array" to
+                    PreservedBlobPresenceEntity("gen-empty-array"),
+            ),
         )
-        // No entry data is at stake, so this passes — but the
-        // absent-vs-empty distinction export preserves would
-        // be lost by a drop, so it is named, not silent.
+        // No entry data is at stake and the marker records
+        // the absent-vs-empty distinction export preserves,
+        // so this passes — named, not silent. Without the
+        // marker it blocks (see PreservedBlobPresenceTest).
         assertTrue(report.passed)
         assertEquals(
             listOf("gen-empty-array"),
@@ -361,8 +367,14 @@ class PreservedBlobDropGateTest {
             generations, blobs, existing,
         )
         val repaired = applyPlan(existing, plan)
+        // The sweep also records gen-gone's [] presence.
+        val presence = plan.presenceRewrites.entries
+            .mapNotNull { (id, marker) -> marker?.let { id to it } }
+            .toMap()
+        assertEquals(setOf("gen-gone"), presence.keys)
         val gate = verifyPreservedBlobDropGate(
             generations, blobs, repaired,
+            presenceByGeneration = presence,
         )
         assertTrue(gate.passed)
         assertEquals(listOf("gen-gone"), gate.emptyBlobGenerationIds)
@@ -370,12 +382,15 @@ class PreservedBlobDropGateTest {
         // gate passes identically.
         val secondPlan = preservedShadowBackfillPlan(
             generations, blobs, repaired,
+            existingPresenceByGeneration = presence,
         )
         assertTrue(secondPlan.rewrites.isEmpty())
+        assertTrue(secondPlan.presenceRewrites.isEmpty())
         assertEquals(
             gate,
             verifyPreservedBlobDropGate(
                 generations, blobs, repaired,
+                presenceByGeneration = presence,
             ),
         )
     }

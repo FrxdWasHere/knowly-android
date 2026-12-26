@@ -8,7 +8,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
- * Knowly local database, schema version 8.
+ * Knowly local database, schema version 9.
  *
  * v2 (Wave 4 slice A): `generations.pinned` (manual restore points are
  * never pruned), `profile_pointers.library_version` (stale-preview
@@ -65,6 +65,22 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * gains its quarantine row on its next preserved-blob
  * write, generation copy, preserved read, or gate sweep.
  *
+ * v9 (QuestionType unification, absent-vs-empty presence):
+ * `preserved_blob_presence` — one marker row per
+ * generation whose present preserved blob is an empty
+ * JSON array, the one representable state shadow rows
+ * and quarantine cannot hold (absent and `[]` both derive
+ * zero rows and no quarantine, yet backup export
+ * distinguishes them). Create table only; existing data
+ * untouched, the blob remains dual-written and not
+ * dropped, and backup wire shape is unchanged (the
+ * marker is local-only, never an opaque blob). Rows are
+ * synced at the same blob-write/copy/prune/erase seams
+ * as shadow rows and repaired by backfill-on-read and
+ * the all-generations sweep, so a pre-v9 generation
+ * gains its marker on its next preserved-blob write,
+ * generation copy, preserved read, or gate sweep.
+ *
  * exportSchema is false for this staging slice to avoid a schema-directory
  * requirement; the coordinator flips it on (with the schema dir checked in)
  * before schema freeze, per blueprint section 4.2. No destructive fallback
@@ -112,8 +128,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ProperExamAttemptEntity::class,
         PreservedExamQuestionShadowEntity::class,
         PreservedBlobQuarantineEntity::class,
+        PreservedBlobPresenceEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = false,
 )
 abstract class KnowlyDatabase : RoomDatabase() {
@@ -299,12 +316,30 @@ object KnowlyDatabaseFactory {
         }
     }
 
+    /**
+     * v8 -> v9 statements, exposed for host migration tests.
+     * Additive: create the preserved-blob presence marker
+     * table only. No existing row is read, rewritten, or
+     * dropped; marker rows for pre-v9 generations are
+     * derived lazily at the blob-write/copy/read/sweep
+     * seams (see Daos.kt), exactly like v7 shadow rows.
+     */
+    val MIGRATION_8_9_STATEMENTS: List<String> = listOf(
+        "CREATE TABLE IF NOT EXISTS `preserved_blob_presence` (`generation_id` TEXT NOT NULL, PRIMARY KEY(`generation_id`))",
+    )
+
+    val MIGRATION_8_9: Migration = object : Migration(8, 9) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            MIGRATION_8_9_STATEMENTS.forEach { db.execSQL(it) }
+        }
+    }
+
     fun create(context: Context, name: String = DATABASE_NAME): KnowlyDatabase =
         Room.databaseBuilder(context.applicationContext, KnowlyDatabase::class.java, name)
             .addMigrations(
                 MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
                 MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
-            MIGRATION_7_8,
+            MIGRATION_7_8, MIGRATION_8_9,
             )
             .build()
 
@@ -316,6 +351,6 @@ object KnowlyDatabaseFactory {
         ).addMigrations(
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
             MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
-            MIGRATION_7_8,
+            MIGRATION_7_8, MIGRATION_8_9,
         ).build()
 }

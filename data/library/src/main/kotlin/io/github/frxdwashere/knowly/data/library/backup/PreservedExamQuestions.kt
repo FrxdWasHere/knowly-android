@@ -4,6 +4,7 @@ import io.github.frxdwashere.knowly.core.contracts.ExamImportParser
 import io.github.frxdwashere.knowly.core.model.DeckQuestion
 import io.github.frxdwashere.knowly.core.model.mergeAuthoredPool
 import io.github.frxdwashere.knowly.core.model.ExamQuestion
+import io.github.frxdwashere.knowly.data.library.db.PreservedBlobPresenceEntity
 import io.github.frxdwashere.knowly.data.library.db.PreservedBlobQuarantineEntity
 import io.github.frxdwashere.knowly.data.library.db.PreservedExamQuestionShadowEntity
 import io.github.frxdwashere.knowly.data.library.mapping.overlay
@@ -678,26 +679,68 @@ fun reassemblePreservedBlobJson(
  * the rows are proven in exact parity with [blobJson] (same
  * generation, entry indices, identity columns, and raw entry
  * JSON as a fresh derivation) and the blob is a JSON array.
- * Every other case returns [blobJson] exactly as stored:
- * missing/stale/drifted rows, and a null/blank/corrupt/
- * non-array blob (never sanitized into `[]`, and an absent
- * blob never invented as one — export and other callers that
- * distinguish absent from empty keep doing so; an actual empty
- * array flips to `[]`). Entry-for-entry the reassembled array
- * equals the blob array; only text formatting compacts, since
- * raw entry JSON is stored as parsed. The DAO seam repairs
- * rows from the blob and re-reads them in the same transaction
- * before calling this, so a repairable mismatch still flips;
- * this helper alone never repairs and never throws. The blob
- * remains the fallback authority and is still dual-written —
- * this flip drops nothing.
+ * Every other present-blob case returns [blobJson] exactly as
+ * stored: missing/stale/drifted rows, and a blank/corrupt/
+ * non-array blob (never sanitized into `[]`; an actual empty
+ * array flips to `[]`). A present blob always wins over
+ * [quarantine] too — the row beside it is either its exact
+ * copy or stale text that must not resurrect.
+ *
+ * An absent blob is the post-drop only-copy state: a
+ * self-consistent [quarantine] row (see
+ * [preservedBlobQuarantineTextForAbsentBlob]) is returned
+ * verbatim, exactly as if that text were still the present
+ * blob — rows beside it are extra by derivation and never
+ * override it. Absent beside an empty-array presence
+ * marker ([presence], schema v9) and no quarantine row
+ * returns `[]` — the marker is the post-drop proof the
+ * pool was present-but-empty, a distinction rows alone
+ * cannot hold — while absent with neither row nor marker
+ * stays absent (never invented as `[]`, so callers that
+ * distinguish absent from empty keep doing so), and
+ * absent beside a stale or self-inconsistent quarantine
+ * row fails closed to absent, matching the drop gate's
+ * STALE_QUARANTINE semantics. Rows alone
+ * never synthesize a read here; that is backup export's
+ * absent-blob step ([preservedBackupExportBlobJson]).
+ * Entry-for-entry the reassembled array equals the blob
+ * array; only text formatting compacts, since raw entry JSON
+ * is stored as parsed. The DAO seam repairs rows and
+ * quarantine from a present blob and re-reads them in the
+ * same transaction before calling this, so a repairable
+ * mismatch still flips; this helper alone never repairs and
+ * never throws. The blob remains the fallback authority and
+ * is still dual-written — this flip drops nothing.
  */
 fun preservedBlobJsonFromShadowRows(
     generationId: String,
     blobJson: String?,
     rows: List<PreservedExamQuestionShadowEntity>,
+    quarantine: PreservedBlobQuarantineEntity? = null,
+    presence: PreservedBlobPresenceEntity? = null,
 ): String? {
-    if (blobJson.isNullOrBlank()) return blobJson
+    if (blobJson == null) {
+        // Quarantine claims the generation first: a marker
+        // beside it is a conflicting claim the gate blocks
+        // as STALE_PRESENCE, never a reason to replace the
+        // quarantined text with `[]`.
+        if (quarantine != null) {
+            return preservedBlobQuarantineTextForAbsentBlob(
+                generationId,
+                blobJson,
+                quarantine,
+            )
+        }
+        // Present-but-empty proof, exactly stamped and with
+        // no rows claiming a non-empty pool beside it.
+        if (presence?.generationId == generationId &&
+            rows.isEmpty()
+        ) {
+            return "[]"
+        }
+        return null
+    }
+    if (blobJson.isBlank()) return blobJson
     val entries = runCatching {
         Json.parseToJsonElement(blobJson) as? JsonArray
     }.getOrNull() ?: return blobJson
@@ -738,33 +781,68 @@ fun preservedBlobJsonFromShadowRows(
  * so the wire shape is unchanged.
  *
  * A present blob always wins verbatim, whatever the rows
- * say — including a blank/corrupt/non-array
- * (unrepresentable) blob beside valid-looking rows.
- * Deliberately no synthesis there: such a blob is the only
- * copy of whatever it carries (restore preserves a
- * non-array value opaquely, editor save and import merge
+ * or [quarantine] say — including a blank/corrupt/
+ * non-array (unrepresentable) blob beside valid-looking
+ * rows. Deliberately no synthesis there: such a blob is
+ * the only copy of whatever it carries (restore preserves
+ * a non-array value opaquely, editor save and import merge
  * keep a corrupt blob verbatim), rows beside it are stale
  * by derivation (the write seam clears them when such a
  * blob is written), and synthesizing would replace the
  * preserved opaque value in the backup with a possibly
- * resurrected pool. Unrepresentable blobs are quarantined
- * verbatim in local storage (see PreservedBlobQuarantine)
- * so a future drop cannot lose them, but export still
- * emits the present blob itself; exporting the quarantine
- * when the blob is absent is the drop slice's owed step.
- * Likewise a
- * present empty array stays `[]` and an absent blob with
- * no rows stays absent — the absent-vs-empty presence
- * distinction is preserved, not synthesized away. Pure
+ * resurrected pool.
+ *
+ * The same rule covers the post-drop only-copy state: an
+ * absent blob beside a quarantine row exports the row's
+ * text verbatim (see
+ * [preservedBlobQuarantineTextForAbsentBlob]) under the
+ * state key, exactly as if that text were still the
+ * present blob — a parseable non-array value is emitted
+ * opaquely, and blank/corrupt text drops the key in the
+ * export builder just as a present blank/corrupt blob
+ * does today, never replaced by synthesized rows. Rows
+ * beside a quarantine row are extra by derivation, so
+ * they never win over it; and a stale or self-inconsistent
+ * row beside an absent blob is not trusted at all — the
+ * decision fails closed to absent (null, no synthesis
+ * either: the row claims an unrepresentable pool while
+ * rows claim a representable one, and export must not
+ * pick a side the drop gate would block as
+ * STALE_QUARANTINE). Synthesis from rows therefore
+ * happens only for an absent blob with no quarantine row.
+ * Likewise a present empty array stays `[]`, an absent
+ * blob with an exactly-stamped empty-array presence
+ * marker ([presence], schema v9) and no rows or
+ * quarantine synthesizes `[]` — the post-drop proof the
+ * pool was present-but-empty, without which the drop
+ * would collapse it into absent — and an absent blob
+ * with no rows, no quarantine, and no marker stays
+ * absent. The marker never wins over rows or quarantine:
+ * beside either it is a conflicting claim for the gate
+ * to block as STALE_PRESENCE, and export follows the
+ * rows/quarantine decision exactly as without it. Pure
  * and total: never throws, never writes.
  */
 fun preservedBackupExportBlobJson(
     generationId: String,
     blobJson: String?,
     rows: List<PreservedExamQuestionShadowEntity>,
+    quarantine: PreservedBlobQuarantineEntity? = null,
+    presence: PreservedBlobPresenceEntity? = null,
 ): String? {
     if (blobJson != null) return blobJson
-    if (rows.isEmpty()) return null
+    if (quarantine != null) {
+        return preservedBlobQuarantineTextForAbsentBlob(
+            generationId,
+            blobJson,
+            quarantine,
+        )
+    }
+    if (rows.isEmpty()) {
+        return "[]".takeIf {
+            presence?.generationId == generationId
+        }
+    }
     val synthesized = reassemblePreservedBlobJson(rows)
     return synthesized.takeIf {
         preservedShadowsInParity(generationId, it, rows)
@@ -792,6 +870,13 @@ data class PreservedShadowBackfillReport(
      * never counts here).
      */
     val quarantineRewrites: Int = 0,
+    /**
+     * Generations whose empty-array presence marker was
+     * rewritten by the same sweep (stores and stale-marker
+     * clears count; an absent-blob marker is never
+     * rewritten, so it never counts here).
+     */
+    val presenceRewrites: Int = 0,
 )
 
 /**
@@ -813,6 +898,13 @@ data class PreservedShadowBackfillReport(
  * store or null to clear a stale one beside a present
  * representable blob. An absent blob's quarantine is never
  * planned away — it may be the only copy left.
+ * [presenceRewrites] is the marker half (see
+ * [preservedBlobPresenceRewrite], schema v9): only
+ * generations whose marker must change, mapped to the
+ * row to store or null to clear a stale one beside a
+ * present non-empty/unrepresentable blob. An absent
+ * blob's marker is never planned away — it may be the
+ * only `[]` proof left.
  */
 data class PreservedShadowBackfillPlan(
     val checkedGenerationIds: List<String>,
@@ -820,6 +912,10 @@ data class PreservedShadowBackfillPlan(
     val quarantineRewrites: Map<
         String,
         PreservedBlobQuarantineEntity?,
+        > = emptyMap(),
+    val presenceRewrites: Map<
+        String,
+        PreservedBlobPresenceEntity?,
         > = emptyMap(),
 ) {
     /** Report for a sweep that applied this plan whole. */
@@ -829,6 +925,7 @@ data class PreservedShadowBackfillPlan(
             rewrittenGenerations = rewrites.size,
             rowsWritten = rewrites.values.sumOf { it.size },
             quarantineRewrites = quarantineRewrites.size,
+            presenceRewrites = presenceRewrites.size,
         )
 }
 
@@ -847,6 +944,9 @@ data class PreservedShadowBackfillPlan(
  * [existingQuarantineByGeneration] (schema v8) joins the
  * union the same way, so an orphan quarantine row is
  * checked too — and kept, when its blob is absent.
+ * [existingPresenceByGeneration] (schema v9) likewise, so
+ * an orphan empty-array marker is checked — and kept,
+ * when its blob is absent.
  * Generations with neither blob nor rows are already in
  * parity and are checked-but-not-rewritten, so the report
  * denominator covers them. Deterministic: checked ids and
@@ -864,15 +964,22 @@ fun preservedShadowBackfillPlan(
         String,
         PreservedBlobQuarantineEntity,
         > = emptyMap(),
+    existingPresenceByGeneration: Map<
+        String,
+        PreservedBlobPresenceEntity,
+        > = emptyMap(),
 ): PreservedShadowBackfillPlan {
     val checked = (generationIds +
         preservedBlobsByGeneration.keys +
         existingRowsByGeneration.keys +
-        existingQuarantineByGeneration.keys).distinct().sorted()
+        existingQuarantineByGeneration.keys +
+        existingPresenceByGeneration.keys).distinct().sorted()
     val rewrites =
         LinkedHashMap<String, List<PreservedExamQuestionShadowEntity>>()
     val quarantineRewrites =
         LinkedHashMap<String, PreservedBlobQuarantineEntity?>()
+    val presenceRewrites =
+        LinkedHashMap<String, PreservedBlobPresenceEntity?>()
     for (generationId in checked) {
         val blobJson = preservedBlobsByGeneration[generationId]
         val rewrite = preservedShadowRewrite(
@@ -890,10 +997,20 @@ fun preservedShadowBackfillPlan(
             quarantineRewrites[generationId] =
                 quarantineRewrite.quarantine
         }
+        val presenceRewrite = preservedBlobPresenceRewrite(
+            generationId,
+            blobJson,
+            existingPresenceByGeneration[generationId],
+        )
+        if (presenceRewrite != null) {
+            presenceRewrites[generationId] =
+                presenceRewrite.presence
+        }
     }
     return PreservedShadowBackfillPlan(
         checked,
         rewrites,
         quarantineRewrites,
+        presenceRewrites,
     )
 }

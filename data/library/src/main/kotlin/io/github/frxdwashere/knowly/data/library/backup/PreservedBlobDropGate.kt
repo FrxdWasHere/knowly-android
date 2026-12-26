@@ -1,5 +1,6 @@
 package io.github.frxdwashere.knowly.data.library.backup
 
+import io.github.frxdwashere.knowly.data.library.db.PreservedBlobPresenceEntity
 import io.github.frxdwashere.knowly.data.library.db.PreservedBlobQuarantineEntity
 import io.github.frxdwashere.knowly.data.library.db.PreservedExamQuestionShadowEntity
 import kotlinx.serialization.json.Json
@@ -40,6 +41,28 @@ import kotlinx.serialization.json.Json
  * self-consistent quarantine beside an absent blob is the
  * post-drop only-copy state: surfaced, not a blocker.
  *
+ * The same zero-row parity hides one representable state:
+ * a present empty array (`[]`) and an absent blob both
+ * derive zero rows and no quarantine, yet backup export
+ * distinguishes them (state key `[]` vs absent). Such
+ * generations are now recorded by an empty-array presence
+ * marker (schema v9, see PreservedBlobPresence), synced
+ * at the blob-write seams and repaired by the sweep. The
+ * gate therefore fails closed on a present empty array
+ * with no exactly-stamped marker
+ * ([PreservedBlobDropBlockerKind
+ * .EMPTY_PRESENCE_NOT_RECORDED]) and on a marker beside
+ * any state it does not describe — a present
+ * non-empty/unrepresentable blob, or an absent blob whose
+ * rows or quarantine claim a different pool
+ * ([PreservedBlobDropBlockerKind.STALE_PRESENCE]) —
+ * because a drop must not collapse `[]` into absent or
+ * resurrect it over a superseding pool. A marker beside
+ * an absent blob with no rows and no quarantine is the
+ * post-drop present-but-empty state: surfaced in
+ * [PreservedBlobDropGateReport.emptyBlobGenerationIds],
+ * not a blocker.
+ *
  * The gate also names the container of every missing, stale,
  * corrupt, extra, duplicated, or identity-drifted shadow row,
  * so a failure says where the proof broke instead of only
@@ -52,17 +75,21 @@ import kotlinx.serialization.json.Json
  * as rows) are held entry-for-entry by shadow rows, so the
  * blob *content* is redundant. It does not by itself make
  * the drop safe: write-path blob readers, flow invalidation
- * on the shadow table, generation copy, and the
- * absent-vs-empty-array presence distinction (surfaced in
- * [PreservedBlobDropGateReport.emptyBlobGenerationIds]) are
- * code changes the drop slice still owes. Backup-export
+ * on the shadow table, and generation copy are code
+ * changes the drop slice still owes. The
+ * absent-vs-empty-array presence distinction is recorded
+ * by the schema-v9 marker this gate proves (surfaced in
+ * [PreservedBlobDropGateReport.emptyBlobGenerationIds]),
+ * and the flipped read and backup export already recover
+ * `[]` from it beside an absent blob. Backup-export
  * synthesis from rows has landed for the absent-blob case
- * only ([preservedBackupExportBlobJson]); reading and
- * exporting a quarantine copy when the blob is absent is
- * likewise still owed before any blob row is deleted —
- * a gate pass with quarantined generations proves the
- * text survives the drop in quarantine, not that current
- * readers would find it there. See
+ * only ([preservedBackupExportBlobJson]), and reading and
+ * exporting a self-consistent quarantine copy verbatim
+ * when the blob is absent has landed with it — a gate
+ * pass with quarantined generations now also means
+ * current readers and backup export find that text in
+ * quarantine, and a self-inconsistent copy fails closed
+ * to absent in both, matching STALE_QUARANTINE here. See
  * docs/QUESTION-TYPE-UNIFICATION.md for the full audit.
  *
  * The gate never writes the blob. The DAO seam
@@ -93,6 +120,25 @@ enum class PreservedBlobDropBlockerKind {
      * text).
      */
     STALE_QUARANTINE,
+
+    /**
+     * A present empty-array blob has no exactly-stamped
+     * presence marker. It derives zero shadow rows and no
+     * quarantine, exactly like an absent blob, so without
+     * the marker a drop would collapse the `[]` backup
+     * state key into an absent one.
+     */
+    EMPTY_PRESENCE_NOT_RECORDED,
+
+    /**
+     * A presence marker exists where it must not: beside a
+     * present non-empty or unrepresentable blob
+     * (superseded presence a drop must not resurrect as
+     * `[]`), beside an absent blob whose shadow rows claim
+     * a non-empty pool, or beside an absent blob whose
+     * quarantine row claims an unrepresentable one.
+     */
+    STALE_PRESENCE,
 
     /** A blob entry has no shadow row at its entry index. */
     MISSING_SHADOW_ROW,
@@ -169,13 +215,18 @@ data class PreservedBlobDropGateReport(
     /** Blob entries checked (array blobs only). */
     val checkedEntries: Int,
     /**
-     * Generations whose blob is a present empty array. Their
-     * content is droppable (zero entries, zero rows), but
-     * dropping loses the absent-vs-empty distinction export
-     * currently preserves, so the drop slice must record
-     * presence or prove the two wire shapes equivalent —
-     * surfaced here so it cannot happen silently. Not a
-     * blocker: no entry data is at stake.
+     * Generations whose pool is present-but-empty: a
+     * present empty-array blob with its presence marker
+     * proven beside it, or an absent blob with a marker
+     * and no rows/quarantine (the post-drop state). Their
+     * content is droppable (zero entries, zero rows) and
+     * the marker now records the absent-vs-empty
+     * distinction export preserves, so a drop keeps the
+     * `[]` state key — surfaced here so the generations
+     * relying on the marker are named, never silent. A
+     * present empty array WITHOUT the marker is not
+     * listed here as proven; it blocks as
+     * EMPTY_PRESENCE_NOT_RECORDED instead.
      */
     val emptyBlobGenerationIds: List<String>,
     /**
@@ -228,8 +279,10 @@ data class PreservedBlobDropGateRun(
  * the preserved blob text per generation that HAS one (key
  * presence is the absent-vs-present distinction, so values
  * are non-null), and [existingRowsByGeneration] the current
- * shadow rows per generation that has any. The checked set
- * is the union of all three, exactly like
+ * shadow rows per generation that has any.
+ * [quarantineByGeneration] and [presenceByGeneration]
+ * carry the schema-v8/v9 rows the same way. The checked
+ * set is the union of all five, exactly like
  * [preservedShadowBackfillPlan]: never-read pre-v7
  * generations, orphan blobs, and stale rows beside a gone
  * blob are all checked, and no-blob/no-row generations count
@@ -249,12 +302,17 @@ fun verifyPreservedBlobDropGate(
         String,
         PreservedBlobQuarantineEntity,
         > = emptyMap(),
+    presenceByGeneration: Map<
+        String,
+        PreservedBlobPresenceEntity,
+        > = emptyMap(),
 ): PreservedBlobDropGateReport {
     val knownGenerations = generationIds.toSet()
     val checked = (generationIds +
         preservedBlobsByGeneration.keys +
         existingRowsByGeneration.keys +
-        quarantineByGeneration.keys).distinct().sorted()
+        quarantineByGeneration.keys +
+        presenceByGeneration.keys).distinct().sorted()
     val blockers = mutableListOf<PreservedBlobDropBlocker>()
     val containers = sortedSetOf<PreservedBlobDropContainer>(
         compareBy(
@@ -272,9 +330,10 @@ fun verifyPreservedBlobDropGate(
         val blobJson = preservedBlobsByGeneration[generationId]
         val rows = existingRowsByGeneration[generationId].orEmpty()
         val quarantine = quarantineByGeneration[generationId]
+        val presence = presenceByGeneration[generationId]
         if (generationId !in knownGenerations &&
             (blobJson != null || rows.isNotEmpty() ||
-                quarantine != null)
+                quarantine != null || presence != null)
         ) {
             orphanGenerationIds += generationId
         }
@@ -367,14 +426,104 @@ fun verifyPreservedBlobDropGate(
             }
         }
 
-        val derived = preservedShadowRows(generationId, blobJson)
-        if (blobJson != null && reason == null &&
-            derived.isEmpty()
-        ) {
-            // Present empty array (any formatting): content
-            // is droppable, presence is surfaced.
-            emptyBlobGenerationIds += generationId
+        // Presence proof. A present empty array must carry
+        // its marker; a marker beside anything else is a
+        // conflicting claim. Details are structural only.
+        val presentEmpty =
+            preservedBlobIsPresentEmptyArray(blobJson)
+        when {
+            presentEmpty -> {
+                if (presence?.generationId == generationId) {
+                    // Proven present-but-empty: content is
+                    // droppable, presence is surfaced.
+                    emptyBlobGenerationIds += generationId
+                } else {
+                    blockers += blocker(
+                        generationId,
+                        PreservedBlobDropBlockerKind
+                            .EMPTY_PRESENCE_NOT_RECORDED,
+                        entryIndex = null,
+                        detail = "present preserved blob is " +
+                            "an empty array and " +
+                            if (presence == null) {
+                                "no presence marker exists"
+                            } else {
+                                "the presence marker is " +
+                                    "stamped with generation " +
+                                    presence.generationId
+                            } +
+                            "; shadow rows and quarantine " +
+                            "derive nothing for it, exactly " +
+                            "as for an absent blob, so a " +
+                            "drop would collapse the [] " +
+                            "state key into an absent one",
+                    )
+                }
+            }
+            presence != null && blobJson != null -> {
+                blockers += blocker(
+                    generationId,
+                    PreservedBlobDropBlockerKind.STALE_PRESENCE,
+                    entryIndex = null,
+                    detail = "presence marker exists beside " +
+                        "a present " +
+                        if (reason != null) {
+                            "unrepresentable"
+                        } else {
+                            "non-empty"
+                        } +
+                        " preserved blob; it holds " +
+                        "superseded empty presence a drop " +
+                        "must not resurrect as []",
+                )
+            }
+            presence != null && quarantine != null -> {
+                blockers += blocker(
+                    generationId,
+                    PreservedBlobDropBlockerKind.STALE_PRESENCE,
+                    entryIndex = null,
+                    detail = "presence marker and quarantine " +
+                        "copy both claim an absent preserved " +
+                        "blob; the pool cannot be both " +
+                        "present-but-empty and " +
+                        "unrepresentable",
+                )
+            }
+            presence != null && rows.isNotEmpty() -> {
+                blockers += blocker(
+                    generationId,
+                    PreservedBlobDropBlockerKind.STALE_PRESENCE,
+                    entryIndex = null,
+                    detail = "presence marker exists beside " +
+                        "an absent preserved blob whose " +
+                        "shadow rows claim a non-empty pool; " +
+                        "the pool cannot be both " +
+                        "present-but-empty and non-empty",
+                )
+            }
+            presence != null -> {
+                if (presence.generationId == generationId) {
+                    // Post-drop present-but-empty state:
+                    // surfaced, not a blocker.
+                    emptyBlobGenerationIds += generationId
+                } else {
+                    blockers += blocker(
+                        generationId,
+                        PreservedBlobDropBlockerKind
+                            .STALE_PRESENCE,
+                        entryIndex = null,
+                        detail = "presence marker beside an " +
+                            "absent preserved blob is " +
+                            "stamped with generation " +
+                            presence.generationId +
+                            ", so it cannot be trusted as " +
+                            "the [] proof",
+                    )
+                }
+            }
         }
+
+        val derived = preservedShadowRows(generationId, blobJson)
         checkedEntries += derived.size
         for (row in derived + rows) {
             val kind = row.containerKind

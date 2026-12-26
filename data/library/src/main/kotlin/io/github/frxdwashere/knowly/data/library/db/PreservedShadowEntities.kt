@@ -87,10 +87,13 @@ data class PreservedExamQuestionShadowEntity(
  * all-generations sweep; representable and absent blobs
  * have no row, and the blob itself is still dual-written
  * and not dropped. Local-only storage: never exported as
- * an opaque blob, so backup wire shape is unchanged. See
- * backup/PreservedBlobQuarantine.kt for the invariant,
- * including why an absent blob beside a row is kept (the
- * future post-drop only-copy state).
+ * an opaque blob — but beside an absent blob (the
+ * post-drop only-copy state) a self-consistent row is
+ * read and backup-exported verbatim under the web state
+ * key, exactly as if its text were still the present
+ * blob. See backup/PreservedBlobQuarantine.kt for the
+ * invariant, including why an absent blob beside a row
+ * is kept.
  */
 @Entity(tableName = "preserved_blob_quarantine")
 data class PreservedBlobQuarantineEntity(
@@ -103,4 +106,34 @@ data class PreservedBlobQuarantineEntity(
     /** `PreservedBlobQuarantineReason` name for [blobJson]. */
     @ColumnInfo(name = "reason")
     val reason: String,
+)
+
+/**
+ * Empty-array presence marker for the preserved blob
+ * (schema v9): one row per generation whose present
+ * preserved blob is an empty JSON array (`[]`, any
+ * formatting). That is the one representable state shadow
+ * rows and quarantine cannot hold: absent and `[]` both
+ * derive zero shadow rows and no quarantine row, yet
+ * backup export distinguishes them (state key absent vs
+ * `[]`), so dropping the blob without this marker would
+ * silently turn a present empty pool into an absent one.
+ * Non-empty arrays need no marker (their shadow rows are
+ * the presence proof) and unrepresentable blobs need none
+ * (their quarantine row is). Synced in the same
+ * transactions as the shadow rows at every preserved-blob
+ * write/copy/prune/erase seam and repaired by
+ * backfill-on-read and the all-generations sweep; the
+ * blob itself is still dual-written and not dropped.
+ * Local-only storage: never exported as an opaque blob,
+ * so backup wire shape is unchanged while the blob
+ * exists. See backup/PreservedBlobPresence.kt for the
+ * invariant, including why an absent blob beside a marker
+ * is kept (the future post-drop `[]` proof).
+ */
+@Entity(tableName = "preserved_blob_presence")
+data class PreservedBlobPresenceEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "generation_id")
+    val generationId: String,
 )

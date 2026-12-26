@@ -537,12 +537,114 @@ idempotence, gate pass/block matrix, copy carry,
 additive migration) plus the updated gate sweep test;
 DAO transaction wiring is Room-side, covered by CI
 compile/instrumentation, not host tests. Remaining
-before an actual drop: read and export the quarantine
-verbatim when the blob is absent (a gate pass proves the
-text survives in quarantine, not that current readers
-find it there), preserve or prove-equivalent
-absent-vs-empty presence, rewire direct write-path
+before an actual drop: read/export of the quarantine
+when the blob is absent and absent-vs-empty presence
+landed in the steps below; still owed: rewire direct write-path
 readers and deck-tools staging to rows, copy shadows
 row-wise, move invalidation to the shadow table, then
 delete blob rows + dual-write behind a passing gate —
 deleting blob rows only, never quarantine rows.
+
+Absent-vs-empty presence step 2026-12-26: audit first —
+absent blob vs present empty array `[]` (any formatting)
+behave as follows today. Equivalent (proof: both parse
+to the empty pool, pinned in `PreservedBlobPresenceTest`):
+every pool read (`parsePreservedExamQuestions` and all
+its callers — library/deck/batch snapshots, deck pool
+assembly, review queue, search hits, readiness,
+exam-grade ids, structured checkpoint counts, Forge/
+preview/export question counts, deck/structured export
+pools), shadow derivation (zero rows), quarantine
+derivation (no row), gate checked entries/containers
+(zero/none), and the direct write-path readers (editor
+save, exam-grade commit orphan guard, flag write — all
+see an empty pool; a corrupt blob is the distinct case
+they refuse/keep, not `[]`). Already collapsing, so no
+presence to preserve through them: editor clear
+(`replacePreservedEntries`) and deck-tools merge/split
+rewrite always land a present blob (`[]` when the pool
+empties), import merge (`mergePreservedEntries`) lands
+`[]` for absent + empty staged, strict deck/structured
+import stages no preserved blob for an empty pool (the
+candidate copy carries the prior generation's presence
+unchanged), and KeepBoth removes the state key when the
+merged pool is empty whether mine carried `[]` or no key.
+Observable and would be lost by a blob drop (both states
+derive zero rows + no quarantine): backup export emits
+`state.__knowlyPreservedExamQuestions: []` vs no key
+(ExportMapping emits the key iff the blob is present;
+synthesis preserved absent-with-no-rows as absent),
+backup restore preserves it back (BackupParser keeps a
+present `[]` in repaired state and ImportMapping stages
+a `[]` blob for it, none for absent; a non-array value
+stages verbatim — quarantine's case), the flipped raw
+read returns `[]` vs null (callers parse it, but
+export-input and deck-tools staging carry the raw text),
+generation copy/prune/erase and flow invalidation key on
+the blob row's existence (`observeOpaqueBlob` emits the
+row vs null; counts/distinct-suppression downstream are
+equal, so this is carriage, not behaviour), and the gate
+surfaces empty-blob generations by name. Sync carriage
+is state-level, so it inherits the export distinction
+and nothing else.
+
+Preservation landed, blob still dual-written and NOT
+dropped: DB v8→v9 adds `preserved_blob_presence`
+(create-table only), one marker row per generation whose
+present blob is an empty array — the only state rows +
+quarantine cannot hold (non-empty presence is the rows,
+unrepresentable presence is the quarantine). Invariant
+while the blob exists: marker iff present empty array;
+representable/absent behaviour, counts, and backup wire
+shape are unchanged (local-only table, never an opaque
+blob). Sync at the same DAO seams as shadows/quarantine
+in the same transactions: `SettingsDao
+.upsertOpaqueBlobs`/`deleteOpaqueBlob` (explicit delete
+clears marker with pool), `GenerationDao.copyOpaqueBlobs`
+(derived from the copied blob, so a pre-v9 source
+self-heals; an absent-blob source marker is carried
+row-wise, re-stamped, since it may be the only `[]`
+proof) / `deleteOpaqueBlobs` (prune), and `EraseDao
+.deleteOpaqueBlobs` (+ residual count). Repair covers
+generations the write seam has not touched since v9:
+backfill-on-read (`preservedBlobJsonBackfillingShadows`)
+repairs the marker from a present blob in the read
+transaction, and the all-generations sweep plans marker
+rewrites alongside shadow/quarantine rewrites (checked
+set unions marker rows too; report counts marker
+rewrites). The one state sync never rewrites is an
+absent blob beside a marker: unreachable through the
+write seams, it is either a missed seam or the future
+post-drop present-but-empty state, and clearing it
+could lose the distinction the marker exists to keep.
+Recovery is wired, not just recorded: the flipped read
+returns `[]` for absent + marker + no rows/quarantine,
+and backup export synthesizes `[]` from the marker in
+that state (`preservedBackupExportBlobJson`, read in
+`readBackupExportInput` beside rows/quarantine; a
+marker-read failure fails the export like a row-read
+failure) — quarantine text and non-empty rows both win
+over a conflicting marker, exactly as without it. Gate:
+`verifyPreservedBlobDropGate` takes the marker snapshot
+(DAO seam re-reads it after the sweep); a present empty
+array passes only with an exactly-stamped marker proven
+beside it, named in `emptyBlobGenerationIds`, and blocks
+as `EMPTY_PRESENCE_NOT_RECORDED` without one; a marker
+beside a present non-empty/unrepresentable blob, or
+beside an absent blob whose rows/quarantine claim a
+different pool, blocks as `STALE_PRESENCE` (superseded
+presence must not resurrect as `[]`); an absent-blob
+marker with no rows/quarantine is surfaced as
+present-but-empty, not blocked. Pinned by
+`PreservedBlobPresenceTest` (classification, sync/sweep
+decisions and idempotence, gate pass/block matrix,
+flip/export recovery and precedence, copy carry,
+absent≡empty pool/count equivalence, additive
+migration) plus updated gate/quarantine tests; DAO
+transaction wiring is Room-side, covered by CI
+compile/instrumentation, not host tests. Remaining
+before an actual drop: rewire direct write-path readers
+and deck-tools staging to rows, copy shadows row-wise,
+move invalidation to the shadow table, then delete blob
+rows + dual-write behind a passing gate — deleting blob
+rows only, never quarantine or presence rows.

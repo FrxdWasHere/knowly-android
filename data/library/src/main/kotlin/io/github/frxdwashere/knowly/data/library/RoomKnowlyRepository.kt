@@ -239,6 +239,11 @@ class RoomKnowlyRepository(
      * blob is still dual-written and remains the fallback
      * authority — it is not dropped — so entry-for-entry the
      * result equals the blob; only text formatting compacts.
+     * The one absent-blob exception: a self-consistent
+     * quarantine row (the post-drop only copy of an
+     * unrepresentable blob) is returned verbatim, exactly as
+     * if that text were still the present blob; absent with
+     * no row, or a stale/self-inconsistent one, stays absent.
      * No proven-parity cache: a cached proof would return blob
      * text without reading rows, which is exactly the unflipped
      * read this replaces, so every read pays blob + rows +
@@ -2062,23 +2067,34 @@ class RoomKnowlyRepository(
         val exportPreserved = if (storedPreserved != null) {
             flippedPreservedBlobJson(generationId, storedPreserved)
         } else {
-            // Blob absent: derive the state key from shadow
-            // rows, the export synthesis the blob-drop gate
-            // requires before rows can be the only copy. The
-            // flip must NOT run here — its repair clears rows
-            // beside an absent blob, which would destroy that
-            // only copy in the act of backing it up. Absent
-            // blob + no/invalid rows stays absent, exactly as
-            // before. A row-read failure fails the export
-            // (null) instead of emitting a backup silently
-            // missing the pool: unlike the flip, there is no
-            // blob text to fall back to.
+            // Blob absent: the state key comes from whichever
+            // only copy remains — a self-consistent quarantine
+            // row verbatim (the post-drop state of an
+            // unrepresentable blob), else synthesis from shadow
+            // rows, else `[]` from an empty-array presence
+            // marker (the post-drop present-but-empty state);
+            // a stale/self-inconsistent quarantine row
+            // fails closed to absent, rows included (see
+            // preservedBackupExportBlobJson). The flip must NOT
+            // run here — its repair clears rows beside an
+            // absent blob, which would destroy that only copy
+            // in the act of backing it up. Absent blob + no
+            // quarantine + no marker + no/invalid rows stays
+            // absent, exactly as before. A row-, quarantine-,
+            // or marker-read failure fails the export (null)
+            // instead of emitting a backup silently missing the pool:
+            // unlike the flip, there is no blob text to fall
+            // back to.
             try {
                 preservedBackupExportBlobJson(
                     generationId,
                     blobJson = null,
                     rows = database.settingsDao()
                         .preservedShadows(generationId),
+                    quarantine = database.settingsDao()
+                        .preservedBlobQuarantine(generationId),
+                    presence = database.settingsDao()
+                        .preservedBlobPresence(generationId),
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
