@@ -963,7 +963,7 @@ object PrintDocumentBuilders {
                 }
                 data.answer?.let { blocks += PrintBlock.Paragraph("Answer: $it") }
             }
-            is ContentBlockData.ComparisonTable -> blocks += PrintBlock.Table(
+            is ContentBlockData.ComparisonTable -> blocks += PrintBlock.Table.ofStrings(
                 columns = data.columns,
                 rows = data.rows.map { it.cells },
                 rowLabels = data.rows.map { it.label },
@@ -976,7 +976,7 @@ object PrintDocumentBuilders {
                 )
             }
             is ContentBlockData.Chart -> {
-                blocks += PrintBlock.Table(
+                blocks += PrintBlock.Table.ofStrings(
                     columns = listOf(data.chartType.replaceFirstChar { it.uppercase() }),
                     rows = data.values.map { listOf(formatNumber(it) + (data.unit?.let { u -> " $u" } ?: "")) },
                     rowLabels = data.labels,
@@ -1322,13 +1322,13 @@ object PrintDocumentBuilders {
             blocks += markdownImages(it)
         }
         question.stimulusTable?.let { table ->
-            blocks += PrintBlock.Table(
+            blocks += PrintBlock.Table.ofStrings(
                 columns = table.columns.map(::stripMarkdown),
                 rows = table.rows.map { row -> row.map(::stripMarkdown) },
             )
         }
         question.stimulusChart?.let { chart ->
-            blocks += PrintBlock.Table(
+            blocks += PrintBlock.Table.ofStrings(
                 columns = listOf("Label", chart.unit ?: "Value"),
                 rows = chart.labels.zip(chart.values).map { (label, value) ->
                     listOf(label, trimPoints(value))

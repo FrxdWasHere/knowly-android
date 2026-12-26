@@ -434,15 +434,18 @@ sealed interface PrintBlock {
         val rows: List<List<PrintText>>,
         val rowLabels: List<PrintText> = emptyList(),
     ) : PrintBlock {
-        constructor(
-            columns: List<String>,
-            rows: List<List<String>>,
-            rowLabels: List<String> = emptyList(),
-        ) : this(
-            columns.map { PrintText.plain(it) },
-            rows.map { row -> row.map { PrintText.plain(it) } },
-            rowLabels.map { PrintText.plain(it) },
-        )
+        companion object {
+            /** Plain-string table (structured data, no code spans). */
+            fun ofStrings(
+                columns: List<String>,
+                rows: List<List<String>>,
+                rowLabels: List<String> = emptyList(),
+            ): Table = Table(
+                columns.map { PrintText.plain(it) },
+                rows.map { row -> row.map { PrintText.plain(it) } },
+                rowLabels.map { PrintText.plain(it) },
+            )
+        }
     }
 
     data class QuestionBlock(

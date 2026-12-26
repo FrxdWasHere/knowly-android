@@ -143,7 +143,7 @@ class PrintPaletteHeaderTest {
         blocks = listOf(
             PrintBlock.Heading(1, "Section"),
             PrintBlock.Callout("Remember", "Callout body"),
-            PrintBlock.Table(
+            PrintBlock.Table.ofStrings(
                 columns = listOf("A", "B"),
                 rows = listOf(listOf("1", "2")),
             ),

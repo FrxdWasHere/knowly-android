@@ -73,7 +73,7 @@ class PrintOversizedFlowTest {
             title = "Table",
             kind = PrintDocumentKind.MODULE,
             blocks = listOf(
-                PrintBlock.Table(
+                PrintBlock.Table.ofStrings(
                     columns = listOf("TermHeader", "MeaningHeader"),
                     rows = listOf(
                         listOf(longText("cellword", 700), longText("defword", 700)),

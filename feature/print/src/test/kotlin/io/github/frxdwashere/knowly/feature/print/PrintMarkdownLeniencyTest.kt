@@ -26,7 +26,7 @@ class PrintMarkdownLeniencyTest {
         assertEquals(
             listOf(
                 PrintBlock.Paragraph("Intro"),
-                PrintBlock.Table(
+                PrintBlock.Table.ofStrings(
                     columns = listOf("Name", "Score"),
                     rows = listOf(
                         listOf("Ana", "9"),
@@ -51,7 +51,7 @@ class PrintMarkdownLeniencyTest {
     fun separatorWithColonsAndShortDashesPrintsAsTable() {
         assertEquals(
             listOf(
-                PrintBlock.Table(
+                PrintBlock.Table.ofStrings(
                     columns = listOf("Left", "Center", "Right"),
                     rows = listOf(listOf("1", "2", "3")),
                 ),
@@ -66,7 +66,7 @@ class PrintMarkdownLeniencyTest {
         // the header, as in the reader.
         assertEquals(
             listOf(
-                PrintBlock.Table(
+                PrintBlock.Table.ofStrings(
                     columns = listOf("A", "B"),
                     rows = listOf(listOf("x", "y")),
                 ),
@@ -81,7 +81,7 @@ class PrintMarkdownLeniencyTest {
     fun strictTableStillPrintsAsTable() {
         assertEquals(
             listOf(
-                PrintBlock.Table(
+                PrintBlock.Table.ofStrings(
                     columns = listOf("A", "B"),
                     rows = listOf(listOf("1", "2")),
                 ),
@@ -93,7 +93,7 @@ class PrintMarkdownLeniencyTest {
         // One outer pipe only, on either side.
         assertEquals(
             listOf(
-                PrintBlock.Table(
+                PrintBlock.Table.ofStrings(
                     columns = listOf("A", "B"),
                     rows = listOf(listOf("1", "2")),
                 ),
@@ -108,7 +108,7 @@ class PrintMarkdownLeniencyTest {
     fun escapedPipeStaysInsideItsCell() {
         assertEquals(
             listOf(
-                PrintBlock.Table(
+                PrintBlock.Table.ofStrings(
                     columns = listOf("Expr", "Value"),
                     rows = listOf(
                         listOf("a | b", "either"),
@@ -130,7 +130,7 @@ class PrintMarkdownLeniencyTest {
     fun bodyRowsPadAndTruncateToHeaderWidth() {
         assertEquals(
             listOf(
-                PrintBlock.Table(
+                PrintBlock.Table.ofStrings(
                     columns = listOf("A", "B", "C"),
                     rows = listOf(
                         listOf("1", "", ""),
@@ -153,12 +153,12 @@ class PrintMarkdownLeniencyTest {
     fun tableRowsStopAtBlankOrPipelessLine() {
         assertEquals(
             listOf(
-                PrintBlock.Table(
+                PrintBlock.Table.ofStrings(
                     columns = listOf("A", "B"),
                     rows = listOf(listOf("1", "2")),
                 ),
                 PrintBlock.Paragraph("trailing text"),
-                PrintBlock.Table(
+                PrintBlock.Table.ofStrings(
                     columns = listOf("C", "D"),
                     rows = listOf(listOf("3", "4")),
                 ),
@@ -215,7 +215,7 @@ class PrintMarkdownLeniencyTest {
         // Reader block order: quote, then table, then list.
         assertEquals(
             listOf(
-                PrintBlock.Table(
+                PrintBlock.Table.ofStrings(
                     columns = listOf("- a", "b"),
                     rows = listOf(listOf("1", "2")),
                 ),
@@ -239,7 +239,7 @@ class PrintMarkdownLeniencyTest {
     fun tableCellsStripMarkdownAndEscapes() {
         assertEquals(
             listOf(
-                PrintBlock.Table(
+                PrintBlock.Table.ofStrings(
                     columns = listOf("A", "B"),
                     rows = listOf(listOf("*x*", "link")),
                 ),

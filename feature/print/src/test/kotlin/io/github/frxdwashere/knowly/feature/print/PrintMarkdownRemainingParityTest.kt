@@ -168,7 +168,7 @@ class PrintMarkdownRemainingParityTest {
             "> | A | B |\n> | --- | --- |\n> | 1 | 2 |",
         ).single() as PrintBlock.Quote
         assertEquals(
-            PrintBlock.Table(
+            PrintBlock.Table.ofStrings(
                 columns = listOf("A", "B"),
                 rows = listOf(listOf("1", "2")),
             ),

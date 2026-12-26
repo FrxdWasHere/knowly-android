@@ -162,7 +162,7 @@ class PrintMarkdownUnderscoreTest {
             listOf(
                 PrintBlock.Heading(1, "snake_case_name"),
                 PrintBlock.Bullet("file_name_v2.pdf"),
-                PrintBlock.Table(
+                PrintBlock.Table.ofStrings(
                     columns = listOf("col_a", "col_b"),
                     rows = listOf(listOf("x_1", "y_2")),
                 ),
