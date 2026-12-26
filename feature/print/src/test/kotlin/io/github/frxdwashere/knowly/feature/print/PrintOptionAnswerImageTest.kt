@@ -175,7 +175,7 @@ class PrintOptionAnswerImageTest {
         assertTrue(
             blocks.all { block ->
                 (block.options + block.matchLeft + block.matchRight +
-                    block.wordBank.map { it.plainText }).none { it.plainText.contains("![") }
+                    block.wordBank).none { it.plainText.contains("![") }
             },
         )
     }

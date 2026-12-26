@@ -494,11 +494,11 @@ class DeckExamGradePrintTest {
         val fronts = doc.blocks
             .filterIsInstance<PrintBlock.Flashcard>()
             .map { it.front }
-        assertTrue(fronts[0].contains("Native 1?"))
-        assertTrue(fronts[1].contains("6 * 7?"))
-        assertTrue(fronts[2].contains("Native 2?"))
-        assertTrue(fronts[3].contains("Discuss cells."))
-        assertTrue(fronts[4].contains("Which row is largest?"))
+        assertTrue(fronts[0].plainText.contains("Native 1?"))
+        assertTrue(fronts[1].plainText.contains("6 * 7?"))
+        assertTrue(fronts[2].plainText.contains("Native 2?"))
+        assertTrue(fronts[3].plainText.contains("Discuss cells."))
+        assertTrue(fronts[4].plainText.contains("Which row is largest?"))
 
         // Range counts into the authored pool: 2..3 is the
         // computation card and n2.
@@ -723,7 +723,7 @@ class DeckExamGradePrintTest {
         assertEquals(
             2,
             doc.blocks.filterIsInstance<PrintBlock.Heading>()
-                .count { it.text == "Answer key" },
+                .count { it.text.plainText == "Answer key" },
         )
     }
 
@@ -761,7 +761,7 @@ class DeckExamGradePrintTest {
         assertEquals(listOf(1), key.map { it.number })
         assertTrue(
             doc.blocks.filterIsInstance<PrintBlock.Heading>()
-                .any { it.text == "Answer key" },
+                .any { it.text.plainText == "Answer key" },
         )
     }
 }
