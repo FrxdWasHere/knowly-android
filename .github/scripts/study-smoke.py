@@ -140,6 +140,36 @@ def bottom_bar_present(nodes=None):
     ) >= 3
 
 
+# Shell demo strip (Home only, EN/FIL): it sits in the shell
+# column between the content viewport and the bottom bar, so
+# the viewport's clip edge is the strip's top, not the screen
+# bottom. A control sliced by that edge reports clipped bounds
+# whose centre still looks on-screen, but the tap lands on the
+# visible sliver at the clip boundary and is eaten (CI
+# 51932644730: 'Start Daily Review' bounds (116,1452,964,1492),
+# four centre taps, session never composed; the previous run's
+# taller sliver (116,1423,964,1492) happened to register).
+DEMO_STRIP_PREFIX = "Demo profile \u2014"
+
+
+def clear_bottom(nodes, height):
+    """Lowest y a tap target's bottom may reach and still be
+    fully clear of the shell furniture below the content
+    viewport: the demo strip (its text top minus the banner's
+    own vertical padding) and the bottom-bar items, else the
+    old height-40 screen-edge rule."""
+    bottom = height - 40
+    for text, desc, bounds in nodes:
+        if text.startswith(DEMO_STRIP_PREFIX) or \
+                desc.startswith(DEMO_STRIP_PREFIX):
+            bottom = min(bottom, bounds[1] - 40)
+    for label in TAB_LABELS:
+        tab = find_tab(nodes, label)
+        if tab is not None:
+            bottom = min(bottom, tab[1] - 40)
+    return bottom
+
+
 _swipe_count = [0]
 
 
@@ -166,6 +196,8 @@ def tap_label(label, attempts=16):
     (or above) the fold: full-page swipes overshot tile rows on
     More and landed at the list bottom (Print studio, b62d0e7).
     """
+    occluded_bounds = None
+    occluded_still = 0
     for _ in range(attempts):
         nodes = dump_nodes()
         if label in TAB_LABELS:
@@ -187,8 +219,27 @@ def tap_label(label, attempts=16):
         if bounds is not None:
             cx = (bounds[0] + bounds[2]) // 2
             cy = (bounds[1] + bounds[3]) // 2
-            # Fully on screen, not clipped by the bottom edge:
-            # a centre tap on a half-visible button can miss.
+            # Fully clear of the shell furniture below the
+            # viewport, not clipped by its bottom edge: a centre
+            # tap on a half-visible button can miss (see
+            # clear_bottom). If nudging cannot move it (list
+            # already at its end under an in-content banner),
+            # tap anyway after two still nudges rather than
+            # exhaust the hunt -- the tap may well register.
+            limit = clear_bottom(nodes, height)
+            if 0 <= bounds[1] and bounds[3] > limit:
+                if bounds == occluded_bounds:
+                    occluded_still += 1
+                else:
+                    occluded_bounds = bounds
+                    occluded_still = 0
+                if occluded_still < 2:
+                    excess = bounds[3] - (limit - 240)
+                    start = int(height * 0.70)
+                    adb("shell", "input", "swipe", "500", str(start),
+                        "500", str(max(240, start - excess)), "700")
+                    time.sleep(1)
+                    continue
             if 0 <= bounds[1] and bounds[3] <= height - 40:
                 print(f"study smoke: tap {label!r} at {cx},{cy} "
                       f"bounds={bounds} height={height}")

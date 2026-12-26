@@ -81,7 +81,9 @@ jobs:
         # keyboard and verified-variant-screenshot guards; a broken
         # crawl script fails here in seconds, not 36 minutes into
         # the emulator job.
-        run: python3 .github/scripts/qa_crawl_test.py
+        run: |
+          python3 .github/scripts/qa_crawl_test.py
+          python3 .github/scripts/study_smoke_test.py
       - name: Pixel-diff tool tests
         # Stdlib-encoder regression tests for scripts/qa/pixel_diff.py
         # (decoder filters/colour types, diff ratios, exit codes);

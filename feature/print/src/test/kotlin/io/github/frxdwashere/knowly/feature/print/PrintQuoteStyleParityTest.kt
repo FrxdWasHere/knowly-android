@@ -71,6 +71,19 @@ class PrintQuoteStyleParityTest {
         assertFalse(outside.italic)
         assertEquals(theme.inkHex, outside.colorHex)
 
+        // A plain bullet marker outside a quote is bold too:
+        // the reader sets every list marker bold in the primary
+        // colour, numbered or not (only numbered markers used
+        // to print bold, which is how the quoted marker above
+        // fell into the italic/muted restyle).
+        val plainMarker = PrintPaginator.paginate(
+            document(listOf(PrintBlock.Bullet("plain item"))),
+            options,
+        ).flatMap { it.texts }.first { it.text == "•" }
+        assertTrue(plainMarker.bold)
+        assertFalse(plainMarker.italic)
+        assertFalse(plainMarker.colorHex == theme.mutedHex)
+
         // Prose, bullet text and table body take the quote
         // style.
         for (value in listOf("quoted words", "item", "1", "2")) {

@@ -187,6 +187,7 @@ def tap_entry_label(label, attempts=40):
     step without it composing in some dump.
     """
     keyboard_cleared = False
+    occluded = [None, 0]
     for _ in range(attempts):
         nodes = dump_nodes()
         if app_state(nodes) == "away":
@@ -212,6 +213,9 @@ def tap_entry_label(label, attempts=40):
                 return True
             if bounds[1] < 0 and bounds[3] <= 120:
                 swipe_down(height)
+                continue
+            if _occluded_nudge(bounds, clear_bottom(nodes, height),
+                               height, occluded):
                 continue
             if 0 <= bounds[1] and bounds[3] <= height - 40:
                 adb("shell", "input", "tap",
@@ -267,6 +271,62 @@ def find_tab(nodes, label):
     if not matches:
         return None
     return min(matches, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+
+
+
+# Shell demo strip (Home only, EN/FIL): it sits in the shell
+# column between the content viewport and the bottom bar, so
+# the viewport's clip edge is the strip's top, not the screen
+# bottom. A control sliced by that edge reports clipped bounds
+# whose centre still looks on-screen, but the tap lands on the
+# visible sliver at the clip boundary and is eaten (CI
+# 51932644730 study-smoke: 'Start Daily Review' bounds
+# (116,1452,964,1492), four centre taps, session never
+# composed). Same guard as study-smoke.py's clear_bottom.
+DEMO_STRIP_PREFIX = "Demo profile \u2014"
+
+
+def clear_bottom(nodes, height):
+    """Lowest y a tap target's bottom may reach and still be
+    fully clear of the shell furniture below the content
+    viewport: the demo strip (its text top minus the banner's
+    own vertical padding) and the bottom-bar items, else the
+    old height-40 screen-edge rule."""
+    bottom = height - 40
+    for n in nodes:
+        if n["text"].startswith(DEMO_STRIP_PREFIX) or \
+                n["desc"].startswith(DEMO_STRIP_PREFIX):
+            bottom = min(bottom, n["bounds"][1] - 40)
+    for label in TAB_LABELS:
+        tab = find_tab(nodes, label)
+        if tab is not None:
+            bottom = min(bottom, tab[1] - 40)
+    return bottom
+
+
+def _occluded_nudge(bounds, limit, height, state):
+    """True when `bounds` is sliced by the viewport clip edge
+    (bottom past clear_bottom) and a scroll nudge was issued
+    instead of tapping the sliver. `state` is the caller's
+    [bounds, still_count] pair: if nudging cannot move the
+    target (list already at its end under an in-content
+    banner), return False after two still nudges so the caller
+    taps anyway rather than exhausting its hunt."""
+    if bounds is None or bounds[1] < 0 or bounds[3] <= limit:
+        return False
+    if bounds == state[0]:
+        state[1] += 1
+    else:
+        state[0] = bounds
+        state[1] = 0
+    if state[1] >= 2:
+        return False
+    excess = bounds[3] - (limit - 240)
+    start = int(height * 0.70)
+    adb("shell", "input", "swipe", "500", str(start),
+        "500", str(max(240, start - excess)), "700")
+    time.sleep(1)
+    return True
 
 
 def bottom_bar_present(nodes=None):
@@ -860,6 +920,7 @@ def _keyboard_occludes(nodes, bounds):
 
 def tap_label(label, attempts=14):
     keyboard_cleared = False
+    occluded = [None, 0]
     for _ in range(attempts):
         nodes = dump_nodes()
         if app_state(nodes) == "away":
@@ -914,6 +975,9 @@ def tap_label(label, attempts=14):
                 # back toward the top instead of away from it.
                 swipe_down(height)
                 continue
+            if _occluded_nudge(bounds, clear_bottom(nodes, height),
+                               height, occluded):
+                continue
             if 0 <= bounds[1] and bounds[3] <= height - 40:
                 cx = (bounds[0] + bounds[2]) // 2
                 cy = (bounds[1] + bounds[3]) // 2
@@ -934,6 +998,7 @@ def tap_label(label, attempts=14):
 
 def tap_containing(needle, attempts=14):
     keyboard_cleared = False
+    occluded = [None, 0]
     for _ in range(attempts):
         nodes = dump_nodes()
         if app_state(nodes) == "away":
@@ -959,6 +1024,9 @@ def tap_containing(needle, attempts=14):
                 return True
             if bounds[1] < 0 and bounds[3] <= 120:
                 swipe_down(height)
+                continue
+            if _occluded_nudge(bounds, clear_bottom(nodes, height),
+                               height, occluded):
                 continue
             if 0 <= bounds[1] and bounds[3] <= height - 40:
                 cx = (bounds[0] + bounds[2]) // 2

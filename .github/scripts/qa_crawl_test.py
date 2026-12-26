@@ -1284,5 +1284,57 @@ class QaCrawlAlignTest(unittest.TestCase):
         self.assertEqual(qa.inventory["failures"], [])
 
 
+
+class QaCrawlClearBottomTest(unittest.TestCase):
+    """CI 51932644730: 'Start Daily Review' sliced by the Home
+    content viewport above the shell demo strip -- clipped
+    bounds (116,1452,964,1492) looked on-screen, four centre
+    taps were eaten, the study session never composed. Tap
+    hunts must scroll such a target clear of the strip/bottom
+    bar before tapping, and tap anyway if it cannot move."""
+
+    def setUp(self):
+        qa._display_height[0] = 1920
+        qa._display_width[0] = 1080
+        self.commands = []
+        qa.adb = lambda *args: self.commands.append(args) or \
+            types.SimpleNamespace(stdout="", returncode=0)
+
+    def home_nodes(self, start_bounds):
+        return [
+            node("Start Daily Review", bounds=start_bounds),
+            node("Demo profile \u2014 sample decks only",
+                 bounds=(100, 1520, 900, 1560)),
+        ] + [node(label, bounds=(i * 200, 1610, i * 200 + 180, 1794))
+             for i, label in enumerate(qa.TAB_LABELS)]
+
+    def test_clear_bottom_uses_strip_and_tabs(self):
+        nodes = self.home_nodes((116, 1452, 964, 1492))
+        self.assertEqual(qa.clear_bottom(nodes, 1794), 1480)
+        self.assertEqual(qa.clear_bottom([], 1794), 1754)
+
+    def test_tap_label_scrolls_clipped_target_clear(self):
+        screens = [self.home_nodes((116, 1452, 964, 1492)),
+                   self.home_nodes((116, 1200, 964, 1340))]
+        qa.dump_nodes = lambda: screens.pop(0) if screens \
+            else self.home_nodes((116, 1200, 964, 1340))
+        self.assertTrue(qa.tap_label("Start Daily Review",
+                                     attempts=4))
+        kinds = [c[2] for c in self.commands
+                 if c[:2] == ("shell", "input")]
+        self.assertEqual(kinds, ["swipe", "tap"])
+        tap = [c for c in self.commands
+               if c[:3] == ("shell", "input", "tap")][0]
+        self.assertEqual((tap[3], tap[4]), ("540", "1270"))
+
+    def test_tap_label_taps_anyway_when_target_cannot_move(self):
+        qa.dump_nodes = lambda: self.home_nodes((116, 1452, 964, 1492))
+        self.assertTrue(qa.tap_label("Start Daily Review",
+                                     attempts=6))
+        kinds = [c[2] for c in self.commands
+                 if c[:2] == ("shell", "input")]
+        self.assertEqual(kinds, ["swipe", "swipe", "tap"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

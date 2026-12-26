@@ -1131,7 +1131,13 @@ object PrintPaginator {
                                     y,
                                     max(12.0, markerWidth + 6.0),
                                     body,
-                                    bold = marker != null,
+                                    // Reader markers are always bold
+                                    // in the primary colour (ReaderText
+                                    // ListBlock), numbered or plain
+                                    // bullet alike; bold also keeps the
+                                    // marker out of the quote restyle
+                                    // below, as the reader sets it.
+                                    bold = true,
                                     colorHex = accent,
                                 )
                             }
