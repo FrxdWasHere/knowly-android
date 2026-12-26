@@ -84,6 +84,20 @@ def screen_height(nodes):
     )
 
 
+_display_width = [None]
+
+
+def screen_width(nodes):
+    # Real display width for align drag columns; node bounds
+    # can exceed it (offscreen composed items), so never
+    # derive it from them. Same helper as qa-crawl.py.
+    if _display_width[0] is None:
+        match = re.search(r"(\d+)x(\d+)",
+                          adb("shell", "wm", "size").stdout)
+        _display_width[0] = int(match.group(1)) if match else 1080
+    return _display_width[0]
+
+
 def find(nodes, label):
     # Smallest-area match: skip zero-area merged semantics and
     # full-screen surfaces carrying the same label (login demo
@@ -186,6 +200,16 @@ def swipe_up(height):
     start = 0.72 if _swipe_count[0] % 2 else 0.52
     adb("shell", "input", "swipe", "500", str(int(height * start)),
         "500", str(int(height * (start - 0.17))), "1000")
+    time.sleep(1)
+
+
+def swipe_down(height):
+    # Hunt back toward the list top (align_containing anchor
+    # disposed above the viewport). Same geometry as
+    # qa-crawl.py's swipe_down; main()'s More-search hunt keeps
+    # its own local variant tuned for that screen.
+    adb("shell", "input", "swipe", "500", str(int(height * 0.35)),
+        "500", str(int(height * 0.75)), "600")
     time.sleep(1)
 
 
@@ -309,48 +333,374 @@ def scroll_to_top(attempts=10):
     return False
 
 
-def align_containing(needle, top, attempts=24):
-    """Scroll so the first node containing `needle` rests at `top`.
+# Exact-anchor alignment, ported from qa-crawl.py's
+# scroll_aligned machinery (the scripts are standalone CI
+# entry points with hyphenated names, so they duplicate small
+# guards instead of importing each other -- clear_bottom and
+# screen_height already follow that convention; qa_crawl_test
+# pins the ALIGN_* constants and helper outputs of the two
+# copies together so they cannot drift silently).
+#
+# Alignment constants for scroll_aligned. The pixel gate allows
+# 0.2% changed pixels; shifting a tile-grid frame by even 1-2px
+# moves every card edge and text glyph, which is already several
+# percent (measured on the committed baselines), so an acceptance
+# WINDOW cannot be deterministic -- only an exact anchor can.
+# Report 1/5 against the 90d8cd7 baseline (b510435) changed
+# exactly the 11 scroll_aligned More/More-tiles frames
+# (2.3-12.3%) while every pin-to-top More frame (115/154/163)
+# stayed ok: the old loop accepted +/-8px, accepted +/-40px
+# after 3 in-band corrections, and accepted +/-120px at budget
+# end, and its drags were not touch-slop compensated (a 32-40px
+# correction drag is at/under Compose's 18dp touch slop, ~47px
+# at the Nexus 5X profile's density, so in-band corrections
+# moved little or nothing and the loop settled for wherever the
+# coarse steps happened to land -- which depends on the
+# run-varying starting offset: previous frame, chip-tap hunt).
+ALIGN_BACKOFF_PX = 120
+ALIGN_MAX_STEP_PX = 480
+ALIGN_SLOP_INIT_PX = 48
+ALIGN_SLOP_MAX_PX = 96
+# a166148 crawl (run 51922931193): 'Create and read' needed 17
+# drags to pin and 'Study' / 'Account and settings' exhausted
+# the old 18-drag budget unpinned (last delta -1px / +4px,
+# frames 117/119), while constant-slop simulations converge in
+# <=8 -- the device's effective slop varies with scroll
+# position/content under the finger, so exact landing can take
+# more trials. 30 is still a hard bound: exhausting it fails
+# the crawl loudly, never accepts an in-band rest.
+ALIGN_MAX_DRAGS = 30
+# Desired movements below this are correction drags, at/above
+# it approach/backoff drags; the two regimes eat different
+# effective slop (see _align_regime).
+ALIGN_CORRECTION_MAX_PX = 60
+_ALIGN_COLUMNS = (0.46, 0.22, 0.78)
+
+
+def _align_drag(delta, slop_px):
+    """Signed drag distance (px, + = finger up) to move the
+    heading by `delta` (heading top minus target top).
+
+    The finger must travel the touch slop before the list moves,
+    and the slop portion does not scroll, so the drag is the
+    desired movement plus the slop estimate. Desired movement
+    is capped so one drag never flings across the whole list."""
+    if delta == 0:
+        return 0
+    desired = max(-ALIGN_MAX_STEP_PX,
+                  min(ALIGN_MAX_STEP_PX, delta))
+    # Floor the (float) slop estimate: rounding it up biases
+    # every landing 1px past the anchor, which at a 0.2% pixel
+    # threshold is already a changed frame.
+    slop = int(slop_px)
+    return desired + (slop if desired > 0 else -slop)
+
+
+def _align_duration_ms(drag_px):
+    """Swipe duration keeping release velocity ~111px/s, below
+    Compose's minimum fling velocity (50dp/s, ~131px/s at this
+    profile's density), so the list stops where the finger
+    stops instead of coasting a run-dependent distance. The old
+    fixed 900ms gave a 480px step a >500px/s release."""
+    return max(1000, min(4800, abs(drag_px) * 9))
+
+
+def _align_regime(desired_movement):
+    """Slop-estimate key for a desired movement: (direction,
+    regime). Approach/backoff drags (~ALIGN_BACKOFF_PX or
+    more, finger starting low/high over tile rows) and small
+    correction drags (finger over whatever sits near the
+    anchor) eat different effective slop, because the content
+    under the finger and the drag length differ. One estimate
+    per direction conflates the two regimes the same way the
+    old single estimate conflated directions (bd3711c): the
+    approach lands a few px short, the correction -- planned
+    with the approach's lesson -- overshoots past the anchor,
+    the backoff returns to ~ALIGN_BACKOFF_PX out, and the
+    cycle repeats without ever landing delta == 0 (a166148:
+    'Study' exhausted 18 drags at delta=-1px, 'Account and
+    settings' at delta=+4px, the two parities of that cycle).
+    Separate estimates per (direction, regime) let each regime
+    learn its own slop."""
+    direction = "up" if desired_movement > 0 else "down"
+    regime = ("correction"
+              if abs(desired_movement) < ALIGN_CORRECTION_MAX_PX
+              else "approach")
+    return (direction, regime)
+
+
+def _align_plan(delta, slops, biases=None):
+    """(drag_px, is_backoff, desired_movement, regime) for a
+    settled `delta`. `slops`/`biases` map _align_regime keys
+    to the learned slop estimate / integral landing bias.
+
+    A heading resting just above the target (small negative
+    delta -- an overshoot, or the previous frame's landing) is
+    backed off below the target and re-approached from the same
+    side every time, so any residual landing bias has the same
+    sign and size run to run instead of depending on which side
+    the starting offset happened to be. Each direction/regime
+    is compensated with its own slop estimate (see
+    _align_regime/_align_learn) plus its integral bias (see
+    scroll_aligned: a repeated landing error is added to the
+    next drag of that regime verbatim, breaking limit cycles
+    that slop averaging alone cannot).
+
+    A negative up estimate (coast exceeding the eaten slop)
+    can make a small positive delta's approach drag zero or
+    wrong-signed -- the minimum movement overshoots the
+    anchor -- so that case backs off below the target first
+    and approaches from ALIGN_BACKOFF_PX out, where the drag
+    is safely positive."""
+    biases = biases or {}
+
+    def planned(desired):
+        regime = _align_regime(desired)
+        drag = _align_drag(
+            desired, slops.get(regime, ALIGN_SLOP_INIT_PX))
+        drag += biases.get(regime, 0)
+        # Hard cap: a pathological repeat (heading never moves
+        # but never proves a clamp) must not grow the drag
+        # off-screen; the budget ends the loop loudly instead.
+        cap = ALIGN_MAX_STEP_PX + ALIGN_SLOP_MAX_PX
+        return max(-cap, min(cap, drag)), regime
+
+    if -200 <= delta < 0:
+        desired = delta - ALIGN_BACKOFF_PX
+        drag, regime = planned(desired)
+        return drag, True, desired, regime
+    if delta > 0:
+        desired = min(delta, ALIGN_MAX_STEP_PX)
+        drag, regime = planned(desired)
+        if drag <= 0:
+            desired = delta - ALIGN_BACKOFF_PX
+            drag, regime = planned(desired)
+            return drag, True, desired, regime
+        return drag, False, desired, regime
+    desired = max(delta, -ALIGN_MAX_STEP_PX)
+    drag, regime = planned(desired)
+    return drag, False, desired, regime
+
+
+def _align_learn(slop_px, prev_delta, drag_px, new_delta):
+    """Update the slop estimate from one drag's movement.
+
+    Movement is prev_delta - new_delta (+ = heading moved up).
+    Under the slop model movement = drag - sign(drag)*slop, so
+    |drag| - |movement| estimates the slop the device actually
+    ate (0 under a jump-to-finger model; the bd3711c crawl's
+    failed 'Wika ng system' pin -- 18 drags, last delta=118px,
+    slop=22.7px -- is reproduced exactly by 21px eaten on
+    up-drags and 23px on down-drags); averaging converges on
+    it without hard-coding either model. (No gain damping:
+    simulated slop/jump/fling physics converge in <=5 drags
+    without it, and damping breaks the jump model, whose
+    minimum movement is the slop itself; the slow release
+    below fling velocity is the overshoot defense.)
+
+    Callers keep one estimate PER (DIRECTION, REGIME) (see
+    _align_regime): drags starting at different screen points
+    over different content, or of very different lengths, eat
+    different slop, and a shared estimate makes the
+    backoff/approach pair a limit cycle -- each regime's
+    lesson corrupts the other's estimate and no drag ever
+    lands delta == 0 (bd3711c: 'Wika ng system' cycled
+    118 <-> -1 for the whole budget; a166148: 'Study' /
+    'Account and settings' cycled through -1px / +4px)."""
+    movement = prev_delta - new_delta
+    if movement == 0 or movement * drag_px > 0:
+        # Negative implied slop = coast past the finger exceeded
+        # the eaten slop; clipping it at 0 would leave every
+        # approach overshooting by the coast and limit-cycle
+        # through the backoff, so the estimate may go negative
+        # (_align_plan backs off when that makes an approach
+        # drag wrong-signed).
+        implied = max(-ALIGN_SLOP_MAX_PX,
+                      min(ALIGN_SLOP_MAX_PX,
+                          abs(drag_px) - abs(movement)))
+        if abs(implied - slop_px) <= 1.0:
+            # Snap to the measured slop once within 1px of it:
+            # pure averaging approaches the true slop
+            # asymptotically, and from below _align_drag floors
+            # the estimate, so every correction drag comes up
+            # 1px short of crossing the slop and moves nothing
+            # (delta=1 stall) forever.
+            return float(implied)
+        # Float estimate, weighted toward the latest drag:
+        # integer averaging stalls 1px above the true slop
+        # (48 vs 47) and every landing overshoots by that 1px.
+        slop_px = 0.25 * slop_px + 0.75 * implied
+    return slop_px
+
+
+def _align_slop_summary(slops):
+    return "{" + ", ".join(
+        f"{direction}/{regime}={value:.1f}px"
+        for (direction, regime), value in sorted(slops.items())
+    ) + "}"
+
+
+def align_containing(needle, top, attempts=160):
+    """Scroll so the first node containing `needle` rests with
+    its top exactly at `top`; True only on an exact pin (or a
+    proven scroll clamp).
 
     Same hardening for 07-study-check-feedback (1.4% vs 17.8%
     changed across the two pixel reports): the conditional
     swipe-up before capture left the feedback card at a
-    run-dependent offset. Settled acceptance mirrors qa-crawl's
-    scroll_aligned: bounds unchanged across two dumps and within
-    8px of target, or settled in-band after micro-corrections
-    stop converging. Best-effort, never fails the smoke.
+    run-dependent offset. The first fix mirrored qa-crawl's
+    then-current acceptance -- settled within 8px, or within
+    40px after 3 micro-corrections -- which is the acceptance-
+    window flaw qa-crawl's scroll_aligned later removed: a
+    1-2px shift already moves every card edge and glyph past
+    the pixel gate, and the uncompensated 32px-floor
+    correction drags sat at/under Compose touch slop, so the
+    loop settled wherever the coarse steps landed, which
+    depends on the run-varying starting offset. This is that
+    exact-pin loop adapted to containing-match anchors:
+    touch-slop-compensated drags slow enough to release below
+    fling velocity, slop learned per (direction, regime) with
+    an integral bias on repeated landings (see
+    _align_regime/_align_learn/_align_plan), small overshoots
+    backed off and re-approached from below, acceptance only
+    at delta == 0 with bounds identical across three dumps.
+
+    The one other deterministic rest is a scroll clamp: large
+    drags in three different columns moving the anchor <=2px
+    prove the list is at its limit and the offset is exact
+    even though delta != 0 (top unreachable from that side).
+    Anything else returns False; the caller still captures
+    the frame as evidence but fails the smoke, so a
+    non-deterministic offset is loud, never silently accepted.
+    Hunt swipes for a not-yet-composed anchor keep the old
+    24-swipe bound, separate from the drag budget.
     """
+    slops = {}
+    biases = {}
+    seen_landings = set()
     prev_bounds = None
-    corrections = 0
+    stable = 0
+    # (prev_delta, drag_px, backoff, column, desired, regime)
+    pending = None
+    no_move_columns = set()
+    last_delta = None
+    drags = 0
+    hunts = 0
     for _ in range(attempts):
         nodes = dump_nodes()
         bounds = find_containing(nodes, needle)
         height = screen_height(nodes) if nodes else 1920
         if bounds is None:
             prev_bounds = None
-            swipe_up(height)
+            stable = 0
+            pending = None
+            if hunts >= 24:
+                break
+            hunts += 1
+            # Hunt toward where the anchor last was: swiping up
+            # for an anchor already disposed above the viewport
+            # scrolls away from it forever.
+            if last_delta is not None and last_delta < 0:
+                swipe_down(height)
+            else:
+                swipe_up(height)
             continue
         if bounds != prev_bounds:
+            # First sighting, or still moving under momentum:
+            # never measure (or capture) mid-flight. Fresh
+            # samples are required after every drag (prev_bounds
+            # is reset there), so an eaten drag cannot borrow
+            # the pre-drag sample as its settle proof.
             prev_bounds = bounds
+            stable = 1
             time.sleep(1)
             continue
+        stable += 1
+        if stable < 2:
+            time.sleep(1)
+            continue
+        # Settled measurement: bounds identical across two dumps.
         delta = bounds[1] - top
-        if abs(delta) <= 8:
-            return True
-        if abs(delta) <= 40 and corrections >= 3:
-            return True
-        if abs(delta) <= 40:
-            corrections += 1
-        step = max(-480, min(480, delta))
-        if abs(step) < 32:
-            step = 32 if step > 0 else -32
-        start = int(height * (0.80 if step > 0 else 0.35))
-        end = max(240, min(height - 240, start - step))
-        adb("shell", "input", "swipe", "500", str(start),
-            "500", str(end), "900")
+        last_delta = delta
+        if pending is not None:
+            (prev_delta, drag_px, _backoff, column,
+             desired, regime) = pending
+            pending = None
+            movement = prev_delta - delta
+            intended = prev_delta - desired
+            landing = (regime, intended, delta)
+            if delta != intended and landing in seen_landings:
+                # Limit cycle: this regime has landed here
+                # before and averaged slop lessons did not move
+                # it. Add the full landing error to the
+                # regime's integral bias (movement shifts ~1:1
+                # with drag) and skip the slop lesson, which
+                # would double-count the same error.
+                biases[regime] = max(
+                    -ALIGN_SLOP_MAX_PX,
+                    min(ALIGN_SLOP_MAX_PX,
+                        biases.get(regime, 0)
+                        + desired - movement))
+            else:
+                slops[regime] = _align_learn(
+                    slops.get(regime, ALIGN_SLOP_INIT_PX),
+                    prev_delta, drag_px, delta)
+            seen_landings.add(landing)
+            if abs(movement) <= 2 and abs(drag_px) >= 90:
+                no_move_columns.add(column)
+                if len(no_move_columns) >= len(_ALIGN_COLUMNS):
+                    # Large drags in every column moved nothing:
+                    # scroll clamp (true top/bottom), a
+                    # deterministic rest at delta != 0.
+                    print(f"study smoke: align {needle!r} "
+                          f"clamped at delta={delta}px after "
+                          f"{drags} drags")
+                    return True
+            elif abs(movement) > 2:
+                no_move_columns = set()
+        if delta == 0:
+            if stable >= 3:
+                print(f"study smoke: align {needle!r} pinned "
+                      f"at top={top} after {drags} drags "
+                      f"(slops={_align_slop_summary(slops)} "
+                      f"biases={biases})")
+                return True
+            # Third confirming sample before the caller
+            # captures: a fling tail creeping <1px per dump
+            # interval must not drift the frame between
+            # acceptance and capture.
+            time.sleep(1)
+            continue
+        if drags >= ALIGN_MAX_DRAGS:
+            break
+        drag_px, backoff, desired, regime = _align_plan(
+            delta, slops, biases)
+        # Vary the drag column only after a no-move drag (a
+        # control under the finger may eat one column; it
+        # cannot eat all three).
+        column = next(
+            (c for c in _ALIGN_COLUMNS
+             if c not in no_move_columns),
+            _ALIGN_COLUMNS[0])
+        x = int(screen_width(nodes) * column)
+        # Direction-aware start point; start/end keep the full
+        # drag distance unclipped (the old end clipping to
+        # [240, height-240] silently shortened drags).
+        start = int(height * (0.80 if drag_px > 0 else 0.35))
+        end = start - drag_px
+        adb("shell", "input", "swipe", str(x), str(start),
+            str(x), str(end), str(_align_duration_ms(drag_px)))
         time.sleep(1)
-    print(f"study smoke: align {needle!r} did not settle; "
-          "capturing anyway")
+        drags += 1
+        pending = (delta, drag_px, backoff, column,
+                   desired, regime)
+        prev_bounds = None
+        stable = 0
+    print(f"::error::study smoke: align {needle!r} did not pin "
+          f"(last delta={last_delta}px, {drags} drags, "
+          f"{hunts} hunts, "
+          f"slops={_align_slop_summary(slops)} "
+          f"biases={biases})")
     return False
 
 
@@ -485,9 +835,15 @@ def main():
             fail("feedback shown but neither Next nor Finish present",
                  nodes)
     print("study smoke: feedback card and Next/Finish present")
-    # Pin the feedback card to a fixed offset before capturing;
-    # the conditional swipe-up above left it run-dependent.
-    align_containing("Correct answer:", top=1200)
+    # Pin the feedback card to the exact anchor before
+    # capturing; the conditional swipe-up above left it
+    # run-dependent. Capture even on a missed pin (evidence),
+    # but record the failure and fail the smoke at the end --
+    # a frame at a run-dependent offset must not silently feed
+    # the pixel report (qa-crawl pinned_screenshot rule);
+    # deferring keeps the destination proof below running.
+    feedback_pinned = align_containing("Correct answer:",
+                                       top=1200)
     screenshot("07-study-check-feedback")
 
     # Wave 2 destinations: back to Home, then every new route must
@@ -668,6 +1024,10 @@ def main():
     pid = adb("shell", "pidof", PACKAGE).stdout.strip()
     if not pid:
         fail("app process died during study smoke")
+    if not feedback_pinned:
+        fail("feedback frame captured without an exact "
+             "'Correct answer:' pin at top=1200; its scroll "
+             "offset is not reproducible", dump_nodes())
     print("study smoke OK: demo review -> feedback, Wave 2 destinations "
           "composed, process alive")
 

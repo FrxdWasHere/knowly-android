@@ -1283,6 +1283,49 @@ class QaCrawlAlignTest(unittest.TestCase):
         self.assertEqual(shots, ["more-dark"])
         self.assertEqual(qa.inventory["failures"], [])
 
+    def test_study_smoke_align_machinery_matches(self):
+        # study-smoke.py's align_containing (07-study-check-
+        # feedback) ports this exact-pin machinery instead of
+        # importing it (standalone hyphenated CI entry points,
+        # same convention as clear_bottom). Pin the two copies
+        # together: a constant or helper change here that is
+        # not mirrored there reopens the acceptance-window
+        # flaw on the feedback frame.
+        spec = importlib.util.spec_from_file_location(
+            "study_smoke_align",
+            os.path.join(os.path.dirname(__file__),
+                         "study-smoke.py"))
+        smoke = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(smoke)
+        for name in ("ALIGN_BACKOFF_PX", "ALIGN_MAX_STEP_PX",
+                     "ALIGN_SLOP_INIT_PX", "ALIGN_SLOP_MAX_PX",
+                     "ALIGN_MAX_DRAGS", "ALIGN_CORRECTION_MAX_PX",
+                     "_ALIGN_COLUMNS"):
+            self.assertEqual(getattr(qa, name),
+                             getattr(smoke, name), name)
+        for delta in (-600, -200, -30, -1, 0, 1, 30, 121, 600):
+            for slop in (-40, 0, 21, 47.25, 48, 96):
+                self.assertEqual(qa._align_drag(delta, slop),
+                                 smoke._align_drag(delta, slop))
+            self.assertEqual(qa._align_duration_ms(delta),
+                             smoke._align_duration_ms(delta))
+            self.assertEqual(qa._align_regime(delta),
+                             smoke._align_regime(delta))
+        slops = {("up", "approach"): 21, ("up", "correction"): 35,
+                 ("down", "approach"): 23,
+                 ("down", "correction"): -40}
+        biases = {("up", "approach"): -1,
+                  ("down", "approach"): 3}
+        for delta in (-600, -30, 30, 121, 600):
+            self.assertEqual(qa._align_plan(delta, slops, biases),
+                             smoke._align_plan(delta, slops,
+                                               biases))
+        for args in ((48, 130, 177, 0), (48, 130, 178, -48),
+                     (48, 100, 100, -25), (48, 30, 78, 30),
+                     (48, 30, 78, 60)):
+            self.assertEqual(qa._align_learn(*args),
+                             smoke._align_learn(*args))
+
 
 
 class QaCrawlClearBottomTest(unittest.TestCase):
