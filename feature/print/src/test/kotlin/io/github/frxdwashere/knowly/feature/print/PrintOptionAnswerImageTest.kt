@@ -85,7 +85,8 @@ class PrintOptionAnswerImageTest {
         // Option text keeps its words; the image markdown (and
         // its alt text) is gone, the figure rides with the option.
         assertEquals(
-            listOf("Nucleus", "", "Ribosome"), block.options,
+            listOf("Nucleus", "", "Ribosome"),
+            block.options.map { it.plainText },
         )
         assertEquals(
             listOf(
