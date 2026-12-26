@@ -996,23 +996,43 @@ class QaCrawlAlignTest(unittest.TestCase):
             self.assertLessEqual(abs(drag) * 1000 / duration, 112)
 
     def test_align_plan_backs_off_small_overshoot_only(self):
-        drag, backoff = qa._align_plan(-30, 48)
+        # Per-direction estimates: backoff/coarse down-drags use
+        # the down estimate, approaches the up estimate.
+        drag, backoff = qa._align_plan(-30, 21, 23)
         self.assertTrue(backoff)
-        self.assertEqual(drag, qa._align_drag(-150, 48))
+        self.assertEqual(drag, qa._align_drag(-150, 23))
         # Far above the anchor is a coarse approach, not a
         # backoff; below the anchor approaches directly.
-        self.assertEqual(qa._align_plan(-600, 48), (-528, False))
-        self.assertEqual(qa._align_plan(30, 48), (78, False))
+        self.assertEqual(qa._align_plan(-600, 21, 23),
+                         (-503, False))
+        self.assertEqual(qa._align_plan(30, 21, 23), (51, False))
+        # Negative up estimate (coast > eaten slop): a 30px
+        # approach drag would be wrong-signed, so back off
+        # below the anchor and approach from further out.
+        drag, backoff = qa._align_plan(30, -40, 23)
+        self.assertTrue(backoff)
+        self.assertEqual(drag, qa._align_drag(-90, 23))
 
     def test_align_learn_slop_models(self):
         # Slop-consumed model: drag 177 moves the heading 130
-        # (47px eaten); the estimate converges on 47 from 48.
+        # (47px eaten); within 1px of the measured slop the
+        # estimate snaps to it instead of approaching it
+        # asymptotically (from below, flooring the estimate
+        # would stall every correction 1px short of crossing
+        # the slop: delta=1, drag=47, movement=0, forever).
         self.assertEqual(
-            qa._align_learn(48, 130, 177, 0), 47.25)
+            qa._align_learn(48, 130, 177, 0), 47.0)
+        self.assertEqual(
+            qa._align_learn(46.6, 1, 47, 1), 47.0)
         # Jump-to-finger model: drag 178 moves it 178, overshoot
         # to -48; slop estimate falls toward 0.
         self.assertEqual(
             qa._align_learn(48, 130, 178, -48), 12.0)
+        # Coast past the finger: drag 100 moves it 125, implied
+        # slop -25; the estimate may go negative instead of
+        # clipping at 0 and overshooting every approach.
+        self.assertEqual(
+            qa._align_learn(48, 100, 100, -25), -6.75)
         # No movement: slop estimate grows toward the drag, so
         # the next correction drags further (or proves a clamp).
         self.assertEqual(
@@ -1089,6 +1109,46 @@ class QaCrawlAlignTest(unittest.TestCase):
                     f"{model.__name__} from delta={delta}")
                 self.assertEqual(state["y"], 170,
                                  f"{model.__name__} delta={delta}")
+                self.assertLessEqual(len(state["swipes"]),
+                                     qa.ALIGN_MAX_DRAGS)
+
+    def test_align_converges_under_direction_asymmetric_slop(self):
+        # bd3711c crawl (run 51913472489): every More pin landed
+        # exact top=170 except 'Wika ng system', which exhausted
+        # 18 drags at last delta=118px, slop=22.7px, capturing
+        # more-filipino unpinned. That signature is reproduced
+        # exactly by up-drags eating 21px of slop and down-drags
+        # 23px under the old single shared estimate: the
+        # approach overshoots by the 2px asymmetry, the backoff
+        # (planned with the approach's lesson) lands at
+        # delta=118, and the pair limit-cycles 118 <-> -1 for
+        # the whole budget. Per-direction estimates must land
+        # the exact anchor from every starting offset, for the
+        # observed asymmetry, its mirror, and wider ones.
+        def asymmetric(slop_up, slop_down,
+                       coast_up=0, coast_down=0):
+            def model(drag, _ms):
+                if drag > 0:
+                    return max(0, drag - slop_up) + coast_up
+                return -(max(0, -drag - slop_down) + coast_down)
+            return model
+
+        # (slop_up, slop_down, coast_up, coast_down); the coast
+        # cases make the effective slop negative in one
+        # direction, the other limit-cycle class.
+        for params in ((21, 23, 0, 0), (23, 21, 0, 0),
+                       (21, 35, 0, 0), (35, 21, 0, 0),
+                       (21, 23, 30, 5), (21, 23, 5, 30)):
+            model = asymmetric(*params)
+            for delta in (1300, 430, 121, 30, 1, -1, -30, -600):
+                state = self._physics(
+                    170 + delta, model, label="Wika ng system")
+                self.assertTrue(
+                    qa.scroll_aligned("Wika ng system"),
+                    f"params {params} from delta={delta}")
+                self.assertEqual(
+                    state["y"], 170,
+                    f"params {params} delta={delta}")
                 self.assertLessEqual(len(state["swipes"]),
                                      qa.ALIGN_MAX_DRAGS)
 

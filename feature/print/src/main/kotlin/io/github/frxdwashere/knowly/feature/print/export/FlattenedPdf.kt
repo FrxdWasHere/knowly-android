@@ -173,7 +173,12 @@ object FlattenedPdf {
                     text.italic -> Typeface.ITALIC
                     else -> Typeface.NORMAL
                 }
-                paint.typeface = Typeface.create(baseTypeface, style)
+                // Code lines are mono whatever the document
+                // face, as in vector PDF.
+                paint.typeface = Typeface.create(
+                    if (text.mono) Typeface.MONOSPACE else baseTypeface,
+                    style,
+                )
                 paint.textSize = text.fontSizePt.toFloat() * scale
                 paint.color = parseColor(text.colorHex)
                 val textWidth = paint.measureText(text.text)

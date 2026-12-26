@@ -38,12 +38,14 @@ import kotlinx.serialization.json.JsonArray
  * duplicate-id, and blank-id entries included — they mirror
  * as rows) are held entry-for-entry by shadow rows, so the
  * blob *content* is redundant. It does not by itself make
- * the drop safe: write-path blob readers, backup-export
- * synthesis from rows, flow invalidation on the shadow table,
- * generation copy, and the absent-vs-empty-array presence
- * distinction (surfaced in
+ * the drop safe: write-path blob readers, flow invalidation
+ * on the shadow table, generation copy, and the
+ * absent-vs-empty-array presence distinction (surfaced in
  * [PreservedBlobDropGateReport.emptyBlobGenerationIds]) are
- * code changes the drop slice still owes. See
+ * code changes the drop slice still owes. Backup-export
+ * synthesis from rows has landed for the absent-blob case
+ * only ([preservedBackupExportBlobJson]); a present
+ * unrepresentable blob still blocks, exactly as above. See
  * docs/QUESTION-TYPE-UNIFICATION.md for the full audit.
  *
  * The gate never writes the blob. The DAO seam

@@ -7,6 +7,19 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Backup synthesis from shadow rows, print remaining
+  parity, Filipino pin fix (2026-12-26): pixel report 3/5
+  collected (`bd3711c-51913472489`, first hardened crawl:
+  80 ok / 13 changed / 0 missing / 0 new; exact More pins
+  landed, Filipino anchor missed by a per-direction slop
+  limit cycle — now fixed with per-direction estimates;
+  baseline refresh NOT justified from that artifact).
+  Backup export synthesizes the preserved state key from
+  shadow rows only when the blob is absent and rows prove
+  exact parity; present blobs always win verbatim, blob
+  not dropped. Print: display-math blocks, structured
+  quotes, ordered-list renumbering, mono PDF face for
+  fenced code. Counts: 1,371 JVM + 256 instrumentation.
 - More-frame capture pinning, deck-wire blob-drop gate,
   print markdown block parity (2026-12-26): pixel report
   2/5 against the refreshed baseline collected verbatim
@@ -35,7 +48,7 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
   (previously code lines were reinterpreted as markdown),
   heading/quote/list/rule markers match Reader, strong/
   strikethrough may contain single markers, DOCX joins
-  multi-line text with breaks. JVM tests 1,351; 256
+  multi-line text with breaks. JVM tests 1,371; 256
   instrumentation tests. Honest recount unchanged
   ~84-85% (proof/correctness, not new surface; ceiling
   ~88-89% without sync/social gate).

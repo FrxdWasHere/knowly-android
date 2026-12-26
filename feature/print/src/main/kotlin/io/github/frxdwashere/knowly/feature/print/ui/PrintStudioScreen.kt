@@ -1599,6 +1599,9 @@ fun PrintPagePreview(
                     fontWeight = if (text.bold) FontWeight.Bold else FontWeight.Normal,
                     fontStyle = if (text.italic) FontStyle.Italic else FontStyle.Normal,
                     fontFamily = when {
+                        // Code lines are mono whatever the
+                        // document face, as in vector PDF.
+                        text.mono -> FontFamily.Monospace
                         options.typeface == PaperTypeface.SERIF ||
                             (options.typeface == PaperTypeface.THEME &&
                                 options.resolvedDocTheme(documentThemeId).typeface ==

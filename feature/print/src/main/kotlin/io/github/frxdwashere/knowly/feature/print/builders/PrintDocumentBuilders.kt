@@ -1558,15 +1558,19 @@ object PrintDocumentBuilders {
     // ------------------------------------------------------------ markdown-lite
 
     /**
-     * Markdown → print blocks: fenced code, headings, bullets,
-     * numbered lists, quotes, tables, rules and paragraphs.
+     * Markdown → print blocks: fenced code, display math,
+     * headings, bullets, numbered lists, quotes, tables, rules
+     * and paragraphs.
      * Block markers follow the reader (`feature/reader`
      * Markdown.kt `parseBlocks`) so the same content classifies
      * the same way on screen and on paper: a fence is verbatim
-     * code, a heading needs its space (`#hashtag` is a
-     * paragraph), a quote needs no space (`>text`), `+` is a
-     * list marker, and a rule is any of `---` / `***` / `___` /
-     * `- - -`. Inline markup is stripped for print (bold /
+     * code, a `$$…$$` line is a display-math block, a heading
+     * needs its space (`#hashtag` is a paragraph), a quote
+     * needs no space (`>text`) and keeps the structure inside
+     * it, `+` is a list marker, ordered items renumber from
+     * the list's first marker, and a rule is any of `---` /
+     * `***` / `___` / `- - -`. Inline markup is stripped for
+     * print (bold /
      * italic / code / links keep their text; LaTeX keeps its
      * source so no content is silently lost). Table detection
      * is the reader's lenient one (`isTableStart`): outer pipes
@@ -1619,6 +1623,43 @@ object PrintDocumentBuilders {
                     )
                     continue
                 }
+                // Reader display math: a line starting `$$` is
+                // its own block, single-line (`$$x^2$$`) or
+                // spanning lines until a line ending `$$` (an
+                // unclosed block consumes to end of input, as
+                // an unclosed fence does). Without this the
+                // delimiters joined the paragraph and printed
+                // literally around the formula. Inline `$$…$$`
+                // mid-paragraph stays inline, as in the reader.
+                line.startsWith("$$") -> {
+                    flushParagraph()
+                    val rest = line.removePrefix("$$")
+                    if (rest.endsWith("$$") && rest.length >= 2) {
+                        blocks += PrintBlock.DisplayMath(
+                            rest.removeSuffix("$$").trim(),
+                        )
+                        i++
+                    } else {
+                        val body = StringBuilder(rest)
+                        i++
+                        while (i < lines.size &&
+                            !lines[i].trim().endsWith("$$")
+                        ) {
+                            body.append('\n').append(lines[i])
+                            i++
+                        }
+                        if (i < lines.size) {
+                            body.append('\n').append(
+                                lines[i].trim().removeSuffix("$$"),
+                            )
+                            i++
+                        }
+                        blocks += PrintBlock.DisplayMath(
+                            body.toString().trim(),
+                        )
+                    }
+                    continue
+                }
                 heading != null -> {
                     flushParagraph()
                     blocks += PrintBlock.Heading(
@@ -1635,27 +1676,43 @@ object PrintDocumentBuilders {
                     flushParagraph()
                     // Reader quote: consecutive `>` lines are
                     // one quote, the space after `>` is
-                    // optional, and nested `>>` is a quote in a
-                    // quote (flattened here — print has one
-                    // callout depth). Lines keep their breaks;
-                    // a bare `>` is a blank line inside it.
+                    // optional, and the inner lines parse as
+                    // blocks of their own — a heading, list,
+                    // code fence, table, display math or nested
+                    // `>>` quote inside keeps its structure
+                    // (PrintBlock.Quote) instead of flattening
+                    // to callout text with its markers showing.
+                    // A quote of plain paragraphs keeps the
+                    // established callout look, line breaks and
+                    // all; a bare `>` is a blank line inside it.
                     val quoted = mutableListOf<String>()
                     while (i < lines.size &&
                         lines[i].trim().startsWith(">")
                     ) {
-                        var inner = lines[i].trim()
-                        while (inner.startsWith(">")) {
-                            inner = inner.removePrefix(">")
-                                .removePrefix(" ")
-                        }
-                        quoted += stripMarkdown(inner)
+                        quoted += lines[i].trim()
+                            .removePrefix(">").removePrefix(" ")
                         i++
                     }
-                    blocks += PrintBlock.Callout(
-                        title = null,
-                        text = quoted.joinToString("\n").trim(),
-                        tone = "info",
-                    )
+                    val children =
+                        markdownToBlocks(quoted.joinToString("\n"))
+                    blocks += if (
+                        children.all { it is PrintBlock.Paragraph }
+                    ) {
+                        PrintBlock.Callout(
+                            title = null,
+                            text = quoted.joinToString("\n") { inner ->
+                                var text = inner
+                                while (text.startsWith(">")) {
+                                    text = text.removePrefix(">")
+                                        .removePrefix(" ")
+                                }
+                                stripMarkdown(text)
+                            }.trim(),
+                            tone = "info",
+                        )
+                    } else {
+                        PrintBlock.Quote(children)
+                    }
                     continue
                 }
                 // Reader order: a quote line wins over a table
@@ -1686,34 +1743,57 @@ object PrintDocumentBuilders {
                 }
                 LIST_ITEM.matchEntire(lines[i]) != null -> {
                     flushParagraph()
-                    val match = LIST_ITEM.matchEntire(lines[i])!!
-                    val marker = match.groupValues[2]
-                    val ordered = marker.first().isDigit()
-                    // Ordered items keep their authored number
-                    // as text (print has no renumbering list
-                    // block); unordered items drop the marker.
-                    var text = if (ordered) {
-                        "$marker ${match.groupValues[3].trim()}"
+                    // Reader list: one consecutive run of items
+                    // is one list, and its first marker decides
+                    // ordered-ness and the start number — later
+                    // authored numbers are ignored and items
+                    // renumber start, start+1, … in run order
+                    // (nested items included), exactly as the
+                    // reader renders them. Lazy `1. / 1. / 1.`
+                    // numbering therefore prints 1/2/3, a list
+                    // starting at `3.` prints 3/4/5, and a run
+                    // opening with `-` bullets every item even
+                    // if a later line is authored `1.`. A blank
+                    // line ends the run, so the next list starts
+                    // from its own first marker.
+                    val first = LIST_ITEM.matchEntire(lines[i])!!
+                    val ordered = first.groupValues[2].first().isDigit()
+                    val start = if (ordered) {
+                        first.groupValues[2].trimEnd('.', ')')
+                            .toIntOrNull() ?: 1
                     } else {
-                        match.groupValues[3].trim()
+                        1
                     }
-                    i++
-                    // Reader continuation: lines indented under
-                    // the item belong to it, not to a following
-                    // paragraph.
-                    while (i < lines.size && lines[i].isNotBlank() &&
-                        lines[i].startsWith("  ") &&
-                        LIST_ITEM.matchEntire(lines[i]) == null
-                    ) {
-                        text += " " + lines[i].trim()
+                    var index = 0
+                    while (i < lines.size) {
+                        val match =
+                            LIST_ITEM.matchEntire(lines[i]) ?: break
+                        var text = match.groupValues[3].trim()
                         i++
+                        // Reader continuation: lines indented
+                        // under the item belong to it, not to a
+                        // following paragraph.
+                        while (i < lines.size &&
+                            lines[i].isNotBlank() &&
+                            lines[i].startsWith("  ") &&
+                            LIST_ITEM.matchEntire(lines[i]) == null
+                        ) {
+                            text += " " + lines[i].trim()
+                            i++
+                        }
+                        val indent = match.groupValues[1]
+                            .replace("\t", "  ").length
+                        blocks += PrintBlock.Bullet(
+                            stripMarkdown(text),
+                            level = (indent / 2).coerceAtMost(3),
+                            marker = if (ordered) {
+                                "${start + index}."
+                            } else {
+                                null
+                            },
+                        )
+                        index++
                     }
-                    val indent = match.groupValues[1]
-                        .replace("\t", "  ").length
-                    blocks += PrintBlock.Bullet(
-                        stripMarkdown(text),
-                        level = (indent / 2).coerceAtMost(3),
-                    )
                     continue
                 }
                 else -> paragraph += line

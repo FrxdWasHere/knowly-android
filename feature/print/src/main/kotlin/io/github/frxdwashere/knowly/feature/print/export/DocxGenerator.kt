@@ -234,28 +234,93 @@ object DocxGenerator {
         options: PrintOptions,
         theme: PrintDocTheme,
         mediaBySource: Map<String, DocxMedia> = emptyMap(),
+        indentTwips: Int = 0,
     ): String = when (block) {
         is PrintBlock.Heading -> paragraph(
             block.text,
             style = "Heading${block.level.coerceIn(1, 3)}",
+            indentTwips = indentTwips,
             options = options, theme = theme,
         )
-        is PrintBlock.Paragraph -> paragraph(block.text, italic = block.italic, options = options, theme = theme)
-        is PrintBlock.Bullet -> paragraph(
-            block.text,
-            style = if (block.level > 0) "ListBullet2" else "ListBullet",
+        is PrintBlock.Paragraph -> paragraph(
+            block.text, italic = block.italic,
+            indentTwips = indentTwips,
             options = options, theme = theme,
         )
+        is PrintBlock.Bullet -> if (block.marker != null) {
+            // Renumbered ordered item: the number is literal
+            // text, never the bullet numbering style on top of
+            // it (which printed `• 1. text`).
+            paragraph(
+                "${block.marker} ${block.text}",
+                indentTwips = indentTwips + 360 + block.level * 360,
+                options = options, theme = theme,
+            )
+        } else {
+            paragraph(
+                block.text,
+                style = if (block.level > 0) "ListBullet2" else "ListBullet",
+                // Inside a quote the direct indent must carry
+                // the numbering level's own left/hanging, or it
+                // overrides them and the bullet loses its hang.
+                indentTwips = if (indentTwips == 0) {
+                    0
+                } else {
+                    indentTwips + if (block.level > 0) 1080 else 720
+                },
+                hangingTwips = if (indentTwips == 0) 0 else 360,
+                options = options, theme = theme,
+            )
+        }
         is PrintBlock.Callout -> {
             val sb = StringBuilder()
-            block.title?.let { sb.append(paragraph(it, bold = true, style = "Callout", options = options, theme = theme)) }
-            sb.append(paragraph(block.text, style = "Callout", options = options, theme = theme))
+            // As bullets: a direct indent inside a quote
+            // restates the Callout style's own 240/240 so the
+            // box padding survives the override.
+            val boxIndent = if (indentTwips == 0) 0 else indentTwips + 240
+            val boxRight = if (indentTwips == 0) 0 else 240
+            block.title?.let {
+                sb.append(
+                    paragraph(
+                        it, bold = true, style = "Callout",
+                        indentTwips = boxIndent,
+                        rightIndentTwips = boxRight,
+                        options = options, theme = theme,
+                    ),
+                )
+            }
+            sb.append(
+                paragraph(
+                    block.text, style = "Callout",
+                    indentTwips = boxIndent,
+                    rightIndentTwips = boxRight,
+                    options = options, theme = theme,
+                ),
+            )
             sb.toString()
         }
+        is PrintBlock.Quote ->
+            // Structured quote: children keep their own styles,
+            // indented one step per nesting level, as
+            // pagination indents them behind the accent bar.
+            block.children.joinToString("") { child ->
+                blockXml(
+                    child, options, theme, mediaBySource,
+                    indentTwips = indentTwips + 360,
+                )
+            }
+        is PrintBlock.DisplayMath -> paragraph(
+            block.latex,
+            center = true,
+            indentTwips = indentTwips,
+            options = options, theme = theme,
+        )
         is PrintBlock.Code -> paragraph(
             block.code,
             style = "Code",
             mono = true,
+            indentTwips = if (indentTwips == 0) 0 else indentTwips + 240,
+            rightIndentTwips = if (indentTwips == 0) 0 else 240,
             options = options, theme = theme,
         )
         is PrintBlock.Table -> tableXml(block, options, theme)
@@ -474,12 +539,17 @@ object DocxGenerator {
         italic: Boolean = false,
         mono: Boolean = false,
         indentTwips: Int = 0,
+        rightIndentTwips: Int = 0,
+        hangingTwips: Int = 0,
         bottomBorder: Boolean = false,
         keepNext: Boolean = false,
+        center: Boolean = false,
         options: PrintOptions,
         theme: PrintDocTheme = PrintDocThemes.byId(null),
     ): String {
-        val align = if (style == "Title" || style == "Subtitle" || style == "Eyebrow") {
+        val align = if (center) {
+            "center"
+        } else if (style == "Title" || style == "Subtitle" || style == "Eyebrow") {
             if (options.headerAlign == HeaderAlign.CENTER) "center" else "left"
         } else {
             null
@@ -487,7 +557,17 @@ object DocxGenerator {
         val pPr = StringBuilder("<w:pPr>")
         style?.let { pPr.append("<w:pStyle w:val=\"$it\"/>") }
         if (keepNext) pPr.append("<w:keepNext/>")
-        if (indentTwips > 0) pPr.append("<w:ind w:left=\"$indentTwips\"/>")
+        if (indentTwips > 0 || rightIndentTwips > 0 || hangingTwips > 0) {
+            pPr.append("<w:ind")
+            if (indentTwips > 0) pPr.append(" w:left=\"$indentTwips\"")
+            if (rightIndentTwips > 0) {
+                pPr.append(" w:right=\"$rightIndentTwips\"")
+            }
+            if (hangingTwips > 0) {
+                pPr.append(" w:hanging=\"$hangingTwips\"")
+            }
+            pPr.append("/>")
+        }
         align?.let { pPr.append("<w:jc w:val=\"$it\"/>") }
         if (bottomBorder) {
             pPr.append(

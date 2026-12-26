@@ -345,8 +345,42 @@ enum class PrintDocumentKind { DECK, MODULE, COURSE, CHEAT_SHEET, EXAM, NOTEBOOK
 sealed interface PrintBlock {
     data class Heading(val level: Int, val text: String) : PrintBlock
     data class Paragraph(val text: String, val italic: Boolean = false) : PrintBlock
-    data class Bullet(val text: String, val level: Int = 0) : PrintBlock
+
+    /**
+     * One list item. [marker] is the printed marker when it is
+     * not the default bullet: ordered markdown items carry
+     * their renumbered reader marker (`"3."`, see
+     * `markdownToBlocks`), so pagination/DOCX print the number
+     * instead of a bullet plus the authored number as text.
+     */
+    data class Bullet(
+        val text: String,
+        val level: Int = 0,
+        val marker: String? = null,
+    ) : PrintBlock
+
     data class Callout(val title: String?, val text: String, val tone: String = "info") : PrintBlock
+
+    /**
+     * A blockquote whose content has structure (reader
+     * `MdNode.Quote`): [children] are the recursively parsed
+     * blocks inside the quote — headings, lists, code, tables,
+     * display math, nested quotes — printed indented behind an
+     * accent bar. A quote of plain paragraphs stays a
+     * [Callout], the established print look for a simple quote.
+     */
+    data class Quote(val children: List<PrintBlock>) : PrintBlock
+
+    /**
+     * Display math (reader `MdNode.MathBlock`): a `$$…$$` block,
+     * [latex] verbatim with delimiters stripped. Print has no
+     * LaTeX renderer, so it prints as its own centred block —
+     * PDF reads the LaTeX as glyph text (`\frac{a}{b}` ->
+     * `(a)/(b)`) exactly as inline math does — instead of
+     * collapsing into the surrounding paragraph with its `$$`
+     * delimiters showing.
+     */
+    data class DisplayMath(val latex: String) : PrintBlock
 
     /**
      * A fenced code block (reader `MdNode.CodeBlock`): [code] is

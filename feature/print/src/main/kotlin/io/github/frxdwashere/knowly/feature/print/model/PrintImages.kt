@@ -139,6 +139,9 @@ fun PrintDocument.imageSources(): List<String> =
 /** Every figure a block prints, in order (for DOCX media order). */
 fun PrintBlock.figures(): List<PrintBlock.Image> = when (this) {
     is PrintBlock.Image -> listOf(this)
+    // Figures inside a structured quote print too, so the
+    // loader must prepare them like top-level figures.
+    is PrintBlock.Quote -> children.flatMap { it.figures() }
     is PrintBlock.QuestionBlock -> promptImages +
         optionImages.flatten() + wordBankImages + matchImages
     is PrintBlock.AnswerKeyEntry -> answerImages + explanationImages

@@ -105,7 +105,7 @@ excluded by the tool.
 
 ## Gating readiness (when may `--fail-on-diff` turn on?)
 
-Not yet — **2 of the required ≥5 candidate reports collected
+Not yet — **3 of the required ≥5 candidate reports collected
 against the current baseline** (2026-12-26). Reports are stored
 verbatim (JSON + Markdown) under `qa-baselines/reports/` as
 `<commit>-<run-id>.{json,md}`, taken from each run's
@@ -125,6 +125,7 @@ count toward the 5; the comparison stays report-only until
 | `df6eba8-51849958979` | success (11/11 jobs) | 73 | 20 | 0 | 0 | `ok`, 93 images, provenance `12b9808` / `51833283721` | threshold 0.002, tolerance 8, ignore-top 80 |
 | `b510435-51893210646` | crawl job cancelled at 75m timeout after artifact upload; other 10 jobs success | 81 | 12 | 0 | 0 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
 | `a6f408b-51904352590` | success (11/11 jobs) | 82 | 11 | 0 | 0 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
+| `bd3711c-51913472489` | crawl job failure (unpinned Filipino More); other 10 jobs success | 80 | 13 | 0 | 0 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
 
 Report 1/5 against the refreshed baseline is
 `b510435-51893210646` (collected verbatim): 81 ok /
@@ -161,6 +162,20 @@ the baseline landed); a reviewed baseline refresh from that
 run is the expected next step, after which landings should
 reproduce. Reports 3-5 still to collect; do not enable
 `--fail-on-diff`.
+
+Report 3/5 against the refreshed baseline is
+`bd3711c-51913472489` (collected verbatim; first hardened
+crawl): 80 ok / 13 changed / 0 missing / 0 new. Exact pins
+landed (anchor top=170) for the English/dark/Potato/200%
+More captures, so their diffs vs this baseline are the
+expected exact-anchor-vs-baseline offset. But the Filipino
+anchor `Wika ng system` did not pin (last delta 118px
+after 18 drags), the crawl failed loudly as designed, and
+`121-notebooks-create-dialog-light.png` changed 51.2% for
+an unreviewed reason — so a baseline refresh from this
+artifact is NOT justified. Fix the Filipino pin, review the
+notebooks dialog frame, then refresh from a complete
+hardened run and restart the count.
 
 Both reports cover the same 93 frames with no
 `size-mismatch`/`error` frames, and the **same 20 frames are

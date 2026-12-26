@@ -114,10 +114,16 @@ class PrintMarkdownBlockParityTest {
                     text = "first line\nsecond\n\nthird",
                     tone = "info",
                 ),
-                PrintBlock.Callout(
-                    title = null,
-                    text = "nested",
-                    tone = "info",
+                // Nested quote keeps its structure: a quote
+                // around the inner simple quote's callout.
+                PrintBlock.Quote(
+                    listOf(
+                        PrintBlock.Callout(
+                            title = null,
+                            text = "nested",
+                            tone = "info",
+                        ),
+                    ),
                 ),
             ),
             PrintDocumentBuilders.markdownToBlocks(
@@ -139,8 +145,11 @@ class PrintMarkdownBlockParityTest {
                 PrintBlock.Bullet("deeper", level = 3),
                 PrintBlock.Bullet("first wrapped here"),
                 PrintBlock.Bullet("second"),
-                PrintBlock.Bullet("1. ordered"),
-                PrintBlock.Bullet("1. sub", level = 1),
+                // One consecutive run is one reader list and
+                // its first marker (`+`) is unordered, so the
+                // authored numbers drop and these bullet too.
+                PrintBlock.Bullet("ordered"),
+                PrintBlock.Bullet("sub", level = 1),
             ),
             PrintDocumentBuilders.markdownToBlocks(
                 "+ one\n+ two\n-\tTabbed\n" +

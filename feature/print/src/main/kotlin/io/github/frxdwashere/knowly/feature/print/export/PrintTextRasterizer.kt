@@ -98,7 +98,12 @@ object PrintTextRasterizer {
             else -> Typeface.NORMAL
         }
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.create(baseTypeface, style)
+            // Code lines are mono whatever the document face,
+            // as in vector PDF.
+            typeface = Typeface.create(
+                if (text.mono) Typeface.MONOSPACE else baseTypeface,
+                style,
+            )
             color = parseColor(text.colorHex)
         }
         // Measure at the nominal scale first, then shrink the scale
@@ -106,7 +111,12 @@ object PrintTextRasterizer {
         // the side cap.
         // Print the readable glyph text, not raw LaTeX source:
         // a CJK + $\frac{1}{2}$ line rasterizes as 细胞 (1)/(2).
-        val printText = PdfGenerator.readableMathText(text.text)
+        // Mono code is verbatim: `\alpha` stays `\alpha`.
+        val printText = if (text.mono) {
+            text.text
+        } else {
+            PdfGenerator.readableMathText(text.text)
+        }
         var scale = RASTER_DPI / 72.0
         paint.textSize = (text.fontSizePt * scale).toFloat()
         val measuredPx = paint.measureText(printText)

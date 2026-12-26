@@ -133,6 +133,20 @@ object PdfGenerator {
         // Placeholders replaced once page object ids are known.
         repeat(6) { addTextObject("") }
 
+        // Monospace lines (fenced code) in a non-mono document
+        // print in Courier, as the reader renders code mono
+        // whatever the surrounding face: four more core-font
+        // objects (F6–F9), only when such a line exists. A
+        // mono document's F1–F4 already are Courier.
+        val monoFontIds = if (!mono && pages.any { page ->
+                page.texts.any { it.mono }
+            }
+        ) {
+            (1..4).map { addTextObject("") }
+        } else {
+            emptyList()
+        }
+
         // Embedded math font: only when a non-rasterized line
         // actually prints subset glyphs, so plain decks embed no
         // font at all. Object ids are reserved up front (page
@@ -143,7 +157,16 @@ object PdfGenerator {
             for (page in pages) {
                 for (text in page.texts) {
                     if (text in rasterText) continue
-                    for (ch in readableMathText(text.text)) {
+                    // Mono lines are verbatim code, never read
+                    // as LaTeX (`\alpha` in a listing stays
+                    // `\alpha`); a literal Greek glyph in code
+                    // still embeds via the math subset.
+                    val readable = if (text.mono) {
+                        text.text
+                    } else {
+                        readableMathText(text.text)
+                    }
+                    for (ch in readable) {
                         mathFont.glyphId(ch)?.let { gid ->
                             usedMathGlyphs[gid] = ch
                         }
@@ -232,7 +255,10 @@ object PdfGenerator {
                     "/MediaBox [0 0 ${fmt(page.geometry.widthPt)} ${fmt(page.geometry.heightPt)}] " +
                     "/Resources << /Font << /F1 $fontRegular 0 R /F2 $fontBold 0 R " +
                     "/F3 $fontItalic 0 R /F4 $fontBoldItalic 0 R" +
-                    (mathFontId?.let { " /F5 $it 0 R" } ?: "") + " >> " +
+                    (mathFontId?.let { " /F5 $it 0 R" } ?: "") +
+                    monoFontIds.mapIndexed { index, id ->
+                        " /F${6 + index} $id 0 R"
+                    }.joinToString("") + " >> " +
                     xObjects + ">> " +
                     "/Contents $contentId 0 R >>",
             )
@@ -259,6 +285,17 @@ object PdfGenerator {
                 "<< /Type /Font /Subtype /Type1 /BaseFont /$baseFont " +
                     "/Encoding /WinAnsiEncoding >>"
                 ).toByteArray(Charsets.ISO_8859_1)
+        }
+        listOf(
+            "Courier", "Courier-Bold",
+            "Courier-Oblique", "Courier-BoldOblique",
+        ).forEachIndexed { index, baseFont ->
+            monoFontIds.getOrNull(index)?.let { id ->
+                objects[id - 1] = (
+                    "<< /Type /Font /Subtype /Type1 /BaseFont /$baseFont " +
+                        "/Encoding /WinAnsiEncoding >>"
+                    ).toByteArray(Charsets.ISO_8859_1)
+            }
         }
         if (mathFont != null && mathFontObjectIds.isNotEmpty()) {
             fillMathFontObjects(
@@ -616,11 +653,15 @@ object PdfGenerator {
                     "${fmt(rule.x2Pt)} ${fmt(height - rule.y2Pt)} l S\n",
             )
         }
-        // Alignment widths must match the face actually drawn:
-        // Courier advances 0.6em/glyph, not proportional widths.
-        val measurer =
-            if (mono) MonoApproxTextMeasurer else ApproxTextMeasurer
         for (text in page.texts) {
+            // Alignment widths must match the face actually
+            // drawn: Courier (mono document or mono code line)
+            // advances 0.6em/glyph, not proportional widths.
+            val measurer = if (mono || text.mono) {
+                MonoApproxTextMeasurer
+            } else {
+                ApproxTextMeasurer
+            }
             if (text.text.isEmpty()) continue
             val run = rasterText[text]
             val runName = runNames[text]
@@ -643,22 +684,37 @@ object PdfGenerator {
                 )
                 continue
             }
-            val font = when {
-                text.bold && text.italic -> "F4"
-                text.bold -> "F2"
-                text.italic -> "F3"
-                else -> "F1"
-            }
+            // Mono code lines take the Courier family (F6–F9)
+            // in a non-mono document; in a mono document
+            // F1–F4 already are Courier.
+            val fontBase = if (text.mono && !mono) 6 else 1
+            val font = "F" + (fontBase + when {
+                text.bold && text.italic -> 3
+                text.bold -> 1
+                text.italic -> 2
+                else -> 0
+            })
             // Placed y is the top of the line; baseline sits ~0.8em below.
             val baseline = height - text.yPt - text.fontSizePt * 0.85
             val (r, g, b) = rgb(text.colorHex)
-            val readable = readableMathText(text.text)
+            // Code is verbatim, never read as LaTeX.
+            val readable = if (text.mono) {
+                text.text
+            } else {
+                readableMathText(text.text)
+            }
             val mf = mathFont?.takeIf { font ->
                 readable.any { font.glyphId(it) != null }
             }
             if (mf == null) {
+                // Centre/right on the text actually drawn
+                // (LaTeX read as glyphs, transliterated), not
+                // the raw source — a centred display-math line
+                // measured as `\frac{a}{b}` sat off-centre as
+                // the shorter `(a)/(b)`.
                 val textWidth = measurer.widthPt(
-                    text.text, text.fontSizePt, text.bold, serif,
+                    transliterateForPdf(text.text, text.mono).first,
+                    text.fontSizePt, text.bold, serif,
                 )
                 val x = when (text.align) {
                     PlacedAlign.LEFT -> text.xPt
@@ -670,7 +726,7 @@ object PdfGenerator {
                 sb.append("${fmt(r)} ${fmt(g)} ${fmt(b)} rg ")
                 sb.append(
                     "${fmt(x)} ${fmt(baseline)} Td " +
-                        "(${escapePdfText(text.text)}) Tj ET\n",
+                        "(${escapePdfText(text.text, text.mono)}) Tj ET\n",
                 )
                 continue
             }
@@ -698,7 +754,8 @@ object PdfGenerator {
                     } * text.fontSizePt
                     runs += Run(true, slice, width)
                 } else {
-                    val plain = transliterateForPdf(slice).first
+                    val plain =
+                        transliterateForPdf(slice, text.mono).first
                     runs += Run(
                         false, plain,
                         measurer.widthPt(
@@ -753,7 +810,9 @@ object PdfGenerator {
                         }
                         sb.append("<$hex> Tj ")
                     } else {
-                        sb.append("(${escapePdfText(run.text)}) Tj ")
+                        sb.append(
+                            "(${escapePdfText(run.text, text.mono)}) Tj ",
+                        )
                     }
                     if (synthBold) sb.append("0 Tr ")
                     sb.append("ET\n")
@@ -816,8 +875,19 @@ object PdfGenerator {
      * This stays the fallback for callers with no math font and
      * for the non-math runs of a mixed line.
      */
-    fun transliterateForPdf(text: String): Pair<String, Int> {
-        val out = readableMathText(text)
+    fun transliterateForPdf(text: String): Pair<String, Int> =
+        transliterateForPdf(text, literal = false)
+
+    /**
+     * [literal] (mono code lines): skip the LaTeX reading —
+     * `\alpha` in a listing is source text, not α — while
+     * still transliterating characters WinAnsi cannot carry.
+     */
+    private fun transliterateForPdf(
+        text: String,
+        literal: Boolean,
+    ): Pair<String, Int> {
+        val out = if (literal) text else readableMathText(text)
         var substituted = 0
         val sb = StringBuilder()
         for (ch in out) {
@@ -840,8 +910,11 @@ object PdfGenerator {
      * first (see [transliterateForPdf]), parentheses/backslash
      * escaped, WinAnsi punctuation as octal escapes.
      */
-    fun escapePdfText(text: String): String {
-        val (plain, _) = transliterateForPdf(text)
+    fun escapePdfText(text: String): String =
+        escapePdfText(text, literal = false)
+
+    private fun escapePdfText(text: String, literal: Boolean): String {
+        val (plain, _) = transliterateForPdf(text, literal)
         val sb = StringBuilder()
         for (ch in plain) {
             when {

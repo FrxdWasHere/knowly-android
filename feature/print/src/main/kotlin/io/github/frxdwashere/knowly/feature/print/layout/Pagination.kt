@@ -111,6 +111,15 @@ data class PlacedText(
     val italic: Boolean = false,
     val align: PlacedAlign = PlacedAlign.LEFT,
     val colorHex: String = PrintPalette.INK,
+    /**
+     * Monospace face regardless of the document typeface
+     * (fenced code, as the reader renders it): Courier in
+     * vector PDF, Typeface.MONOSPACE / FontFamily.Monospace in
+     * flattened/raster/preview. Measured at the 0.6em courier
+     * advance in pagination, and verbatim in PDF — code is
+     * never read as LaTeX.
+     */
+    val mono: Boolean = false,
 )
 
 data class PlacedRect(
@@ -1096,7 +1105,17 @@ object PrintPaginator {
                 is PrintBlock.Paragraph ->
                     textLines(block.text, body, italic = block.italic)
                 is PrintBlock.Bullet -> {
-                    val indent = 16.0 + block.level * 18.0
+                    val baseIndent = 16.0 + block.level * 18.0
+                    // A renumbered marker (`10.`) is wider than
+                    // the 12pt bullet slot; push the text right
+                    // so the number never runs into it (the
+                    // reader reserves a 28dp marker column).
+                    val marker = block.marker
+                    val markerWidth = marker?.let {
+                        measurer.widthPt(it, body, true, serif)
+                    } ?: 0.0
+                    val indent = baseIndent +
+                        max(0.0, markerWidth + 6.0 - 12.0)
                     val wrapped = wrapText(
                         block.text, columnWidth - indent - 12.0, body, false, serif, measurer,
                     )
@@ -1106,7 +1125,13 @@ object PrintPaginator {
                         ) { x, y, _, page ->
                             if (i == 0) {
                                 page.texts += PlacedText(
-                                    "•", x + indent - 12.0, y, 12.0, body,
+                                    marker ?: "•",
+                                    x + indent - 12.0 -
+                                        max(0.0, markerWidth + 6.0 - 12.0),
+                                    y,
+                                    max(12.0, markerWidth + 6.0),
+                                    body,
+                                    bold = marker != null,
                                     colorHex = accent,
                                 )
                             }
@@ -1153,6 +1178,90 @@ object PrintPaginator {
                         }
                     }
                 }
+                is PrintBlock.Quote -> {
+                    // Structured quote (reader MdNode.Quote):
+                    // children flow at the reduced width behind
+                    // an accent bar, recursively — a nested
+                    // quote indents again. Each child flow item
+                    // keeps its height/keep rules (table header
+                    // repeats included) so a long quoted list or
+                    // table still splits across pages; only the
+                    // full-width claim is dropped, a quoted
+                    // level-1 heading stays inside the quote.
+                    val quoteIndent = 18.0
+                    fun quoted(item: FlowItem): FlowItem = item.copy(
+                        fullWidth = false,
+                        repeatHeader = item.repeatHeader.map(::quoted),
+                    ) { x, y, width, page ->
+                        page.rules += PlacedRule(
+                            x + 2.0, y, x + 2.0, y + item.heightPt,
+                            colorHex = accent, widthPt = 2.5,
+                        )
+                        item.draw(
+                            x + quoteIndent, y,
+                            width - quoteIndent, page,
+                        )
+                    }
+                    items += flowItems(
+                        document.copy(
+                            blocks = block.children,
+                            examHeader = null,
+                        ),
+                        options.copy(includeCover = false),
+                        columnWidth - quoteIndent,
+                        columnWidth - quoteIndent,
+                        columnHeight,
+                        measurer, serif, theme, accent,
+                        images, pendingImageSources,
+                    ).map(::quoted)
+                }
+                is PrintBlock.DisplayMath -> {
+                    // Centred formula in a wash box (reader
+                    // MathBlock), split per line like callouts
+                    // so a multi-line derivation flows. The
+                    // latex prints verbatim here; vector PDF
+                    // reads it as glyph text, as inline math.
+                    val size = body * 1.12
+                    val mathLines = block.latex.split("\n")
+                        .flatMap { line ->
+                            wrapText(
+                                line, columnWidth - 24.0, size,
+                                false, serif, measurer,
+                            )
+                        }
+                    mathLines.forEachIndexed { i, line ->
+                        val topPad = if (i == 0) 10.0 else 0.0
+                        val bottomPad =
+                            if (i == mathLines.lastIndex) {
+                                10.0 + gap
+                            } else {
+                                0.0
+                            }
+                        val height = size * 1.42 *
+                            options.spacingFactor + topPad + bottomPad
+                        items += FlowItem(heightPt = height) { x, y, width, page ->
+                            page.rects += PlacedRect(
+                                x, y, width,
+                                height - if (i == mathLines.lastIndex) {
+                                    gap
+                                } else {
+                                    0.0
+                                },
+                                fillHex = if (friendly) {
+                                    null
+                                } else {
+                                    theme.washHex
+                                },
+                                strokeHex = theme.borderHex,
+                            )
+                            page.texts += PlacedText(
+                                line, x + 12.0, y + topPad,
+                                width - 24.0, size,
+                                align = PlacedAlign.CENTER,
+                            )
+                        }
+                    }
+                }
                 is PrintBlock.Code -> {
                     // Verbatim lines in a wash box (reader code
                     // block), split per line like callouts so a
@@ -1165,7 +1274,19 @@ object PrintPaginator {
                     // preserving internal spacing (`"a  b"` in a
                     // string literal stays two spaces). Tabs
                     // expand to four spaces — a raw tab has no
-                    // reliable glyph advance on paper.
+                    // reliable glyph advance on paper. Code is
+                    // monospace whatever the document face (the
+                    // reader's mono style), so chunks measure at
+                    // the 0.6em courier advance — proportional
+                    // measurement priced `i` at ~0.3em and the
+                    // Courier line then overflowed its box. A
+                    // caller-injected measurer owns its widths.
+                    val codeMeasurer =
+                        if (measurer === ApproxTextMeasurer) {
+                            MonoApproxTextMeasurer
+                        } else {
+                            measurer
+                        }
                     val rendered = block.code.split("\n")
                         .flatMap { raw ->
                             val expanded = raw.replace("\t", "    ")
@@ -1183,7 +1304,7 @@ object PrintPaginator {
                             val chunk = StringBuilder()
                             var chunkWidth = 0.0
                             for (char in content) {
-                                val charWidth = measurer.widthPt(
+                                val charWidth = codeMeasurer.widthPt(
                                     char.toString(), body, false, serif,
                                 )
                                 if (chunk.isNotEmpty() &&
@@ -1226,6 +1347,7 @@ object PrintPaginator {
                             page.texts += PlacedText(
                                 line, x + 12.0 + indentPt, y + topPad,
                                 width - 24.0 - indentPt, body,
+                                mono = true,
                             )
                         }
                     }

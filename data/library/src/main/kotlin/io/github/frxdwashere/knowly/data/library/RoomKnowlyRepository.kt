@@ -53,6 +53,7 @@ import io.github.frxdwashere.knowly.data.library.backup.PRESERVED_QUESTIONS_KEY
 import io.github.frxdwashere.knowly.data.library.backup.PreservedExamQuestion
 import io.github.frxdwashere.knowly.data.library.backup.parseNotebooksBackup
 import io.github.frxdwashere.knowly.data.library.backup.parsePreservedExamQuestions
+import io.github.frxdwashere.knowly.data.library.backup.preservedBackupExportBlobJson
 import io.github.frxdwashere.knowly.data.library.backup.preservedCheckpointExamCounts
 import io.github.frxdwashere.knowly.data.library.backup.preservedCount
 import io.github.frxdwashere.knowly.data.library.backup.replacePreservedEntries
@@ -2051,17 +2052,42 @@ class RoomKnowlyRepository(
             .associate { it.blobKey to it.blobJson }
         // Export reads the preserved pool through the flip too:
         // reassembled from shadow rows under proven parity, the
-        // stored blob text on any mismatch/failure. An absent
-        // blob stays absent — the flip never invents an entry.
+        // stored blob text on any mismatch/failure. A present
+        // blob always wins verbatim, blank/corrupt/non-array
+        // included — synthesis from rows never replaces the
+        // only copy of an unrepresentable blob (see
+        // preservedBackupExportBlobJson).
         val preservedKey = "state:$PRESERVED_QUESTIONS_KEY"
-        val flippedPreserved = flippedPreservedBlobJson(
-            generationId,
-            blobs[preservedKey],
-        )
-        val exportBlobs = if (
-            preservedKey in blobs && flippedPreserved != null
-        ) {
-            blobs + (preservedKey to flippedPreserved)
+        val storedPreserved = blobs[preservedKey]
+        val exportPreserved = if (storedPreserved != null) {
+            flippedPreservedBlobJson(generationId, storedPreserved)
+        } else {
+            // Blob absent: derive the state key from shadow
+            // rows, the export synthesis the blob-drop gate
+            // requires before rows can be the only copy. The
+            // flip must NOT run here — its repair clears rows
+            // beside an absent blob, which would destroy that
+            // only copy in the act of backing it up. Absent
+            // blob + no/invalid rows stays absent, exactly as
+            // before. A row-read failure fails the export
+            // (null) instead of emitting a backup silently
+            // missing the pool: unlike the flip, there is no
+            // blob text to fall back to.
+            try {
+                preservedBackupExportBlobJson(
+                    generationId,
+                    blobJson = null,
+                    rows = database.settingsDao()
+                        .preservedShadows(generationId),
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return@withTransaction null
+            }
+        }
+        val exportBlobs = if (exportPreserved != null) {
+            blobs + (preservedKey to exportPreserved)
         } else {
             blobs
         }

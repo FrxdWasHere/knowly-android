@@ -502,7 +502,7 @@ def _align_duration_ms(drag_px):
     return max(1000, min(4800, abs(drag_px) * 9))
 
 
-def _align_plan(delta, slop_px):
+def _align_plan(delta, slop_up_px, slop_down_px):
     """(drag_px, is_backoff) for a settled `delta`.
 
     A heading resting just above the target (small negative
@@ -510,10 +510,25 @@ def _align_plan(delta, slop_px):
     backed off below the target and re-approached from the same
     side every time, so any residual landing bias has the same
     sign and size run to run instead of depending on which side
-    the starting offset happened to be."""
+    the starting offset happened to be. Each direction is
+    compensated with its own slop estimate (see _align_learn).
+
+    A negative up estimate (coast exceeding the eaten slop)
+    can make a small positive delta's approach drag zero or
+    wrong-signed -- the minimum movement overshoots the
+    anchor -- so that case backs off below the target first
+    and approaches from ALIGN_BACKOFF_PX out, where the drag
+    is safely positive."""
     if -200 <= delta < 0:
-        return _align_drag(delta - ALIGN_BACKOFF_PX, slop_px), True
-    return _align_drag(delta, slop_px), False
+        return _align_drag(delta - ALIGN_BACKOFF_PX,
+                           slop_down_px), True
+    if delta > 0:
+        drag = _align_drag(delta, slop_up_px)
+        if drag <= 0:
+            return _align_drag(delta - ALIGN_BACKOFF_PX,
+                               slop_down_px), True
+        return drag, False
+    return _align_drag(delta, slop_down_px), False
 
 
 def _align_learn(slop_px, prev_delta, drag_px, new_delta):
@@ -522,17 +537,45 @@ def _align_learn(slop_px, prev_delta, drag_px, new_delta):
     Movement is prev_delta - new_delta (+ = heading moved up).
     Under the slop model movement = drag - sign(drag)*slop, so
     |drag| - |movement| estimates the slop the device actually
-    ate (0 under a jump-to-finger model, ~47px under Compose
-    slop at this density); averaging converges on it without
-    hard-coding either model. (No gain damping: simulated
-    slop/jump/fling physics converge in <=5 drags without it,
-    and damping breaks the jump model, whose minimum movement
-    is the slop itself; the slow release below fling velocity
-    is the overshoot defense.)"""
+    ate (0 under a jump-to-finger model; the bd3711c crawl's
+    failed 'Wika ng system' pin -- 18 drags, last delta=118px,
+    slop=22.7px -- is reproduced exactly by 21px eaten on
+    up-drags and 23px on down-drags); averaging converges on
+    it without hard-coding either model. (No gain damping:
+    simulated slop/jump/fling physics converge in <=5 drags
+    without it, and damping breaks the jump model, whose
+    minimum movement is the slop itself; the slow release
+    below fling velocity is the overshoot defense.)
+
+    Callers keep one estimate PER DRAG DIRECTION: up- and
+    down-drags start at different screen points over different
+    content, so the slop they eat need not match, and a single
+    shared estimate makes the backoff/approach pair a limit
+    cycle -- each direction's lesson corrupts the other's
+    estimate, the approach overshoots by the asymmetry, the
+    backoff lands ~ALIGN_BACKOFF_PX out again, and no drag
+    ever lands delta == 0 (bd3711c: every other More pin
+    landed exact, 'Wika ng system' cycled 118 <-> -1 for the
+    whole budget)."""
     movement = prev_delta - new_delta
     if movement == 0 or movement * drag_px > 0:
-        implied = max(0, min(ALIGN_SLOP_MAX_PX,
-                             abs(drag_px) - abs(movement)))
+        # Negative implied slop = coast past the finger exceeded
+        # the eaten slop; clipping it at 0 would leave every
+        # approach overshooting by the coast and limit-cycle
+        # through the backoff, so the estimate may go negative
+        # (_align_plan backs off when that makes an approach
+        # drag wrong-signed).
+        implied = max(-ALIGN_SLOP_MAX_PX,
+                      min(ALIGN_SLOP_MAX_PX,
+                          abs(drag_px) - abs(movement)))
+        if abs(implied - slop_px) <= 1.0:
+            # Snap to the measured slop once within 1px of it:
+            # pure averaging approaches the true slop
+            # asymptotically, and from below _align_drag floors
+            # the estimate, so every correction drag comes up
+            # 1px short of crossing the slop and moves nothing
+            # (delta=1 stall) forever.
+            return float(implied)
         # Float estimate, weighted toward the latest drag:
         # integer averaging stalls 1px above the true slop
         # (48 vs 47) and every landing overshoots by that 1px.
@@ -574,9 +617,11 @@ def scroll_aligned(label, top=170, attempts=80):
     frames captured through the old +/-8/+/-40/+/-120px
     acceptance, 2.3-12.3%, while pin-to-top frames stayed ok).
     Each drag is touch-slop compensated with a slop estimate
-    learned from the previous drag's observed movement, slow
-    enough to release below fling velocity; a small overshoot
-    backs off and re-approaches
+    learned per drag direction from that direction's observed
+    movement (see _align_learn: a shared estimate limit-cycles
+    when up/down drags eat different slop, bd3711c
+    'Wika ng system'), slow enough to release below fling
+    velocity; a small overshoot backs off and re-approaches
     from below. Acceptance is delta == 0 with bounds identical
     across three dumps, so the capture offset is the same every
     run regardless of the starting offset (previous frame,
@@ -591,7 +636,10 @@ def scroll_aligned(label, top=170, attempts=80):
     would renumber every later frame) but record a failure, so
     a non-deterministic frame is loud, never silently accepted.
     """
-    slop_px = ALIGN_SLOP_INIT_PX
+    # One estimate per drag direction (up = finger up, heading
+    # moves up; down = backoff/coarse approach from above).
+    slop_up_px = ALIGN_SLOP_INIT_PX
+    slop_down_px = ALIGN_SLOP_INIT_PX
     prev_bounds = None
     stable = 0
     pending = None  # (prev_delta, drag_px, backoff, column)
@@ -639,8 +687,12 @@ def scroll_aligned(label, top=170, attempts=80):
             prev_delta, drag_px, _backoff, column = pending
             pending = None
             movement = prev_delta - delta
-            slop_px = _align_learn(
-                slop_px, prev_delta, drag_px, delta)
+            if drag_px > 0:
+                slop_up_px = _align_learn(
+                    slop_up_px, prev_delta, drag_px, delta)
+            else:
+                slop_down_px = _align_learn(
+                    slop_down_px, prev_delta, drag_px, delta)
             if abs(movement) <= 2 and abs(drag_px) >= 90:
                 no_move_columns.add(column)
                 if len(no_move_columns) >= len(_ALIGN_COLUMNS):
@@ -656,7 +708,8 @@ def scroll_aligned(label, top=170, attempts=80):
             if stable >= 3:
                 print(f"qa crawl: align '{label}' pinned at "
                       f"top={top} after {drags} drags "
-                      f"(slop={slop_px:.1f}px)")
+                      f"(slop up={slop_up_px:.1f}px "
+                      f"down={slop_down_px:.1f}px)")
                 return True
             # Third confirming sample before the caller captures:
             # a fling tail creeping <1px per dump interval must
@@ -665,7 +718,8 @@ def scroll_aligned(label, top=170, attempts=80):
             continue
         if drags >= ALIGN_MAX_DRAGS:
             break
-        drag_px, backoff = _align_plan(delta, slop_px)
+        drag_px, backoff = _align_plan(
+            delta, slop_up_px, slop_down_px)
         # Vary the drag column only after a no-move drag (a
         # control under the finger -- search field, switch, chip
         # row -- may eat one column; it cannot eat all three).
@@ -687,7 +741,8 @@ def scroll_aligned(label, top=170, attempts=80):
         stable = 0
     print(f"qa crawl: align '{label}' did not pin "
           f"(last delta={last_delta}px, {drags} drags, "
-          f"slop={slop_px:.1f}px)")
+          f"slop up={slop_up_px:.1f}px "
+          f"down={slop_down_px:.1f}px)")
     return False
 
 

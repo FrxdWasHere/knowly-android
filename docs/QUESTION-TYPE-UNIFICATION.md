@@ -431,3 +431,50 @@ zero-row parity; sweep-then-verify passes and is
 idempotent; failure leaves the blob untouched). DAO wiring
 is Room-side, covered by CI compile/instrumentation, not
 host tests. `QuestionType` widening remains separate.
+
+Backup-synthesis step 2026-12-26: one owed drop item landed,
+absent-blob only — the blob is still dual-written and NOT
+dropped. `preservedBackupExportBlobJson` (pure, total) is
+the export decision: a present blob always wins verbatim
+(array, empty `[]`, blank, corrupt, and non-array alike,
+whatever the rows say), an absent blob with no rows stays
+absent (absent-vs-empty presence preserved, not synthesized
+away), and an absent blob with a self-consistent row set
+synthesizes the `state.__knowlyPreservedExamQuestions`
+value by reassembly — proven by re-deriving shadow rows
+from the reassembled array and requiring exact parity, so
+corrupt raw JSON, duplicate/gapped/negative indices,
+wrong-generation rows, identity drift, and non-canonical
+raw text all synthesize nothing (export keeps today's
+absent shape; rows are left for the gate to name). The
+synthesized text flows through the same export
+normalization as a stored blob (identity normalization,
+envelope position kept, position mirror stripped), so the
+wire shape and backup compat are unchanged, malformed/
+duplicate/blank-id entries included. Deliberately NO
+synthesis for a present unrepresentable blob: it is the
+only copy of whatever it carries, rows beside it are stale
+by derivation (the write seam clears them when such a blob
+is written), and synthesizing would replace the preserved
+opaque value in the backup with a possibly resurrected
+pool — the gate still fails closed there, and
+quarantine/repair of those generations remains owed.
+Wiring: `readBackupExportInput` flips a present blob as
+before, but for an absent blob reads shadow rows and
+synthesizes WITHOUT running the flip — the flip's repair
+clears rows beside an absent blob, which would destroy
+the only copy in the act of backing it up — and a row-read
+failure fails the export (null) rather than emitting a
+backup silently missing the pool, since there is no blob
+text to fall back to. Pinned by
+`PreservedBackupSynthesisTest` (synthesis entry-for-entry,
+present/unrepresentable/empty wins, invalid row sets
+synthesize nothing, synthesized key exports normalized and
+re-parses, absent stays absent, unrepresentable export
+unchanged); Room wiring is CI compile/instrumentation,
+not host tests. Remaining before an actual drop:
+quarantine or exempt unrepresentable blobs, preserve or
+prove-equivalent absent-vs-empty presence, rewire direct
+write-path readers and deck-tools staging to rows, copy
+shadows row-wise, move invalidation to the shadow table,
+then delete blob rows + dual-write behind a passing gate.

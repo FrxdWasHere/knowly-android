@@ -708,6 +708,66 @@ fun preservedBlobJsonFromShadowRows(
 }
 
 /**
+ * Backup-export decision for one generation: the preserved
+ * blob text export should emit under the web
+ * `state.__knowlyPreservedExamQuestions` key, or null when
+ * the key stays absent. This is the export-synthesis step
+ * the blob-drop gate lists as owed (see
+ * PreservedBlobDropGate): once the blob is dropped, shadow
+ * rows are the only copy, so export must be able to derive
+ * the state key from them or preserved questions vanish
+ * from backups restored into web/older clients.
+ *
+ * Synthesis happens ONLY when the blob is absent
+ * ([blobJson] null) and [rows] are a self-consistent row
+ * set: reassembling them and re-deriving shadow rows from
+ * the result reproduces [rows] exactly (same generation,
+ * contiguous entry indices from 0, identity columns and
+ * canonical raw entry JSON matching the entries). That one
+ * parity proof rejects corrupt raw JSON, duplicate/gapped/
+ * negative indices, wrong-generation rows, and identity
+ * drift together; anything it rejects synthesizes nothing
+ * (null — export keeps today's absent shape, and the rows
+ * are left for the drop gate to name, never emitted as
+ * garbage and never cleared by an export). Malformed,
+ * duplicate-id, and blank-id entries synthesize like any
+ * other, exactly as they mirror. The synthesized text then
+ * flows through the same export normalization as a stored
+ * blob (identity normalization, position mirror stripped),
+ * so the wire shape is unchanged.
+ *
+ * A present blob always wins verbatim, whatever the rows
+ * say — including a blank/corrupt/non-array
+ * (unrepresentable) blob beside valid-looking rows.
+ * Deliberately no synthesis there: such a blob is the only
+ * copy of whatever it carries (restore preserves a
+ * non-array value opaquely, editor save and import merge
+ * keep a corrupt blob verbatim), rows beside it are stale
+ * by derivation (the write seam clears them when such a
+ * blob is written), and synthesizing would replace the
+ * preserved opaque value in the backup with a possibly
+ * resurrected pool. The gate keeps failing closed on
+ * unrepresentable blobs; quarantine/repair of those
+ * generations is still owed before any drop. Likewise a
+ * present empty array stays `[]` and an absent blob with
+ * no rows stays absent — the absent-vs-empty presence
+ * distinction is preserved, not synthesized away. Pure
+ * and total: never throws, never writes.
+ */
+fun preservedBackupExportBlobJson(
+    generationId: String,
+    blobJson: String?,
+    rows: List<PreservedExamQuestionShadowEntity>,
+): String? {
+    if (blobJson != null) return blobJson
+    if (rows.isEmpty()) return null
+    val synthesized = reassemblePreservedBlobJson(rows)
+    return synthesized.takeIf {
+        preservedShadowsInParity(generationId, it, rows)
+    }
+}
+
+/**
  * Outcome of one all-generations shadow backfill sweep (see
  * [preservedShadowBackfillPlan]): the proof denominator a
  * sweep-gated read would need. A sweep that returns a
