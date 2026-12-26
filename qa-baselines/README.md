@@ -128,6 +128,7 @@ count toward the 5; the comparison stays report-only until
 | `bd3711c-51913472489` | crawl job failure (unpinned Filipino More); other 10 jobs success | 80 | 13 | 0 | 0 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
 | `a166148-51922931193` | crawl job failure (unpinned Study/Account tiles); other 10 jobs success | 81 | 12 | 0 | 0 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
 | `c706d73-51934194562` | success (11/11 jobs) | 80 | 13 | 0 | 0 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
+| `d4ebca8-51945530366` | crawl job failure (named-deck row not tappable, frame missing + renumbered); other 10 jobs success | 24 | 2 | 67 | 66 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
 
 Report 1/5 against the refreshed baseline is
 `b510435-51893210646` (collected verbatim): 81 ok /
@@ -222,6 +223,24 @@ the baseline deck by full title; refresh only from the next
 complete run if its changed set is exact-anchor More +
 timing only, then restart the count against the new
 baseline. Do not enable `--fail-on-diff`.
+
+
+The next run, `d4ebca8-51945530366` (collected verbatim),
+does NOT count and a refresh from it is NOT justified:
+24 ok / 2 changed / 67 missing / 66 new. The named-deck
+tap failed (`no demo deck row tappable in Library`), so
+`105-deck-detail-light.png` is missing and every later
+crawl frame renumbered by one — the missing/new pairs are
+the same screens shifted, not 67 regressions. The two
+changed frames are `07-study-check-feedback.png` (7.2%,
+pre-exact-pin baseline offset) and `11-exam-sitting.png`
+countdown timing (18.7%). The deck row is now hunted with
+`tap_entry_label` (merged-desc prefix, gentle swipes,
+below-fold nudge; `tap_containing` gained the same
+below-fold branch). Refresh only from the next complete
+run (0 missing/new) if its changed set is exact-anchor
+More + timing only, then restart the count. Do not enable
+`--fail-on-diff`.
 
 Both reports cover the same 93 frames with no
 `size-mismatch`/`error` frames, and the **same 20 frames are

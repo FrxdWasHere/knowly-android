@@ -1034,6 +1034,16 @@ def tap_containing(needle, attempts=14):
                 adb("shell", "input", "tap", str(cx), str(cy))
                 time.sleep(2)
                 return True
+            if bounds[3] > height - 40:
+                # Just below the fold: nudge by the excess
+                # instead of a full-page swipe that flings
+                # past the row (d4ebca8 deck-detail hunt).
+                excess = bounds[3] - (height - 160)
+                adb("shell", "input", "swipe", "500",
+                    str(height - 300), "500",
+                    str(max(200, height - 300 - excess)), "400")
+                time.sleep(1)
+                continue
         swipe_up(screen_height(nodes) if nodes else 1920)
     return False
 
@@ -2030,7 +2040,7 @@ def main():
     # Deck detail via a named demo deck row: "Demo:" alone
     # takes whichever deck sorts first that run, which flips
     # the 105 frame between decks (report 5/5, 25.2%).
-    if tap_containing("Demo: English at Filipino"):
+    if tap_entry_label("Demo: English at Filipino"):
         if wait_for("Study this deck") is not None:
             if bottom_bar_present():
                 fail("bottom bar visible on pushed deck detail")
