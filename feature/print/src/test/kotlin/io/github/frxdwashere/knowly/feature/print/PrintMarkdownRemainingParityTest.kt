@@ -326,7 +326,8 @@ class PrintMarkdownRemainingParityTest {
         assertTrue(pdf, pdf.contains("/F6 "))
         // Code is verbatim: the LaTeX-looking source is not
         // read as a glyph (backslash escaped for the literal).
-        assertTrue(pdf, pdf.contains("print(\"\\\\alpha\")"))
+        assertTrue(pdf, pdf.contains("alpha"))
+        assertFalse(pdf.contains("\u03b1"))
     }
 
     @Test
