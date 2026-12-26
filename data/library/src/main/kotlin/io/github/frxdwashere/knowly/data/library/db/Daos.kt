@@ -19,6 +19,7 @@ import io.github.frxdwashere.knowly.data.library.backup.preservedBlobQuarantineF
 import io.github.frxdwashere.knowly.data.library.backup.preservedBlobQuarantineRewrite
 import io.github.frxdwashere.knowly.data.library.backup.preservedShadowBackfillPlan
 import io.github.frxdwashere.knowly.data.library.backup.preservedShadowRows
+import io.github.frxdwashere.knowly.data.library.backup.preservedShadowRowsForCopy
 import io.github.frxdwashere.knowly.data.library.backup.preservedShadowRewrite
 import io.github.frxdwashere.knowly.data.library.backup.verifyPreservedBlobDropGate
 import kotlinx.coroutines.flow.Flow
@@ -215,6 +216,15 @@ interface GenerationDao {
     )
     suspend fun deletePreservedShadows(generationId: String)
 
+    /** P3 shadow rows for one generation, in blob order. */
+    @Query(
+        "SELECT * FROM preserved_exam_question_shadows " +
+            "WHERE generation_id = :generationId ORDER BY entry_index ASC",
+    )
+    suspend fun preservedShadows(
+        generationId: String,
+    ): List<PreservedExamQuestionShadowEntity>
+
     @Query(
         "SELECT blob_json FROM opaque_blobs " +
             "WHERE generation_id = :generationId AND blob_key = :blobKey",
@@ -262,23 +272,33 @@ interface GenerationDao {
     /**
      * Copy blobs plus their P3 shadow rows, quarantine row,
      * and empty-array presence marker.
-     * Shadows and quarantine are derived from the copied
-     * preserved blob rather than copied row-wise, so a source
-     * generation that predates schema v7/v8/v9 (blob but no
-     * shadow/quarantine/marker rows yet) self-heals in the
-     * candidate generation. The row-wise carries are an
-     * absent-blob quarantine and an absent-blob presence
-     * marker: beside no blob each may be the only copy of
-     * an unrepresentable pool or the only `[]` proof, and
-     * an exact generation copy must not lose either (see
+     * Shadow rows copy row-wise when proven: source rows in
+     * exact parity with the copied blob are re-stamped to
+     * the target without re-deriving from the blob, and a
+     * self-consistent row set beside an absent blob is
+     * carried as the pool's only copy (see
+     * preservedShadowRowsForCopy). Derivation from the
+     * copied blob remains only as the repair for missing or
+     * stale rows beside a present blob, so a source
+     * generation that predates schema v7 (blob but no
+     * shadow rows yet) still self-heals in the candidate
+     * generation. Quarantine and marker likewise derive
+     * from a copied blob (pre-v8/v9 self-heal) and carry
+     * row-wise beside an absent one: beside no blob each
+     * may be the only copy of an unrepresentable pool or
+     * the only `[]` proof, and an exact generation copy
+     * must not lose either (see
      * preservedBlobQuarantineForCopy /
-     * preservedBlobPresenceForCopy).
+     * preservedBlobPresenceForCopy). The blob itself is
+     * still copied and dual-written, not dropped.
      */
     @Transaction
     suspend fun copyOpaqueBlobs(fromGenerationId: String, toGenerationId: String) {
-        // Read the source quarantine and marker before any
-        // target write: a same-generation copy must not
-        // delete its own rows before deciding what to carry.
+        // Read the source shadow rows, quarantine, and
+        // marker before any target write: a same-generation
+        // copy must not delete its own rows before deciding
+        // what to carry.
+        val sourceRows = preservedShadows(fromGenerationId)
         val sourceQuarantine =
             preservedBlobQuarantine(fromGenerationId)
         val sourcePresence =
@@ -287,9 +307,11 @@ interface GenerationDao {
         deletePreservedShadows(toGenerationId)
         val copiedBlobJson =
             opaqueBlobJson(toGenerationId, PRESERVED_BLOB_KEY)
-        val rows = preservedShadowRows(
-            toGenerationId,
-            copiedBlobJson,
+        val rows = preservedShadowRowsForCopy(
+            fromGenerationId = fromGenerationId,
+            toGenerationId = toGenerationId,
+            copiedBlobJson = copiedBlobJson,
+            sourceRows = sourceRows,
         )
         if (rows.isNotEmpty()) insertPreservedShadows(rows)
         deletePreservedBlobQuarantine(toGenerationId)

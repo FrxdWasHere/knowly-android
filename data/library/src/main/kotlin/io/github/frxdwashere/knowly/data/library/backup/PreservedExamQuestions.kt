@@ -659,6 +659,83 @@ fun preservedShadowRewrite(
 }
 
 /**
+ * Shadow rows for a generation copy: the row-wise copy the
+ * blob-drop list owed, with derivation kept only as the
+ * repair for a source whose rows cannot be proven.
+ *
+ * When a blob was copied ([copiedBlobJson] present — the
+ * copy carries the source blob verbatim, so it is also the
+ * text [sourceRows] must mirror), source rows in exact
+ * parity with it ([preservedShadowsInParity] under
+ * [fromGenerationId]: indices, identity columns, and raw
+ * entry JSON all matching a fresh derivation, malformed /
+ * duplicate-id / blank-id entries included) are copied
+ * row-wise, re-stamped to [toGenerationId] in entry-index
+ * order — the blob is not re-derived from. Rows that are
+ * missing or stale beside a present blob (a pre-v7 source
+ * generation, same-count drift, identity drift, rows filed
+ * under another generation, stale rows beside an empty or
+ * unrepresentable blob) fall back to deriving from the
+ * copied blob exactly as before, so such a source still
+ * self-heals in the candidate and stale rows never
+ * resurrect beside the blob that superseded them. An
+ * empty-array or unrepresentable blob in parity with zero
+ * rows copies as zero rows; its presence/quarantine halves
+ * are [preservedBlobPresenceForCopy] /
+ * [preservedBlobQuarantineForCopy], unchanged.
+ *
+ * When no blob was copied ([copiedBlobJson] null), a
+ * self-consistent source row set is carried row-wise,
+ * re-stamped — beside an absent blob the rows may be the
+ * only copy of the pool (the post-drop state backup export
+ * already synthesizes from; see
+ * [preservedBackupExportBlobJson]), and an exact
+ * generation copy must not lose it, exactly as an
+ * absent-blob quarantine row or presence marker is
+ * carried. Self-consistent is the same proof export
+ * synthesis uses: reassembling the rows and re-deriving
+ * reproduces them exactly, which rejects corrupt or
+ * non-canonical raw JSON, duplicate/gapped/negative
+ * indices, wrong-generation rows, and identity drift
+ * together. A rejected set copies as zero rows — corrupt
+ * state for the drop gate to name in the source
+ * generation, not data to propagate — which is also what
+ * derivation from an absent blob produced before. The
+ * blob itself is still dual-written and not dropped.
+ * Pure and total: never throws.
+ */
+fun preservedShadowRowsForCopy(
+    fromGenerationId: String,
+    toGenerationId: String,
+    copiedBlobJson: String?,
+    sourceRows: List<PreservedExamQuestionShadowEntity>,
+): List<PreservedExamQuestionShadowEntity> {
+    if (copiedBlobJson != null) {
+        if (!preservedShadowsInParity(
+                fromGenerationId,
+                copiedBlobJson,
+                sourceRows,
+            )
+        ) {
+            return preservedShadowRows(
+                toGenerationId,
+                copiedBlobJson,
+            )
+        }
+    } else if (sourceRows.isNotEmpty() &&
+        !preservedShadowsInParity(
+            fromGenerationId,
+            reassemblePreservedBlobJson(sourceRows),
+            sourceRows,
+        )
+    ) {
+        return emptyList()
+    }
+    return sourceRows.sortedBy { it.entryIndex }
+        .map { it.copy(generationId = toGenerationId) }
+}
+
+/**
  * Reassemble the preserved-blob JSON array from shadow [rows]:
  * each row's raw entry JSON verbatim, in entry-index order,
  * whatever order the rows arrived in. Pure text join — callers

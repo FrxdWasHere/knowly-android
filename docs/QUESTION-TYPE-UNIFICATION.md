@@ -648,3 +648,54 @@ and deck-tools staging to rows, copy shadows row-wise,
 move invalidation to the shadow table, then delete blob
 rows + dual-write behind a passing gate — deleting blob
 rows only, never quarantine or presence rows.
+
+Row-wise shadow copy step 2026-12-26: generation copy
+(`GenerationDao.copyOpaqueBlobs`, the only shadow-copy
+seam) no longer derives shadow rows from the copied blob
+when the source rows are proven — the blob is still
+copied and dual-written, NOT dropped. Audit at
+`8747fa1`: flipped reads and deck-tools staging input
+(`loadDeckToolsSources` via `readPreservedBlobJson`)
+already read through the flip; direct blob readers
+remain the write paths — editor save
+(`replacePreservedExamQuestions` →
+`replacePreservedEntries`, refuses a corrupt blob),
+exam-grade commit orphan guard and card-flag write
+(membership parse of the stored blob), and ImportApplier
+per-container merge reads (candidate copy and
+profile-state insert, both `mergePreservedEntries` over
+the stored blob) — plus deck-tools staging's whole-blob
+rewrite/replacement (`DeckToolsStaging.rewritePreserved
+Blob` → `replacePreservedBlobJson`) and flow
+invalidation keyed on `opaque_blobs` /
+`observeOpaqueBlob`. Landed: pure
+`preservedShadowRowsForCopy` — source rows in exact
+parity with the copied blob copy row-wise, re-stamped,
+in entry-index order (malformed/duplicate-id/blank-id
+entries included); missing/stale/drifted/foreign rows
+beside a present blob still derive from the copied blob,
+so a pre-v7 source self-heals and stale rows beside an
+empty or unrepresentable blob never resurrect (zero
+rows; presence/quarantine halves unchanged); a
+self-consistent row set beside an absent blob is now
+carried row-wise as the pool's only copy, exactly like
+an absent-blob quarantine row or presence marker
+(previously derivation from an absent blob dropped it,
+losing the export-synthesis pool on copy), while a
+self-inconsistent set (corrupt/non-canonical raw JSON,
+gapped/duplicate/negative indices, wrong generation,
+identity drift — the export-synthesis proof) copies as
+zero rows. DAO reads source rows before any target
+write, beside quarantine/marker. Pinned by
+`PreservedShadowCopyTest` (parity copy + fixed point,
+pre-v7/stale/drifted/foreign derivation, empty/
+unrepresentable zero rows, absent carry + export
+synthesis, absent rejection matrix, present-blob copy
+always lands in parity); DAO wiring is Room-side,
+covered by CI compile/instrumentation, not host tests.
+Remaining before an actual drop: rewire the direct
+write-path readers above and deck-tools staging's
+whole-blob rewrite to rows, move invalidation to the
+shadow table, then delete blob rows + dual-write behind
+a passing gate — deleting blob rows only, never
+quarantine or presence rows.
