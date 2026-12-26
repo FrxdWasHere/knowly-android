@@ -2027,8 +2027,10 @@ def main():
 
     visit("Review", "Daily Review", "review-light", backs=0)
     visit("Library", "Library", "library-light", backs=0)
-    # Deck detail via the first demo deck row.
-    if tap_containing("Demo:"):
+    # Deck detail via a named demo deck row: "Demo:" alone
+    # takes whichever deck sorts first that run, which flips
+    # the 105 frame between decks (report 5/5, 25.2%).
+    if tap_containing("Demo: English at Filipino"):
         if wait_for("Study this deck") is not None:
             if bottom_bar_present():
                 fail("bottom bar visible on pushed deck detail")

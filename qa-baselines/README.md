@@ -105,7 +105,7 @@ excluded by the tool.
 
 ## Gating readiness (when may `--fail-on-diff` turn on?)
 
-Not yet — **4 of the required ≥5 candidate reports collected
+Not yet — **5 of the required ≥5 candidate reports collected
 against the current baseline** (2026-12-26). Reports are stored
 verbatim (JSON + Markdown) under `qa-baselines/reports/` as
 `<commit>-<run-id>.{json,md}`, taken from each run's
@@ -127,6 +127,7 @@ count toward the 5; the comparison stays report-only until
 | `a6f408b-51904352590` | success (11/11 jobs) | 82 | 11 | 0 | 0 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
 | `bd3711c-51913472489` | crawl job failure (unpinned Filipino More); other 10 jobs success | 80 | 13 | 0 | 0 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
 | `a166148-51922931193` | crawl job failure (unpinned Study/Account tiles); other 10 jobs success | 81 | 12 | 0 | 0 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
+| `c706d73-51934194562` | success (11/11 jobs) | 80 | 13 | 0 | 0 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
 
 Report 1/5 against the refreshed baseline is
 `b510435-51893210646` (collected verbatim): 81 ok /
@@ -203,6 +204,24 @@ positive -> -1); the capture loop now learns slop per
 and allows 30 drags. Refresh only from a complete run
 with every pin landed, then restart the count against the
 new baseline. Do not enable `--fail-on-diff`.
+
+Report 5/5 against the refreshed baseline is
+`c706d73-51934194562` (collected verbatim; CI all 11 jobs
+green, so every pin landed including Study/Account): 80 ok /
+13 changed / 0 missing / 0 new. Changed: 11 exact-anchor
+More/More-tiles offsets vs this baseline (2.9-9.0%),
+`11-exam-sitting.png` countdown timing (12.7%), and
+`105-deck-detail-light.png` at 25.2% — reviewed: the crawl
+tapped a different demo deck (Science 10 Essentials) than
+the baseline run (English at Filipino), same layout, because
+`tap_containing("Demo:")` takes whichever row comes first.
+That is capture nondeterminism, not a regression, and a
+baseline refresh from this artifact is NOT justified: it
+would bake in an arbitrary deck choice. The crawl now taps
+the baseline deck by full title; refresh only from the next
+complete run if its changed set is exact-anchor More +
+timing only, then restart the count against the new
+baseline. Do not enable `--fail-on-diff`.
 
 Both reports cover the same 93 frames with no
 `size-mismatch`/`error` frames, and the **same 20 frames are
