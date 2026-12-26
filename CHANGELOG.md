@@ -7,6 +7,16 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Pixel report 4/5, Study/Account pin fix, print quote
+  style (2026-12-26): `a166148-51922931193` collected
+  verbatim (81 ok / 12 changed / 0 missing / 0 new;
+  Filipino pin landed, notebooks dialog ok; Study and
+  Account pins missed by a position-dependent slop limit
+  cycle — crawl now separates slop per direction/regime
+  with integral bias, exact-pin requirement unchanged;
+  baseline refresh NOT justified until all pins land).
+  Print structured-quote children now italic/muted like
+  the reader. Counts: 1,384 JVM + 256 instrumentation.
 - Preserved-blob quarantine (2026-12-26): DB v8 adds
   `preserved_blob_quarantine` (additive, create-table
   only) — a verbatim local copy of every present blank/
@@ -40,7 +50,7 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
   exact parity; present blobs always win verbatim, blob
   not dropped. Print: display-math blocks, structured
   quotes, ordered-list renumbering, mono PDF face for
-  fenced code. Counts: 1,371 JVM + 256 instrumentation.
+  fenced code. Counts: 1,384 JVM + 256 instrumentation.
 - More-frame capture pinning, deck-wire blob-drop gate,
   print markdown block parity (2026-12-26): pixel report
   2/5 against the refreshed baseline collected verbatim
@@ -69,7 +79,7 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
   (previously code lines were reinterpreted as markdown),
   heading/quote/list/rule markers match Reader, strong/
   strikethrough may contain single markers, DOCX joins
-  multi-line text with breaks. JVM tests 1,371; 256
+  multi-line text with breaks. JVM tests 1,384; 256
   instrumentation tests. Honest recount unchanged
   ~84-85% (proof/correctness, not new surface; ceiling
   ~88-89% without sync/social gate).
