@@ -1153,6 +1153,83 @@ object PrintPaginator {
                         }
                     }
                 }
+                is PrintBlock.Code -> {
+                    // Verbatim lines in a wash box (reader code
+                    // block), split per line like callouts so a
+                    // long listing flows across pages. Leading
+                    // indentation is placed, not wrapped away:
+                    // wrapText collapses spaces, so the indent
+                    // becomes an x offset (capped so a deeply
+                    // indented line still has room to wrap) and
+                    // the remainder chunks by character width,
+                    // preserving internal spacing (`"a  b"` in a
+                    // string literal stays two spaces). Tabs
+                    // expand to four spaces — a raw tab has no
+                    // reliable glyph advance on paper.
+                    val rendered = block.code.split("\n")
+                        .flatMap { raw ->
+                            val expanded = raw.replace("\t", "    ")
+                            val indentSpaces = expanded
+                                .takeWhile { it == ' ' }.length
+                            val indentPt = minOf(
+                                indentSpaces * body * 0.6,
+                                (columnWidth - 24.0) / 2.0,
+                            ).coerceAtLeast(0.0)
+                            val content = expanded
+                                .substring(indentSpaces).trimEnd()
+                            val maxWidth =
+                                columnWidth - 24.0 - indentPt
+                            val chunks = mutableListOf<String>()
+                            val chunk = StringBuilder()
+                            var chunkWidth = 0.0
+                            for (char in content) {
+                                val charWidth = measurer.widthPt(
+                                    char.toString(), body, false, serif,
+                                )
+                                if (chunk.isNotEmpty() &&
+                                    chunkWidth + charWidth > maxWidth
+                                ) {
+                                    chunks += chunk.toString()
+                                    chunk.clear()
+                                    chunkWidth = 0.0
+                                }
+                                chunk.append(char)
+                                chunkWidth += charWidth
+                            }
+                            chunks += chunk.toString()
+                            chunks.map { indentPt to it }
+                        }
+                    rendered.forEachIndexed { i, (indentPt, line) ->
+                        val topPad = if (i == 0) 10.0 else 0.0
+                        val bottomPad =
+                            if (i == rendered.lastIndex) {
+                                10.0 + gap
+                            } else {
+                                0.0
+                            }
+                        val height = lineHeight + topPad + bottomPad
+                        items += FlowItem(heightPt = height) { x, y, width, page ->
+                            page.rects += PlacedRect(
+                                x, y, width,
+                                height - if (i == rendered.lastIndex) {
+                                    gap
+                                } else {
+                                    0.0
+                                },
+                                fillHex = if (friendly) {
+                                    null
+                                } else {
+                                    theme.washHex
+                                },
+                                strokeHex = theme.borderHex,
+                            )
+                            page.texts += PlacedText(
+                                line, x + 12.0 + indentPt, y + topPad,
+                                width - 24.0 - indentPt, body,
+                            )
+                        }
+                    }
+                }
                 is PrintBlock.Table -> appendTable(items, block, options, columnWidth, measurer, serif, friendly, theme)
                 is PrintBlock.QuestionBlock ->
                     appendQuestion(

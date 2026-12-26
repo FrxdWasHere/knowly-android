@@ -347,6 +347,17 @@ sealed interface PrintBlock {
     data class Paragraph(val text: String, val italic: Boolean = false) : PrintBlock
     data class Bullet(val text: String, val level: Int = 0) : PrintBlock
     data class Callout(val title: String?, val text: String, val tone: String = "info") : PrintBlock
+
+    /**
+     * A fenced code block (reader `MdNode.CodeBlock`): [code] is
+     * verbatim — line breaks, indentation and markdown-looking
+     * lines (`# comment`, `- item`) are content, never markup —
+     * and [language] is the fence info string. The reader does
+     * not label the language, so print does not either; it is
+     * kept so the block round-trips what was authored.
+     */
+    data class Code(val code: String, val language: String? = null) : PrintBlock
+
     data class Table(
         val columns: List<String>,
         val rows: List<List<String>>,

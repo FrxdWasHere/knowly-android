@@ -541,22 +541,37 @@ class QaCrawlVerifiedScreenshotTest(unittest.TestCase):
         # top repeated; an unpinned call returns with 0 swipes.
         self.assertGreaterEqual(len(state["swipes"]), 4)
 
-    def test_scroll_aligned_waits_for_settle_and_lands_tight(self):
+    def test_scroll_aligned_waits_for_settle_and_lands_exact(self):
         # Heading glides 600 -> 500 -> 300 under momentum, rests
-        # at 175 after one capped correction: no swipe may fire
-        # while bounds are changing, and acceptance is the tight
-        # settled band, not the old +/-40 first sighting.
-        state = self._scripted([600, 500, 300, 300, 175, 175])
+        # exactly at the 170 anchor after one correction: no
+        # swipe may fire while bounds are changing, and
+        # acceptance is delta == 0 across three settled dumps,
+        # not the old +/-8/+/-40 band (b510435 report 1/5: all
+        # 11 band-accepted More frames changed 2.3-12.3%).
+        state = self._scripted([600, 500, 300, 300, 170, 170, 170])
         self.assertTrue(qa.scroll_aligned("Create and read"))
         self.assertEqual(len(state["swipes"]), 1)
 
-    def test_scroll_aligned_micro_corrections_bounded(self):
-        # Settled 30px off and micro-corrections never move it
-        # (touch slop): accept the reproducible in-band rest
-        # after bounded corrections instead of burning attempts.
+    def test_scroll_aligned_never_accepts_in_band_rest(self):
+        # Heading oscillates 30px either side of the anchor and
+        # never lands on it: the old loop accepted this in-band
+        # rest after 3 corrections; the exact-anchor loop must
+        # exhaust its drag budget and report False instead.
+        ys = [200, 200, 140, 140] * 20
+        state = self._scripted(ys)
+        self.assertFalse(qa.scroll_aligned("Create and read"))
+        self.assertEqual(len(state["swipes"]), qa.ALIGN_MAX_DRAGS)
+
+    def test_scroll_aligned_clamp_rest_is_deterministic(self):
+        # Heading rests 30px off and no drag in any column moves
+        # it: the list is at its scroll clamp, an exact rest
+        # even though delta != 0, so acceptance is correct --
+        # but only after large drags in all three columns, so a
+        # single eaten drag column cannot fake it.
         state = self._scripted([200])
         self.assertTrue(qa.scroll_aligned("Create and read"))
-        self.assertLessEqual(len(state["swipes"]), 4)
+        columns = {c[3] for c in state["swipes"]}
+        self.assertGreaterEqual(len(columns), 3)
 
     def test_scroll_to_top_until_never_swipes_launcher(self):
         device = self.install("launcher")
@@ -942,6 +957,169 @@ class QaCrawlVariantSurfaceTest(unittest.TestCase):
         self.assertGreater(len(state["swipes"]), 6)
         self.assertIsNotNone(qa.find_containing(
             qa.dump_nodes(), "Maghanap ng deck at card"))
+        self.assertEqual(qa.inventory["failures"], [])
+
+
+class QaCrawlAlignTest(unittest.TestCase):
+    """Exact-anchor alignment (b510435 pixel report 1/5): the
+    11 changed frames were exactly the scroll_aligned
+    More/More-tiles captures; pin-to-top frames stayed ok. The
+    old acceptance (+/-8px, +/-40px after 3 corrections,
+    +/-120px at budget end) plus uncompensated touch slop made
+    the landing offset depend on the starting offset. These
+    tests pin the replacement: slop-compensated slow drags,
+    learned slop, same-side backoff, delta == 0 only."""
+
+    def setUp(self):
+        qa.inventory["failures"] = []
+        qa._away_reported[0] = False
+        qa._display_height[0] = None
+        qa._display_width[0] = None
+
+    def test_align_drag_compensates_slop_and_caps_step(self):
+        # A 30px correction needs a 78px drag at the initial
+        # 48px slop estimate; the old 32px floor drag was
+        # at/under Compose touch slop and moved ~nothing.
+        self.assertEqual(qa._align_drag(30, 48), 78)
+        self.assertEqual(qa._align_drag(-30, 48), -78)
+        self.assertEqual(qa._align_drag(2000, 48), 528)
+        self.assertEqual(qa._align_drag(0, 48), 0)
+        self.assertEqual(qa._align_drag(1, 48), 49)
+        # Float slop estimate floors, never biases 1px past.
+        self.assertEqual(qa._align_drag(30, 47.25), 77)
+
+    def test_align_duration_releases_below_fling_velocity(self):
+        for drag in (49, 78, 178, 528, -528):
+            duration = qa._align_duration_ms(drag)
+            # <= ~111px/s, under the ~131px/s minimum fling
+            # velocity at the Nexus 5X density.
+            self.assertLessEqual(abs(drag) * 1000 / duration, 112)
+
+    def test_align_plan_backs_off_small_overshoot_only(self):
+        drag, backoff = qa._align_plan(-30, 48)
+        self.assertTrue(backoff)
+        self.assertEqual(drag, qa._align_drag(-150, 48))
+        # Far above the anchor is a coarse approach, not a
+        # backoff; below the anchor approaches directly.
+        self.assertEqual(qa._align_plan(-600, 48), (-528, False))
+        self.assertEqual(qa._align_plan(30, 48), (78, False))
+
+    def test_align_learn_slop_models(self):
+        # Slop-consumed model: drag 177 moves the heading 130
+        # (47px eaten); the estimate converges on 47 from 48.
+        self.assertEqual(
+            qa._align_learn(48, 130, 177, 0), 47.25)
+        # Jump-to-finger model: drag 178 moves it 178, overshoot
+        # to -48; slop estimate falls toward 0.
+        self.assertEqual(
+            qa._align_learn(48, 130, 178, -48), 12.0)
+        # No movement: slop estimate grows toward the drag, so
+        # the next correction drags further (or proves a clamp).
+        self.assertEqual(
+            qa._align_learn(48, 30, 78, 30), 70.5)
+        # Movement opposite the drag (relayout/bounce) teaches
+        # nothing.
+        self.assertEqual(
+            qa._align_learn(48, 30, 78, 60), 48)
+
+    def test_align_bounds_prefers_heading_text_over_desc(self):
+        # The Potato switch can carry desc="Potato mode" with
+        # smaller bounds than the heading text; the anchor must
+        # stay the heading, not switch identity with composition.
+        nodes = [
+            node("", desc="Potato mode", bounds=(800, 185, 950, 265)),
+            node("Potato mode", bounds=(105, 175, 500, 245)),
+        ]
+        self.assertEqual(qa._align_bounds(nodes, "Potato mode"),
+                         (105, 175, 500, 245))
+        self.assertEqual(
+            qa._align_bounds(nodes[:1], "Potato mode"),
+            (800, 185, 950, 265))
+        self.assertIsNone(qa._align_bounds(nodes, "Theme"))
+
+    def _physics(self, start_y, model, label="Create and read"):
+        # Heading top at state["y"]; a swipe drag (finger travel,
+        # + = up) moves it by model(drag, duration_ms).
+        state = {"y": start_y, "swipes": []}
+
+        def dump():
+            return tab_nodes() + [
+                node(label, bounds=(53, state["y"], 900,
+                                    state["y"] + 100))]
+
+        def adb(*args):
+            if args[:3] == ("shell", "input", "swipe"):
+                drag = int(args[4]) - int(args[6])
+                state["swipes"].append(args)
+                state["y"] -= model(drag, int(args[7]))
+            out = ("mInputShown=false mShowRequested=false"
+                   if args[:2] == ("shell", "dumpsys")
+                   else "Physical size: 1080x1920"
+                   if args[:2] == ("shell", "wm") else "")
+            return types.SimpleNamespace(stdout=out, returncode=0)
+
+        qa.dump_nodes = dump
+        qa.adb = adb
+        return state
+
+    def test_align_converges_exact_under_drag_physics_models(self):
+        def slop_model(drag, _ms):
+            # Compose touch slop consumed: net = drag - 47px.
+            return (1 if drag > 0 else -1) * max(0, abs(drag) - 47)
+
+        def jump_model(drag, _ms):
+            # Slop crossed, then content jumps to the finger.
+            return drag if abs(drag) > 47 else 0
+
+        def fling_model(drag, ms):
+            # Slop model plus coast above fling velocity; the
+            # slow release should keep this term at zero.
+            velocity = abs(drag) * 1000 // ms
+            coast = max(0, velocity - 130) // 5
+            return slop_model(drag, ms) + \
+                (1 if drag > 0 else -1) * coast
+
+        for model in (slop_model, jump_model, fling_model):
+            # Starting offsets: deep below, just below, 1px off,
+            # overshot above, far above (chip-hunt landings).
+            for delta in (1300, 430, 121, 30, 1, -1, -30, -600):
+                state = self._physics(170 + delta, model)
+                self.assertTrue(
+                    qa.scroll_aligned("Create and read"),
+                    f"{model.__name__} from delta={delta}")
+                self.assertEqual(state["y"], 170,
+                                 f"{model.__name__} delta={delta}")
+                self.assertLessEqual(len(state["swipes"]),
+                                     qa.ALIGN_MAX_DRAGS)
+
+    def test_pinned_screenshot_captures_and_fails_on_miss(self):
+        # A missed pin must still capture (skipping renumbers
+        # every later frame) but record a crawl failure.
+        shots = []
+        with mock.patch.object(qa, "scroll_aligned",
+                               return_value=False), \
+                mock.patch.object(
+                    qa, "screenshot",
+                    side_effect=lambda name: shots.append(name)
+                    or True):
+            self.assertTrue(
+                qa.pinned_screenshot("more-tiles-dark",
+                                     "Create and read"))
+        self.assertEqual(shots, ["more-tiles-dark"])
+        self.assertTrue(any("more-tiles-dark" in f
+                            for f in qa.inventory["failures"]))
+
+    def test_pinned_screenshot_quiet_on_pin(self):
+        shots = []
+        with mock.patch.object(qa, "scroll_aligned",
+                               return_value=True), \
+                mock.patch.object(
+                    qa, "verified_screenshot",
+                    side_effect=lambda name, needles:
+                    shots.append(name) or True):
+            self.assertTrue(qa.pinned_screenshot(
+                "more-dark", "Theme", qa.MORE_LIST_HEADINGS))
+        self.assertEqual(shots, ["more-dark"])
         self.assertEqual(qa.inventory["failures"], [])
 
 

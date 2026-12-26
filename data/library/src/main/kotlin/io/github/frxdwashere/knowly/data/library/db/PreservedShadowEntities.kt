@@ -17,10 +17,11 @@ import androidx.room.Index
  * blob, the blob text exactly as stored otherwise
  * (SettingsDao.preservedBlobJsonBackfillingShadows). The blob
  * is still dual-written and not dropped — dropping it is the
- * later slice, gated on a proof sweep
- * (SettingsDao.backfillPreservedShadowsForAllGenerations,
- * still unwired) rather than per-read repair. These rows are
- * a derived mirror, rewritten in the same transaction as
+ * later slice, gated on the blob-drop gate
+ * (SettingsDao.runPreservedBlobDropGate: all-generations
+ * sweep plus verification, fail-closed on blobs the rows
+ * cannot represent) rather than per-read repair. These rows
+ * are a derived mirror, rewritten in the same transaction as
  * every blob write (see the blob-write seam in `Daos.kt`:
  * SettingsDao upsert/delete, GenerationDao copy/prune,
  * EraseDao erase) and backfilled on read when missing or

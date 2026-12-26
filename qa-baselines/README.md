@@ -105,7 +105,7 @@ excluded by the tool.
 
 ## Gating readiness (when may `--fail-on-diff` turn on?)
 
-Not yet — **1 of the required ≥5 candidate reports collected
+Not yet — **2 of the required ≥5 candidate reports collected
 against the current baseline** (2026-12-26). Reports are stored
 verbatim (JSON + Markdown) under `qa-baselines/reports/` as
 `<commit>-<run-id>.{json,md}`, taken from each run's
@@ -124,6 +124,7 @@ count toward the 5; the comparison stays report-only until
 | `dbe1804-51841122239` | success (attempt 2) | 73 | 20 | 0 | 0 | `ok`, 93 images, provenance `12b9808` / `51833283721` | threshold 0.002, tolerance 8, ignore-top 80 |
 | `df6eba8-51849958979` | success (11/11 jobs) | 73 | 20 | 0 | 0 | `ok`, 93 images, provenance `12b9808` / `51833283721` | threshold 0.002, tolerance 8, ignore-top 80 |
 | `b510435-51893210646` | crawl job cancelled at 75m timeout after artifact upload; other 10 jobs success | 81 | 12 | 0 | 0 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
+| `a6f408b-51904352590` | success (11/11 jobs) | 82 | 11 | 0 | 0 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
 
 Report 1/5 against the refreshed baseline is
 `b510435-51893210646` (collected verbatim): 81 ok /
@@ -138,6 +139,28 @@ screenshots artifact (with this report) uploaded, so the
 report is complete but the job conclusion is cancelled;
 the timeout is raised to 90 minutes so a finished crawl
 is not masked as cancelled.
+
+Report 2/5 against the refreshed baseline is
+`a6f408b-51904352590` (collected verbatim; CI all 11 jobs
+green): 82 ok / 11 changed / 0 missing / 0 new. The changed
+set is the same More/More-tiles scroll-offset class
+(3.6-12.3%, worst `153-more-filipino.png` again) plus
+`11-exam-sitting.png` countdown timing (14.2%); Home frames
+stay ok. This crawl still used the pre-hardening
+`scroll_aligned` acceptance window; root-cause analysis
+showed the 11 changed More frames are exactly the
+`scroll_aligned` captures (every pin-to-top More frame ok),
+because a +/-8/40/120px acceptance window cannot reproduce
+a frame at a 0.2% threshold (a 1px shift is ~2.7-4.0%) and
+in-band correction drags were eaten by touch slop. The
+capture loop now pins to delta == 0 exactly (slop-learned,
+fling-safe drags, proven-clamp rest only) and a missed pin
+fails the crawl loudly. The first hardened crawl will
+likely diff against this baseline (exact anchor vs wherever
+the baseline landed); a reviewed baseline refresh from that
+run is the expected next step, after which landings should
+reproduce. Reports 3-5 still to collect; do not enable
+`--fail-on-diff`.
 
 Both reports cover the same 93 frames with no
 `size-mismatch`/`error` frames, and the **same 20 frames are

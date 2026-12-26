@@ -450,77 +450,245 @@ def scroll_to_top_until(needles, attempts=32, pin_top=False):
                for needle in needles)
 
 
-def scroll_aligned(label, top=170, attempts=48):
-    """Scroll so `label` rests near the top of the viewport.
+# Alignment constants for scroll_aligned. The pixel gate allows
+# 0.2% changed pixels; shifting a tile-grid frame by even 1-2px
+# moves every card edge and text glyph, which is already several
+# percent (measured on the committed baselines), so an acceptance
+# WINDOW cannot be deterministic -- only an exact anchor can.
+# Report 1/5 against the 90d8cd7 baseline (b510435) changed
+# exactly the 11 scroll_aligned More/More-tiles frames
+# (2.3-12.3%) while every pin-to-top More frame (115/154/163)
+# stayed ok: the old loop accepted +/-8px, accepted +/-40px
+# after 3 in-band corrections, and accepted +/-120px at budget
+# end, and its drags were not touch-slop compensated (a 32-40px
+# correction drag is at/under Compose's 18dp touch slop, ~47px
+# at the Nexus 5X profile's density, so in-band corrections
+# moved little or nothing and the loop settled for wherever the
+# coarse steps happened to land -- which depends on the
+# run-varying starting offset: previous frame, chip-tap hunt).
+ALIGN_BACKOFF_PX = 120
+ALIGN_MAX_STEP_PX = 480
+ALIGN_SLOP_INIT_PX = 48
+ALIGN_SLOP_MAX_PX = 96
+ALIGN_MAX_DRAGS = 18
+_ALIGN_COLUMNS = (0.46, 0.22, 0.78)
+
+
+def _align_drag(delta, slop_px):
+    """Signed drag distance (px, + = finger up) to move the
+    heading by `delta` (heading top minus target top).
+
+    The finger must travel the touch slop before the list moves,
+    and the slop portion does not scroll, so the drag is the
+    desired movement plus the slop estimate. Desired movement
+    is capped so one drag never flings across the whole list."""
+    if delta == 0:
+        return 0
+    desired = max(-ALIGN_MAX_STEP_PX,
+                  min(ALIGN_MAX_STEP_PX, delta))
+    # Floor the (float) slop estimate: rounding it up biases
+    # every landing 1px past the anchor, which at a 0.2% pixel
+    # threshold is already a changed frame.
+    slop = int(slop_px)
+    return desired + (slop if desired > 0 else -slop)
+
+
+def _align_duration_ms(drag_px):
+    """Swipe duration keeping release velocity ~111px/s, below
+    Compose's minimum fling velocity (50dp/s, ~131px/s at this
+    profile's density), so the list stops where the finger
+    stops instead of coasting a run-dependent distance. The old
+    fixed 900ms gave a 480px step a >500px/s release."""
+    return max(1000, min(4800, abs(drag_px) * 9))
+
+
+def _align_plan(delta, slop_px):
+    """(drag_px, is_backoff) for a settled `delta`.
+
+    A heading resting just above the target (small negative
+    delta -- an overshoot, or the previous frame's landing) is
+    backed off below the target and re-approached from the same
+    side every time, so any residual landing bias has the same
+    sign and size run to run instead of depending on which side
+    the starting offset happened to be."""
+    if -200 <= delta < 0:
+        return _align_drag(delta - ALIGN_BACKOFF_PX, slop_px), True
+    return _align_drag(delta, slop_px), False
+
+
+def _align_learn(slop_px, prev_delta, drag_px, new_delta):
+    """Update the slop estimate from one drag's movement.
+
+    Movement is prev_delta - new_delta (+ = heading moved up).
+    Under the slop model movement = drag - sign(drag)*slop, so
+    |drag| - |movement| estimates the slop the device actually
+    ate (0 under a jump-to-finger model, ~47px under Compose
+    slop at this density); averaging converges on it without
+    hard-coding either model. (No gain damping: simulated
+    slop/jump/fling physics converge in <=5 drags without it,
+    and damping breaks the jump model, whose minimum movement
+    is the slop itself; the slow release below fling velocity
+    is the overshoot defense.)"""
+    movement = prev_delta - new_delta
+    if movement == 0 or movement * drag_px > 0:
+        implied = max(0, min(ALIGN_SLOP_MAX_PX,
+                             abs(drag_px) - abs(movement)))
+        # Float estimate, weighted toward the latest drag:
+        # integer averaging stalls 1px above the true slop
+        # (48 vs 47) and every landing overshoots by that 1px.
+        slop_px = 0.25 * slop_px + 0.75 * implied
+    return slop_px
+
+
+def _align_bounds(nodes, label):
+    """Bounds of the alignment anchor for `label`.
+
+    Prefer an exact text match over a content-desc match: a
+    switch/radio row can carry the heading's words as its desc
+    with different bounds (Potato mode switch vs heading), and
+    find()'s smallest-area rule could switch anchor identity
+    mid-loop as composition changes, pinning a different node's
+    top run to run. Smallest area wins within each kind."""
+    for key in ("text", "desc"):
+        matches = [
+            n["bounds"] for n in nodes
+            if n[key] == label
+            and n["bounds"][2] > n["bounds"][0]
+            and n["bounds"][3] > n["bounds"][1]
+        ]
+        if matches:
+            return min(matches,
+                       key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+    return None
+
+
+def scroll_aligned(label, top=170, attempts=80):
+    """Scroll so `label` rests with its top exactly at `top`.
 
     Tile-grid proof frames must not be captured mid-row: a row
-    sliced by the scroll viewport edge reads as clipping even when
-    the layout is fine (dab15c9 04-more.png). Slow, capped swipes
-    only: one full-delta swipe for a far-below group (Account and
-    settings sits ~1200px below the Library tools frame) flings
-    past the alignment point and then oscillates around it until
-    the attempt budget runs out (e74d53c crawl failure, layout
-    itself fine in 118-more-tiles-tools.png). Cap each step so the
-    list settles where the swipe ends, and re-measure every time.
+    sliced by the scroll viewport edge reads as clipping even
+    when the layout is fine (dab15c9 04-more.png).
 
-    Acceptance is tight and settled, not just in-band: the old
-    +/-40px band let the heading rest anywhere in an 80px window
-    and the screenshot fired while swipe momentum could still be
-    moving it, so the More-tiles frames changed 2-15% between
-    the dbe1804/df6eba8 pixel reports with ratios swinging
-    run to run. Now the heading must sit within 8px of `top`
-    with bounds unchanged across two dumps (momentum done)
-    before the caller captures. The loose end-of-budget fallback
-    stays: a frame 100px off still proves the surface, and
-    failing the whole crawl over alignment would lose the rest
-    of the evidence.
+    Closed loop to an exact anchor, not an acceptance band (see
+    the ALIGN_* comment: b510435 report 1/5 changed all 11
+    frames captured through the old +/-8/+/-40/+/-120px
+    acceptance, 2.3-12.3%, while pin-to-top frames stayed ok).
+    Each drag is touch-slop compensated with a slop estimate
+    learned from the previous drag's observed movement, slow
+    enough to release below fling velocity; a small overshoot
+    backs off and re-approaches
+    from below. Acceptance is delta == 0 with bounds identical
+    across three dumps, so the capture offset is the same every
+    run regardless of the starting offset (previous frame,
+    chip-tap hunt landing, language-switch relayout).
+
+    The one other deterministic rest is a scroll clamp: if
+    large drags in three different columns move the heading
+    <=2px, the list is at its top/bottom limit and the offset
+    is exact even though delta != 0 (the target is unreachable
+    from that side). Anything else that exhausts the drag
+    budget returns False -- callers still capture (skipping
+    would renumber every later frame) but record a failure, so
+    a non-deterministic frame is loud, never silently accepted.
     """
+    slop_px = ALIGN_SLOP_INIT_PX
     prev_bounds = None
-    corrections = 0
+    stable = 0
+    pending = None  # (prev_delta, drag_px, backoff, column)
+    no_move_columns = set()
+    last_delta = None
+    drags = 0
     for _ in range(attempts):
         nodes = dump_nodes()
         if app_state(nodes) == "away":
             # Never swipe/tap foreign UI (the launcher).
             ensure_app_foreground(f"scroll to '{label}'")
             return False
-        bounds = find(nodes, label)
+        bounds = _align_bounds(nodes, label)
         height = screen_height(nodes) if nodes else 1920
         if bounds is None:
             prev_bounds = None
-            swipe_up(height)
+            stable = 0
+            pending = None
+            # Hunt toward where the heading last was: swiping up
+            # for a heading already disposed above the viewport
+            # scrolls away from it forever.
+            if last_delta is not None and last_delta < 0:
+                swipe_down(height)
+            else:
+                swipe_up(height)
             continue
         if bounds != prev_bounds:
-            # First sighting, or still moving under swipe
-            # momentum: never measure (or capture) mid-flight.
-            # Wait and re-dump until the bounds repeat.
+            # First sighting, or still moving under momentum:
+            # never measure (or capture) mid-flight. Fresh
+            # samples are required after every drag (prev_bounds
+            # is reset there), so an eaten drag cannot borrow
+            # the pre-drag sample as its settle proof.
             prev_bounds = bounds
+            stable = 1
             time.sleep(1)
             continue
-        # Settled: bounds identical across two dumps.
+        stable += 1
+        if stable < 2:
+            time.sleep(1)
+            continue
+        # Settled measurement: bounds identical across two dumps.
         delta = bounds[1] - top
-        if abs(delta) <= 8:
-            return True
-        if abs(delta) <= 40 and corrections >= 3:
-            # Micro-corrections are not converging tighter (touch
-            # slop eats sub-32px drags); a settled in-band rest
-            # reached by the same approach from a pinned top is
-            # reproducible, which is what the pixel report needs.
-            return True
-        if abs(delta) <= 40:
-            corrections += 1
-        step = max(-480, min(480, delta))
-        if abs(step) < 32:
-            step = 32 if step > 0 else -32
+        last_delta = delta
+        if pending is not None:
+            prev_delta, drag_px, _backoff, column = pending
+            pending = None
+            movement = prev_delta - delta
+            slop_px = _align_learn(
+                slop_px, prev_delta, drag_px, delta)
+            if abs(movement) <= 2 and abs(drag_px) >= 90:
+                no_move_columns.add(column)
+                if len(no_move_columns) >= len(_ALIGN_COLUMNS):
+                    # Large drags in every column moved nothing:
+                    # scroll clamp (true top/bottom), a
+                    # deterministic rest at delta != 0.
+                    print(f"qa crawl: align '{label}' clamped at "
+                          f"delta={delta}px after {drags} drags")
+                    return True
+            elif abs(movement) > 2:
+                no_move_columns = set()
+        if delta == 0:
+            if stable >= 3:
+                print(f"qa crawl: align '{label}' pinned at "
+                      f"top={top} after {drags} drags "
+                      f"(slop={slop_px:.1f}px)")
+                return True
+            # Third confirming sample before the caller captures:
+            # a fling tail creeping <1px per dump interval must
+            # not drift the frame between acceptance and capture.
+            time.sleep(1)
+            continue
+        if drags >= ALIGN_MAX_DRAGS:
+            break
+        drag_px, backoff = _align_plan(delta, slop_px)
+        # Vary the drag column only after a no-move drag (a
+        # control under the finger -- search field, switch, chip
+        # row -- may eat one column; it cannot eat all three).
+        column = next(
+            (c for c in _ALIGN_COLUMNS if c not in no_move_columns),
+            _ALIGN_COLUMNS[0])
+        x = int(screen_width(nodes) * column)
         # Direction-aware start point, clear of the search field
         # that sits mid-viewport at the More top and eats drags.
-        start = int(height * (0.80 if step > 0 else 0.35))
-        end = max(240, min(height - 240, start - step))
-        adb("shell", "input", "swipe", "500", str(start),
-            "500", str(end), "900")
+        # Start/end keep the full drag distance unclipped.
+        start = int(height * (0.80 if drag_px > 0 else 0.35))
+        end = start - drag_px
+        adb("shell", "input", "swipe", str(x), str(start),
+            str(x), str(end), str(_align_duration_ms(drag_px)))
         time.sleep(1)
-    nodes = dump_nodes()
-    bounds = find(nodes, label)
-    return bounds is not None and abs(bounds[1] - top) <= 120
+        drags += 1
+        pending = (delta, drag_px, backoff, column)
+        prev_bounds = None
+        stable = 0
+    print(f"qa crawl: align '{label}' did not pin "
+          f"(last delta={last_delta}px, {drags} drags, "
+          f"slop={slop_px:.1f}px)")
+    return False
 
 
 def _keyboard_occludes(nodes, bounds):
@@ -1050,6 +1218,26 @@ def verified_screenshot(name, needles, absent=()):
         screenshot(f"{name}-unverified", required=False)
         return False
     return screenshot(name)
+
+
+def pinned_screenshot(name, label, needles=None):
+    """Capture `name` with `label` pinned to the exact alignment
+    anchor (scroll_aligned). The frame is captured even when the
+    pin fails -- skipping it would renumber every later frame --
+    but the failure is recorded, so a frame at a run-dependent
+    offset fails the crawl instead of silently feeding the pixel
+    report another changed frame (b510435: all 11 unpinned
+    More/More-tiles frames changed, 2.3-12.3%)."""
+    aligned = scroll_aligned(label)
+    if needles is not None:
+        ok = verified_screenshot(name, needles)
+    else:
+        ok = screenshot(name)
+    if not aligned:
+        fail(f"screenshot '{name}' captured without an exact "
+             f"'{label}' pin; its scroll offset is not "
+             "reproducible")
+    return ok
 
 
 def visit(entry, needle, shot, backs=1, containing=False):
@@ -1738,16 +1926,14 @@ def main():
     wait_for("More")
     record_screen("more")
     screenshot("more-light")
-    # Tile-grid proof: every group aligned to the viewport top so
-    # no row is sliced by the scroll edge in the frame.
+    # Tile-grid proof: every group pinned to the exact alignment
+    # anchor so no row is sliced by the scroll edge and the
+    # offset reproduces run to run (pinned_screenshot).
     for group, shot in (("Create and read", "more-tiles-create-read"),
                         ("Study", "more-tiles-study"),
                         ("Library tools", "more-tiles-tools"),
                         ("Account and settings", "more-tiles-account")):
-        if scroll_aligned(group):
-            screenshot(shot)
-        else:
-            fail(f"tile group '{group}' not alignable for screenshot")
+        pinned_screenshot(shot, group)
     go_more()
 
     # Notebooks: library + create dialog (cancel).
@@ -1818,15 +2004,13 @@ def main():
         # Pin the frame to the Theme heading: capturing wherever
         # tap_label's scroll-hunt stopped left 131-more-dark at a
         # run-dependent offset (13% changed in both pixel
-        # reports). Best-effort: verified_screenshot still gates
-        # the content, and skipping the capture would renumber
-        # every later frame.
-        scroll_aligned("Theme")
-        verified_screenshot("more-dark", MORE_LIST_HEADINGS)
+        # reports; 2.6% in b510435 under the old acceptance
+        # band). pinned_screenshot captures regardless (no
+        # renumbering) but fails the crawl if the pin misses.
+        pinned_screenshot("more-dark", "Theme", MORE_LIST_HEADINGS)
         go_more()
-        if scroll_aligned("Create and read"):
-            verified_screenshot("more-tiles-dark",
-                                MORE_TILES_HEADINGS)
+        pinned_screenshot("more-tiles-dark", "Create and read",
+                          MORE_TILES_HEADINGS)
         go_home()
         verified_screenshot("home-dark", HOME_HEADINGS,
                             absent=MORE_TOP_HEADINGS)
@@ -1863,12 +2047,11 @@ def main():
         # across the pixel reports from scroll-offset variance
         # alone. Aligning the heading keeps the switch (the
         # variant proof) in frame at a fixed position.
-        scroll_aligned("Potato mode")
-        verified_screenshot("more-potato", MORE_LIST_HEADINGS)
+        pinned_screenshot("more-potato", "Potato mode",
+                          MORE_LIST_HEADINGS)
         go_more()
-        if scroll_aligned("Create and read"):
-            verified_screenshot("more-tiles-potato",
-                                MORE_TILES_HEADINGS)
+        pinned_screenshot("more-tiles-potato", "Create and read",
+                          MORE_TILES_HEADINGS)
         go_home()
         verified_screenshot("home-potato", HOME_HEADINGS,
                             absent=MORE_TOP_HEADINGS)
@@ -1889,11 +2072,15 @@ def main():
         # Pin to the language card's first row, as more-dark /
         # more-potato: 153-more-filipino changed ~39% in both
         # pixel reports from wherever the chip tap left the list.
-        scroll_aligned("Wika ng system")
+        fil_aligned = scroll_aligned("Wika ng system")
         record_screen("more-filipino")
         verified_screenshot(
             "more-filipino",
             ("Maliwanag", "Madilim", "Wika ng system", "English"))
+        if not fil_aligned:
+            fail("screenshot 'more-filipino' captured without an "
+                 "exact 'Wika ng system' pin; its scroll offset "
+                 "is not reproducible")
         # Scroll target is the search label alone: it sits at the
         # very top, whereas a "Mga setting" tile lower down could
         # stop the scroll mid-list and still pass verification.
@@ -1903,9 +2090,9 @@ def main():
             "more-filipino-top",
             ("Hanapin sa mabilisang access", "Mabilisang access",
              "Mga setting"))
-        if scroll_aligned("Gumawa at magbasa"):
-            verified_screenshot("more-tiles-filipino",
-                                ("Gumawa at magbasa",))
+        pinned_screenshot("more-tiles-filipino",
+                          "Gumawa at magbasa",
+                          ("Gumawa at magbasa",))
         # Pending surfaces in Filipino, navigated under FIL tab
         # labels (Aklatan/Balik-aral) with Bumalik-bar leaves --
         # never system back, whose root guard only knows the
@@ -1940,9 +2127,8 @@ def main():
                             absent=MORE_TOP_HEADINGS)
         go_more()
         verified_screenshot("more-200pct", MORE_TOP_HEADINGS)
-        if scroll_aligned("Create and read"):
-            verified_screenshot("more-tiles-200pct",
-                                MORE_TILES_HEADINGS)
+        pinned_screenshot("more-tiles-200pct", "Create and read",
+                          MORE_TILES_HEADINGS)
         # go_library, not a raw tab tap: at 200% the More search
         # field re-shows the keyboard over the bar and eats the
         # tap (139-library-200pct showed More, keyboard open).

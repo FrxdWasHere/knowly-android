@@ -1558,13 +1558,21 @@ object PrintDocumentBuilders {
     // ------------------------------------------------------------ markdown-lite
 
     /**
-     * Markdown → print blocks: headings, bullets, numbered lists, quotes,
-     * tables and paragraphs. Inline markup is stripped for print (bold /
-     * italic / code / links keep their text; LaTeX keeps its source so no
-     * content is silently lost). Table detection is the reader's lenient
-     * one (`feature/reader` Markdown.kt `isTableStart`): outer pipes are
-     * optional and the separator may use short dashes / alignment colons,
-     * so a table the reader shows as a table also prints as one.
+     * Markdown → print blocks: fenced code, headings, bullets,
+     * numbered lists, quotes, tables, rules and paragraphs.
+     * Block markers follow the reader (`feature/reader`
+     * Markdown.kt `parseBlocks`) so the same content classifies
+     * the same way on screen and on paper: a fence is verbatim
+     * code, a heading needs its space (`#hashtag` is a
+     * paragraph), a quote needs no space (`>text`), `+` is a
+     * list marker, and a rule is any of `---` / `***` / `___` /
+     * `- - -`. Inline markup is stripped for print (bold /
+     * italic / code / links keep their text; LaTeX keeps its
+     * source so no content is silently lost). Table detection
+     * is the reader's lenient one (`isTableStart`): outer pipes
+     * are optional and the separator may use short dashes /
+     * alignment colons, so a table the reader shows as a table
+     * also prints as one.
      */
     fun markdownToBlocks(markdown: String): List<PrintBlock> {
         val blocks = mutableListOf<PrintBlock>()
@@ -1582,20 +1590,73 @@ object PrintDocumentBuilders {
         }
         while (i < lines.size) {
             val line = lines[i].trim()
+            val heading = HEADING.matchEntire(line)
             when {
                 line.isEmpty() -> flushParagraph()
-                line.startsWith("#") -> {
+                // Reader fence: body lines are verbatim until a
+                // closing fence or end of input (an unclosed
+                // fence is still code). Without this the fence
+                // lines joined the paragraph, the language
+                // printed as text, and code lines that look
+                // like markdown (`# comment`, `- item`) printed
+                // as headings and bullets.
+                line.startsWith("```") -> {
                     flushParagraph()
-                    val level = line.takeWhile { it == '#' }.length.coerceIn(1, 3)
-                    blocks += PrintBlock.Heading(level, stripMarkdown(line.dropWhile { it == '#' }.trim()))
+                    val language = line.removePrefix("```").trim()
+                        .takeIf { it.isNotEmpty() }
+                    i++
+                    val body = mutableListOf<String>()
+                    while (i < lines.size &&
+                        !lines[i].trim().startsWith("```")
+                    ) {
+                        body += lines[i]
+                        i++
+                    }
+                    if (i < lines.size) i++ // closing fence
+                    blocks += PrintBlock.Code(
+                        code = body.joinToString("\n").trimEnd('\n'),
+                        language = language,
+                    )
+                    continue
                 }
-                line.startsWith("> ") -> {
+                heading != null -> {
                     flushParagraph()
+                    blocks += PrintBlock.Heading(
+                        // Print heading styles stop at 3; reader
+                        // levels 4–6 print at the smallest size.
+                        level = heading.groupValues[1].length
+                            .coerceAtMost(3),
+                        text = stripMarkdown(
+                            heading.groupValues[2].trim(),
+                        ),
+                    )
+                }
+                line.startsWith(">") -> {
+                    flushParagraph()
+                    // Reader quote: consecutive `>` lines are
+                    // one quote, the space after `>` is
+                    // optional, and nested `>>` is a quote in a
+                    // quote (flattened here — print has one
+                    // callout depth). Lines keep their breaks;
+                    // a bare `>` is a blank line inside it.
+                    val quoted = mutableListOf<String>()
+                    while (i < lines.size &&
+                        lines[i].trim().startsWith(">")
+                    ) {
+                        var inner = lines[i].trim()
+                        while (inner.startsWith(">")) {
+                            inner = inner.removePrefix(">")
+                                .removePrefix(" ")
+                        }
+                        quoted += stripMarkdown(inner)
+                        i++
+                    }
                     blocks += PrintBlock.Callout(
                         title = null,
-                        text = stripMarkdown(line.drop(2).trim()),
+                        text = quoted.joinToString("\n").trim(),
                         tone = "info",
                     )
+                    continue
                 }
                 // Reader order: a quote line wins over a table
                 // header, a table header wins over a list item
@@ -1619,21 +1680,41 @@ object PrintDocumentBuilders {
                     blocks += PrintBlock.Table(columns = header, rows = rows)
                     continue
                 }
-                line.startsWith("- ") || line.startsWith("* ") || line.startsWith("• ") -> {
-                    flushParagraph()
-                    val indent = lines[i].takeWhile { it == ' ' }.length
-                    blocks += PrintBlock.Bullet(
-                        stripMarkdown(line.drop(2).trim()),
-                        level = if (indent >= 2) 1 else 0,
-                    )
-                }
-                Regex("""^\d+[.)]\s+.*""").matches(line) -> {
-                    flushParagraph()
-                    blocks += PrintBlock.Bullet(stripMarkdown(line))
-                }
-                line == "---" || line == "***" -> {
+                RULE.matches(line) -> {
                     flushParagraph()
                     blocks += PrintBlock.Divider
+                }
+                LIST_ITEM.matchEntire(lines[i]) != null -> {
+                    flushParagraph()
+                    val match = LIST_ITEM.matchEntire(lines[i])!!
+                    val marker = match.groupValues[2]
+                    val ordered = marker.first().isDigit()
+                    // Ordered items keep their authored number
+                    // as text (print has no renumbering list
+                    // block); unordered items drop the marker.
+                    var text = if (ordered) {
+                        "$marker ${match.groupValues[3].trim()}"
+                    } else {
+                        match.groupValues[3].trim()
+                    }
+                    i++
+                    // Reader continuation: lines indented under
+                    // the item belong to it, not to a following
+                    // paragraph.
+                    while (i < lines.size && lines[i].isNotBlank() &&
+                        lines[i].startsWith("  ") &&
+                        LIST_ITEM.matchEntire(lines[i]) == null
+                    ) {
+                        text += " " + lines[i].trim()
+                        i++
+                    }
+                    val indent = match.groupValues[1]
+                        .replace("\t", "  ").length
+                    blocks += PrintBlock.Bullet(
+                        stripMarkdown(text),
+                        level = (indent / 2).coerceAtMost(3),
+                    )
+                    continue
                 }
                 else -> paragraph += line
             }
@@ -1642,6 +1723,19 @@ object PrintDocumentBuilders {
         flushParagraph()
         return blocks
     }
+
+    /** Reader heading (`feature/reader` Markdown.kt): 1–6
+     * hashes, a required space, optional closing hashes. */
+    private val HEADING = Regex("""^(#{1,6})\s+(.*?)\s*#*$""")
+
+    /** Reader rule: three or more of the same `-` / `*` / `_`,
+     * optionally spaced (`- - -`). */
+    private val RULE = Regex("""^([-*_])(\s*\1){2,}$""")
+
+    /** Reader list item, plus the authored `•` bullet print
+     * has always accepted: indent, `-` / `*` / `+` / `•` or
+     * `1.` / `1)` marker, required whitespace, item text. */
+    private val LIST_ITEM = Regex("""^(\s*)([-*+•]|\d+[.)])\s+(.*)$""")
 
     /** Reader table separator (`feature/reader` Markdown.kt):
      * only spaces, colons, dashes and pipes, outer pipes
@@ -2079,7 +2173,16 @@ object PrintDocumentBuilders {
         val (protectedText, restoreLiterals) =
             protectMarkdownLiterals(text)
         var out = stripMarkdownConstructs(protectedText, depth = 0)
-        out = out.replace(Regex("""\*\*([^*]+)\*\*"""), "$1")
+        // Strong ends at the next `**` (reader `parseInlines`),
+        // so single stars inside are content — nested emphasis
+        // (`**a *b* c**`, stripped by the `*` pass below) or a
+        // multiplication sign (`**2 * 3**`). The old `[^*]+`
+        // content could not cross a single star and printed
+        // those as `*a b c` / `2  3` with stray markers.
+        out = out.replace(
+            Regex("""\*\*((?:[^*]|\*(?!\*))+)\*\*"""),
+            "$1",
+        )
         // Underscore emphasis/strong only at word boundaries, as
         // in the reader (`feature/reader` Markdown.kt): the old
         // boundary-free patterns paired up intraword underscores
@@ -2118,7 +2221,12 @@ object PrintDocumentBuilders {
             ),
             "$1",
         )
-        out = out.replace(Regex("""~~([^~]+)~~"""), "$1")
+        // Strikethrough likewise ends at the next `~~`; a
+        // single `~` inside (`~~a ~b~~`) is content.
+        out = out.replace(
+            Regex("""~~((?:[^~]|~(?![~]))+)~~"""),
+            "$1",
+        )
         out = out.replace(Regex("""`([^`]+)`"""), "$1")
         out = out.replace(Regex("""^#{1,6}\s+""", RegexOption.MULTILINE), "")
         return restoreLiterals(out).trim()
@@ -2209,17 +2317,32 @@ object PrintDocumentBuilders {
                     i += 2
                 }
                 char == '`' -> {
-                    val end = text.indexOf('`', i + 1)
-                    val placeholder = if (end > i + 1) {
+                    // Reader code span: a run of ticks opens,
+                    // the same run closes, content is trimmed
+                    // (``a `b` c`` is one span, `` ` `` is a
+                    // literal backtick). An unclosed run is
+                    // literal text, as in the reader.
+                    var ticks = 0
+                    while (i + ticks < text.length &&
+                        text[i + ticks] == '`'
+                    ) {
+                        ticks++
+                    }
+                    val fence = "`".repeat(ticks)
+                    val end = text.indexOf(fence, i + ticks)
+                    val placeholder = if (end >= 0) {
                         spanPlaceholder(
-                            text.substring(i + 1, end),
+                            text.substring(i + ticks, end).trim(),
                         )
                     } else {
                         null
                     }
                     if (placeholder != null) {
                         out.append(placeholder)
-                        i = end + 1
+                        i = end + ticks
+                    } else if (end < 0) {
+                        out.append(fence)
+                        i += ticks
                     } else {
                         out.append(char)
                         i++

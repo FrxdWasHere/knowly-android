@@ -7,6 +7,38 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- More-frame capture pinning, deck-wire blob-drop gate,
+  print markdown block parity (2026-12-26): pixel report
+  2/5 against the refreshed baseline collected verbatim
+  (`a6f408b-51904352590`, CI 11/11 green: 82 ok / 11
+  changed / 0 missing / 0 new; changed = More/More-tiles
+  scroll offsets + exam-sitting countdown). Root cause: the
+  changed More frames are exactly the `scroll_aligned`
+  captures, whose +/-8/40/120px acceptance window cannot
+  reproduce a frame at a 0.2% threshold and whose in-band
+  correction drags were eaten by touch slop; the crawl now
+  pins to delta == 0 exactly (slop-learned, fling-safe
+  drags, proven-clamp rest only) and a missed pin fails the
+  crawl loudly instead of silently feeding the report. A
+  reviewed baseline refresh from the first hardened crawl
+  is the expected next step; reports 3-5 still to collect,
+  comparison stays report-only. Deck-wire: blob-drop gate
+  landed, blob NOT dropped — a present blank/corrupt/
+  non-array blob derives zero shadow rows, so parity alone
+  would pass while the blob text is the only copy;
+  `runPreservedBlobDropGate` sweeps all generations and
+  verifies exact parity plus fail-closed unrepresentable-
+  blob blockers, naming every blocking container, dropping
+  nothing (documented pre-drop proof seam; remaining
+  blockers in docs/QUESTION-TYPE-UNIFICATION.md). Print:
+  fenced code blocks now parse verbatim like Reader
+  (previously code lines were reinterpreted as markdown),
+  heading/quote/list/rule markers match Reader, strong/
+  strikethrough may contain single markers, DOCX joins
+  multi-line text with breaks. JVM tests 1,351; 256
+  instrumentation tests. Honest recount unchanged
+  ~84-85% (proof/correctness, not new surface; ceiling
+  ~88-89% without sync/social gate).
 - Draft-store collision fix (2026-12-26): Create autosave
   draft files were named by 32-bit `hashCode()`, so colliding
   draft ids (`deck:Aa` / `deck:BB`) silently overwrote and

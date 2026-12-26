@@ -350,3 +350,84 @@ pinned by `PreservedShadowRowsTest`; DAO transaction wiring
 is Room-side, covered by CI compile/instrumentation, not host
 tests. `QuestionType` widening and the blob drop remain the
 deliberate later steps.
+
+Blob-drop gate step 2026-12-26: audit first, decision (b) —
+land the gate, do NOT drop the blob. Audit of every
+preserved-blob reader/writer at `594839a`: flipped reads
+(library/deck/batch snapshots, review queue, search,
+readiness, structured observe + read, export input,
+preserved entries/`preservedExamQuestions`) prove/repair
+parity and fall back to blob text on any mismatch; direct
+blob readers remain on write paths (editor save via
+`replacePreservedEntries`, exam-grade commit orphan guard,
+flag write, ImportApplier per-container merge reads,
+deck-tools merge/split staging input and whole-blob
+replacement); writers all flow through the DAO seam
+(`SettingsDao.upsertOpaqueBlobs`/`deleteOpaqueBlob` —
+import apply, backup restore, editor save, deck tools),
+generation copy derives shadows from the copied blob,
+prune/erase delete blob + rows together; backup export
+emits the blob under the web
+`state.__knowlyPreservedExamQuestions` key (absent stays
+absent, empty array stays `[]`), backup restore/KeepBoth
+merge carry that state key (sync carriage is state-level,
+no separate preserved-blob sync path in `data/library`);
+structured containers (lesson/module/assessment) share the
+same blob and flip as deck containers do; flow invalidation
+still keys on `opaque_blobs` (library/deck/exam-grade-ids
+invalidation tables, structured `observeOpaqueBlob`), not
+the shadow table. Decisive blocker: a present
+blank/corrupt/non-array blob derives zero shadow rows, so
+it is in exact parity with zero rows while the blob text is
+the only copy — and such blobs are deliberately preserved
+(backup restore keeps a non-array value opaquely, editor
+save refuses to overwrite a corrupt blob, import merge
+keeps it verbatim). Dropping now would silently empty
+those pools; parity is necessary, not sufficient. Also
+unproven for a drop: absent-vs-empty-array presence,
+export synthesis from rows (else preserved questions vanish
+from backups restored into web/older clients — DB downgrade
+already fails to open with no downgrade migration, so the
+wire format is the downgrade surface), row-wise generation
+copy, shadow-table invalidation, and the direct write-path
+readers above. Never-read generations are covered by the
+all-generations sweep; malformed/duplicate/blank-id entries
+inside an array blob mirror as rows and round-trip.
+
+Gate landed: `verifyPreservedBlobDropGate`
+(`backup/PreservedBlobDropGate.kt`) is the pure, total,
+idempotent verification over generations ∪ blobs ∪ rows —
+exact parity per generation/container plus fail-closed
+`UNREPRESENTABLE_BLOB` blockers, with every missing/stale/
+corrupt/extra/duplicate/wrong-generation/identity-drifted
+row named by generation, entry index, and container;
+empty-array presence and orphan generations are surfaced,
+not silently passed over, and report details carry no blob
+or question content. `SettingsDao.runPreservedBlobDropGate`
+is the wired seam: one transaction snapshots blobs, runs
+the all-generations sweep, re-reads, verifies rows against
+the pre-sweep blob snapshot, and fails if the blob moved
+under it. It drops nothing, never writes the blob, returns
+named blockers on failure (derived-row repairs may stand),
+and propagates database failures with full rollback.
+Deliberately not wired into startup/read/export (one-shot
+cost, repairs are writes, and a failed gate must not block
+the backup safety copy); it is the documented pre-drop
+proof. A Room migration runs before any DAO exists, so the
+eventual drop must be a runtime data step after an
+additive schema change (or gated in the prior version),
+re-verifying in the delete transaction — never an unproven
+migration. Remaining before an actual drop: quarantine or
+exempt unrepresentable blobs per generation, preserve or
+prove-equivalent absent-vs-empty presence, synthesize the
+backup state key from rows, rewire the direct write-path
+readers and deck-tools staging to rows, copy shadows
+row-wise, move invalidation to the shadow table, and only
+then delete blob rows + dual-write behind a passing gate.
+Gate behaviour pinned by `PreservedBlobDropGateTest`
+(pass everywhere; missing/stale/corrupt/drifted/extra rows
+fail naming their container; unrepresentable blobs fail at
+zero-row parity; sweep-then-verify passes and is
+idempotent; failure leaves the blob untouched). DAO wiring
+is Room-side, covered by CI compile/instrumentation, not
+host tests. `QuestionType` widening remains separate.

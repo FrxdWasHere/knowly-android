@@ -1,0 +1,418 @@
+package io.github.frxdwashere.knowly.data.library.backup
+
+import io.github.frxdwashere.knowly.data.library.db.PreservedExamQuestionShadowEntity
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+
+/**
+ * Blob-drop gate: the proof that must pass before the preserved
+ * exam-grade blob (`state:__knowlyPreservedExamQuestions` in
+ * `opaque_blobs`) and its dual-write can be dropped in favour of
+ * the P3 shadow rows alone.
+ *
+ * Why this is stricter than parity: exact parity
+ * ([preservedShadowsInParity]) is necessary but NOT sufficient
+ * for a drop. A null/blank/corrupt/non-array blob derives zero
+ * shadow rows, so a corrupt blob beside zero rows is "in
+ * parity" — yet the blob text is the only copy of whatever it
+ * carries. Such blobs really occur: backup restore preserves a
+ * non-array preserved value opaquely (BackupParser keeps it,
+ * ImportMapping stages it verbatim), the editor save refuses
+ * to overwrite a corrupt blob, and the import merge keeps it
+ * verbatim, precisely so other containers' entries are never
+ * silently clobbered. Dropping the blob for such a generation
+ * would silently turn that pool into an empty one. The gate
+ * therefore fails closed on any present blob the rows cannot
+ * represent, naming the generation; a drop slice must
+ * quarantine/repair such blobs (or exempt those generations)
+ * rather than delete them.
+ *
+ * The gate also names the container of every missing, stale,
+ * corrupt, extra, duplicated, or identity-drifted shadow row,
+ * so a failure says where the proof broke instead of only
+ * that it broke. Details are structural only — no blob or
+ * question content is copied into a report.
+ *
+ * What a pass does and does not prove: a pass proves every
+ * checked generation's preserved entries (malformed,
+ * duplicate-id, and blank-id entries included — they mirror
+ * as rows) are held entry-for-entry by shadow rows, so the
+ * blob *content* is redundant. It does not by itself make
+ * the drop safe: write-path blob readers, backup-export
+ * synthesis from rows, flow invalidation on the shadow table,
+ * generation copy, and the absent-vs-empty-array presence
+ * distinction (surfaced in
+ * [PreservedBlobDropGateReport.emptyBlobGenerationIds]) are
+ * code changes the drop slice still owes. See
+ * docs/QUESTION-TYPE-UNIFICATION.md for the full audit.
+ *
+ * The gate never writes the blob. The DAO seam
+ * (SettingsDao.runPreservedBlobDropGate) runs the
+ * all-generations backfill sweep, re-reads, and verifies in
+ * one transaction; on failure the repairs (derived rows only)
+ * may stand, the blob is untouched, and the caller must not
+ * drop. Verification itself is pure, total, and idempotent:
+ * verifying the same snapshot twice yields the same report.
+ */
+
+/** Why one generation/container blocks dropping the blob. */
+enum class PreservedBlobDropBlockerKind {
+    /**
+     * A present blob is blank, corrupt, or not a JSON array.
+     * Shadow rows derive zero rows for it, so the blob text is
+     * the only copy and cannot be represented by rows.
+     */
+    UNREPRESENTABLE_BLOB,
+
+    /** A blob entry has no shadow row at its entry index. */
+    MISSING_SHADOW_ROW,
+
+    /** A shadow row exists where the blob has no entry. */
+    EXTRA_SHADOW_ROW,
+
+    /** A shadow row's raw entry JSON differs from the blob's. */
+    STALE_SHADOW_ROW,
+
+    /**
+     * A shadow row's raw entry JSON is not parseable JSON at
+     * all, so it cannot reassemble into a blob array.
+     */
+    CORRUPT_SHADOW_ROW,
+
+    /**
+     * Raw entry JSON matches but a projection column
+     * (container kind/id, question id, wire type, authored
+     * position) differs from a fresh derivation.
+     */
+    IDENTITY_DRIFT,
+
+    /** Two shadow rows claim the same entry index. */
+    DUPLICATE_ENTRY_INDEX,
+
+    /** A shadow row is stamped with another generation id. */
+    WRONG_GENERATION,
+
+    /**
+     * The blob map changed while the gate ran. The gate never
+     * writes the blob, so this means the proof snapshot moved
+     * under the sweep and nothing was proven.
+     */
+    BLOB_MODIFIED_DURING_GATE,
+}
+
+/**
+ * One named reason the blob must not be dropped yet.
+ * [containerKind]/[containerId]/[questionId] name the owning
+ * container when one can be identified (from the blob entry
+ * first — it is the truth the rows must mirror — then from
+ * the row); they are null for malformed entries and for
+ * whole-blob blockers. [detail] is structural only.
+ */
+data class PreservedBlobDropBlocker(
+    val generationId: String,
+    val kind: PreservedBlobDropBlockerKind,
+    val entryIndex: Int?,
+    val containerKind: String?,
+    val containerId: String?,
+    val questionId: String?,
+    val detail: String,
+)
+
+/** One (generation, container) pair the gate checked. */
+data class PreservedBlobDropContainer(
+    val generationId: String,
+    val containerKind: String,
+    val containerId: String,
+)
+
+/**
+ * Outcome of verifying one snapshot against the drop gate.
+ * [passed] is the only field a drop slice may act on: true
+ * means no blockers anywhere — every generation, every
+ * container. Anything else keeps the blob.
+ */
+data class PreservedBlobDropGateReport(
+    /** Generations checked, including no-blob/no-row ones. */
+    val checkedGenerationIds: List<String>,
+    /** Distinct named containers seen in blob entries/rows. */
+    val checkedContainers: List<PreservedBlobDropContainer>,
+    /** Blob entries checked (array blobs only). */
+    val checkedEntries: Int,
+    /**
+     * Generations whose blob is a present empty array. Their
+     * content is droppable (zero entries, zero rows), but
+     * dropping loses the absent-vs-empty distinction export
+     * currently preserves, so the drop slice must record
+     * presence or prove the two wire shapes equivalent —
+     * surfaced here so it cannot happen silently. Not a
+     * blocker: no entry data is at stake.
+     */
+    val emptyBlobGenerationIds: List<String>,
+    /**
+     * Generations with a blob or shadow rows but no
+     * generations-table entry. Checked like any other (their
+     * content must be in parity to pass), but not blockers by
+     * themselves: the rows hold the same data the blob does,
+     * orphaned either way. Surfaced so the leak is visible.
+     */
+    val orphanGenerationIds: List<String>,
+    /** Every blocker found, in deterministic order. */
+    val blockers: List<PreservedBlobDropBlocker>,
+) {
+    /** True only when the blob content is proven redundant. */
+    val passed: Boolean
+        get() = blockers.isEmpty()
+}
+
+/**
+ * One full gate run: the backfill sweep that repaired what
+ * it could, then the verification of the re-read snapshot.
+ * [passed] delegates to the verification — a sweep that
+ * rewrote rows is not itself proof, and a failed gate keeps
+ * the blob exactly as it was (the sweep only ever writes
+ * derived rows).
+ */
+data class PreservedBlobDropGateRun(
+    val backfill: PreservedShadowBackfillReport,
+    val gate: PreservedBlobDropGateReport,
+) {
+    val passed: Boolean
+        get() = gate.passed
+}
+
+/**
+ * Verify one snapshot against the blob-drop gate, without
+ * repairing anything: [generationIds] from the generations
+ * table (every profile and state), [preservedBlobsByGeneration]
+ * the preserved blob text per generation that HAS one (key
+ * presence is the absent-vs-present distinction, so values
+ * are non-null), and [existingRowsByGeneration] the current
+ * shadow rows per generation that has any. The checked set
+ * is the union of all three, exactly like
+ * [preservedShadowBackfillPlan]: never-read pre-v7
+ * generations, orphan blobs, and stale rows beside a gone
+ * blob are all checked, and no-blob/no-row generations count
+ * as checked. Deterministic: generations, containers, and
+ * blockers are sorted whatever order the snapshot arrived
+ * in. Pure and total — a corrupt blob or row is a blocker,
+ * never an exception.
+ */
+fun verifyPreservedBlobDropGate(
+    generationIds: Collection<String>,
+    preservedBlobsByGeneration: Map<String, String>,
+    existingRowsByGeneration: Map<
+        String,
+        List<PreservedExamQuestionShadowEntity>,
+        >,
+): PreservedBlobDropGateReport {
+    val knownGenerations = generationIds.toSet()
+    val checked = (generationIds +
+        preservedBlobsByGeneration.keys +
+        existingRowsByGeneration.keys).distinct().sorted()
+    val blockers = mutableListOf<PreservedBlobDropBlocker>()
+    val containers = sortedSetOf<PreservedBlobDropContainer>(
+        compareBy(
+            { it.generationId },
+            { it.containerKind },
+            { it.containerId },
+        ),
+    )
+    val emptyBlobGenerationIds = mutableListOf<String>()
+    val orphanGenerationIds = mutableListOf<String>()
+    var checkedEntries = 0
+
+    for (generationId in checked) {
+        val blobJson = preservedBlobsByGeneration[generationId]
+        val rows = existingRowsByGeneration[generationId].orEmpty()
+        if (generationId !in knownGenerations &&
+            (blobJson != null || rows.isNotEmpty())
+        ) {
+            orphanGenerationIds += generationId
+        }
+        if (blobJson != null) {
+            when {
+                blobJson.isBlank() -> blockers += blocker(
+                    generationId,
+                    PreservedBlobDropBlockerKind.UNREPRESENTABLE_BLOB,
+                    entryIndex = null,
+                    detail = "present preserved blob is blank; " +
+                        "shadow rows cannot represent it",
+                )
+                else -> {
+                    val entries = runCatching {
+                        Json.parseToJsonElement(blobJson) as? JsonArray
+                    }.getOrNull()
+                    when {
+                        entries == null -> blockers += blocker(
+                            generationId,
+                            PreservedBlobDropBlockerKind
+                                .UNREPRESENTABLE_BLOB,
+                            entryIndex = null,
+                            detail = "preserved blob is corrupt or " +
+                                "not a JSON array; shadow rows " +
+                                "derive zero rows for it, so the " +
+                                "blob text is the only copy",
+                        )
+                        entries.isEmpty() ->
+                            emptyBlobGenerationIds += generationId
+                    }
+                }
+            }
+        }
+
+        val derived = preservedShadowRows(generationId, blobJson)
+        checkedEntries += derived.size
+        for (row in derived + rows) {
+            val kind = row.containerKind
+            val id = row.containerId
+            if (kind != null && id != null) {
+                containers += PreservedBlobDropContainer(
+                    generationId, kind, id,
+                )
+            }
+        }
+
+        val rowsByIndex = LinkedHashMap<
+            Int,
+            PreservedExamQuestionShadowEntity,
+            >()
+        for (row in rows.sortedBy { it.entryIndex }) {
+            if (row.generationId != generationId) {
+                blockers += blocker(
+                    generationId,
+                    PreservedBlobDropBlockerKind.WRONG_GENERATION,
+                    entryIndex = row.entryIndex,
+                    row = row,
+                    detail = "shadow row is stamped with " +
+                        "generation ${row.generationId}",
+                )
+            }
+            val prior = rowsByIndex.putIfAbsent(row.entryIndex, row)
+            if (prior != null) {
+                blockers += blocker(
+                    generationId,
+                    PreservedBlobDropBlockerKind
+                        .DUPLICATE_ENTRY_INDEX,
+                    entryIndex = row.entryIndex,
+                    row = row,
+                    detail = "two shadow rows claim entry " +
+                        "index ${row.entryIndex}",
+                )
+            }
+        }
+
+        val derivedIndices = derived.mapTo(HashSet()) { it.entryIndex }
+        for (expected in derived) {
+            val actual = rowsByIndex[expected.entryIndex]
+            if (actual == null) {
+                blockers += blocker(
+                    generationId,
+                    PreservedBlobDropBlockerKind.MISSING_SHADOW_ROW,
+                    entryIndex = expected.entryIndex,
+                    row = expected,
+                    detail = "blob entry has no shadow row",
+                )
+                continue
+            }
+            if (actual.rawEntryJson != expected.rawEntryJson) {
+                val parseable = runCatching {
+                    Json.parseToJsonElement(actual.rawEntryJson)
+                }.isSuccess
+                blockers += blocker(
+                    generationId,
+                    if (parseable) {
+                        PreservedBlobDropBlockerKind.STALE_SHADOW_ROW
+                    } else {
+                        PreservedBlobDropBlockerKind
+                            .CORRUPT_SHADOW_ROW
+                    },
+                    entryIndex = expected.entryIndex,
+                    row = expected,
+                    fallbackRow = actual,
+                    detail = if (parseable) {
+                        "shadow row raw entry JSON differs " +
+                            "from the blob entry"
+                    } else {
+                        "shadow row raw entry JSON is not " +
+                            "parseable JSON"
+                    },
+                )
+            }
+            val drifted = mutableListOf<String>()
+            if (actual.containerKind != expected.containerKind) {
+                drifted += "containerKind"
+            }
+            if (actual.containerId != expected.containerId) {
+                drifted += "containerId"
+            }
+            if (actual.questionId != expected.questionId) {
+                drifted += "questionId"
+            }
+            if (actual.wireType != expected.wireType) {
+                drifted += "wireType"
+            }
+            if (actual.authoredPosition !=
+                expected.authoredPosition
+            ) {
+                drifted += "authoredPosition"
+            }
+            if (drifted.isNotEmpty()) {
+                blockers += blocker(
+                    generationId,
+                    PreservedBlobDropBlockerKind.IDENTITY_DRIFT,
+                    entryIndex = expected.entryIndex,
+                    row = expected,
+                    fallbackRow = actual,
+                    detail = "shadow row projection columns " +
+                        "differ from the blob entry: " +
+                        drifted.joinToString(", "),
+                )
+            }
+        }
+        for (row in rowsByIndex.values.sortedBy { it.entryIndex }) {
+            if (row.entryIndex in derivedIndices) continue
+            val parseable = runCatching {
+                Json.parseToJsonElement(row.rawEntryJson)
+            }.isSuccess
+            blockers += blocker(
+                generationId,
+                PreservedBlobDropBlockerKind.EXTRA_SHADOW_ROW,
+                entryIndex = row.entryIndex,
+                row = row,
+                detail = "shadow row has no blob entry" +
+                    if (parseable) {
+                        ""
+                    } else {
+                        " and its raw entry JSON is not " +
+                            "parseable JSON"
+                    },
+            )
+        }
+    }
+
+    return PreservedBlobDropGateReport(
+        checkedGenerationIds = checked,
+        checkedContainers = containers.toList(),
+        checkedEntries = checkedEntries,
+        emptyBlobGenerationIds = emptyBlobGenerationIds,
+        orphanGenerationIds = orphanGenerationIds,
+        blockers = blockers,
+    )
+}
+
+private fun blocker(
+    generationId: String,
+    kind: PreservedBlobDropBlockerKind,
+    entryIndex: Int?,
+    row: PreservedExamQuestionShadowEntity? = null,
+    fallbackRow: PreservedExamQuestionShadowEntity? = null,
+    detail: String,
+): PreservedBlobDropBlocker = PreservedBlobDropBlocker(
+    generationId = generationId,
+    kind = kind,
+    entryIndex = entryIndex,
+    containerKind = row?.containerKind ?: fallbackRow?.containerKind,
+    containerId = row?.containerId ?: fallbackRow?.containerId,
+    questionId = row?.questionId ?: fallbackRow?.questionId,
+    detail = detail,
+)

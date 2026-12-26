@@ -252,6 +252,12 @@ object DocxGenerator {
             sb.append(paragraph(block.text, style = "Callout", options = options, theme = theme))
             sb.toString()
         }
+        is PrintBlock.Code -> paragraph(
+            block.code,
+            style = "Code",
+            mono = true,
+            options = options, theme = theme,
+        )
         is PrintBlock.Table -> tableXml(block, options, theme)
         is PrintBlock.QuestionBlock ->
             questionXml(block, options, theme, mediaBySource)
@@ -466,6 +472,7 @@ object DocxGenerator {
         style: String? = null,
         bold: Boolean = false,
         italic: Boolean = false,
+        mono: Boolean = false,
         indentTwips: Int = 0,
         bottomBorder: Boolean = false,
         keepNext: Boolean = false,
@@ -490,15 +497,32 @@ object DocxGenerator {
         }
         pPr.append("</w:pPr>")
         val rPr = StringBuilder()
-        if (bold || italic) {
+        if (bold || italic || mono) {
             rPr.append("<w:rPr>")
+            if (mono) {
+                rPr.append(
+                    "<w:rFonts w:ascii=\"Consolas\" " +
+                        "w:hAnsi=\"Consolas\" w:cs=\"Consolas\"/>",
+                )
+            }
             if (bold) rPr.append("<w:b/>")
             if (italic) rPr.append("<w:i/>")
             rPr.append("</w:rPr>")
         }
-        val runs = text.split("\n").joinToString("") { line ->
-            "<w:r>$rPr<w:t xml:space=\"preserve\">${escapeXml(line)}</w:t></w:r>"
-        }
+        // Lines join with a real break: adjacent runs with no
+        // <w:br/> render as one concatenated line in Word, so
+        // multi-line text (code, quotes, prompts) lost its
+        // line breaks in DOCX while PDF kept them.
+        val runs = text.split("\n").mapIndexed { index, line ->
+            val breakRun = if (index == 0) {
+                ""
+            } else {
+                "<w:r><w:br/></w:r>"
+            }
+            breakRun +
+                "<w:r>$rPr<w:t xml:space=\"preserve\">" +
+                "${escapeXml(line)}</w:t></w:r>"
+        }.joinToString("")
         return "<w:p>$pPr$runs</w:p>"
     }
 
@@ -667,6 +691,7 @@ object DocxGenerator {
               ${style("Heading2", "heading 2", (options.bodyPt * 2 * 1.3).roundToInt(), bold = true, color = headingColor, before = 220, after = 100, extra = "<w:keepNext/>")}
               ${style("Heading3", "heading 3", (options.bodyPt * 2 * 1.12).roundToInt(), bold = true, color = headingColor, before = 180, after = 80, extra = "<w:keepNext/>")}
               ${style("Callout", "Callout", bodyHalfPoints, after = 80, extra = calloutExtra)}
+              ${style("Code", "Code", bodyHalfPoints, after = 80, extra = calloutExtra)}
               ${style("Caption", "Caption", (options.bodyPt * 2 * 0.85).roundToInt(), color = muted, after = 120, extra = "<w:jc w:val=\"center\"/>")}
               <w:style w:type="paragraph" w:styleId="ListBullet">
                 <w:name w:val="List Bullet"/><w:basedOn w:val="Normal"/>

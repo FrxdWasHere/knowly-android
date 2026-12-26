@@ -6,11 +6,15 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import io.github.frxdwashere.knowly.data.library.backup.PRESERVED_BLOB_KEY
+import io.github.frxdwashere.knowly.data.library.backup.PreservedBlobDropBlocker
+import io.github.frxdwashere.knowly.data.library.backup.PreservedBlobDropBlockerKind
+import io.github.frxdwashere.knowly.data.library.backup.PreservedBlobDropGateRun
 import io.github.frxdwashere.knowly.data.library.backup.PreservedShadowBackfillReport
 import io.github.frxdwashere.knowly.data.library.backup.preservedBlobJsonFromShadowRows
 import io.github.frxdwashere.knowly.data.library.backup.preservedShadowBackfillPlan
 import io.github.frxdwashere.knowly.data.library.backup.preservedShadowRows
 import io.github.frxdwashere.knowly.data.library.backup.preservedShadowRewrite
+import io.github.frxdwashere.knowly.data.library.backup.verifyPreservedBlobDropGate
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -801,9 +805,9 @@ interface SettingsDao {
      * writes nothing and reports zero rewrites. The blob is
      * never written here. The read flip does not need this
      * sweep — it proves/repairs parity per generation in the
-     * read transaction itself — so this remains the unwired
-     * one-shot proof a future blob-drop slice would gate on.
-     * Deliberately not wired into startup or read paths, and
+     * read transaction itself — so this remains a one-shot
+     * repair sweep, run by the blob-drop gate below rather
+     * than wired into startup or read paths, and
      * not a hot path: it
      * loads every preserved blob and shadow row at once, which
      * is bounded by retained generations but still a one-shot
@@ -825,6 +829,84 @@ interface SettingsDao {
             if (rows.isNotEmpty()) insertPreservedShadows(rows)
         }
         return plan.report
+    }
+
+    /**
+     * Blob-drop gate: the proof a future slice must pass
+     * before the preserved blob and its dual-write can be
+     * dropped. In one transaction: snapshot every preserved
+     * blob, run the all-generations backfill sweep (repairs
+     * missing/stale rows from the blob, clears stale rows
+     * beside a gone blob), re-read blobs and rows, and verify
+     * the re-read rows against the pre-sweep blob snapshot
+     * with [verifyPreservedBlobDropGate] — exact parity for
+     * every generation and container, plus the stricter
+     * droppability rule parity alone misses: a present
+     * blank/corrupt/non-array blob derives zero rows, so it
+     * can be "in parity" while the blob text is still the
+     * only copy; such a generation blocks the drop by name.
+     * The blob map is also compared before/after, so a blob
+     * that moved under the sweep fails the gate instead of
+     * being verified against itself.
+     *
+     * Fail-closed and non-destructive: this drops nothing and
+     * never writes the blob. A failed gate returns a report
+     * naming every blocking generation/container (the
+     * derived-row repairs may stand; they are idempotent and
+     * the next run rewrites nothing), and the caller must keep
+     * the blob. A database failure propagates and rolls the
+     * whole transaction back, repairs included, so a thrown
+     * gate has proven nothing. Idempotent: a second run over
+     * a passing snapshot rewrites zero rows and passes again.
+     *
+     * Deliberately not wired into startup, read, or export
+     * paths: it loads every preserved blob and shadow row at
+     * once and its repairs are writes, and blocking a backup
+     * export on a failed gate would punish the safety copy
+     * for the storage split's unfinished proof. It is the
+     * documented pre-drop proof seam. Note for the drop
+     * slice: a Room migration runs before any DAO exists, so
+     * the drop cannot be gated by this call inside the
+     * migration that removes the blob — it must run as a
+     * runtime data step after an additive schema change (or
+     * in the prior version), with the delete in a transaction
+     * that re-verifies, never as an unproven migration.
+     */
+    @Transaction
+    suspend fun runPreservedBlobDropGate(
+    ): PreservedBlobDropGateRun {
+        val blobsBefore = opaqueBlobsForKey(PRESERVED_BLOB_KEY)
+            .associate { it.generationId to it.blobJson }
+        val backfill = backfillPreservedShadowsForAllGenerations()
+        val blobsAfter = opaqueBlobsForKey(PRESERVED_BLOB_KEY)
+            .associate { it.generationId to it.blobJson }
+        var gate = verifyPreservedBlobDropGate(
+            generationIds = allGenerationIds(),
+            preservedBlobsByGeneration = blobsBefore,
+            existingRowsByGeneration = allPreservedShadows()
+                .groupBy { it.generationId },
+        )
+        if (blobsAfter != blobsBefore) {
+            val changed = (blobsBefore.keys + blobsAfter.keys)
+                .filter { blobsBefore[it] != blobsAfter[it] }
+                .sorted()
+            gate = gate.copy(
+                blockers = gate.blockers + changed.map { id ->
+                    PreservedBlobDropBlocker(
+                        generationId = id,
+                        kind = PreservedBlobDropBlockerKind
+                            .BLOB_MODIFIED_DURING_GATE,
+                        entryIndex = null,
+                        containerKind = null,
+                        containerId = null,
+                        questionId = null,
+                        detail = "preserved blob changed while " +
+                            "the gate ran; nothing was proven",
+                    )
+                },
+            )
+        }
+        return PreservedBlobDropGateRun(backfill, gate)
     }
 
     /**
