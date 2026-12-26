@@ -8,7 +8,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
- * Knowly local database, schema version 7.
+ * Knowly local database, schema version 8.
  *
  * v2 (Wave 4 slice A): `generations.pinned` (manual restore points are
  * never pruned), `profile_pointers.library_version` (stale-preview
@@ -49,6 +49,21 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * blob-write seam in Daos.kt); a pre-v7 generation gains rows on
  * its next preserved-blob write or generation copy, the same
  * lazy-promotion shape as v3.
+ *
+ * v8 (QuestionType unification, blob-drop quarantine):
+ * `preserved_blob_quarantine` — one verbatim copy per
+ * generation whose present preserved blob is blank,
+ * corrupt, or not a JSON array (the blobs shadow rows
+ * cannot represent, so their text is the only copy a
+ * future blob drop could lose). Create table only;
+ * existing data untouched, the blob remains dual-written
+ * and not dropped, and backup wire shape is unchanged
+ * (the quarantine is local-only, never an opaque blob).
+ * Rows are synced at the same blob-write/copy/prune/erase
+ * seams as shadow rows and repaired by backfill-on-read
+ * and the all-generations sweep, so a pre-v8 generation
+ * gains its quarantine row on its next preserved-blob
+ * write, generation copy, preserved read, or gate sweep.
  *
  * exportSchema is false for this staging slice to avoid a schema-directory
  * requirement; the coordinator flips it on (with the schema dir checked in)
@@ -96,8 +111,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ProperExamEntity::class,
         ProperExamAttemptEntity::class,
         PreservedExamQuestionShadowEntity::class,
+        PreservedBlobQuarantineEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class KnowlyDatabase : RoomDatabase() {
@@ -265,11 +281,30 @@ object KnowlyDatabaseFactory {
         }
     }
 
+    /**
+     * v7 -> v8 statements, exposed for host migration tests.
+     * Additive: create the preserved-blob quarantine table
+     * only. No existing row is read, rewritten, or dropped;
+     * quarantine rows for pre-v8 generations are derived
+     * lazily at the blob-write/copy/read/sweep seams (see
+     * Daos.kt), exactly like v7 shadow rows.
+     */
+    val MIGRATION_7_8_STATEMENTS: List<String> = listOf(
+        "CREATE TABLE IF NOT EXISTS `preserved_blob_quarantine` (`generation_id` TEXT NOT NULL, `blob_json` TEXT NOT NULL, `reason` TEXT NOT NULL, PRIMARY KEY(`generation_id`))",
+    )
+
+    val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            MIGRATION_7_8_STATEMENTS.forEach { db.execSQL(it) }
+        }
+    }
+
     fun create(context: Context, name: String = DATABASE_NAME): KnowlyDatabase =
         Room.databaseBuilder(context.applicationContext, KnowlyDatabase::class.java, name)
             .addMigrations(
                 MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
                 MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
+            MIGRATION_7_8,
             )
             .build()
 
@@ -281,5 +316,6 @@ object KnowlyDatabaseFactory {
         ).addMigrations(
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
             MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
+            MIGRATION_7_8,
         ).build()
 }

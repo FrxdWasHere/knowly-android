@@ -18,8 +18,10 @@ import org.junit.Test
  * tests. The load-bearing case is the one parity alone
  * misses: a corrupt/non-array/blank blob derives zero rows,
  * so it is "in parity" with zero rows while the blob text is
- * still the only copy — the gate must fail there, name the
- * generation, and leave the blob untouched.
+ * still the only copy — the gate must fail there unless an
+ * exact quarantine copy is proven (see
+ * PreservedBlobQuarantineTest), name the generation either
+ * way, and leave the blob untouched.
  */
 class PreservedBlobDropGateTest {
 
@@ -379,7 +381,7 @@ class PreservedBlobDropGateTest {
     }
 
     @Test
-    fun `sweep cannot repair a corrupt blob and never destroys it`() {
+    fun `sweep quarantines a corrupt blob and never destroys it`() {
         val blobs = mapOf(
             "gen-corrupt" to "not json {",
             "gen-ok" to otherBlob,
@@ -394,22 +396,45 @@ class PreservedBlobDropGateTest {
             generations, blobs, existing,
         )
         // The sweep clears the stale rows beside the corrupt
-        // blob; the blob itself is only ever read.
+        // blob and stores its text verbatim in quarantine;
+        // the blob itself is only ever read.
         assertTrue(plan.rewrites.getValue("gen-corrupt").isEmpty())
-        val gate = verifyPreservedBlobDropGate(
+        val quarantined =
+            plan.quarantineRewrites.getValue("gen-corrupt")
+        assertEquals("not json {", quarantined?.blobJson)
+        assertEquals("CORRUPT", quarantined?.reason)
+        // Without the quarantine copy the gate still blocks,
+        // by name: clearing rows alone never made the corrupt
+        // blob droppable.
+        val unproven = verifyPreservedBlobDropGate(
             generations, blobs, applyPlan(existing, plan),
         )
-        // Still blocked, by name: clearing rows did not make
-        // the corrupt blob droppable.
-        assertFalse(gate.passed)
+        assertFalse(unproven.passed)
         assertEquals(
             listOf(
                 PreservedBlobDropBlockerKind.UNREPRESENTABLE_BLOB,
             ),
-            gate.blockers.map { it.kind },
+            unproven.blockers.map { it.kind },
         )
-        assertEquals("gen-corrupt", gate.blockers.single().generationId)
-        // Failure leaves the blob exactly as it was.
+        assertEquals(
+            "gen-corrupt",
+            unproven.blockers.single().generationId,
+        )
+        // With the exact quarantine copy proven, the gate
+        // passes and names the quarantined generation: the
+        // text would survive a blob drop in quarantine.
+        val gate = verifyPreservedBlobDropGate(
+            generations,
+            blobs,
+            applyPlan(existing, plan),
+            mapOf("gen-corrupt" to quarantined!!),
+        )
+        assertTrue(gate.passed)
+        assertEquals(
+            listOf("gen-corrupt"),
+            gate.quarantinedGenerationIds,
+        )
+        // Either way the blob is exactly as it was.
         assertEquals("not json {", blobs.getValue("gen-corrupt"))
         assertEquals(otherBlob, blobs.getValue("gen-ok"))
     }

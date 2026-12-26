@@ -11,6 +11,9 @@ import io.github.frxdwashere.knowly.data.library.backup.PreservedBlobDropBlocker
 import io.github.frxdwashere.knowly.data.library.backup.PreservedBlobDropGateRun
 import io.github.frxdwashere.knowly.data.library.backup.PreservedShadowBackfillReport
 import io.github.frxdwashere.knowly.data.library.backup.preservedBlobJsonFromShadowRows
+import io.github.frxdwashere.knowly.data.library.backup.preservedBlobQuarantineFor
+import io.github.frxdwashere.knowly.data.library.backup.preservedBlobQuarantineForCopy
+import io.github.frxdwashere.knowly.data.library.backup.preservedBlobQuarantineRewrite
 import io.github.frxdwashere.knowly.data.library.backup.preservedShadowBackfillPlan
 import io.github.frxdwashere.knowly.data.library.backup.preservedShadowRows
 import io.github.frxdwashere.knowly.data.library.backup.preservedShadowRewrite
@@ -215,21 +218,62 @@ interface GenerationDao {
     )
     suspend fun opaqueBlobJson(generationId: String, blobKey: String): String?
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPreservedBlobQuarantine(
+        quarantine: PreservedBlobQuarantineEntity,
+    )
+
+    @Query(
+        "DELETE FROM preserved_blob_quarantine " +
+            "WHERE generation_id = :generationId",
+    )
+    suspend fun deletePreservedBlobQuarantine(generationId: String)
+
+    @Query(
+        "SELECT * FROM preserved_blob_quarantine " +
+            "WHERE generation_id = :generationId",
+    )
+    suspend fun preservedBlobQuarantine(
+        generationId: String,
+    ): PreservedBlobQuarantineEntity?
+
     /**
-     * Copy blobs plus their P3 shadow rows. Shadows are derived
-     * from the copied preserved blob rather than copied row-wise,
-     * so a source generation that predates schema v7 (blob but no
-     * shadow rows yet) self-heals in the candidate generation.
+     * Copy blobs plus their P3 shadow rows and quarantine row.
+     * Shadows and quarantine are derived from the copied
+     * preserved blob rather than copied row-wise, so a source
+     * generation that predates schema v7/v8 (blob but no
+     * shadow/quarantine rows yet) self-heals in the candidate
+     * generation. The one row-wise carry is an absent-blob
+     * quarantine: beside no blob it may be the only copy of
+     * an unrepresentable pool, and an exact generation copy
+     * must not lose it (see preservedBlobQuarantineForCopy).
      */
     @Transaction
     suspend fun copyOpaqueBlobs(fromGenerationId: String, toGenerationId: String) {
+        // Read the source quarantine before any target write:
+        // a same-generation copy must not delete its own row
+        // before deciding what to carry.
+        val sourceQuarantine =
+            preservedBlobQuarantine(fromGenerationId)
         copyOpaqueBlobRows(fromGenerationId, toGenerationId)
         deletePreservedShadows(toGenerationId)
+        val copiedBlobJson =
+            opaqueBlobJson(toGenerationId, PRESERVED_BLOB_KEY)
         val rows = preservedShadowRows(
             toGenerationId,
-            opaqueBlobJson(toGenerationId, PRESERVED_BLOB_KEY),
+            copiedBlobJson,
         )
         if (rows.isNotEmpty()) insertPreservedShadows(rows)
+        deletePreservedBlobQuarantine(toGenerationId)
+        val quarantine = preservedBlobQuarantineForCopy(
+            fromGenerationId = fromGenerationId,
+            toGenerationId = toGenerationId,
+            copiedBlobJson = copiedBlobJson,
+            sourceQuarantine = sourceQuarantine,
+        )
+        if (quarantine != null) {
+            upsertPreservedBlobQuarantine(quarantine)
+        }
     }
 
     @Query(
@@ -279,11 +323,12 @@ interface GenerationDao {
     @Query("DELETE FROM opaque_blobs WHERE generation_id = :generationId")
     suspend fun deleteOpaqueBlobRows(generationId: String)
 
-    /** Prune blobs and their P3 shadow rows together. */
+    /** Prune blobs, P3 shadow rows, and quarantine together. */
     @Transaction
     suspend fun deleteOpaqueBlobs(generationId: String) {
         deleteOpaqueBlobRows(generationId)
         deletePreservedShadows(generationId)
+        deletePreservedBlobQuarantine(generationId)
     }
 
     @Query("DELETE FROM generations WHERE generation_id = :generationId")
@@ -716,6 +761,56 @@ interface SettingsDao {
         generationId: String,
     ): List<PreservedExamQuestionShadowEntity>
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPreservedBlobQuarantine(
+        quarantine: PreservedBlobQuarantineEntity,
+    )
+
+    @Query(
+        "DELETE FROM preserved_blob_quarantine " +
+            "WHERE generation_id = :generationId",
+    )
+    suspend fun deletePreservedBlobQuarantine(generationId: String)
+
+    /** Quarantine row for one generation, when it has one. */
+    @Query(
+        "SELECT * FROM preserved_blob_quarantine " +
+            "WHERE generation_id = :generationId",
+    )
+    suspend fun preservedBlobQuarantine(
+        generationId: String,
+    ): PreservedBlobQuarantineEntity?
+
+    /** Every quarantine row, in generation order. */
+    @Query(
+        "SELECT * FROM preserved_blob_quarantine " +
+            "ORDER BY generation_id ASC",
+    )
+    suspend fun allPreservedBlobQuarantine(
+    ): List<PreservedBlobQuarantineEntity>
+
+    /**
+     * Store exactly the quarantine row [blobJson] requires
+     * for [generationId]: verbatim copy for a present
+     * unrepresentable blob, no row for a representable one.
+     * Callers pass a present blob (the write seam); the
+     * absent-blob keep decision lives in
+     * [preservedBlobQuarantineRewrite], not here.
+     */
+    suspend fun syncPreservedBlobQuarantine(
+        generationId: String,
+        blobJson: String,
+    ) {
+        deletePreservedBlobQuarantine(generationId)
+        val quarantine = preservedBlobQuarantineFor(
+            generationId,
+            blobJson,
+        )
+        if (quarantine != null) {
+            upsertPreservedBlobQuarantine(quarantine)
+        }
+    }
+
     /**
      * Shadow-row read flip, with the blob as fallback authority:
      * read the preserved blob and its P3 shadow rows in one
@@ -744,6 +839,17 @@ interface SettingsDao {
     ): String? {
         val blobJson = opaqueBlob(generationId, PRESERVED_BLOB_KEY)
             ?.blobJson
+        val quarantineRewrite = preservedBlobQuarantineRewrite(
+            generationId,
+            blobJson,
+            preservedBlobQuarantine(generationId),
+        )
+        if (quarantineRewrite != null) {
+            deletePreservedBlobQuarantine(generationId)
+            quarantineRewrite.quarantine?.let {
+                upsertPreservedBlobQuarantine(it)
+            }
+        }
         val existing = preservedShadows(generationId)
         val rewrite = preservedShadowRewrite(
             generationId,
@@ -787,12 +893,14 @@ interface SettingsDao {
     ): List<PreservedExamQuestionShadowEntity>
 
     /**
-     * Read-flip prep seam: backfill P3 shadow rows for EVERY
-     * generation in one transaction, including generations
-     * never read or written since schema v7 (blob but no rows),
-     * orphan blobs/rows with no generations-table entry, and
-     * stale rows beside a gone blob (cleared). The checked set
-     * and rewrite decision are the pure
+     * Read-flip prep seam: backfill P3 shadow rows and
+     * quarantine rows for EVERY generation in one
+     * transaction, including generations never read or
+     * written since schema v7/v8 (blob but no rows),
+     * orphan blobs/rows/quarantine with no generations-table
+     * entry, and stale rows beside a gone blob (cleared; an
+     * absent blob's quarantine is kept — it may be the only
+     * copy). The checked set and rewrite decision are the pure
      * [preservedShadowBackfillPlan] over one snapshot read
      * inside this transaction, so a concurrent blob write
      * either commits before the snapshot (and is checked) or
@@ -823,10 +931,21 @@ interface SettingsDao {
             ).associate { it.generationId to it.blobJson },
             existingRowsByGeneration = allPreservedShadows()
                 .groupBy { it.generationId },
+            existingQuarantineByGeneration =
+                allPreservedBlobQuarantine()
+                    .associateBy { it.generationId },
         )
         for ((generationId, rows) in plan.rewrites) {
             deletePreservedShadows(generationId)
             if (rows.isNotEmpty()) insertPreservedShadows(rows)
+        }
+        for ((generationId, quarantine) in
+            plan.quarantineRewrites
+        ) {
+            deletePreservedBlobQuarantine(generationId)
+            if (quarantine != null) {
+                upsertPreservedBlobQuarantine(quarantine)
+            }
         }
         return plan.report
     }
@@ -836,15 +955,19 @@ interface SettingsDao {
      * before the preserved blob and its dual-write can be
      * dropped. In one transaction: snapshot every preserved
      * blob, run the all-generations backfill sweep (repairs
-     * missing/stale rows from the blob, clears stale rows
-     * beside a gone blob), re-read blobs and rows, and verify
-     * the re-read rows against the pre-sweep blob snapshot
+     * missing/stale rows and quarantine copies from the
+     * blob, clears stale rows beside a gone blob), re-read
+     * blobs, rows, and quarantine, and verify the re-read
+     * rows/quarantine against the pre-sweep blob snapshot
      * with [verifyPreservedBlobDropGate] — exact parity for
      * every generation and container, plus the stricter
      * droppability rule parity alone misses: a present
      * blank/corrupt/non-array blob derives zero rows, so it
      * can be "in parity" while the blob text is still the
-     * only copy; such a generation blocks the drop by name.
+     * only copy; such a generation passes only with an
+     * exact quarantine copy proven beside it (named in the
+     * report's quarantined generations) and blocks by name
+     * otherwise.
      * The blob map is also compared before/after, so a blob
      * that moved under the sweep fails the gate instead of
      * being verified against itself.
@@ -885,6 +1008,9 @@ interface SettingsDao {
             preservedBlobsByGeneration = blobsBefore,
             existingRowsByGeneration = allPreservedShadows()
                 .groupBy { it.generationId },
+            quarantineByGeneration =
+                allPreservedBlobQuarantine()
+                    .associateBy { it.generationId },
         )
         if (blobsAfter != blobsBefore) {
             val changed = (blobsBefore.keys + blobsAfter.keys)
@@ -913,15 +1039,17 @@ interface SettingsDao {
      * The central preserved-blob write seam: every blob upsert in
      * the app flows through here (import apply, backup restore,
      * editor save, deck tools), so rewriting the P3 shadow rows
-     * for any preserved-blob entry in the same transaction keeps
-     * shadows == blob entries without scattering sync calls over
-     * write paths. Dual-write continues after the read flip:
+     * and the quarantine row for any preserved-blob entry in
+     * the same transaction keeps shadows == blob entries and
+     * quarantine == verbatim unrepresentable blob (or no row)
+     * without scattering sync calls over write paths.
+     * Dual-write continues after the read flip:
      * reads reassemble from the shadows only under exact parity
      * with the blob and fall back to the blob text otherwise
      * (see [preservedBlobJsonBackfillingShadows]), so the blob
      * remains the fallback authority and is not dropped yet.
      * A list carrying the preserved key twice for one generation
-     * ends with the last entry's rows,
+     * ends with the last entry's rows and quarantine state,
      * matching REPLACE semantics on the blob row itself.
      */
     @Transaction
@@ -932,6 +1060,10 @@ interface SettingsDao {
             deletePreservedShadows(blob.generationId)
             val rows = preservedShadowRows(blob.generationId, blob.blobJson)
             if (rows.isNotEmpty()) insertPreservedShadows(rows)
+            syncPreservedBlobQuarantine(
+                blob.generationId,
+                blob.blobJson,
+            )
         }
     }
 
@@ -990,12 +1122,20 @@ interface SettingsDao {
     )
     suspend fun deleteOpaqueBlobRow(generationId: String, blobKey: String)
 
-    /** Delete one blob; deleting the preserved blob clears its shadows. */
+    /**
+     * Delete one blob; deleting the preserved blob clears
+     * its shadows and its quarantine row. This is the
+     * intentional-deletion seam: unlike a sweep beside an
+     * absent blob (which keeps quarantine, the possible
+     * only copy), an explicit delete removes the pool and
+     * its quarantine copy together.
+     */
     @Transaction
     suspend fun deleteOpaqueBlob(generationId: String, blobKey: String) {
         deleteOpaqueBlobRow(generationId, blobKey)
         if (blobKey == PRESERVED_BLOB_KEY) {
             deletePreservedShadows(generationId)
+            deletePreservedBlobQuarantine(generationId)
         }
     }
 }
@@ -1159,11 +1299,18 @@ interface EraseDao {
     )
     suspend fun deletePreservedShadows(ids: List<String>)
 
-    /** Erase blobs and their P3 shadow rows together. */
+    @Query(
+        "DELETE FROM preserved_blob_quarantine " +
+            "WHERE generation_id IN (:ids)",
+    )
+    suspend fun deletePreservedBlobQuarantine(ids: List<String>)
+
+    /** Erase blobs, P3 shadow rows, and quarantine together. */
     @Transaction
     suspend fun deleteOpaqueBlobs(ids: List<String>) {
         deleteOpaqueBlobRows(ids)
         deletePreservedShadows(ids)
+        deletePreservedBlobQuarantine(ids)
     }
 
     @Query("DELETE FROM courses WHERE generation_id IN (:ids)")
@@ -1276,6 +1423,8 @@ interface EraseDao {
             "(SELECT COUNT(*) FROM settings WHERE generation_id IN (:ids)) + " +
             "(SELECT COUNT(*) FROM opaque_blobs WHERE generation_id IN (:ids)) + " +
             "(SELECT COUNT(*) FROM preserved_exam_question_shadows " +
+            "WHERE generation_id IN (:ids)) + " +
+            "(SELECT COUNT(*) FROM preserved_blob_quarantine " +
             "WHERE generation_id IN (:ids)) + " +
             "(SELECT COUNT(*) FROM courses WHERE generation_id IN (:ids)) + " +
             "(SELECT COUNT(*) FROM course_sources WHERE generation_id IN (:ids)) + " +

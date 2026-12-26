@@ -4,6 +4,7 @@ import io.github.frxdwashere.knowly.core.contracts.ExamImportParser
 import io.github.frxdwashere.knowly.core.model.DeckQuestion
 import io.github.frxdwashere.knowly.core.model.mergeAuthoredPool
 import io.github.frxdwashere.knowly.core.model.ExamQuestion
+import io.github.frxdwashere.knowly.data.library.db.PreservedBlobQuarantineEntity
 import io.github.frxdwashere.knowly.data.library.db.PreservedExamQuestionShadowEntity
 import io.github.frxdwashere.knowly.data.library.mapping.overlay
 import io.github.frxdwashere.knowly.data.library.mapping.stringOrNull
@@ -746,9 +747,12 @@ fun preservedBlobJsonFromShadowRows(
  * by derivation (the write seam clears them when such a
  * blob is written), and synthesizing would replace the
  * preserved opaque value in the backup with a possibly
- * resurrected pool. The gate keeps failing closed on
- * unrepresentable blobs; quarantine/repair of those
- * generations is still owed before any drop. Likewise a
+ * resurrected pool. Unrepresentable blobs are quarantined
+ * verbatim in local storage (see PreservedBlobQuarantine)
+ * so a future drop cannot lose them, but export still
+ * emits the present blob itself; exporting the quarantine
+ * when the blob is absent is the drop slice's owed step.
+ * Likewise a
  * present empty array stays `[]` and an absent blob with
  * no rows stays absent — the absent-vs-empty presence
  * distinction is preserved, not synthesized away. Pure
@@ -781,6 +785,13 @@ data class PreservedShadowBackfillReport(
     val rewrittenGenerations: Int,
     /** Shadow rows inserted across rewrites; clears count 0. */
     val rowsWritten: Int,
+    /**
+     * Generations whose quarantine row was rewritten by the
+     * same sweep (stores and stale-row clears count; an
+     * absent-blob quarantine is never rewritten, so it
+     * never counts here).
+     */
+    val quarantineRewrites: Int = 0,
 )
 
 /**
@@ -796,10 +807,20 @@ data class PreservedShadowBackfillReport(
  * second plan over the result empty — idempotent. The blob
  * is only read, never rewritten: it stays the fallback
  * authority the flipped read checks rows against.
+ * [quarantineRewrites] is the same sweep's quarantine half
+ * (see [preservedBlobQuarantineRewrite]): only generations
+ * whose quarantine row must change, mapped to the row to
+ * store or null to clear a stale one beside a present
+ * representable blob. An absent blob's quarantine is never
+ * planned away — it may be the only copy left.
  */
 data class PreservedShadowBackfillPlan(
     val checkedGenerationIds: List<String>,
     val rewrites: Map<String, List<PreservedExamQuestionShadowEntity>>,
+    val quarantineRewrites: Map<
+        String,
+        PreservedBlobQuarantineEntity?,
+        > = emptyMap(),
 ) {
     /** Report for a sweep that applied this plan whole. */
     val report: PreservedShadowBackfillReport
@@ -807,6 +828,7 @@ data class PreservedShadowBackfillPlan(
             checkedGenerations = checkedGenerationIds.size,
             rewrittenGenerations = rewrites.size,
             rowsWritten = rewrites.values.sumOf { it.size },
+            quarantineRewrites = quarantineRewrites.size,
         )
 }
 
@@ -822,6 +844,9 @@ data class PreservedShadowBackfillPlan(
  * orphan blob or orphan stale rows, blobs alone would miss
  * stale rows beside a deleted blob, and rows alone would
  * miss exactly the pre-v7 blob this sweep exists for.
+ * [existingQuarantineByGeneration] (schema v8) joins the
+ * union the same way, so an orphan quarantine row is
+ * checked too — and kept, when its blob is absent.
  * Generations with neither blob nor rows are already in
  * parity and are checked-but-not-rewritten, so the report
  * denominator covers them. Deterministic: checked ids and
@@ -835,19 +860,40 @@ fun preservedShadowBackfillPlan(
         String,
         List<PreservedExamQuestionShadowEntity>,
         >,
+    existingQuarantineByGeneration: Map<
+        String,
+        PreservedBlobQuarantineEntity,
+        > = emptyMap(),
 ): PreservedShadowBackfillPlan {
     val checked = (generationIds +
         preservedBlobsByGeneration.keys +
-        existingRowsByGeneration.keys).distinct().sorted()
+        existingRowsByGeneration.keys +
+        existingQuarantineByGeneration.keys).distinct().sorted()
     val rewrites =
         LinkedHashMap<String, List<PreservedExamQuestionShadowEntity>>()
+    val quarantineRewrites =
+        LinkedHashMap<String, PreservedBlobQuarantineEntity?>()
     for (generationId in checked) {
+        val blobJson = preservedBlobsByGeneration[generationId]
         val rewrite = preservedShadowRewrite(
             generationId,
-            preservedBlobsByGeneration[generationId],
+            blobJson,
             existingRowsByGeneration[generationId].orEmpty(),
         )
         if (rewrite != null) rewrites[generationId] = rewrite
+        val quarantineRewrite = preservedBlobQuarantineRewrite(
+            generationId,
+            blobJson,
+            existingQuarantineByGeneration[generationId],
+        )
+        if (quarantineRewrite != null) {
+            quarantineRewrites[generationId] =
+                quarantineRewrite.quarantine
+        }
     }
-    return PreservedShadowBackfillPlan(checked, rewrites)
+    return PreservedShadowBackfillPlan(
+        checked,
+        rewrites,
+        quarantineRewrites,
+    )
 }

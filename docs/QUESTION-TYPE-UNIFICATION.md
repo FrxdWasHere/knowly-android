@@ -478,3 +478,71 @@ prove-equivalent absent-vs-empty presence, rewire direct
 write-path readers and deck-tools staging to rows, copy
 shadows row-wise, move invalidation to the shadow table,
 then delete blob rows + dual-write behind a passing gate.
+
+Quarantine step 2026-12-26: the decisive blob-drop
+blocker above is landed — the blob is still dual-written
+and NOT dropped. DB v7→v8 adds `preserved_blob_quarantine`
+(create-table only), one verbatim copy per generation
+whose present preserved blob is blank, corrupt, or not a
+JSON array (`PreservedBlobQuarantineReason` BLANK /
+CORRUPT / NON_ARRAY, same parser as shadow derivation, so
+unrepresentable is exactly "present but derives zero
+rows"). Invariant while the blob exists: a quarantine row
+exists exactly for a present unrepresentable blob and
+holds its text byte-for-byte (exact string equality,
+blank whitespace included) plus the derived reason;
+representable (empty array included) and absent blobs
+have no row and behave exactly as before. Sync lives at
+the same DAO seams as shadow rows, in the same
+transactions: `SettingsDao.upsertOpaqueBlobs` /
+`deleteOpaqueBlob` (explicit delete clears quarantine
+with the pool), `GenerationDao.copyOpaqueBlobs` (derived
+from the copied blob, so a pre-v8 source self-heals;
+an absent-blob source quarantine is carried row-wise,
+re-stamped, since it may be the only copy) /
+`deleteOpaqueBlobs` (prune), and `EraseDao
+.deleteOpaqueBlobs` (+ residual count). Repair covers
+generations the write seam has not touched since v8:
+backfill-on-read (`preservedBlobJsonBackfillingShadows`)
+repairs quarantine from a present blob in the read
+transaction, and the all-generations sweep plans
+quarantine rewrites alongside shadow rewrites (checked
+set now unions quarantine rows too; report counts
+quarantine rewrites). The one state sync never rewrites
+is an absent blob beside a quarantine row: unreachable
+through the write seams, it is either a missed seam or
+the future post-drop only-copy state, and clearing it
+could destroy the text quarantine exists to keep.
+Backup compat is preserved by construction: the
+quarantine is a local table, never an opaque blob, so
+export still emits a present blob verbatim under the web
+`state.__knowlyPreservedExamQuestions` key and absent
+stays absent; nothing about representable/absent reads,
+exports, or counts changes. Gate: `verifyPreservedBlob
+DropGate` takes the quarantine snapshot (DAO seam re-reads
+it after the sweep) and an unrepresentable blob now
+passes only with an exact quarantine copy proven beside
+it, named in `quarantinedGenerationIds`; missing, stale,
+mis-stamped, or wrong-reason copies block as
+`UNREPRESENTABLE_BLOB` exactly as before, a stale copy
+beside a representable blob or a self-inconsistent copy
+beside an absent blob blocks as `STALE_QUARANTINE`
+(superseded text must not resurrect, a corrupt copy must
+not be trusted), and a self-consistent absent-blob copy
+is surfaced as quarantined, not blocked. Extra/stale
+shadow rows beside a quarantined blob still block on
+their own. Pinned by `PreservedBlobQuarantineTest`
+(classification, verbatim copy, sync/sweep decisions and
+idempotence, gate pass/block matrix, copy carry,
+additive migration) plus the updated gate sweep test;
+DAO transaction wiring is Room-side, covered by CI
+compile/instrumentation, not host tests. Remaining
+before an actual drop: read and export the quarantine
+verbatim when the blob is absent (a gate pass proves the
+text survives in quarantine, not that current readers
+find it there), preserve or prove-equivalent
+absent-vs-empty presence, rewire direct write-path
+readers and deck-tools staging to rows, copy shadows
+row-wise, move invalidation to the shadow table, then
+delete blob rows + dual-write behind a passing gate —
+deleting blob rows only, never quarantine rows.

@@ -1,8 +1,8 @@
 package io.github.frxdwashere.knowly.data.library.backup
 
+import io.github.frxdwashere.knowly.data.library.db.PreservedBlobQuarantineEntity
 import io.github.frxdwashere.knowly.data.library.db.PreservedExamQuestionShadowEntity
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 
 /**
  * Blob-drop gate: the proof that must pass before the preserved
@@ -21,11 +21,24 @@ import kotlinx.serialization.json.JsonArray
  * to overwrite a corrupt blob, and the import merge keeps it
  * verbatim, precisely so other containers' entries are never
  * silently clobbered. Dropping the blob for such a generation
- * would silently turn that pool into an empty one. The gate
- * therefore fails closed on any present blob the rows cannot
- * represent, naming the generation; a drop slice must
- * quarantine/repair such blobs (or exempt those generations)
- * rather than delete them.
+ * would silently turn that pool into an empty one. Such
+ * blobs are now quarantined verbatim in local storage
+ * (schema v8, see PreservedBlobQuarantine), synced at the
+ * blob-write seams and repaired by the sweep this gate
+ * runs. The gate therefore fails closed on any present
+ * blob the rows cannot represent UNLESS an exact quarantine
+ * copy is proven beside it — same generation, blob text
+ * byte-for-byte, derived reason — naming the generation
+ * either way (blocker, or
+ * [PreservedBlobDropGateReport.quarantinedGenerationIds]).
+ * A missing, stale, or mis-stamped quarantine copy blocks
+ * exactly as no quarantine did; a stale quarantine beside
+ * a representable blob, or a self-inconsistent one beside
+ * an absent blob, blocks as [PreservedBlobDropBlockerKind
+ * .STALE_QUARANTINE], because a drop must not resurrect
+ * superseded text or trust a corrupt copy. A
+ * self-consistent quarantine beside an absent blob is the
+ * post-drop only-copy state: surfaced, not a blocker.
  *
  * The gate also names the container of every missing, stale,
  * corrupt, extra, duplicated, or identity-drifted shadow row,
@@ -44,8 +57,12 @@ import kotlinx.serialization.json.JsonArray
  * [PreservedBlobDropGateReport.emptyBlobGenerationIds]) are
  * code changes the drop slice still owes. Backup-export
  * synthesis from rows has landed for the absent-blob case
- * only ([preservedBackupExportBlobJson]); a present
- * unrepresentable blob still blocks, exactly as above. See
+ * only ([preservedBackupExportBlobJson]); reading and
+ * exporting a quarantine copy when the blob is absent is
+ * likewise still owed before any blob row is deleted —
+ * a gate pass with quarantined generations proves the
+ * text survives the drop in quarantine, not that current
+ * readers would find it there. See
  * docs/QUESTION-TYPE-UNIFICATION.md for the full audit.
  *
  * The gate never writes the blob. The DAO seam
@@ -60,11 +77,22 @@ import kotlinx.serialization.json.JsonArray
 /** Why one generation/container blocks dropping the blob. */
 enum class PreservedBlobDropBlockerKind {
     /**
-     * A present blob is blank, corrupt, or not a JSON array.
-     * Shadow rows derive zero rows for it, so the blob text is
-     * the only copy and cannot be represented by rows.
+     * A present blob is blank, corrupt, or not a JSON array,
+     * and no exact quarantine copy is proven beside it.
+     * Shadow rows derive zero rows for it, so the blob text
+     * would be the only copy a drop could lose.
      */
     UNREPRESENTABLE_BLOB,
+
+    /**
+     * A quarantine row exists where it must not, or cannot
+     * be trusted: beside a present representable blob
+     * (superseded text a drop must not resurrect), or
+     * beside an absent blob but self-inconsistent (its text
+     * is representable, or its reason does not match its
+     * text).
+     */
+    STALE_QUARANTINE,
 
     /** A blob entry has no shadow row at its entry index. */
     MISSING_SHADOW_ROW,
@@ -160,6 +188,17 @@ data class PreservedBlobDropGateReport(
     val orphanGenerationIds: List<String>,
     /** Every blocker found, in deterministic order. */
     val blockers: List<PreservedBlobDropBlocker>,
+    /**
+     * Generations whose unrepresentable blob text is proven
+     * held verbatim by quarantine: a present blank/corrupt/
+     * non-array blob with an exact quarantine copy, or an
+     * absent blob with a self-consistent quarantine row
+     * (the post-drop only-copy state). Not blockers — the
+     * text survives a blob drop in quarantine — but named
+     * so the drop slice knows exactly which generations it
+     * must keep reading/exporting from quarantine.
+     */
+    val quarantinedGenerationIds: List<String> = emptyList(),
 ) {
     /** True only when the blob content is proven redundant. */
     val passed: Boolean
@@ -206,11 +245,16 @@ fun verifyPreservedBlobDropGate(
         String,
         List<PreservedExamQuestionShadowEntity>,
         >,
+    quarantineByGeneration: Map<
+        String,
+        PreservedBlobQuarantineEntity,
+        > = emptyMap(),
 ): PreservedBlobDropGateReport {
     val knownGenerations = generationIds.toSet()
     val checked = (generationIds +
         preservedBlobsByGeneration.keys +
-        existingRowsByGeneration.keys).distinct().sorted()
+        existingRowsByGeneration.keys +
+        quarantineByGeneration.keys).distinct().sorted()
     val blockers = mutableListOf<PreservedBlobDropBlocker>()
     val containers = sortedSetOf<PreservedBlobDropContainer>(
         compareBy(
@@ -221,48 +265,116 @@ fun verifyPreservedBlobDropGate(
     )
     val emptyBlobGenerationIds = mutableListOf<String>()
     val orphanGenerationIds = mutableListOf<String>()
+    val quarantinedGenerationIds = mutableListOf<String>()
     var checkedEntries = 0
 
     for (generationId in checked) {
         val blobJson = preservedBlobsByGeneration[generationId]
         val rows = existingRowsByGeneration[generationId].orEmpty()
+        val quarantine = quarantineByGeneration[generationId]
         if (generationId !in knownGenerations &&
-            (blobJson != null || rows.isNotEmpty())
+            (blobJson != null || rows.isNotEmpty() ||
+                quarantine != null)
         ) {
             orphanGenerationIds += generationId
         }
-        if (blobJson != null) {
-            when {
-                blobJson.isBlank() -> blockers += blocker(
+        // Quarantine proof. Details are structural only:
+        // reason names and mismatch facts, never blob text.
+        val reason = preservedBlobQuarantineReason(blobJson)
+        when {
+            blobJson != null && reason != null -> {
+                val derived = preservedBlobQuarantineFor(
                     generationId,
-                    PreservedBlobDropBlockerKind.UNREPRESENTABLE_BLOB,
-                    entryIndex = null,
-                    detail = "present preserved blob is blank; " +
-                        "shadow rows cannot represent it",
+                    blobJson,
                 )
-                else -> {
-                    val entries = runCatching {
-                        Json.parseToJsonElement(blobJson) as? JsonArray
-                    }.getOrNull()
-                    when {
-                        entries == null -> blockers += blocker(
-                            generationId,
-                            PreservedBlobDropBlockerKind
-                                .UNREPRESENTABLE_BLOB,
-                            entryIndex = null,
-                            detail = "preserved blob is corrupt or " +
-                                "not a JSON array; shadow rows " +
-                                "derive zero rows for it, so the " +
-                                "blob text is the only copy",
-                        )
-                        entries.isEmpty() ->
-                            emptyBlobGenerationIds += generationId
-                    }
+                if (quarantine == derived) {
+                    quarantinedGenerationIds += generationId
+                } else {
+                    blockers += blocker(
+                        generationId,
+                        PreservedBlobDropBlockerKind
+                            .UNREPRESENTABLE_BLOB,
+                        entryIndex = null,
+                        detail = "present preserved blob is " +
+                            "unrepresentable (" +
+                            reason.name.lowercase() +
+                            "); shadow rows derive zero rows " +
+                            "for it and " +
+                            when {
+                                quarantine == null ->
+                                    "no quarantine copy exists"
+                                quarantine.generationId !=
+                                    generationId ->
+                                    "the quarantine copy is " +
+                                        "stamped with generation " +
+                                        quarantine.generationId
+                                quarantine.blobJson != blobJson ->
+                                    "the quarantine copy does " +
+                                        "not match the blob text"
+                                else ->
+                                    "the quarantine copy reason " +
+                                        "does not match the blob"
+                            } +
+                            ", so the blob text is the " +
+                            "only copy",
+                    )
+                }
+            }
+            blobJson != null -> {
+                if (quarantine != null) {
+                    blockers += blocker(
+                        generationId,
+                        PreservedBlobDropBlockerKind
+                            .STALE_QUARANTINE,
+                        entryIndex = null,
+                        detail = "quarantine copy exists beside " +
+                            "a representable preserved blob; " +
+                            "it holds superseded text a drop " +
+                            "must not resurrect",
+                    )
+                }
+            }
+            quarantine != null -> {
+                if (preservedBlobQuarantineIsSelfConsistent(
+                        generationId,
+                        quarantine,
+                    )
+                ) {
+                    quarantinedGenerationIds += generationId
+                } else {
+                    blockers += blocker(
+                        generationId,
+                        PreservedBlobDropBlockerKind
+                            .STALE_QUARANTINE,
+                        entryIndex = null,
+                        detail = if (quarantine.generationId !=
+                            generationId
+                        ) {
+                            "quarantine copy beside an absent " +
+                                "blob is stamped with " +
+                                "generation " +
+                                quarantine.generationId
+                        } else {
+                            "quarantine copy beside an absent " +
+                                "blob is not self-consistent " +
+                                "(its text is representable or " +
+                                "its reason does not match " +
+                                "its text), so it cannot be " +
+                                "trusted as the only copy"
+                        },
+                    )
                 }
             }
         }
 
         val derived = preservedShadowRows(generationId, blobJson)
+        if (blobJson != null && reason == null &&
+            derived.isEmpty()
+        ) {
+            // Present empty array (any formatting): content
+            // is droppable, presence is surfaced.
+            emptyBlobGenerationIds += generationId
+        }
         checkedEntries += derived.size
         for (row in derived + rows) {
             val kind = row.containerKind
@@ -399,6 +511,7 @@ fun verifyPreservedBlobDropGate(
         emptyBlobGenerationIds = emptyBlobGenerationIds,
         orphanGenerationIds = orphanGenerationIds,
         blockers = blockers,
+        quarantinedGenerationIds = quarantinedGenerationIds,
     )
 }
 

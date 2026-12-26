@@ -7,6 +7,27 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Preserved-blob quarantine (2026-12-26): DB v8 adds
+  `preserved_blob_quarantine` (additive, create-table
+  only) — a verbatim local copy of every present blank/
+  corrupt/non-array preserved exam-grade blob, the blobs
+  shadow rows derive zero rows for and whose text is the
+  only copy a future blob drop could lose. Synced in the
+  same transactions as shadow rows at every blob write/
+  delete/copy/prune/erase seam and repaired by
+  backfill-on-read and the all-generations sweep;
+  representable and absent blobs have no quarantine row
+  and behave exactly as before, the blob is still
+  dual-written and NOT dropped, and backup export is
+  unchanged (quarantine is local-only, never an opaque
+  blob). The blob-drop gate now passes an unrepresentable
+  blob only with an exact quarantine copy proven beside
+  it (named in the report), blocks missing/stale/
+  mis-stamped copies as before, and blocks stale or
+  self-inconsistent quarantine as `STALE_QUARANTINE`.
+  Remaining before any drop: read/export quarantine when
+  the blob is absent, plus the blockers in
+  docs/QUESTION-TYPE-UNIFICATION.md.
 - Backup synthesis from shadow rows, print remaining
   parity, Filipino pin fix (2026-12-26): pixel report 3/5
   collected (`bd3711c-51913472489`, first hardened crawl:

@@ -3,6 +3,7 @@ package io.github.frxdwashere.knowly.data.library.db
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
+import androidx.room.PrimaryKey
 
 /**
  * P3 storage-split shadow rows (schema v7): one row per entry of
@@ -68,4 +69,38 @@ data class PreservedExamQuestionShadowEntity(
     /** Whole blob entry JSON, verbatim as parsed. */
     @ColumnInfo(name = "raw_entry_json")
     val rawEntryJson: String,
+)
+
+/**
+ * Quarantine copy of an unrepresentable preserved blob
+ * (schema v8): one row per generation whose present
+ * preserved blob is blank, corrupt, or not a JSON array —
+ * the blobs shadow rows derive zero rows for, so the blob
+ * text is the only copy and a future blob drop would
+ * silently empty those pools. [blobJson] is that text
+ * verbatim (exact string, whitespace included) and
+ * [reason] the derived classification
+ * (`PreservedBlobQuarantineReason` name: BLANK / CORRUPT /
+ * NON_ARRAY). Synced in the same transactions as the
+ * shadow rows at every preserved-blob write/copy/prune/
+ * erase seam and repaired by backfill-on-read and the
+ * all-generations sweep; representable and absent blobs
+ * have no row, and the blob itself is still dual-written
+ * and not dropped. Local-only storage: never exported as
+ * an opaque blob, so backup wire shape is unchanged. See
+ * backup/PreservedBlobQuarantine.kt for the invariant,
+ * including why an absent blob beside a row is kept (the
+ * future post-drop only-copy state).
+ */
+@Entity(tableName = "preserved_blob_quarantine")
+data class PreservedBlobQuarantineEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "generation_id")
+    val generationId: String,
+    /** Present unrepresentable blob text, verbatim. */
+    @ColumnInfo(name = "blob_json")
+    val blobJson: String,
+    /** `PreservedBlobQuarantineReason` name for [blobJson]. */
+    @ColumnInfo(name = "reason")
+    val reason: String,
 )
