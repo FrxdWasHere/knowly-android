@@ -7,6 +7,17 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- PrintInlineCodeTest, row-wise shadow copy, exact-pin
+  study smoke (2026-12-26): dedicated 23-test inline-code
+  suite exposed and fixed exam stimulus-table spans
+  flattening to document face and DOCX quote colour on
+  mono runs. Generation copy now copies preserved shadow
+  rows row-wise when in exact parity (absent-blob
+  self-consistent rows carried as the pool's only copy;
+  blob still dual-written, NOT dropped). Study-smoke
+  `align_containing` exact-pins like the QA crawl, failing
+  loudly on a missed pin. JVM tests 1,432; 256
+  instrumentation.
 - Quarantine read/export, absent-vs-empty presence,
   print inline code mono (2026-12-26): preserved reads
   and backup export now find a self-consistent
