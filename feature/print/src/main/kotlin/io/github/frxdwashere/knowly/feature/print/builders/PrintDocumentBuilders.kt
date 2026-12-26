@@ -1561,7 +1561,10 @@ object PrintDocumentBuilders {
      * Markdown → print blocks: headings, bullets, numbered lists, quotes,
      * tables and paragraphs. Inline markup is stripped for print (bold /
      * italic / code / links keep their text; LaTeX keeps its source so no
-     * content is silently lost).
+     * content is silently lost). Table detection is the reader's lenient
+     * one (`feature/reader` Markdown.kt `isTableStart`): outer pipes are
+     * optional and the separator may use short dashes / alignment colons,
+     * so a table the reader shows as a table also prints as one.
      */
     fun markdownToBlocks(markdown: String): List<PrintBlock> {
         val blocks = mutableListOf<PrintBlock>()
@@ -1586,15 +1589,31 @@ object PrintDocumentBuilders {
                     val level = line.takeWhile { it == '#' }.length.coerceIn(1, 3)
                     blocks += PrintBlock.Heading(level, stripMarkdown(line.dropWhile { it == '#' }.trim()))
                 }
-                line.startsWith("|") && i + 1 < lines.size &&
-                    lines[i + 1].trim().startsWith("|") &&
-                    lines[i + 1].contains("---") -> {
+                line.startsWith("> ") -> {
+                    flushParagraph()
+                    blocks += PrintBlock.Callout(
+                        title = null,
+                        text = stripMarkdown(line.drop(2).trim()),
+                        tone = "info",
+                    )
+                }
+                // Reader order: a quote line wins over a table
+                // header, a table header wins over a list item
+                // (`- a | b` over a separator is a table there).
+                isTableStart(lines, i) -> {
                     flushParagraph()
                     val header = splitTableRow(line)
                     val rows = mutableListOf<List<String>>()
-                    i += 2
-                    while (i < lines.size && lines[i].trim().startsWith("|")) {
-                        rows += splitTableRow(lines[i].trim())
+                    i += 2 // header + separator
+                    while (i < lines.size && lines[i].isNotBlank() &&
+                        lines[i].contains('|')
+                    ) {
+                        val cells = splitTableRow(lines[i])
+                        // Pad short rows / truncate long ones to
+                        // the header width, as the reader does.
+                        rows += List(header.size) { index ->
+                            cells.getOrElse(index) { "" }
+                        }
                         i++
                     }
                     blocks += PrintBlock.Table(columns = header, rows = rows)
@@ -1612,14 +1631,6 @@ object PrintDocumentBuilders {
                     flushParagraph()
                     blocks += PrintBlock.Bullet(stripMarkdown(line))
                 }
-                line.startsWith("> ") -> {
-                    flushParagraph()
-                    blocks += PrintBlock.Callout(
-                        title = null,
-                        text = stripMarkdown(line.drop(2).trim()),
-                        tone = "info",
-                    )
-                }
                 line == "---" || line == "***" -> {
                     flushParagraph()
                     blocks += PrintBlock.Divider
@@ -1632,8 +1643,61 @@ object PrintDocumentBuilders {
         return blocks
     }
 
-    private fun splitTableRow(line: String): List<String> =
-        line.trim().trim('|').split('|').map { stripMarkdown(it.trim()) }
+    /** Reader table separator (`feature/reader` Markdown.kt):
+     * only spaces, colons, dashes and pipes, outer pipes
+     * optional; the dash itself is required by [isTableStart]. */
+    private val TABLE_SEPARATOR = Regex("""^\|?[\s:|-]+\|?$""")
+
+    /**
+     * Reader table start: the header line contains a `|` and
+     * the next line is a separator. A plain paragraph over a
+     * `---` divider has no `|` in its first line, so it stays
+     * a paragraph + divider, never a one-column table.
+     */
+    private fun isTableStart(lines: List<String>, i: Int): Boolean {
+        if (i + 1 >= lines.size) return false
+        val separator = lines[i + 1].trim()
+        return lines[i].contains('|') && separator.contains('-') &&
+            TABLE_SEPARATOR.matches(separator)
+    }
+
+    /**
+     * Reader row split: strip one leading pipe and one
+     * trailing pipe (a trailing `\|` is cell content, not a
+     * border), split on unescaped pipes, and `\|` becomes a
+     * literal `|` inside its cell. Cells then strip inline
+     * markdown like every other printed text.
+     */
+    private fun splitTableRow(line: String): List<String> {
+        var row = line.trim()
+        if (row.startsWith("|")) row = row.substring(1)
+        if (row.endsWith("|") && !row.endsWith("\\|")) {
+            row = row.dropLast(1)
+        }
+        val cells = mutableListOf<String>()
+        val current = StringBuilder()
+        var j = 0
+        while (j < row.length) {
+            when {
+                row[j] == '\\' && j + 1 < row.length &&
+                    row[j + 1] == '|' -> {
+                    current.append('|')
+                    j += 2
+                }
+                row[j] == '|' -> {
+                    cells += current.toString().trim()
+                    current.clear()
+                    j++
+                }
+                else -> {
+                    current.append(row[j])
+                    j++
+                }
+            }
+        }
+        cells += current.toString().trim()
+        return cells.map { stripMarkdown(it) }
+    }
 
     /**
      * One markdown link/image construct found by [scanMarkdown]:
@@ -1687,7 +1751,13 @@ object PrintDocumentBuilders {
             } else {
                 text[i] == '['
             }
-            val construct = if (starts) {
+            // An escaped opener is literal text, as in the
+            // reader: `\![alt](img.png)` prints as `!alt` (the
+            // bracketed part is then a plain link), never as a
+            // figure, and `\[label](url)` is not a link. An
+            // even run of backslashes (`\\![alt](img.png)`) is
+            // an escaped backslash followed by a real image.
+            val construct = if (starts && !isEscapedAt(text, i)) {
                 parseMarkdownAt(text, i, image, stripLenient)
             } else {
                 null
@@ -1705,6 +1775,18 @@ object PrintDocumentBuilders {
     /** Every markdown image construct in [text], in order. */
     private fun scanMarkdownImages(text: String): List<MarkdownConstruct> =
         scanMarkdown(text, image = true, stripLenient = false)
+
+    /** True when [index] is preceded by an odd run of
+     * backslashes, i.e. the character there is escaped. */
+    private fun isEscapedAt(text: String, index: Int): Boolean {
+        var backslashes = 0
+        var j = index - 1
+        while (j >= 0 && text[j] == '\\') {
+            backslashes++
+            j--
+        }
+        return backslashes % 2 == 1
+    }
 
     /**
      * A link/image construct at [start] (the `!` for an image,
@@ -1983,9 +2065,20 @@ object PrintDocumentBuilders {
         return blocks
     }
 
-    /** Strip inline markdown, keeping the readable text. */
+    /**
+     * Strip inline markdown, keeping the readable text.
+     * Backslash escapes follow the reader (`feature/reader`
+     * Markdown.kt `parseInlines`): `\X` for X in
+     * [ESCAPABLE_CHARS] prints a literal X that cannot open
+     * emphasis, a link or a code span (`\*not italic\*`
+     * prints `*not italic*`), while a backslash before any
+     * other character — every LaTeX command, `\frac`,
+     * `\alpha` — is left exactly as authored.
+     */
     fun stripMarkdown(text: String): String {
-        var out = stripMarkdownConstructs(text, depth = 0)
+        val (protectedText, restoreLiterals) =
+            protectMarkdownLiterals(text)
+        var out = stripMarkdownConstructs(protectedText, depth = 0)
         out = out.replace(Regex("""\*\*([^*]+)\*\*"""), "$1")
         // Underscore emphasis/strong only at word boundaries, as
         // in the reader (`feature/reader` Markdown.kt): the old
@@ -2028,7 +2121,165 @@ object PrintDocumentBuilders {
         out = out.replace(Regex("""~~([^~]+)~~"""), "$1")
         out = out.replace(Regex("""`([^`]+)`"""), "$1")
         out = out.replace(Regex("""^#{1,6}\s+""", RegexOption.MULTILINE), "")
-        return out.trim()
+        return restoreLiterals(out).trim()
+    }
+
+    /** Characters a backslash can escape, the reader's set
+     * (`feature/reader` Markdown.kt `parseInlines`). Letters
+     * are absent on purpose: `\frac` is LaTeX, not an escape. */
+    private const val ESCAPABLE_CHARS = "\\`*_{}[]()#+-.!|>\$"
+
+    /**
+     * [text] with its literal parts swapped for private-use
+     * placeholders, plus the inverse swap to run on the
+     * stripped result: every `\X` escape (X in
+     * [ESCAPABLE_CHARS]) becomes one placeholder, and every
+     * code span / math span becomes one placeholder for its
+     * whole content (code without its backticks, math with
+     * its `$` delimiters, as print keeps LaTeX source).
+     * Placeholders are inert for every later pass — construct
+     * scan, emphasis / code / heading patterns — so an
+     * escaped character can neither open nor close markup,
+     * and escapes or markup inside code / math stay literal,
+     * matching the reader: `` `\*` `` prints `\*` and
+     * `$\{1, 2\}$` keeps its LaTeX source. A `$` only opens
+     * math under the reader's rules (see [mathSpanEnd]), so
+     * currency (`$5 … $10`) never swallows an escape.
+     *
+     * Placeholder code points are chosen absent from [text],
+     * so authored content can never collide with one; text
+     * so saturated with private-use characters that none is
+     * free (never in practice) falls back to unprotected
+     * stripping rather than corrupting a character. Total on
+     * malformed input: a trailing or non-escapable backslash
+     * and an unclosed backtick / dollar are copied through
+     * untouched.
+     */
+    private fun protectMarkdownLiterals(
+        text: String,
+    ): Pair<String, (String) -> String> {
+        if (text.none { it == '\\' || it == '`' || it == '$' }) {
+            return text to { it }
+        }
+        val usedPrivateUse = mutableSetOf<Char>()
+        for (char in text) {
+            if (char in '\uE000'..'\uF8FF') usedPrivateUse += char
+        }
+        var base = 0xE000
+        while (base + ESCAPABLE_CHARS.length <= 0xF900 &&
+            (0 until ESCAPABLE_CHARS.length).any {
+                (base + it).toChar() in usedPrivateUse
+            }
+        ) {
+            base += ESCAPABLE_CHARS.length
+        }
+        if (base + ESCAPABLE_CHARS.length > 0xF900) {
+            return text to { it }
+        }
+        val placeholderOf = ESCAPABLE_CHARS.withIndex()
+            .associate { (index, char) ->
+                char to (base + index).toChar()
+            }
+        val literalOf = placeholderOf.entries
+            .associateTo(mutableMapOf<Char, String>()) {
+                (char, placeholder) ->
+                placeholder to char.toString()
+            }
+        var nextSpanPlaceholder = base + ESCAPABLE_CHARS.length
+        fun spanPlaceholder(literal: String): Char? {
+            while (nextSpanPlaceholder <= 0xF8FF &&
+                nextSpanPlaceholder.toChar() in usedPrivateUse
+            ) {
+                nextSpanPlaceholder++
+            }
+            if (nextSpanPlaceholder > 0xF8FF) return null
+            val placeholder = nextSpanPlaceholder.toChar()
+            nextSpanPlaceholder++
+            literalOf[placeholder] = literal
+            return placeholder
+        }
+        val out = StringBuilder(text.length)
+        var i = 0
+        while (i < text.length) {
+            val char = text[i]
+            when {
+                char == '\\' && i + 1 < text.length &&
+                    text[i + 1] in placeholderOf -> {
+                    out.append(placeholderOf.getValue(text[i + 1]))
+                    i += 2
+                }
+                char == '`' -> {
+                    val end = text.indexOf('`', i + 1)
+                    val placeholder = if (end > i + 1) {
+                        spanPlaceholder(
+                            text.substring(i + 1, end),
+                        )
+                    } else {
+                        null
+                    }
+                    if (placeholder != null) {
+                        out.append(placeholder)
+                        i = end + 1
+                    } else {
+                        out.append(char)
+                        i++
+                    }
+                }
+                char == '$' -> {
+                    val end = mathSpanEnd(text, i)
+                    val placeholder = end?.let {
+                        spanPlaceholder(text.substring(i, it))
+                    }
+                    if (placeholder != null && end != null) {
+                        out.append(placeholder)
+                        i = end
+                    } else {
+                        out.append(char)
+                        i++
+                    }
+                }
+                else -> {
+                    out.append(char)
+                    i++
+                }
+            }
+        }
+        return out.toString() to { stripped ->
+            if (stripped.none { it in literalOf }) {
+                stripped
+            } else {
+                buildString(stripped.length) {
+                    for (char in stripped) {
+                        append(literalOf[char] ?: char)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Exclusive end of the math span opening at [start], or
+     * null when the `$` there is literal text. Reader rules
+     * (`feature/reader` Markdown.kt): `$$…$$` display math,
+     * and inline `$…$` whose content is non-empty, does not
+     * start or end with whitespace and holds no newline —
+     * so `$5 and $10` is currency, not math.
+     */
+    private fun mathSpanEnd(text: String, start: Int): Int? {
+        if (text.startsWith("$$", start)) {
+            val end = text.indexOf("$$", start + 2)
+            if (end < 0 || end == start + 2) return null
+            return end + 2
+        }
+        val end = text.indexOf('$', start + 1)
+        if (end < 0) return null
+        val latex = text.substring(start + 1, end)
+        if (latex.isEmpty() || latex.first().isWhitespace() ||
+            latex.last().isWhitespace() || '\n' in latex
+        ) {
+            return null
+        }
+        return end + 1
     }
 
     /**

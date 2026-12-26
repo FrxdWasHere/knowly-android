@@ -74,8 +74,8 @@ same commit; never lower the ratchet to silence a dropped frame.
 
 ## Provenance of this baseline set
 
-- Source: known-good CI screenshot artifact from commit `12b9808`
-  (CI run `51833283721`), the `knowly-screenshots` artifact
+- Source: known-good CI screenshot artifact from commit `90d8cd7`
+  (CI run `51885188136`, all 11 jobs green), the `knowly-screenshots` artifact
   contents: 22 study-smoke frames (`00-`–`15-`,
   `.github/scripts/study-smoke.py`) plus 71 qa-crawl frames
   (`101-`–`171-`, `.github/scripts/qa-crawl.py`), 93 PNGs total.
@@ -89,9 +89,9 @@ same commit; never lower the ratchet to silence a dropped frame.
 - qa-crawl inventory for the source run: 71/71 screenshots
   non-blank, no failures, no `*-unverified.png` frames.
 - Copied verbatim with the tool's own refresh path:
-  `python3 scripts/qa/pixel_diff.py qa-baselines/screenshots <artifact-dir> --update-baseline --prune-stale --provenance source_commit=12b9808 --provenance source_run=51833283721`
+  `python3 scripts/qa/pixel_diff.py qa-baselines/screenshots <artifact-dir> --update-baseline --prune-stale --provenance source_commit=90d8cd7 --provenance source_run=51885188136`
 - `screenshots/manifest.json` is stamped for this set
-  (source_commit=12b9808, source_run=51833283721, per-frame
+  (source_commit=90d8cd7, source_run=51885188136, per-frame
   sha256/dimensions, duplicate groups); every CI report verifies the committed frames against
   it (missing/extra/hash-mismatched frames report as manifest
   drift).
@@ -105,12 +105,19 @@ excluded by the tool.
 
 ## Gating readiness (when may `--fail-on-diff` turn on?)
 
-Not yet — **2 of the required ≥5 candidate reports collected**
-(2026-12-25), stored verbatim (JSON + Markdown) under
-`qa-baselines/reports/` as `<commit>-<run-id>.{json,md}`, taken
-from each run's `knowly-screenshots` artifact. The baselines
-still come from the single CI run `51833283721` and the
-comparison stays report-only.
+Not yet — **0 of the required ≥5 candidate reports collected
+against the current baseline** (2026-12-26). Reports are stored
+verbatim (JSON + Markdown) under `qa-baselines/reports/` as
+`<commit>-<run-id>.{json,md}`, taken from each run's
+`knowly-screenshots` artifact. The baselines were refreshed
+2026-12-26 from the first complete post-hardening crawl
+(`90d8cd7`, run `51885188136`, 93 frames, 0 missing/new; its
+report against the old baseline is
+`reports/90d8cd7-51885188136.*`: 73 ok / 20 changed — the
+deterministic Home diff, pinned More offsets, and the two
+timing frames). Reports collected before that refresh do not
+count toward the 5; the comparison stays report-only until
+≥5 reports against this baseline judge READY.
 
 | Report | CI | ok | changed | missing | new | Baseline manifest | Settings |
 |---|---|---:|---:|---:|---:|---|---|
@@ -185,9 +192,12 @@ Resolution sequence: land the capture hardening, collect the
 next report(s) from hardened runs, review the Home diff in
 that artifact, refresh baselines from it (provenance updated
 in the same commit), then collect >=5 reports against the new
-baseline for the READY verdict. The 2 reports above predate
-the hardening and the refresh, so they do not count toward
-the 5.
+baseline for the READY verdict. Done through the refresh on
+2026-12-26 (`90d8cd7` artifact; Home diff confined to the
+Continue-grid rows, More frames at their pinned offsets).
+The reports above predate the refresh, so they do not count
+toward the 5; collection against the new baseline starts
+with the next crawl.
 
 First hardened report (2026-12-26, `74b3765-51865735580`,
 collected verbatim under `reports/`): 68 ok / 20 changed /

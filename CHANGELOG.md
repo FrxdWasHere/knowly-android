@@ -7,6 +7,18 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Print markdown leniency (2026-12-26): print tables now
+  parse like Reader (no outer pipes required, short/colon
+  separators, escaped `\|` in cells, rows padded to header
+  width) and print inline stripping honours backslash
+  escapes (`\*`, `\[`, `\\` print literally; LaTeX
+  commands untouched; markup inside code/math spans prints
+  literally). Pixel baselines refreshed from the first
+  complete post-hardening crawl (90d8cd7, run 51885188136,
+  93 frames; report 73 ok/20 changed vs old baseline);
+  >=5-report collection restarts against the new baseline,
+  comparison stays report-only. JVM tests 1,318; 255
+  instrumentation tests. Honest recount unchanged ~84-85%.
 - Correctness wave (2026-12-26): duplicate-id minting in
   backup restore / import staging / deck split now reserves
   authored ids up front, so a duplicate can no longer steal a
