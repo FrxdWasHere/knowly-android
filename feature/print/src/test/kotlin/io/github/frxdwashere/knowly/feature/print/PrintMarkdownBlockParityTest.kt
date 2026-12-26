@@ -195,8 +195,12 @@ class PrintMarkdownBlockParityTest {
 
     @Test
     fun codeSpanTickRunsMatchReader() {
+        // Reader (`parseInlines`): a tick run opens and the
+        // same run closes, so the single ticks inside a
+        // double-tick span are literal code content, not a
+        // nested span — the code text is "a `b` c" verbatim.
         assertEquals(
-            "a b c done",
+            "a `b` c done",
             PrintDocumentBuilders.stripMarkdown("``a `b` c`` done"),
         )
         assertEquals(
@@ -252,7 +256,19 @@ class PrintMarkdownBlockParityTest {
         assertTrue(documentXml.contains("Consolas"))
         assertTrue(documentXml.contains("<w:br/>"))
         assertTrue(documentXml.contains("if x:"))
-        assertTrue(documentXml.contains("    print(\"a  b\")"))
+        // Indentation survives as literal leading spaces in a
+        // space-preserving run (Word trims w:t edge spaces
+        // without xml:space="preserve"); the quotes are
+        // XML-escaped by escapeXml, hence &quot; in the raw
+        // part. Pin the whole run so the preserve attribute,
+        // the 4-space indent and the inner double space are
+        // all asserted together.
+        assertTrue(
+            documentXml.contains(
+                "<w:t xml:space=\"preserve\">" +
+                    "    print(&quot;a  b&quot;)</w:t>",
+            ),
+        )
         assertTrue(
             entries.getValue("word/styles.xml")
                 .contains("w:styleId=\"Code\""),
