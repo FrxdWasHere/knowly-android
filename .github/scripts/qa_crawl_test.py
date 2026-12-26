@@ -996,20 +996,41 @@ class QaCrawlAlignTest(unittest.TestCase):
             self.assertLessEqual(abs(drag) * 1000 / duration, 112)
 
     def test_align_plan_backs_off_small_overshoot_only(self):
-        # Per-direction estimates: backoff/coarse down-drags use
-        # the down estimate, approaches the up estimate.
-        drag, backoff = qa._align_plan(-30, 21, 23)
+        # Per-(direction, regime) estimates: backoff/coarse
+        # down-drags use the down/approach estimate, small
+        # corrections the up/correction estimate.
+        slops = {("up", "approach"): 21, ("up", "correction"): 21,
+                 ("down", "approach"): 23,
+                 ("down", "correction"): 23}
+        drag, backoff, desired, regime = qa._align_plan(-30, slops)
         self.assertTrue(backoff)
         self.assertEqual(drag, qa._align_drag(-150, 23))
+        self.assertEqual((desired, regime),
+                         (-150, ("down", "approach")))
         # Far above the anchor is a coarse approach, not a
         # backoff; below the anchor approaches directly.
-        self.assertEqual(qa._align_plan(-600, 21, 23),
+        self.assertEqual(qa._align_plan(-600, slops)[:2],
                          (-503, False))
-        self.assertEqual(qa._align_plan(30, 21, 23), (51, False))
+        self.assertEqual(qa._align_plan(30, slops),
+                         (51, False, 30, ("up", "correction")))
+        self.assertEqual(qa._align_plan(121, slops),
+                         (142, False, 121, ("up", "approach")))
+        # Regime separation (a166148): a correction-regime
+        # lesson must not move the approach drag, and vice
+        # versa -- conflating them limit-cycled 'Study' at
+        # delta=-1px and 'Account and settings' at +4px.
+        slops[("up", "correction")] = 35
+        self.assertEqual(qa._align_plan(121, slops)[0], 142)
+        self.assertEqual(qa._align_plan(30, slops)[0], 65)
+        # Integral bias adds verbatim to its regime's drag.
+        self.assertEqual(
+            qa._align_plan(121, slops,
+                           {("up", "approach"): -1})[0], 141)
         # Negative up estimate (coast > eaten slop): a 30px
         # approach drag would be wrong-signed, so back off
         # below the anchor and approach from further out.
-        drag, backoff = qa._align_plan(30, -40, 23)
+        slops[("up", "correction")] = -40
+        drag, backoff, desired, regime = qa._align_plan(30, slops)
         self.assertTrue(backoff)
         self.assertEqual(drag, qa._align_drag(-90, 23))
 
@@ -1059,7 +1080,7 @@ class QaCrawlAlignTest(unittest.TestCase):
 
     def _physics(self, start_y, model, label="Create and read"):
         # Heading top at state["y"]; a swipe drag (finger travel,
-        # + = up) moves it by model(drag, duration_ms).
+        # + = up) moves it by model(drag, duration_ms, y).
         state = {"y": start_y, "swipes": []}
 
         def dump():
@@ -1071,7 +1092,8 @@ class QaCrawlAlignTest(unittest.TestCase):
             if args[:3] == ("shell", "input", "swipe"):
                 drag = int(args[4]) - int(args[6])
                 state["swipes"].append(args)
-                state["y"] -= model(drag, int(args[7]))
+                state["y"] -= model(drag, int(args[7]),
+                                     state["y"])
             out = ("mInputShown=false mShowRequested=false"
                    if args[:2] == ("shell", "dumpsys")
                    else "Physical size: 1080x1920"
@@ -1083,20 +1105,20 @@ class QaCrawlAlignTest(unittest.TestCase):
         return state
 
     def test_align_converges_exact_under_drag_physics_models(self):
-        def slop_model(drag, _ms):
+        def slop_model(drag, _ms, _y):
             # Compose touch slop consumed: net = drag - 47px.
             return (1 if drag > 0 else -1) * max(0, abs(drag) - 47)
 
-        def jump_model(drag, _ms):
+        def jump_model(drag, _ms, _y):
             # Slop crossed, then content jumps to the finger.
             return drag if abs(drag) > 47 else 0
 
-        def fling_model(drag, ms):
+        def fling_model(drag, ms, _y):
             # Slop model plus coast above fling velocity; the
             # slow release should keep this term at zero.
             velocity = abs(drag) * 1000 // ms
             coast = max(0, velocity - 130) // 5
-            return slop_model(drag, ms) + \
+            return slop_model(drag, ms, _y) + \
                 (1 if drag > 0 else -1) * coast
 
         for model in (slop_model, jump_model, fling_model):
@@ -1127,7 +1149,7 @@ class QaCrawlAlignTest(unittest.TestCase):
         # observed asymmetry, its mirror, and wider ones.
         def asymmetric(slop_up, slop_down,
                        coast_up=0, coast_down=0):
-            def model(drag, _ms):
+            def model(drag, _ms, _y):
                 if drag > 0:
                     return max(0, drag - slop_up) + coast_up
                 return -(max(0, -drag - slop_down) + coast_down)
@@ -1149,6 +1171,85 @@ class QaCrawlAlignTest(unittest.TestCase):
                 self.assertEqual(
                     state["y"], 170,
                     f"params {params} delta={delta}")
+                self.assertLessEqual(len(state["swipes"]),
+                                     qa.ALIGN_MAX_DRAGS)
+
+    def test_align_converges_under_position_dependent_slop(self):
+        # a166148 crawl (run 51922931193): Filipino pin landed
+        # and every variant More pin landed, but 'Study'
+        # exhausted 18 drags at last delta=-1px (slop
+        # up=22.3/down=25.0) and 'Account and settings' at
+        # delta=+4px (up=25.1/down=22.2), frames 117/119
+        # unpinned; even the successful 'Create and read' pin
+        # took 17 drags. Constant asymmetric slop converges in
+        # <=8 simulated drags, so the device's effective slop
+        # must vary with scroll position/content under the
+        # finger: approach drags and small correction drags
+        # then eat different slop, and one estimate per
+        # direction limit-cycles 120 -> small-positive -> -1
+        # (the Study/Account signatures are the two parities).
+        # These models reproduce that cycle under the old
+        # controller; regime-separated estimates plus the
+        # repeat-landing integral bias must land the exact
+        # anchor (delta == 0, never an acceptance band).
+        def position_dependent(period, amp, base_up, base_down):
+            def model(drag, _ms, y):
+                offset = ((y // period) % amp) - (amp // 2)
+                slop = (base_up if drag > 0 else base_down) \
+                    + offset
+                return (1 if drag > 0 else -1) * \
+                    max(0, abs(drag) - slop)
+            return model
+
+        # (label, period, amp, base_up, base_down): Study's
+        # final estimates were up<down, Account's up>down.
+        for label, period, amp, base_up, base_down in (
+                ("Study", 53, 7, 22, 25),
+                ("Study", 37, 9, 22, 25),
+                ("Account and settings", 53, 7, 25, 22),
+                ("Account and settings", 71, 5, 25, 22)):
+            model = position_dependent(period, amp,
+                                       base_up, base_down)
+            for delta in (900, 600, 430, 121, 30, 4, -1, -30):
+                state = self._physics(170 + delta, model,
+                                      label=label)
+                self.assertTrue(
+                    qa.scroll_aligned(label),
+                    f"{label} period={period} amp={amp} "
+                    f"from delta={delta}")
+                self.assertEqual(state["y"], 170,
+                                 f"{label} delta={delta}")
+                self.assertLessEqual(len(state["swipes"]),
+                                     qa.ALIGN_MAX_DRAGS)
+
+    def test_align_converges_under_regime_asymmetric_slop(self):
+        # Same a166148 class, other axis: small correction
+        # drags eat extra slop beyond the approach drags'
+        # (short drags over the anchor's own row vs long drags
+        # over tile rows), asymmetric by direction. A shared
+        # per-direction estimate overshoots every correction
+        # by the regime gap and cycles through the backoff.
+        def regime_asymmetric(base_up, base_down, extra):
+            def model(drag, _ms, _y):
+                slop = (base_up if drag > 0 else base_down) \
+                    + (extra if abs(drag) < 60 else 0)
+                return (1 if drag > 0 else -1) * \
+                    max(0, abs(drag) - slop)
+            return model
+
+        for label, base_up, base_down, extra in (
+                ("Study", 22, 25, 8),
+                ("Account and settings", 25, 22, 12),
+                ("Account and settings", 25, 22, 20)):
+            model = regime_asymmetric(base_up, base_down, extra)
+            for delta in (600, 430, 121, 30, 4, -1, -30):
+                state = self._physics(170 + delta, model,
+                                      label=label)
+                self.assertTrue(
+                    qa.scroll_aligned(label),
+                    f"{label} extra={extra} from delta={delta}")
+                self.assertEqual(state["y"], 170,
+                                 f"{label} delta={delta}")
                 self.assertLessEqual(len(state["swipes"]),
                                      qa.ALIGN_MAX_DRAGS)
 

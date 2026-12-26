@@ -470,7 +470,19 @@ ALIGN_BACKOFF_PX = 120
 ALIGN_MAX_STEP_PX = 480
 ALIGN_SLOP_INIT_PX = 48
 ALIGN_SLOP_MAX_PX = 96
-ALIGN_MAX_DRAGS = 18
+# a166148 crawl (run 51922931193): 'Create and read' needed 17
+# drags to pin and 'Study' / 'Account and settings' exhausted
+# the old 18-drag budget unpinned (last delta -1px / +4px,
+# frames 117/119), while constant-slop simulations converge in
+# <=8 -- the device's effective slop varies with scroll
+# position/content under the finger, so exact landing can take
+# more trials. 30 is still a hard bound: exhausting it fails
+# the crawl loudly, never accepts an in-band rest.
+ALIGN_MAX_DRAGS = 30
+# Desired movements below this are correction drags, at/above
+# it approach/backoff drags; the two regimes eat different
+# effective slop (see _align_regime).
+ALIGN_CORRECTION_MAX_PX = 60
 _ALIGN_COLUMNS = (0.46, 0.22, 0.78)
 
 
@@ -502,16 +514,46 @@ def _align_duration_ms(drag_px):
     return max(1000, min(4800, abs(drag_px) * 9))
 
 
-def _align_plan(delta, slop_up_px, slop_down_px):
-    """(drag_px, is_backoff) for a settled `delta`.
+def _align_regime(desired_movement):
+    """Slop-estimate key for a desired movement: (direction,
+    regime). Approach/backoff drags (~ALIGN_BACKOFF_PX or
+    more, finger starting low/high over tile rows) and small
+    correction drags (finger over whatever sits near the
+    anchor) eat different effective slop, because the content
+    under the finger and the drag length differ. One estimate
+    per direction conflates the two regimes the same way the
+    old single estimate conflated directions (bd3711c): the
+    approach lands a few px short, the correction -- planned
+    with the approach's lesson -- overshoots past the anchor,
+    the backoff returns to ~ALIGN_BACKOFF_PX out, and the
+    cycle repeats without ever landing delta == 0 (a166148:
+    'Study' exhausted 18 drags at delta=-1px, 'Account and
+    settings' at delta=+4px, the two parities of that cycle).
+    Separate estimates per (direction, regime) let each regime
+    learn its own slop."""
+    direction = "up" if desired_movement > 0 else "down"
+    regime = ("correction"
+              if abs(desired_movement) < ALIGN_CORRECTION_MAX_PX
+              else "approach")
+    return (direction, regime)
+
+
+def _align_plan(delta, slops, biases=None):
+    """(drag_px, is_backoff, desired_movement, regime) for a
+    settled `delta`. `slops`/`biases` map _align_regime keys
+    to the learned slop estimate / integral landing bias.
 
     A heading resting just above the target (small negative
     delta -- an overshoot, or the previous frame's landing) is
     backed off below the target and re-approached from the same
     side every time, so any residual landing bias has the same
     sign and size run to run instead of depending on which side
-    the starting offset happened to be. Each direction is
-    compensated with its own slop estimate (see _align_learn).
+    the starting offset happened to be. Each direction/regime
+    is compensated with its own slop estimate (see
+    _align_regime/_align_learn) plus its integral bias (see
+    scroll_aligned: a repeated landing error is added to the
+    next drag of that regime verbatim, breaking limit cycles
+    that slop averaging alone cannot).
 
     A negative up estimate (coast exceeding the eaten slop)
     can make a small positive delta's approach drag zero or
@@ -519,16 +561,34 @@ def _align_plan(delta, slop_up_px, slop_down_px):
     anchor -- so that case backs off below the target first
     and approaches from ALIGN_BACKOFF_PX out, where the drag
     is safely positive."""
+    biases = biases or {}
+
+    def planned(desired):
+        regime = _align_regime(desired)
+        drag = _align_drag(
+            desired, slops.get(regime, ALIGN_SLOP_INIT_PX))
+        drag += biases.get(regime, 0)
+        # Hard cap: a pathological repeat (heading never moves
+        # but never proves a clamp) must not grow the drag
+        # off-screen; the budget ends the loop loudly instead.
+        cap = ALIGN_MAX_STEP_PX + ALIGN_SLOP_MAX_PX
+        return max(-cap, min(cap, drag)), regime
+
     if -200 <= delta < 0:
-        return _align_drag(delta - ALIGN_BACKOFF_PX,
-                           slop_down_px), True
+        desired = delta - ALIGN_BACKOFF_PX
+        drag, regime = planned(desired)
+        return drag, True, desired, regime
     if delta > 0:
-        drag = _align_drag(delta, slop_up_px)
+        desired = min(delta, ALIGN_MAX_STEP_PX)
+        drag, regime = planned(desired)
         if drag <= 0:
-            return _align_drag(delta - ALIGN_BACKOFF_PX,
-                               slop_down_px), True
-        return drag, False
-    return _align_drag(delta, slop_down_px), False
+            desired = delta - ALIGN_BACKOFF_PX
+            drag, regime = planned(desired)
+            return drag, True, desired, regime
+        return drag, False, desired, regime
+    desired = max(delta, -ALIGN_MAX_STEP_PX)
+    drag, regime = planned(desired)
+    return drag, False, desired, regime
 
 
 def _align_learn(slop_px, prev_delta, drag_px, new_delta):
@@ -547,16 +607,15 @@ def _align_learn(slop_px, prev_delta, drag_px, new_delta):
     minimum movement is the slop itself; the slow release
     below fling velocity is the overshoot defense.)
 
-    Callers keep one estimate PER DRAG DIRECTION: up- and
-    down-drags start at different screen points over different
-    content, so the slop they eat need not match, and a single
-    shared estimate makes the backoff/approach pair a limit
-    cycle -- each direction's lesson corrupts the other's
-    estimate, the approach overshoots by the asymmetry, the
-    backoff lands ~ALIGN_BACKOFF_PX out again, and no drag
-    ever lands delta == 0 (bd3711c: every other More pin
-    landed exact, 'Wika ng system' cycled 118 <-> -1 for the
-    whole budget)."""
+    Callers keep one estimate PER (DIRECTION, REGIME) (see
+    _align_regime): drags starting at different screen points
+    over different content, or of very different lengths, eat
+    different slop, and a shared estimate makes the
+    backoff/approach pair a limit cycle -- each regime's
+    lesson corrupts the other's estimate and no drag ever
+    lands delta == 0 (bd3711c: 'Wika ng system' cycled
+    118 <-> -1 for the whole budget; a166148: 'Study' /
+    'Account and settings' cycled through -1px / +4px)."""
     movement = prev_delta - new_delta
     if movement == 0 or movement * drag_px > 0:
         # Negative implied slop = coast past the finger exceeded
@@ -605,7 +664,14 @@ def _align_bounds(nodes, label):
     return None
 
 
-def scroll_aligned(label, top=170, attempts=80):
+def _align_slop_summary(slops):
+    return "{" + ", ".join(
+        f"{direction}/{regime}={value:.1f}px"
+        for (direction, regime), value in sorted(slops.items())
+    ) + "}"
+
+
+def scroll_aligned(label, top=170, attempts=160):
     """Scroll so `label` rests with its top exactly at `top`.
 
     Tile-grid proof frames must not be captured mid-row: a row
@@ -617,12 +683,19 @@ def scroll_aligned(label, top=170, attempts=80):
     frames captured through the old +/-8/+/-40/+/-120px
     acceptance, 2.3-12.3%, while pin-to-top frames stayed ok).
     Each drag is touch-slop compensated with a slop estimate
-    learned per drag direction from that direction's observed
-    movement (see _align_learn: a shared estimate limit-cycles
-    when up/down drags eat different slop, bd3711c
-    'Wika ng system'), slow enough to release below fling
-    velocity; a small overshoot backs off and re-approaches
-    from below. Acceptance is delta == 0 with bounds identical
+    learned per (direction, regime) from that regime's
+    observed movement (see _align_learn/_align_regime: a
+    shared estimate limit-cycles when up/down drags eat
+    different slop, bd3711c 'Wika ng system', and likewise
+    when approach and correction drags do, a166148 'Study' /
+    'Account and settings'), slow enough to release below
+    fling velocity; a small overshoot backs off and
+    re-approaches from below. A landing that repeats a
+    previous landing of the same regime adds its full landing
+    error to that regime's integral bias instead of another
+    averaged slop lesson, so a deterministic cycle is broken
+    by construction rather than approached asymptotically.
+    Acceptance is delta == 0 with bounds identical
     across three dumps, so the capture offset is the same every
     run regardless of the starting offset (previous frame,
     chip-tap hunt landing, language-switch relayout).
@@ -636,13 +709,15 @@ def scroll_aligned(label, top=170, attempts=80):
     would renumber every later frame) but record a failure, so
     a non-deterministic frame is loud, never silently accepted.
     """
-    # One estimate per drag direction (up = finger up, heading
-    # moves up; down = backoff/coarse approach from above).
-    slop_up_px = ALIGN_SLOP_INIT_PX
-    slop_down_px = ALIGN_SLOP_INIT_PX
+    # One slop estimate + integral bias per (direction, regime)
+    # (see _align_regime); seen_landings detects limit cycles.
+    slops = {}
+    biases = {}
+    seen_landings = set()
     prev_bounds = None
     stable = 0
-    pending = None  # (prev_delta, drag_px, backoff, column)
+    # (prev_delta, drag_px, backoff, column, desired, regime)
+    pending = None
     no_move_columns = set()
     last_delta = None
     drags = 0
@@ -684,15 +759,29 @@ def scroll_aligned(label, top=170, attempts=80):
         delta = bounds[1] - top
         last_delta = delta
         if pending is not None:
-            prev_delta, drag_px, _backoff, column = pending
+            (prev_delta, drag_px, _backoff, column,
+             desired, regime) = pending
             pending = None
             movement = prev_delta - delta
-            if drag_px > 0:
-                slop_up_px = _align_learn(
-                    slop_up_px, prev_delta, drag_px, delta)
+            intended = prev_delta - desired
+            landing = (regime, intended, delta)
+            if delta != intended and landing in seen_landings:
+                # Limit cycle: this regime has landed here
+                # before and averaged slop lessons did not move
+                # it. Add the full landing error to the
+                # regime's integral bias (movement shifts ~1:1
+                # with drag) and skip the slop lesson, which
+                # would double-count the same error.
+                biases[regime] = max(
+                    -ALIGN_SLOP_MAX_PX,
+                    min(ALIGN_SLOP_MAX_PX,
+                        biases.get(regime, 0)
+                        + desired - movement))
             else:
-                slop_down_px = _align_learn(
-                    slop_down_px, prev_delta, drag_px, delta)
+                slops[regime] = _align_learn(
+                    slops.get(regime, ALIGN_SLOP_INIT_PX),
+                    prev_delta, drag_px, delta)
+            seen_landings.add(landing)
             if abs(movement) <= 2 and abs(drag_px) >= 90:
                 no_move_columns.add(column)
                 if len(no_move_columns) >= len(_ALIGN_COLUMNS):
@@ -708,8 +797,8 @@ def scroll_aligned(label, top=170, attempts=80):
             if stable >= 3:
                 print(f"qa crawl: align '{label}' pinned at "
                       f"top={top} after {drags} drags "
-                      f"(slop up={slop_up_px:.1f}px "
-                      f"down={slop_down_px:.1f}px)")
+                      f"(slops={_align_slop_summary(slops)} "
+                      f"biases={biases})")
                 return True
             # Third confirming sample before the caller captures:
             # a fling tail creeping <1px per dump interval must
@@ -718,8 +807,8 @@ def scroll_aligned(label, top=170, attempts=80):
             continue
         if drags >= ALIGN_MAX_DRAGS:
             break
-        drag_px, backoff = _align_plan(
-            delta, slop_up_px, slop_down_px)
+        drag_px, backoff, desired, regime = _align_plan(
+            delta, slops, biases)
         # Vary the drag column only after a no-move drag (a
         # control under the finger -- search field, switch, chip
         # row -- may eat one column; it cannot eat all three).
@@ -736,13 +825,14 @@ def scroll_aligned(label, top=170, attempts=80):
             str(x), str(end), str(_align_duration_ms(drag_px)))
         time.sleep(1)
         drags += 1
-        pending = (delta, drag_px, backoff, column)
+        pending = (delta, drag_px, backoff, column,
+                   desired, regime)
         prev_bounds = None
         stable = 0
     print(f"qa crawl: align '{label}' did not pin "
           f"(last delta={last_delta}px, {drags} drags, "
-          f"slop up={slop_up_px:.1f}px "
-          f"down={slop_down_px:.1f}px)")
+          f"slops={_align_slop_summary(slops)} "
+          f"biases={biases})")
     return False
 
 

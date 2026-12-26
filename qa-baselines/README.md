@@ -105,7 +105,7 @@ excluded by the tool.
 
 ## Gating readiness (when may `--fail-on-diff` turn on?)
 
-Not yet — **3 of the required ≥5 candidate reports collected
+Not yet — **4 of the required ≥5 candidate reports collected
 against the current baseline** (2026-12-26). Reports are stored
 verbatim (JSON + Markdown) under `qa-baselines/reports/` as
 `<commit>-<run-id>.{json,md}`, taken from each run's
@@ -126,6 +126,7 @@ count toward the 5; the comparison stays report-only until
 | `b510435-51893210646` | crawl job cancelled at 75m timeout after artifact upload; other 10 jobs success | 81 | 12 | 0 | 0 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
 | `a6f408b-51904352590` | success (11/11 jobs) | 82 | 11 | 0 | 0 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
 | `bd3711c-51913472489` | crawl job failure (unpinned Filipino More); other 10 jobs success | 80 | 13 | 0 | 0 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
+| `a166148-51922931193` | crawl job failure (unpinned Study/Account tiles); other 10 jobs success | 81 | 12 | 0 | 0 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
 
 Report 1/5 against the refreshed baseline is
 `b510435-51893210646` (collected verbatim): 81 ok /
@@ -176,6 +177,32 @@ an unreviewed reason — so a baseline refresh from this
 artifact is NOT justified. Fix the Filipino pin, review the
 notebooks dialog frame, then refresh from a complete
 hardened run and restart the count.
+
+Report 4/5 against the refreshed baseline is
+`a166148-51922931193` (collected verbatim from the
+`knowly-screenshots` artifact, id `17904994571`): 81 ok /
+12 changed / 0 missing / 0 new. The Filipino pin landed
+(`153-more-filipino.png` changed 8.3% at the exact anchor
+vs wherever the baseline landed; `154-more-filipino-top.png`
+ok) and `121-notebooks-create-dialog-light.png` is ok
+again, so both report-3/5 blockers cleared. But the
+`Study` pin exhausted 18 drags at delta=-1px and
+`Account and settings` at delta=+4px, so frames
+`117-more-tiles-study.png` / `119-more-tiles-account.png`
+were captured unpinned and the crawl job failed loudly;
+the other 10 jobs succeeded. The remaining changed set is
+the 11 exact-anchor More/More-tiles offsets vs this
+baseline (2.9-9.0%) plus `11-exam-sitting.png` countdown
+timing (11.4%). A baseline refresh from this artifact is
+NOT justified while two frames are unpinned. Root cause:
+effective slop varies with scroll position/content, so
+approach and small correction drags eat different slop and
+one estimate per direction limit-cycles (120 -> small
+positive -> -1); the capture loop now learns slop per
+(direction, regime), adds a repeat-landing integral bias,
+and allows 30 drags. Refresh only from a complete run
+with every pin landed, then restart the count against the
+new baseline. Do not enable `--fail-on-diff`.
 
 Both reports cover the same 93 frames with no
 `size-mismatch`/`error` frames, and the **same 20 frames are
@@ -286,7 +313,7 @@ set. Home changed at the same deterministic 0.4723% a fourth
 time; More frames still 10-49% vs the pre-hardening baseline.
 
 Collect `screenshots/pixel-diff.json` from the
-`knowly-screenshots` artifact of at least 3 more CI runs
+`knowly-screenshots` artifact of at least 1 more CI run
 (≥5 total; same threshold/tolerance/ignore-top settings,
 baseline manifest `ok` in each), then judge them mechanically:
 
