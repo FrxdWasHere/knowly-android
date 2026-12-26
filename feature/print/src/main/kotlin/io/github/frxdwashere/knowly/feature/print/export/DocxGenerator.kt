@@ -661,18 +661,20 @@ object DocxGenerator {
         pPr.append("</w:pPr>")
         // Run properties per run: an inline code span (or the
         // whole paragraph, for fenced code) takes Consolas
-        // whatever the document face, and stays upright as
-        // pagination places it; bold and colour carry over.
+        // whatever the document face, and stays upright in the
+        // foreground as pagination places it (the quote muted
+        // colour is prose-only); bold carries over.
         fun runProperties(runMono: Boolean): String {
             val runItalic = italic && !runMono
-            if (!bold && !runItalic && !runMono && colorHex == null) {
+            val runColorHex = if (runMono) null else colorHex
+            if (!bold && !runItalic && !runMono && runColorHex == null) {
                 return ""
             }
             val rPr = StringBuilder("<w:rPr>")
-            if (colorHex != null) {
+            if (runColorHex != null) {
                 rPr.append(
                     "<w:color w:val=\"" +
-                        colorHex.removePrefix("#").uppercase() +
+                        runColorHex.removePrefix("#").uppercase() +
                         "\"/>",
                 )
             }

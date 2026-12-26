@@ -1322,9 +1322,14 @@ object PrintDocumentBuilders {
             blocks += markdownImages(it)
         }
         question.stimulusTable?.let { table ->
-            blocks += PrintBlock.Table.ofStrings(
-                columns = table.columns.map(::stripMarkdown),
-                rows = table.rows.map { row -> row.map(::stripMarkdown) },
+            // Rich cells, as a markdown table prints: an inline
+            // code span in a stimulus cell keeps its mono run
+            // instead of flattening to document-face text.
+            blocks += PrintBlock.Table(
+                columns = table.columns.map(::richMarkdown),
+                rows = table.rows.map { row ->
+                    row.map(::richMarkdown)
+                },
             )
         }
         question.stimulusChart?.let { chart ->
