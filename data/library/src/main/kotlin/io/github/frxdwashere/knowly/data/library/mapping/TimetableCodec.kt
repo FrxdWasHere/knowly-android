@@ -27,7 +27,7 @@ object TimetableCodec {
         if (blobJson.isNullOrBlank()) return emptyList()
         val root = runCatching { Json.parseToJsonElement(blobJson) }
             .getOrNull() as? JsonArray ?: return emptyList()
-        return root.mapNotNull { element ->
+        val slots = root.mapNotNull { element ->
             val obj = runCatching { element.jsonObject }.getOrNull()
                 ?: return@mapNotNull null
             fun str(key: String): String? =
@@ -52,6 +52,26 @@ object TimetableCodec {
                 courseId = str("courseId"),
                 color = str("color"),
             )
+        }
+        // Duplicate authored ids: edit/delete/overlap-exclusion all
+        // key on id, so twins would be hit together. Suffix later
+        // copies deterministically (skipping authored suffixes),
+        // preserving both classes; encode->decode stays stable.
+        val authored = slots.map { it.id }.toMutableSet()
+        val seen = mutableSetOf<String>()
+        return slots.map { slot ->
+            if (seen.add(slot.id)) {
+                slot
+            } else {
+                var n = 2
+                var candidate = "${slot.id}-$n"
+                while (candidate in authored || candidate in seen) {
+                    n++
+                    candidate = "${slot.id}-$n"
+                }
+                seen.add(candidate)
+                slot.copy(id = candidate)
+            }
         }
     }
 

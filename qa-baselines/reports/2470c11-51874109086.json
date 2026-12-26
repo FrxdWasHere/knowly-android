@@ -1,0 +1,762 @@
+{
+  "schema": "knowly-pixel-diff/1",
+  "baseline_dir": "qa-baselines/screenshots",
+  "candidate_dir": "screenshots",
+  "threshold": 0.002,
+  "channel_tolerance": 8,
+  "ignore_top_pixels": 80,
+  "decoder": "pillow",
+  "counts": {
+    "ok": 68,
+    "changed": 20,
+    "missing-in-candidate": 5,
+    "new-in-candidate": 3
+  },
+  "baseline_manifest": {
+    "status": "ok",
+    "image_count": 93,
+    "provenance": {
+      "source_commit": "12b9808",
+      "source_run": "51833283721"
+    },
+    "generated_at": "2026-12-25T20:05:08Z"
+  },
+  "images": [
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "00-login-after-demo-tap.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "00-login.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "00-onboarding-intro.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "00-onboarding-questionnaire.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "00-onboarding-summary.png"
+    },
+    {
+      "status": "changed",
+      "diff_ratio": 0.004723,
+      "changed_pixels": 9386,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.164,
+      "name": "01-home-final.png"
+    },
+    {
+      "status": "changed",
+      "diff_ratio": 0.004723,
+      "changed_pixels": 9386,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.164,
+      "name": "01-home.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "02-review.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "03-library.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "04-more.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "05-deck-detail.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "06-import-bottom-bar.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.001861,
+      "changed_pixels": 3698,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.2341,
+      "name": "06-study-question.png"
+    },
+    {
+      "status": "changed",
+      "diff_ratio": 0.220355,
+      "changed_pixels": 437890,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 4.6449,
+      "name": "07-study-check-feedback.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "08-reader.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "09-create-forge.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "10-study-systems.png"
+    },
+    {
+      "status": "changed",
+      "diff_ratio": 0.004723,
+      "changed_pixels": 9386,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.164,
+      "name": "101-home-light.png"
+    },
+    {
+      "status": "changed",
+      "diff_ratio": 0.004723,
+      "changed_pixels": 9386,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.164,
+      "name": "102-bottom-bar-light.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "103-review-light.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "104-library-light.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "105-deck-detail-light.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "106-exams-light.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.001087,
+      "changed_pixels": 2161,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.129,
+      "name": "107-exam-paper-light.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "108-reader-light.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.000138,
+      "changed_pixels": 275,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0163,
+      "name": "109-reader-all-light.png"
+    },
+    {
+      "status": "changed",
+      "diff_ratio": 0.022873,
+      "changed_pixels": 45454,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 3.0089,
+      "name": "11-exam-sitting.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "110-create-light.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "111-create-forge-light.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "112-study-systems-light.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "113-study-question-bank-light.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "114-study-stats-light.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "115-more-light.png"
+    },
+    {
+      "status": "changed",
+      "diff_ratio": 0.152467,
+      "changed_pixels": 302983,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 7.4379,
+      "name": "116-more-tiles-create-read.png"
+    },
+    {
+      "status": "changed",
+      "diff_ratio": 0.131501,
+      "changed_pixels": 261319,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 5.9596,
+      "name": "117-more-tiles-study.png"
+    },
+    {
+      "status": "changed",
+      "diff_ratio": 0.109572,
+      "changed_pixels": 217741,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 6.7565,
+      "name": "118-more-tiles-tools.png"
+    },
+    {
+      "status": "changed",
+      "diff_ratio": 0.101655,
+      "changed_pixels": 202009,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 6.4176,
+      "name": "119-more-tiles-account.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "12-notebooks.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.000138,
+      "changed_pixels": 275,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0168,
+      "name": "120-notebooks-light.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.000138,
+      "changed_pixels": 275,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0168,
+      "name": "121-notebooks-create-dialog-light.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "122-print-light.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "123-print-preview-light.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "124-bookmarks-light.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "125-timetable-light.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "126-labels-light.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "127-papers-light.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "128-import-export-demo-gate.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "129-account-gated-light.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "13-print.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "130-social-gated-light.png"
+    },
+    {
+      "status": "changed",
+      "diff_ratio": 0.181637,
+      "changed_pixels": 360950,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 7.4491,
+      "name": "131-more-dark.png"
+    },
+    {
+      "status": "changed",
+      "diff_ratio": 0.167648,
+      "changed_pixels": 333150,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 8.2576,
+      "name": "132-more-tiles-dark.png"
+    },
+    {
+      "status": "changed",
+      "diff_ratio": 0.004749,
+      "changed_pixels": 9437,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.1964,
+      "name": "133-home-dark.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "134-library-dark.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "135-print-dark-paper-light.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "136-print-preview-dark-paper-light.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "137-social-gated-dark.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.000138,
+      "changed_pixels": 275,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0131,
+      "name": "138-reader-dark.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "139-create-dark.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.000138,
+      "changed_pixels": 275,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.016,
+      "name": "14-account-gated.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.000138,
+      "changed_pixels": 275,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0136,
+      "name": "140-notebooks-dark.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "141-exams-dark.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "142-exam-paper-dark.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "143-study-systems-dark.png"
+    },
+    {
+      "status": "changed",
+      "diff_ratio": 0.381858,
+      "changed_pixels": 758829,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 10.6818,
+      "name": "144-more-potato.png"
+    },
+    {
+      "status": "changed",
+      "diff_ratio": 0.105567,
+      "changed_pixels": 209783,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 5.6857,
+      "name": "145-more-tiles-potato.png"
+    },
+    {
+      "status": "changed",
+      "diff_ratio": 0.004724,
+      "changed_pixels": 9388,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.1651,
+      "name": "146-home-potato.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.000138,
+      "changed_pixels": 275,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0163,
+      "name": "147-reader-potato.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "148-create-potato.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.000138,
+      "changed_pixels": 275,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0168,
+      "name": "149-notebooks-potato.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "15-social-gated.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "150-exams-potato.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.00171,
+      "changed_pixels": 3398,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.2083,
+      "name": "151-exam-paper-potato.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "152-study-systems-potato.png"
+    },
+    {
+      "status": "changed",
+      "diff_ratio": 0.485513,
+      "changed_pixels": 964812,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 10.8204,
+      "name": "153-more-filipino.png"
+    },
+    {
+      "status": "changed",
+      "diff_ratio": 0.424199,
+      "changed_pixels": 842968,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 13.7692,
+      "name": "154-more-filipino-top.png"
+    },
+    {
+      "status": "changed",
+      "diff_ratio": 0.148405,
+      "changed_pixels": 294911,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 8.325,
+      "name": "155-more-tiles-filipino.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.000138,
+      "changed_pixels": 275,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0145,
+      "name": "156-reader-filipino.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "157-create-filipino.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.000138,
+      "changed_pixels": 275,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0168,
+      "name": "158-notebooks-filipino.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "159-exams-filipino.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.001655,
+      "changed_pixels": 3288,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.1867,
+      "name": "160-exam-paper-filipino.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "161-study-systems-filipino.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "162-home-200pct.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "163-more-200pct.png"
+    },
+    {
+      "status": "changed",
+      "diff_ratio": 0.153284,
+      "changed_pixels": 304605,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 9.1263,
+      "name": "164-more-tiles-200pct.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.0,
+      "changed_pixels": 0,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0,
+      "name": "165-library-200pct.png"
+    },
+    {
+      "status": "ok",
+      "diff_ratio": 0.000242,
+      "changed_pixels": 480,
+      "total_pixels": 1987200,
+      "mean_abs_diff": 0.0287,
+      "name": "166-reader-200pct.png"
+    },
+    {
+      "name": "167-create-200pct.png",
+      "status": "missing-in-candidate"
+    },
+    {
+      "name": "167-exams-200pct.png",
+      "status": "new-in-candidate"
+    },
+    {
+      "name": "168-exam-paper-200pct.png",
+      "status": "new-in-candidate"
+    },
+    {
+      "name": "168-notebooks-200pct.png",
+      "status": "missing-in-candidate"
+    },
+    {
+      "name": "169-exams-200pct.png",
+      "status": "missing-in-candidate"
+    },
+    {
+      "name": "169-study-systems-200pct.png",
+      "status": "new-in-candidate"
+    },
+    {
+      "name": "170-exam-paper-200pct.png",
+      "status": "missing-in-candidate"
+    },
+    {
+      "name": "171-study-systems-200pct.png",
+      "status": "missing-in-candidate"
+    }
+  ]
+}

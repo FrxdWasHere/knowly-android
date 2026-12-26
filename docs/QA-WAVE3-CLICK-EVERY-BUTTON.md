@@ -73,20 +73,20 @@ for a commit still comes from CI running them (see status line).
 | `:app` | 41 | 30 |
 | `:core:model` | 31 | — |
 | `:core:contracts` | 106 | — |
-| `:core:domain` | 109 | — |
+| `:core:domain` | 110 | — |
 | `:core:designsystem` | 54 | — |
 | `:core:navigation` | 8 | — |
 | `:core:identity` | 63 | — |
 | `:core:sync` | 23 | — |
-| `:data:library` | 219 | — |
+| `:data:library` | 220 | — |
 | `:feature:home` | 121 | 82 |
 | `:feature:reader` | 50 | 25 |
 | `:feature:create` | 130 | 15 |
 | `:feature:study-systems` | 97 | 47 |
 | `:feature:social` | 14 | 36 |
-| `:feature:notebooks` | 53 | 11 |
+| `:feature:notebooks` | 54 | 11 |
 | `:feature:print` | 171 | 8 |
-| **Total** | **1,290** | **254** |
+| **Total** | **1,293** | **254** |
 
 Instrumentation lives in 24 files across 8 modules. `:app`'s 30
 are `ShellNavigationTest` 8, `KnowlyShellComposeTest` 9 (the real

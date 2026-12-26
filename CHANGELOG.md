@@ -7,6 +7,14 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Data-integrity hardening (2026-12-26): notebook media ids
+  fail closed (authored `media:a/b` no longer binds to a
+  sibling `a_b.*` file on canvas/export); timetable decode
+  suffixes duplicate slot ids so edit/delete/overlap checks
+  hit one slot; exam fraction grading is NaN-safe (NaN
+  confidence defaults, NaN self-marks earn 0, public fraction
+  clamped 0-1). JVM tests 1,293; 254 instrumentation tests.
+  Honest recount unchanged ~84-85%.
 - Deck-wire flip prep + print link parsing + crawl fix
   (2026-12-26): all-generations shadow backfill sweep seam
   (blob authoritative, idempotent, failure rolls back; not
@@ -18,7 +26,7 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
   (CI 51865735580 crawl failed there; hardened pixel report
   68 ok/20 changed/5 missing/3 new collected, baseline
   refresh NOT justified from incomplete artifact). JVM
-  tests 1,290; 254 instrumentation tests. Honest recount
+  tests 1,293; 254 instrumentation tests. Honest recount
   unchanged ~84-85% (proof/correctness, not new surface;
   ceiling ~88-89% without sync/social gate).
 - P3 shadow-row backfill-on-read prep (2026-12-26): preserved-

@@ -155,6 +155,82 @@ def find_containing(nodes, needle):
     return None
 
 
+def find_entry(nodes, label):
+    """Bounds of a feature-entry row for `label`, or None.
+
+    Entry rows merge semantics into desc="$title. $body", so the
+    exact-text node tap_label hunts may not exist as its own node
+    (at 200% the title wraps/ellipsises inside the merged row:
+    CI 51874109086 reader/exams entries tapped but create/
+    notebooks -- between them in the same list -- never matched
+    exact text and the hunt scrolled past). Accept exact text/
+    desc or the merged-desc prefix; smallest area wins so a
+    body mentioning the label cannot shadow the row.
+    """
+    matches = [
+        n["bounds"] for n in nodes
+        if (n["text"] == label or n["desc"] == label
+            or n["desc"].startswith(label + ". "))
+        and n["bounds"][2] > n["bounds"][0]
+        and n["bounds"][3] > n["bounds"][1]
+    ]
+    if not matches:
+        return None
+    return min(matches, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+
+
+def tap_entry_label(label, attempts=40):
+    """Scroll-hunt a feature-entry row with gentle swipes.
+
+    tap_label's half-screen fling can skip tall 200% rows between
+    dumps; a third-screen drag cannot pass a row taller than the
+    step without it composing in some dump.
+    """
+    keyboard_cleared = False
+    for _ in range(attempts):
+        nodes = dump_nodes()
+        if app_state(nodes) == "away":
+            ensure_app_foreground(f"tap entry '{label}'")
+            return False
+        if app_state(nodes) == "unknown":
+            time.sleep(1)
+            continue
+        bounds = find_entry(nodes, label)
+        if _keyboard_occludes(nodes, bounds):
+            if keyboard_cleared:
+                return False
+            keyboard_cleared = True
+            hide_keyboard()
+            continue
+        height = screen_height(nodes) if nodes else 1920
+        if bounds is not None:
+            if bounds[1] < 0 and bounds[3] > 120:
+                adb("shell", "input", "tap",
+                    str((bounds[0] + bounds[2]) // 2),
+                    str(bounds[3] // 2))
+                time.sleep(2)
+                return True
+            if bounds[1] < 0 and bounds[3] <= 120:
+                swipe_down(height)
+                continue
+            if 0 <= bounds[1] and bounds[3] <= height - 40:
+                adb("shell", "input", "tap",
+                    str((bounds[0] + bounds[2]) // 2),
+                    str((bounds[1] + bounds[3]) // 2))
+                time.sleep(2)
+                return True
+            if bounds[3] > height - 40:
+                excess = bounds[3] - (height - 160)
+                adb("shell", "input", "swipe", "500", str(height - 300),
+                    "500", str(max(200, height - 300 - excess)), "400")
+                time.sleep(1)
+                continue
+        adb("shell", "input", "swipe", "500", str(int(height * 0.68)),
+            "500", str(int(height * 0.38)), "500")
+        time.sleep(1)
+    return False
+
+
 # Bottom-bar tab labels (English; the crawl drives EN except for
 # the Filipino screenshot variant, which never taps tabs).
 TAB_LABELS = ("Home", "Review", "Library", "Import", "More")
@@ -1507,10 +1583,15 @@ def variant_surface_visits(variant, lang="en"):
         # down to them from the pinned root top (see
         # _variant_scroll_root_to_top -- without the pin, a deep
         # preserved scroll strands rows above the viewport).
-        if not tap_label(entry, attempts=24):
-            fail(f"variant '{variant}': entry '{entry}' for "
-                 f"{surface} not found/tappable")
-            continue
+        if not tap_entry_label(entry):
+            # One retry from a re-pinned root top: a hunt that
+            # flung past the row ends at the list bottom, where
+            # no amount of downward scrolling recovers it.
+            _variant_go_root(lang, root)
+            if not tap_entry_label(entry):
+                fail(f"variant '{variant}': entry '{entry}' for "
+                     f"{surface} not found/tappable")
+                continue
         if wait_for_any(needles) is None:
             fail(f"variant '{variant}': {surface} never showed "
                  f"one of {list(needles)}")

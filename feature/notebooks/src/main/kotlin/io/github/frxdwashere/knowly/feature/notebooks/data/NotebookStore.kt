@@ -227,12 +227,18 @@ private fun Char.isPlainIdChar(): Boolean =
  */
 class FileBundleMediaStore(private val mediaDir: File) : BundleMediaStore {
 
-    private fun safeId(mediaId: String): String =
-        mediaId.replace(Regex("[^A-Za-z0-9_-]"), "_")
-
     fun fileFor(mediaId: String): File? {
-        val safe = safeId(mediaId)
-        return mediaDir.listFiles { file -> file.nameWithoutExtension == safe }
+        // Fail closed on authored ids: sanitising was many-to-one
+        // (`a/b`, `a:b`, `a_b` shared one file), so a restored
+        // `media:a/b` ref silently bound to an unrelated local
+        // `a_b.*` and exported it. Legitimate ids are always plain
+        // (`md_<hex>` from newMediaFile); anything else is missing.
+        if (mediaId.isEmpty() || mediaId.length > 128 ||
+            !mediaId.all { it.isPlainIdChar() }
+        ) {
+            return null
+        }
+        return mediaDir.listFiles { file -> file.nameWithoutExtension == mediaId }
             ?.firstOrNull()
     }
 

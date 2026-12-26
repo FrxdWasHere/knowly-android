@@ -444,7 +444,22 @@ fun checkExamAnswer(question: ExamQuestion, given: String): Boolean {
  * penalise wrong picks. Self-marked types take [selfMarkFraction] when
  * supplied and otherwise earn nothing automatically.
  */
+/** NaN-safe 0-1 clamp: min/max propagate NaN, coerceIn passes it. */
+private fun clampFraction(value: Double): Double =
+    if (value.isNaN()) 0.0 else value.coerceIn(0.0, 1.0)
+
 fun gradeExamQuestionFraction(
+    question: ExamQuestion,
+    given: String,
+    selfMarkFraction: Double? = null,
+): Double {
+    val fraction = gradeExamQuestionFractionImpl(question, given, selfMarkFraction)
+    // Contract is 0-1; corrupt points/tolerance must not leak NaN
+    // into a stored attempt's earned/score/percentage.
+    return clampFraction(fraction)
+}
+
+private fun gradeExamQuestionFractionImpl(
     question: ExamQuestion,
     given: String,
     selfMarkFraction: Double? = null,
@@ -516,7 +531,8 @@ fun gradeExamQuestionFraction(
             val choice = parts.getOrNull(0) ?: ""
             // Confidence alone earns nothing.
             if (choice.isBlank()) return 0.0
-            val confidence = min(3.0, max(1.0, parts.getOrNull(1)?.toDoubleOrNull() ?: 1.0))
+            val parsedConfidence = parts.getOrNull(1)?.toDoubleOrNull()
+            val confidence = min(3.0, max(1.0, if (parsedConfidence == null || parsedConfidence.isNaN()) 1.0 else parsedConfidence))
             val correct = choice.trim().lowercase() == question.answer.trim().lowercase()
             return if (correct) {
                 0.6 + 0.4 * confidence / 3
@@ -545,7 +561,7 @@ fun gradeExamQuestionFraction(
                 choice.lowercase() == question.answer.trim().lowercase()
             if (!picked) return 0.0
             if (selfMarkFraction != null) {
-                return 0.7 + 0.3 * min(1.0, max(0.0, selfMarkFraction))
+                return 0.7 + 0.3 * clampFraction(selfMarkFraction)
             }
             val justification = parts.getOrNull(1) ?: ""
             return if (justification.isNotBlank()) {
@@ -566,7 +582,7 @@ fun gradeExamQuestionFraction(
             }
         }
         ExamQuestionType.SHORT_RESPONSE, ExamQuestionType.ESSAY ->
-            return selfMarkFraction?.let { min(1.0, max(0.0, it)) } ?: 0.0
+            return selfMarkFraction?.let { clampFraction(it) } ?: 0.0
         else -> Unit
     }
     if (question.parts.isNotEmpty()) {
@@ -597,7 +613,7 @@ fun gradeExamQuestionFraction(
         return if (abs(value - numeric.value) <= (numeric.tolerance ?: 0.0)) 1.0 else 0.0
     }
     if (question.rubric.isNotEmpty() || question.type == ExamQuestionType.FLASHCARD) {
-        return selfMarkFraction?.let { min(1.0, max(0.0, it)) } ?: 0.0
+        return selfMarkFraction?.let { clampFraction(it) } ?: 0.0
     }
     when (question.type) {
         ExamQuestionType.MATCHING, ExamQuestionType.ORDERING,

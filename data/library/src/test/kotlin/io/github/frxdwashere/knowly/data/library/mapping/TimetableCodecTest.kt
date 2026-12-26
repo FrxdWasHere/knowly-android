@@ -39,6 +39,20 @@ class TimetableCodecTest {
         assertEquals(listOf("ok"), decoded.map { it.id })
     }
 
+    @Test fun duplicateIdsAreSuffixedAndBothSurvive() {
+        val json = """
+            [
+              {"id":"s1","day":0,"start":"09:00","end":"10:00","title":"Math"},
+              {"id":"s1-2","day":1,"start":"09:00","end":"10:00","title":"Authored"},
+              {"id":"s1","day":2,"start":"11:00","end":"12:00","title":"Science"}
+            ]
+        """.trimIndent()
+        val decoded = TimetableCodec.decode(json)
+        assertEquals(listOf("s1", "s1-2", "s1-3"), decoded.map { it.id })
+        assertEquals(listOf("Math", "Authored", "Science"), decoded.map { it.title })
+        assertEquals(decoded, TimetableCodec.decode(TimetableCodec.encode(decoded)))
+    }
+
     @Test fun blankAndGarbageDecodeEmpty() {
         assertEquals(emptyList<TimetableSlot>(), TimetableCodec.decode(null))
         assertEquals(emptyList<TimetableSlot>(), TimetableCodec.decode(""))

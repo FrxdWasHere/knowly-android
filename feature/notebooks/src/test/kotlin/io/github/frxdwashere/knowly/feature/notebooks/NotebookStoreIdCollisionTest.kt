@@ -1,5 +1,6 @@
 package io.github.frxdwashere.knowly.feature.notebooks
 
+import io.github.frxdwashere.knowly.feature.notebooks.data.FileBundleMediaStore
 import io.github.frxdwashere.knowly.feature.notebooks.data.FileNotebookStore
 import io.github.frxdwashere.knowly.feature.notebooks.data.NotebookBundleCodec
 import io.github.frxdwashere.knowly.feature.notebooks.model.NotePage
@@ -57,6 +58,26 @@ class NotebookStoreIdCollisionTest {
         assertNull(store.load("a/b"))
         assertEquals("Underscore", store.load("a_b")!!.meta.title)
         assertEquals(2, store.list().size)
+    }
+
+    @Test
+    fun unsafeMediaIdsNeverBindToASiblingFile() {
+        val dir = java.nio.file.Files
+            .createTempDirectory("knowly-media-id-test").toFile()
+        try {
+            File(dir, "a_b.png").writeBytes(byteArrayOf(1, 2, 3))
+            val media = FileBundleMediaStore(dir)
+            assertTrue(media.read("a_b") != null)
+            // Authored refs that sanitised onto a_b.png are missing,
+            // never the sibling's bytes.
+            assertNull(media.read("a/b"))
+            assertNull(media.read("a:b"))
+            assertNull(media.read("../a_b"))
+            assertNull(media.read("x".repeat(200)))
+            assertNull(media.fileFor("a/b"))
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     @Test

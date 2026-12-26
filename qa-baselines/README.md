@@ -209,6 +209,19 @@ complete hardened report, then refresh from that artifact
 if the changed set is Home + pinned-offset More + timing
 frames only.
 
+Second hardened report (2026-12-26, `2470c11-51874109086`,
+collected verbatim): 68 ok / 20 changed / 5 missing / 3 new,
+manifest ok, crawl FAILED again -- create/notebooks 200%
+entries still not found despite the root-top pin (reader and
+exams, either side of them in the same list, captured). The
+exact-text hunt misses merged-semantics entry rows
+(desc="$title. $body") at 200%; the hunt now matches the
+merged-desc prefix with gentle third-screen swipes and one
+retry from a re-pinned top (`tap_entry_label`). Baseline
+refresh still NOT justified: incomplete, renumbered frame
+set. Home changed at the same deterministic 0.4723% a fourth
+time; More frames still 10-49% vs the pre-hardening baseline.
+
 Collect `screenshots/pixel-diff.json` from the
 `knowly-screenshots` artifact of at least 3 more CI runs
 (≥5 total; same threshold/tolerance/ignore-top settings,

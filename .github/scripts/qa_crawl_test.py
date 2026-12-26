@@ -766,6 +766,10 @@ class QaCrawlVariantSurfaceTest(unittest.TestCase):
                     side_effect=lambda l, r, context:
                     leaves.append((l, r))), \
                 mock.patch.object(
+                    qa, "tap_entry_label",
+                    side_effect=lambda label, attempts=40:
+                    tap_results.get(label, True)), \
+                mock.patch.object(
                     qa, "tap_label",
                     side_effect=lambda label, attempts=14:
                     tap_results.get(label, True)), \
@@ -795,6 +799,16 @@ class QaCrawlVariantSurfaceTest(unittest.TestCase):
             self.assertEqual(roots, leaves)
             self.assertTrue(all(l == lang for l, _ in roots))
         self.assertEqual(qa.inventory["failures"], [])
+
+    def test_find_entry_matches_merged_desc_prefix(self):
+        nodes = [
+            node("", desc="Create & Forge. Build decks, modules",
+                 bounds=(0, 400, 1000, 700)),
+            node("About Create & Forge. More", bounds=(0, 800, 1000, 900)),
+        ]
+        self.assertEqual(qa.find_entry(nodes, "Create & Forge"),
+                         (0, 400, 1000, 700))
+        self.assertIsNone(qa.find_entry(nodes, "Notebooks"))
 
     def test_missing_entry_fails_loudly_and_continues(self):
         shots, _, _ = self._run_visits(

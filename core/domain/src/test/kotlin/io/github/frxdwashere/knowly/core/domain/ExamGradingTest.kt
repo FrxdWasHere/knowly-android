@@ -362,4 +362,33 @@ class ExamGradingTest {
         val twoTier = q(ExamQuestionType.TWO_TIER, answer = "")
         assertFalse(checkExamAnswer(twoTier, " | because"))
     }
+
+    @Test
+    fun `NaN confidence and self-marks never leak into fractions`() {
+        val confidence = q(
+            ExamQuestionType.CONFIDENCE_MC,
+            answer = "Mars",
+            options = listOf("Mars", "Venus"),
+        )
+        // NaN confidence is unparseable: defaults to 1, like garbage.
+        assertEquals(
+            fraction(confidence, "Mars | 1"),
+            fraction(confidence, "Mars | NaN"),
+            0.0,
+        )
+        assertEquals(0.2, fraction(confidence, "Venus | NaN"), 1e-9)
+
+        val essay = q(ExamQuestionType.ESSAY, answer = "Model")
+        assertEquals(0.0, fraction(essay, "writing", selfMark = Double.NaN), 0.0)
+        val odd = q(
+            ExamQuestionType.ODD_ONE_OUT,
+            answer = "banana",
+            options = listOf("apple", "banana"),
+        )
+        assertEquals(
+            0.7,
+            fraction(odd, "banana | x", selfMark = Double.NaN),
+            1e-9,
+        )
+    }
 }
