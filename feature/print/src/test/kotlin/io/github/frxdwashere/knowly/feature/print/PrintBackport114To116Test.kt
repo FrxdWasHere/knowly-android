@@ -149,7 +149,7 @@ class PrintBackport114To116Test {
 
         fun backs(perPage: Int) = flashcards(
             PrintOptions(flashcardCardsPerPage = perPage),
-        ).blocks.filterIsInstance<PrintBlock.Flashcard>().map { it.back }
+        ).blocks.filterIsInstance<PrintBlock.Flashcard>().map { it.back.plainText }
 
         assertTrue(backs(4).first().contains("Because 1"))
         assertEquals("Answer 1", backs(6).first())

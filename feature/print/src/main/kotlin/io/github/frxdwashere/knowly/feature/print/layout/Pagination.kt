@@ -14,6 +14,9 @@ import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocumentKind
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
 import io.github.frxdwashere.knowly.feature.print.model.PrintPalette
+import io.github.frxdwashere.knowly.feature.print.model.PrintText
+import io.github.frxdwashere.knowly.feature.print.model.PrintTextRun
+import io.github.frxdwashere.knowly.feature.print.model.joinPrintText
 import io.github.frxdwashere.knowly.feature.print.model.optionLetter
 import io.github.frxdwashere.knowly.feature.print.model.questionNumberLabel
 import kotlin.math.max
@@ -113,11 +116,11 @@ data class PlacedText(
     val colorHex: String = PrintPalette.INK,
     /**
      * Monospace face regardless of the document typeface
-     * (fenced code, as the reader renders it): Courier in
-     * vector PDF, Typeface.MONOSPACE / FontFamily.Monospace in
-     * flattened/raster/preview. Measured at the 0.6em courier
-     * advance in pagination, and verbatim in PDF — code is
-     * never read as LaTeX.
+     * (fenced code and inline code spans, as the reader
+     * renders them): Courier in vector PDF, Typeface.MONOSPACE
+     * / FontFamily.Monospace in flattened/raster/preview.
+     * Measured at the 0.6em courier advance in pagination, and
+     * verbatim in PDF — code is never read as LaTeX.
      */
     val mono: Boolean = false,
 )
@@ -362,6 +365,216 @@ private fun splitLongWord(
     return rest
 }
 
+/** One run of a wrapped rich line, with its measured width. */
+internal data class RichLineRun(
+    val text: String,
+    val code: Boolean,
+    val widthPt: Double,
+)
+
+/**
+ * Word-wrap [text] like [wrapText], keeping inline code spans
+ * as mono runs: code segments measure at the 0.6em courier
+ * advance (a caller-injected measurer owns its widths, as for
+ * fenced code) whatever the document face, so a line holding
+ * `iiii` in code wraps where Courier actually ends, not where
+ * proportional measurement guessed. Spacing inside a code span
+ * is verbatim — `` `a  b` `` keeps both spaces and their mono
+ * width, and a break may fall at a code space, consuming it
+ * like a prose break. Prose spacing normalises exactly as
+ * [wrapText] does, and text with no code span delegates to
+ * [wrapText] so plain pagination is unchanged. A word wider
+ * than the column hard-splits by character, code segments and
+ * all, so a long identifier in backticks cannot overflow.
+ */
+internal fun wrapPrintText(
+    text: PrintText,
+    maxWidthPt: Double,
+    fontSizePt: Double,
+    bold: Boolean,
+    serif: Boolean,
+    measurer: PrintTextMeasurer = ApproxTextMeasurer,
+): List<List<RichLineRun>> {
+    if (!text.hasCode) {
+        return wrapText(
+            text.plainText, maxWidthPt, fontSizePt, bold, serif, measurer,
+        ).map { line ->
+            if (line.isEmpty()) {
+                emptyList()
+            } else {
+                listOf(
+                    RichLineRun(
+                        line, code = false,
+                        measurer.widthPt(line, fontSizePt, bold, serif),
+                    ),
+                )
+            }
+        }
+    }
+    val codeMeasurer = if (measurer === ApproxTextMeasurer) {
+        MonoApproxTextMeasurer
+    } else {
+        measurer
+    }
+    fun widthOf(segment: String, code: Boolean): Double =
+        (if (code) codeMeasurer else measurer)
+            .widthPt(segment, fontSizePt, bold, serif)
+    // Paragraphs split on newlines, inside code spans too: a
+    // span authored across lines prints as two mono lines.
+    val paragraphs = mutableListOf<List<PrintTextRun>>()
+    var paragraph = mutableListOf<PrintTextRun>()
+    for (run in text.runs) {
+        run.text.split("\n").forEachIndexed { index, part ->
+            if (index > 0) {
+                paragraphs += paragraph
+                paragraph = mutableListOf()
+            }
+            if (part.isNotEmpty()) {
+                paragraph += PrintTextRun(part, run.code)
+            }
+        }
+    }
+    paragraphs += paragraph
+    return paragraphs.flatMap { wrapRichParagraph(it, maxWidthPt, ::widthOf) }
+}
+
+/** One word of a rich paragraph: segments plus the separator
+ * that preceded it (verbatim when it holds a code space, one
+ * plain space otherwise). */
+private data class RichWord(
+    val segments: List<PrintTextRun>,
+    val separatorBefore: List<PrintTextRun>,
+)
+
+private fun wrapRichParagraph(
+    paragraph: List<PrintTextRun>,
+    maxWidthPt: Double,
+    widthOf: (String, Boolean) -> Double,
+): List<List<RichLineRun>> {
+    // Tokenise into words: maximal non-whitespace runs, which
+    // may span plain/code boundaries (`foo`bar`baz` is one
+    // word), with the whitespace before each word kept apart.
+    val words = mutableListOf<RichWord>()
+    var separator = mutableListOf<PrintTextRun>()
+    var word = mutableListOf<PrintTextRun>()
+    fun flushWord() {
+        if (word.isEmpty()) return
+        val keptSeparator = if (separator.any { it.code }) {
+            PrintText.of(separator).runs
+        } else if (separator.isEmpty()) {
+            emptyList()
+        } else {
+            listOf(PrintTextRun(" "))
+        }
+        words += RichWord(PrintText.of(word).runs, keptSeparator)
+        word = mutableListOf()
+        separator = mutableListOf()
+    }
+    for (run in paragraph) {
+        var index = 0
+        while (index < run.text.length) {
+            val space = run.text[index].isPrintSpace()
+            var end = index
+            while (end < run.text.length &&
+                run.text[end].isPrintSpace() == space
+            ) {
+                end++
+            }
+            val chunk = PrintTextRun(
+                run.text.substring(index, end), run.code,
+            )
+            if (space) {
+                flushWord()
+                separator += chunk
+            } else {
+                word += chunk
+            }
+            index = end
+        }
+    }
+    flushWord()
+    if (words.isEmpty()) return listOf(emptyList())
+
+    fun segmentsWidth(segments: List<PrintTextRun>): Double =
+        segments.sumOf { widthOf(it.text, it.code) }
+    fun lineRuns(lineWords: List<RichWord>): List<RichLineRun> {
+        val segments = mutableListOf<PrintTextRun>()
+        lineWords.forEachIndexed { index, richWord ->
+            if (index > 0) segments += richWord.separatorBefore
+            segments += richWord.segments
+        }
+        return PrintText.of(segments).runs.map { run ->
+            RichLineRun(run.text, run.code, widthOf(run.text, run.code))
+        }
+    }
+
+    val lines = mutableListOf<List<RichLineRun>>()
+    var lineWords = mutableListOf<RichWord>()
+    var lineWidth = 0.0
+    fun emitLine() {
+        if (lineWords.isEmpty()) return
+        lines += lineRuns(lineWords)
+        lineWords = mutableListOf()
+        lineWidth = 0.0
+    }
+    // Hard-split a word wider than the column by character,
+    // full chunks as their own lines; the remainder stays as
+    // the current line so following words can join it.
+    fun placeOversized(richWord: RichWord) {
+        var chunk = mutableListOf<PrintTextRun>()
+        var chunkWidth = 0.0
+        fun emitChunk() {
+            if (chunk.isEmpty()) return
+            lines += PrintText.of(chunk).runs.map { run ->
+                RichLineRun(run.text, run.code, widthOf(run.text, run.code))
+            }
+            chunk = mutableListOf()
+            chunkWidth = 0.0
+        }
+        for (segment in richWord.segments) {
+            for (char in segment.text) {
+                val charWidth = widthOf(char.toString(), segment.code)
+                if (chunk.isNotEmpty() &&
+                    chunkWidth + charWidth > maxWidthPt
+                ) {
+                    emitChunk()
+                }
+                chunk += PrintTextRun(char.toString(), segment.code)
+                chunkWidth += charWidth
+            }
+        }
+        lineWords = mutableListOf(
+            RichWord(PrintText.of(chunk).runs, emptyList()),
+        )
+        lineWidth = chunkWidth
+    }
+    for (richWord in words) {
+        val wordWidth = segmentsWidth(richWord.segments)
+        val separatorWidth = if (lineWords.isEmpty()) {
+            0.0
+        } else {
+            segmentsWidth(richWord.separatorBefore)
+        }
+        when {
+            lineWidth + separatorWidth + wordWidth <= maxWidthPt -> {
+                lineWords += richWord
+                lineWidth += separatorWidth + wordWidth
+            }
+            wordWidth <= maxWidthPt -> {
+                emitLine()
+                lineWords += richWord
+                lineWidth = wordWidth
+            }
+            else -> {
+                emitLine()
+                placeOversized(richWord)
+            }
+        }
+    }
+    emitLine()
+    return lines.ifEmpty { listOf(emptyList()) }
+}
+
 object PrintPaginator {
     private data class FlowItem(
         val heightPt: Double,
@@ -387,6 +600,60 @@ object PrintPaginator {
         val rects = mutableListOf<PlacedRect>()
         val rules = mutableListOf<PlacedRule>()
         val images = mutableListOf<PlacedImage>()
+    }
+
+    /**
+     * Place one wrapped rich line as a [PlacedText] per run:
+     * code runs carry `mono` (Courier/Consolas/monospace on
+     * every surface) and stay upright, as fenced code does,
+     * while prose runs keep the line's italic. Runs sit at
+     * their measured offsets — the widths [wrapPrintText]
+     * priced them at — so the mono segment starts exactly
+     * where the prose before it ends. Each run's box runs to
+     * the line end, so preview measuring cannot wrap a run
+     * whose real face is a hair wider than the approximation.
+     */
+    private fun placeRichLine(
+        page: PageBuilder,
+        runs: List<RichLineRun>,
+        xPt: Double,
+        yPt: Double,
+        widthPt: Double,
+        fontSizePt: Double,
+        bold: Boolean = false,
+        italic: Boolean = false,
+        align: PlacedAlign = PlacedAlign.LEFT,
+        colorHex: String = PrintPalette.INK,
+    ) {
+        if (runs.isEmpty()) {
+            page.texts += PlacedText(
+                "", xPt, yPt, widthPt, fontSizePt,
+                bold = bold, italic = italic,
+                align = align, colorHex = colorHex,
+            )
+            return
+        }
+        val totalWidth = runs.sumOf { it.widthPt }
+        var offset = when (align) {
+            PlacedAlign.LEFT -> 0.0
+            PlacedAlign.CENTER -> (widthPt - totalWidth) / 2
+            PlacedAlign.RIGHT -> widthPt - totalWidth
+        }
+        for (run in runs) {
+            page.texts += PlacedText(
+                text = run.text,
+                xPt = xPt + offset,
+                yPt = yPt,
+                widthPt = max(0.0, widthPt - offset),
+                fontSizePt = fontSizePt,
+                bold = bold,
+                italic = if (run.code) false else italic,
+                align = PlacedAlign.LEFT,
+                colorHex = colorHex,
+                mono = run.code,
+            )
+            offset += run.widthPt
+        }
     }
 
     /**
@@ -628,7 +895,7 @@ object PrintPaginator {
         fun drawCell(
             page: PageBuilder,
             cellIndex: Int,
-            text: String,
+            text: PrintText,
             bold: Boolean,
             cardNumber: Int,
             figures: List<PrintBlock.Image> = emptyList(),
@@ -661,13 +928,17 @@ object PrintPaginator {
                 )
             }
             var fontSize = options.bodyPt * if (bold) 1.05 else 1.0
-            var lines = wrapText(text, textWidth, fontSize, bold, serif, measurer)
+            var lines = wrapPrintText(
+                text, textWidth, fontSize, bold, serif, measurer,
+            )
             fun fits(size: Double, wrapped: List<String>): Boolean =
                 wrapped.size * size * 1.35 <=
                     cellHeight - inset * 2 - 14.0 - figureAreaHeight
             while (!fits(fontSize, lines) && fontSize > 7.0) {
                 fontSize = max(7.0, fontSize - 0.5)
-                lines = wrapText(text, textWidth, fontSize, bold, serif, measurer)
+                lines = wrapPrintText(
+                    text, textWidth, fontSize, bold, serif, measurer,
+                )
             }
             val lineHeight = fontSize * 1.35
             val maxLines = max(
@@ -678,14 +949,19 @@ object PrintPaginator {
             val shown = if (lines.size > maxLines) {
                 lines.take(maxLines).toMutableList().also { clipped ->
                     clipped[clipped.lastIndex] =
-                        clipped[clipped.lastIndex] + " …"
+                        clipped[clipped.lastIndex] + RichLineRun(
+                            " …", code = false,
+                            measurer.widthPt(
+                                " …", fontSize, bold, serif,
+                            ),
+                        )
                 }
             } else {
                 lines
             }
             shown.forEachIndexed { lineIndex, line ->
-                page.texts += PlacedText(
-                    text = line,
+                placeRichLine(
+                    page, line,
                     xPt = x + inset,
                     yPt = y + inset + lineIndex * lineHeight,
                     widthPt = textWidth,
@@ -972,7 +1248,7 @@ object PrintPaginator {
         val friendly = options.printStyle.name == "FRIENDLY"
 
         fun textLines(
-            text: String,
+            text: PrintText,
             fontSize: Double,
             bold: Boolean = false,
             italic: Boolean = false,
@@ -984,7 +1260,7 @@ object PrintPaginator {
             fullWidth: Boolean = false,
         ) {
             val lineWidth = if (fullWidth) contentWidth else columnWidth
-            val wrapped = wrapText(
+            val wrapped = wrapPrintText(
                 text, lineWidth - indent, fontSize, bold, serif, measurer,
             )
             wrapped.forEachIndexed { i, line ->
@@ -995,8 +1271,8 @@ object PrintPaginator {
                     keepWithNext = keepWithNext && isLast,
                     fullWidth = fullWidth,
                 ) { x, y, width, page ->
-                    page.texts += PlacedText(
-                        text = line,
+                    placeRichLine(
+                        page, line,
                         xPt = x + indent,
                         yPt = y,
                         widthPt = width - indent,
@@ -1009,6 +1285,24 @@ object PrintPaginator {
                 }
             }
         }
+
+        // Plain label text (cover, exam header) through the
+        // same line flow, document face throughout.
+        fun textLines(
+            text: String,
+            fontSize: Double,
+            bold: Boolean = false,
+            italic: Boolean = false,
+            indent: Double = 0.0,
+            colorHex: String = theme.inkHex,
+            spaceAfter: Double = gap,
+            keepWithNext: Boolean = false,
+            align: PlacedAlign = PlacedAlign.LEFT,
+            fullWidth: Boolean = false,
+        ) = textLines(
+            PrintText.plain(text), fontSize, bold, italic, indent,
+            colorHex, spaceAfter, keepWithNext, align, fullWidth,
+        )
 
         // Compact cover (not a page) + exam header come first and
         // stay full-width in two-column mode (#114).
@@ -1116,8 +1410,9 @@ object PrintPaginator {
                     } ?: 0.0
                     val indent = baseIndent +
                         max(0.0, markerWidth + 6.0 - 12.0)
-                    val wrapped = wrapText(
-                        block.text, columnWidth - indent - 12.0, body, false, serif, measurer,
+                    val wrapped = wrapPrintText(
+                        block.text, columnWidth - indent - 12.0,
+                        body, false, serif, measurer,
                     )
                     wrapped.forEachIndexed { i, line ->
                         items += FlowItem(
@@ -1141,8 +1436,11 @@ object PrintPaginator {
                                     colorHex = accent,
                                 )
                             }
-                            page.texts += PlacedText(
-                                line, x + indent, y, columnWidth - indent, body,
+                            placeRichLine(
+                                page, line,
+                                xPt = x + indent, yPt = y,
+                                widthPt = columnWidth - indent,
+                                fontSizePt = body,
                             )
                         }
                     }
@@ -1151,10 +1449,14 @@ object PrintPaginator {
                     // Split per line (#102): an oversized callout flows
                     // across pages instead of clipping past the footer.
                     val titleLines = block.title?.let {
-                        wrapText(it, columnWidth - 24.0, body, true, serif, measurer)
+                        wrapPrintText(
+                            it, columnWidth - 24.0,
+                            body, true, serif, measurer,
+                        )
                     } ?: emptyList()
-                    val bodyLines = wrapText(
-                        block.text, columnWidth - 24.0, body, false, serif, measurer,
+                    val bodyLines = wrapPrintText(
+                        block.text, columnWidth - 24.0,
+                        body, false, serif, measurer,
                     )
                     val allLines = titleLines.map { it to true } +
                         bodyLines.map { it to false }
@@ -1177,8 +1479,11 @@ object PrintPaginator {
                                     colorHex = accent, widthPt = 2.5,
                                 )
                             }
-                            page.texts += PlacedText(
-                                line, x + 12.0, y + topPad, width - 24.0, body,
+                            placeRichLine(
+                                page, line,
+                                xPt = x + 12.0, yPt = y + topPad,
+                                widthPt = width - 24.0,
+                                fontSizePt = body,
                                 bold = bold,
                             )
                         }
@@ -1410,8 +1715,12 @@ object PrintPaginator {
                         images, pendingImageSources,
                     )
                 is PrintBlock.AnswerKeyEntry -> {
-                    val text = "${questionNumberLabel(block.number, options.numberStyle)} ${block.answer}" +
-                        (block.explanation?.let { " — $it" } ?: "")
+                    val text = PrintText.plain(
+                        "${questionNumberLabel(block.number, options.numberStyle)} ",
+                    ) + block.answer +
+                        (block.explanation?.let {
+                            PrintText.plain(" — ") + it
+                        } ?: PrintText.EMPTY)
                     textLines(text, body, spaceAfter = gap * 0.6)
                     // Answer/explanation figures embed under the
                     // entry instead of alt text inline.
@@ -1428,9 +1737,21 @@ object PrintPaginator {
                 }
                 is PrintBlock.Flashcard -> {
                     // Split per line (#102) like callouts.
-                    val front = wrapText(block.front, columnWidth - 24.0, body * 1.05, true, serif, measurer)
-                    val back = wrapText(block.back, columnWidth - 24.0, body, false, serif, measurer)
-                    fun cardLine(line: String, bold: Boolean, size: Double, first: Boolean, last: Boolean) {
+                    val front = wrapPrintText(
+                        block.front, columnWidth - 24.0,
+                        body * 1.05, true, serif, measurer,
+                    )
+                    val back = wrapPrintText(
+                        block.back, columnWidth - 24.0,
+                        body, false, serif, measurer,
+                    )
+                    fun cardLine(
+                        line: List<RichLineRun>,
+                        bold: Boolean,
+                        size: Double,
+                        first: Boolean,
+                        last: Boolean,
+                    ) {
                         val topPad = if (first) 10.0 else 0.0
                         val bottomPad = if (last) 10.0 + gap else 0.0
                         val height = lineHeight + topPad + bottomPad
@@ -1441,8 +1762,11 @@ object PrintPaginator {
                                 fillHex = if (friendly) null else theme.washHex,
                                 strokeHex = theme.borderHex,
                             )
-                            page.texts += PlacedText(
-                                line, x + 12.0, y + topPad, width - 24.0, size,
+                            placeRichLine(
+                                page, line,
+                                xPt = x + 12.0, yPt = y + topPad,
+                                widthPt = width - 24.0,
+                                fontSizePt = size,
                                 bold = bold,
                             )
                         }
@@ -1666,13 +1990,15 @@ object PrintPaginator {
         val columnCount = max(1, block.columns.size + if (hasLabels) 1 else 0)
         val cellWidth = columnWidth / columnCount
         fun rowItems(
-            cells: List<String>,
+            cells: List<PrintText>,
             bold: Boolean,
             header: Boolean,
             repeatHeader: List<FlowItem> = emptyList(),
         ): List<FlowItem> {
             val wrapped = cells.map {
-                wrapText(it, cellWidth - 12.0, body, bold, serif, measurer)
+                wrapPrintText(
+                    it, cellWidth - 12.0, body, bold, serif, measurer,
+                )
             }
             val lines = max(1, wrapped.maxOfOrNull { it.size } ?: 1)
             // Per-line items (#102): a row taller than a page flows
@@ -1694,12 +2020,12 @@ object PrintPaginator {
                     }
                     wrapped.forEachIndexed { column, cellLines ->
                         cellLines.getOrNull(lineIndex)?.let { line ->
-                            page.texts += PlacedText(
-                                line,
-                                x + column * cellWidth + 6.0,
-                                y + topPad,
-                                cellWidth - 12.0,
-                                body,
+                            placeRichLine(
+                                page, line,
+                                xPt = x + column * cellWidth + 6.0,
+                                yPt = y + topPad,
+                                widthPt = cellWidth - 12.0,
+                                fontSizePt = body,
                                 bold = bold,
                             )
                         }
@@ -1709,7 +2035,11 @@ object PrintPaginator {
         }
         val headerItems = if (block.columns.isNotEmpty()) {
             rowItems(
-                (if (hasLabels) listOf("") else emptyList()) + block.columns,
+                (if (hasLabels) {
+                    listOf(PrintText.EMPTY)
+                } else {
+                    emptyList()
+                }) + block.columns,
                 bold = true, header = true,
             )
         } else {
@@ -1718,7 +2048,9 @@ object PrintPaginator {
         items += headerItems
         block.rows.forEachIndexed { index, row ->
             val cells = (if (hasLabels) {
-                listOf(block.rowLabels.getOrElse(index) { "" })
+                listOf(
+                    block.rowLabels.getOrElse(index) { PrintText.EMPTY },
+                )
             } else {
                 emptyList()
             }) + row
@@ -1749,8 +2081,9 @@ object PrintPaginator {
         val number = questionNumberLabel(block.number, options.numberStyle)
         val numberWidth = 34.0
         val pointsWidth = if (block.points != null) 64.0 else 0.0
-        val promptLines = wrapText(
-            block.prompt, columnWidth - numberWidth - pointsWidth, body, false, serif, measurer,
+        val promptLines = wrapPrintText(
+            block.prompt, columnWidth - numberWidth - pointsWidth,
+            body, false, serif, measurer,
         )
         promptLines.forEachIndexed { i, line ->
             items += FlowItem(
@@ -1768,9 +2101,11 @@ object PrintPaginator {
                         )
                     }
                 }
-                page.texts += PlacedText(
-                    line, x + numberWidth, y,
-                    width - numberWidth - pointsWidth, body,
+                placeRichLine(
+                    page, line,
+                    xPt = x + numberWidth, yPt = y,
+                    widthPt = width - numberWidth - pointsWidth,
+                    fontSizePt = body,
                 )
             }
         }
@@ -1785,9 +2120,10 @@ object PrintPaginator {
             )
         }
         if (block.wordBank.isNotEmpty()) {
-            val bankText = block.wordBank.joinToString("   ·   ")
-            val bankLines = wrapText(
-                bankText, columnWidth - numberWidth - 24.0, body, false, serif, measurer,
+            val bankText = block.wordBank.joinPrintText("   ·   ")
+            val bankLines = wrapPrintText(
+                bankText, columnWidth - numberWidth - 24.0,
+                body, false, serif, measurer,
             )
             bankLines.forEachIndexed { i, line ->
                 val topPad = if (i == 0) 8.0 else 0.0
@@ -1807,9 +2143,12 @@ object PrintPaginator {
                         fillHex = if (friendly) null else theme.washHex,
                         strokeHex = theme.borderHex,
                     )
-                    page.texts += PlacedText(
-                        line, x + numberWidth + 12.0, y + topPad,
-                        width - numberWidth - 24.0, body,
+                    placeRichLine(
+                        page, line,
+                        xPt = x + numberWidth + 12.0,
+                        yPt = y + topPad,
+                        widthPt = width - numberWidth - 24.0,
+                        fontSizePt = body,
                     )
                 }
             }
@@ -1824,8 +2163,9 @@ object PrintPaginator {
         block.options.forEachIndexed { optionIndex, option ->
             val letter = optionLetter(optionIndex, options.optionCase)
             val indent = numberWidth + 14.0
-            val wrapped = wrapText(
-                option, columnWidth - indent - 26.0, body, false, serif, measurer,
+            val wrapped = wrapPrintText(
+                option, columnWidth - indent - 26.0,
+                body, false, serif, measurer,
             )
             wrapped.forEachIndexed { i, line ->
                 items += FlowItem(heightPt = lineHeight) { x, y, width, page ->
@@ -1834,8 +2174,11 @@ object PrintPaginator {
                             letter, x + indent, y, 26.0, body, bold = true,
                         )
                     }
-                    page.texts += PlacedText(
-                        line, x + indent + 26.0, y, width - indent - 26.0, body,
+                    placeRichLine(
+                        page, line,
+                        xPt = x + indent + 26.0, yPt = y,
+                        widthPt = width - indent - 26.0,
+                        fontSizePt = body,
                     )
                 }
             }
@@ -1856,10 +2199,16 @@ object PrintPaginator {
             val rows = max(block.matchLeft.size, block.matchRight.size)
             val half = (columnWidth - numberWidth) / 2
             for (row in 0 until rows) {
-                val left = block.matchLeft.getOrElse(row) { "" }
-                val right = block.matchRight.getOrElse(row) { "" }
-                val leftLines = wrapText(left, half - 44.0, body, false, serif, measurer)
-                val rightLines = wrapText(right, half - 44.0, body, false, serif, measurer)
+                val left = block.matchLeft
+                    .getOrElse(row) { PrintText.EMPTY }
+                val right = block.matchRight
+                    .getOrElse(row) { PrintText.EMPTY }
+                val leftLines = wrapPrintText(
+                    left, half - 44.0, body, false, serif, measurer,
+                )
+                val rightLines = wrapPrintText(
+                    right, half - 44.0, body, false, serif, measurer,
+                )
                 val lines = max(leftLines.size, rightLines.size)
                 for (lineIndex in 0 until lines) {
                     items += FlowItem(heightPt = lineHeight) { x, y, _, page ->
@@ -1867,7 +2216,7 @@ object PrintPaginator {
                             page.texts += PlacedText(
                                 "${row + 1}.", x + numberWidth, y, 26.0, body, bold = true,
                             )
-                            if (right.isNotEmpty()) {
+                            if (right.plainText.isNotEmpty()) {
                                 page.texts += PlacedText(
                                     optionLetter(row, options.optionCase),
                                     x + numberWidth + half, y, 26.0, body, bold = true,
@@ -1875,15 +2224,20 @@ object PrintPaginator {
                             }
                         }
                         leftLines.getOrNull(lineIndex)?.let { line ->
-                            page.texts += PlacedText(
-                                line, x + numberWidth + 26.0, y,
-                                half - 44.0, body,
+                            placeRichLine(
+                                page, line,
+                                xPt = x + numberWidth + 26.0, yPt = y,
+                                widthPt = half - 44.0,
+                                fontSizePt = body,
                             )
                         }
                         rightLines.getOrNull(lineIndex)?.let { line ->
-                            page.texts += PlacedText(
-                                line, x + numberWidth + half + 26.0, y,
-                                half - 44.0, body,
+                            placeRichLine(
+                                page, line,
+                                xPt = x + numberWidth + half + 26.0,
+                                yPt = y,
+                                widthPt = half - 44.0,
+                                fontSizePt = body,
                             )
                         }
                     }

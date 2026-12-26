@@ -341,10 +341,27 @@ object PrintPalette {
 
 enum class PrintDocumentKind { DECK, MODULE, COURSE, CHEAT_SHEET, EXAM, NOTEBOOK }
 
-/** One printable block. Builders produce these; layout/renderers consume. */
+/**
+ * One printable block. Builders produce these; layout/renderers
+ * consume. Text fields are [PrintText] so inline code spans
+ * print mono (see [PrintTextRun]); each block also keeps a
+ * plain-String secondary constructor for label text that was
+ * never markdown (titles, "Answer key", chart labels), which
+ * prints in the document face exactly as before.
+ */
 sealed interface PrintBlock {
-    data class Heading(val level: Int, val text: String) : PrintBlock
-    data class Paragraph(val text: String, val italic: Boolean = false) : PrintBlock
+    data class Heading(val level: Int, val text: PrintText) : PrintBlock {
+        constructor(level: Int, text: String) :
+            this(level, PrintText.plain(text))
+    }
+
+    data class Paragraph(
+        val text: PrintText,
+        val italic: Boolean = false,
+    ) : PrintBlock {
+        constructor(text: String, italic: Boolean = false) :
+            this(PrintText.plain(text), italic)
+    }
 
     /**
      * One list item. [marker] is the printed marker when it is
@@ -354,12 +371,32 @@ sealed interface PrintBlock {
      * instead of a bullet plus the authored number as text.
      */
     data class Bullet(
-        val text: String,
+        val text: PrintText,
         val level: Int = 0,
         val marker: String? = null,
-    ) : PrintBlock
+    ) : PrintBlock {
+        constructor(
+            text: String,
+            level: Int = 0,
+            marker: String? = null,
+        ) : this(PrintText.plain(text), level, marker)
+    }
 
-    data class Callout(val title: String?, val text: String, val tone: String = "info") : PrintBlock
+    data class Callout(
+        val title: PrintText?,
+        val text: PrintText,
+        val tone: String = "info",
+    ) : PrintBlock {
+        constructor(
+            title: String?,
+            text: String,
+            tone: String = "info",
+        ) : this(
+            title?.let { PrintText.plain(it) },
+            PrintText.plain(text),
+            tone,
+        )
+    }
 
     /**
      * A blockquote whose content has structure (reader
@@ -393,22 +430,32 @@ sealed interface PrintBlock {
     data class Code(val code: String, val language: String? = null) : PrintBlock
 
     data class Table(
-        val columns: List<String>,
-        val rows: List<List<String>>,
-        val rowLabels: List<String> = emptyList(),
-    ) : PrintBlock
+        val columns: List<PrintText>,
+        val rows: List<List<PrintText>>,
+        val rowLabels: List<PrintText> = emptyList(),
+    ) : PrintBlock {
+        constructor(
+            columns: List<String>,
+            rows: List<List<String>>,
+            rowLabels: List<String> = emptyList(),
+        ) : this(
+            columns.map { PrintText.plain(it) },
+            rows.map { row -> row.map { PrintText.plain(it) } },
+            rowLabels.map { PrintText.plain(it) },
+        )
+    }
 
     data class QuestionBlock(
         val number: Int,
-        val prompt: String,
-        val options: List<String> = emptyList(),
+        val prompt: PrintText,
+        val options: List<PrintText> = emptyList(),
         val points: Double? = null,
         val answerLines: Int = 0,
         /** Word-bank pool printed above the blanks. */
-        val wordBank: List<String> = emptyList(),
+        val wordBank: List<PrintText> = emptyList(),
         /** Matching pairs: left column and (shuffled) right column. */
-        val matchLeft: List<String> = emptyList(),
-        val matchRight: List<String> = emptyList(),
+        val matchLeft: List<PrintText> = emptyList(),
+        val matchRight: List<PrintText> = emptyList(),
         /**
          * Figures embedded in the question prompt itself (markdown
          * images in the stored prompt), printed between the prompt
@@ -433,22 +480,64 @@ sealed interface PrintBlock {
         /** Figures embedded in matching left/right entries,
          * printed under the matching rows. */
         val matchImages: List<Image> = emptyList(),
-    ) : PrintBlock
+    ) : PrintBlock {
+        constructor(
+            number: Int,
+            prompt: String,
+            options: List<String> = emptyList(),
+            points: Double? = null,
+            answerLines: Int = 0,
+            wordBank: List<String> = emptyList(),
+            matchLeft: List<String> = emptyList(),
+            matchRight: List<String> = emptyList(),
+            promptImages: List<Image> = emptyList(),
+            optionImages: List<List<Image>> = emptyList(),
+            wordBankImages: List<Image> = emptyList(),
+            matchImages: List<Image> = emptyList(),
+        ) : this(
+            number,
+            PrintText.plain(prompt),
+            options.map { PrintText.plain(it) },
+            points,
+            answerLines,
+            wordBank.map { PrintText.plain(it) },
+            matchLeft.map { PrintText.plain(it) },
+            matchRight.map { PrintText.plain(it) },
+            promptImages,
+            optionImages,
+            wordBankImages,
+            matchImages,
+        )
+    }
 
     data class AnswerKeyEntry(
         val number: Int,
-        val answer: String,
-        val explanation: String? = null,
+        val answer: PrintText,
+        val explanation: PrintText? = null,
         /** Figures embedded in the answer itself, printed under
          * the entry instead of alt text inline in [answer]. */
         val answerImages: List<Image> = emptyList(),
         /** Figures embedded in [explanation], likewise. */
         val explanationImages: List<Image> = emptyList(),
-    ) : PrintBlock
+    ) : PrintBlock {
+        constructor(
+            number: Int,
+            answer: String,
+            explanation: String? = null,
+            answerImages: List<Image> = emptyList(),
+            explanationImages: List<Image> = emptyList(),
+        ) : this(
+            number,
+            PrintText.plain(answer),
+            explanation?.let { PrintText.plain(it) },
+            answerImages,
+            explanationImages,
+        )
+    }
 
     data class Flashcard(
-        val front: String,
-        val back: String,
+        val front: PrintText,
+        val back: PrintText,
         /** Prompt figures printed on the card front (see
          * [QuestionBlock.promptImages]). */
         val promptImages: List<Image> = emptyList(),
@@ -458,7 +547,21 @@ sealed interface PrintBlock {
         /** Figures embedded in the back's answer/explanation,
          * printed on the back instead of alt text. */
         val backImages: List<Image> = emptyList(),
-    ) : PrintBlock
+    ) : PrintBlock {
+        constructor(
+            front: String,
+            back: String,
+            promptImages: List<Image> = emptyList(),
+            frontImages: List<Image> = emptyList(),
+            backImages: List<Image> = emptyList(),
+        ) : this(
+            PrintText.plain(front),
+            PrintText.plain(back),
+            promptImages,
+            frontImages,
+            backImages,
+        )
+    }
 
     /**
      * A content image (web print figure): [source] is the stored

@@ -101,8 +101,8 @@ class FlashcardSelectionTest {
         val cards = flashcards(options).blocks
             .filterIsInstance<PrintBlock.Flashcard>()
         assertEquals(3, cards.size)
-        assertTrue(cards[0].front.startsWith("Question 3?"))
-        assertTrue(cards[2].front.startsWith("Question 5?"))
+        assertTrue(cards[0].front.plainText.startsWith("Question 3?"))
+        assertTrue(cards[2].front.plainText.startsWith("Question 5?"))
         val backwards = flashcards(
             options.copy(
                 flashcardSelectionStart = 5,
@@ -140,7 +140,7 @@ class FlashcardSelectionTest {
         assertEquals(3, ranged.flashcardPoolSize)
         val cards = ranged.blocks.filterIsInstance<PrintBlock.Flashcard>()
         assertEquals(2, cards.size)
-        assertTrue(cards[0].front.startsWith("Question 4?"))
+        assertTrue(cards[0].front.plainText.startsWith("Question 4?"))
         // Missed = lapsed (q1, q3); due = no card or dueMs <= now.
         assertEquals(
             listOf("q1", "q3"),
@@ -173,7 +173,7 @@ class FlashcardSelectionTest {
         )
         assertEquals(0, doc.flashcardPoolSize)
         assertTrue(doc.blocks.any {
-            it is PrintBlock.Paragraph && it.text.contains("No cards match")
+            it is PrintBlock.Paragraph && it.text.plainText.contains("No cards match")
         })
         // PDF/DOCX generation still succeeds (#112 never refuses).
         assertTrue(PdfGenerator.generate(doc, PrintOptions()).isNotEmpty())
@@ -190,19 +190,19 @@ class FlashcardSelectionTest {
             pairs = listOf(MatchPair("H", "Hydrogen"), MatchPair("O", "Oxygen")),
             explanation = "H -> Hydrogen; O -> Oxygen",
         )
-        val front = PrintDocumentBuilders.flashcardFront(matching)
+        val front = PrintDocumentBuilders.flashcardFront(matching).plainText
         assertTrue(front.contains("Hydrogen") && front.contains("Oxygen"))
         assertTrue(front.contains("H") && front.contains("O"))
-        val back = PrintDocumentBuilders.flashcardBack(matching)
+        val back = PrintDocumentBuilders.flashcardBack(matching).plainText
         // Explanation restates the answer: printed once, not twice.
         assertEquals(1, back.split("Hydrogen").size - 1)
         val mc = question(1)
         assertTrue(
-            PrintDocumentBuilders.flashcardBack(mc)
+            PrintDocumentBuilders.flashcardBack(mc).plainText
                 .contains("Answer 1\nBecause 1."),
         )
         assertTrue(
-            PrintDocumentBuilders.flashcardFront(mc).contains("Wrong 1"),
+            PrintDocumentBuilders.flashcardFront(mc).plainText.contains("Wrong 1"),
         )
     }
 

@@ -84,7 +84,7 @@ class PrintMarkdownUnderscoreTest {
             "Fill ___ then ___ done",
             PrintDocumentBuilders.promptText(
                 "Fill ___ then ___ done",
-            ),
+            ).plainText,
         )
     }
 
@@ -156,7 +156,7 @@ class PrintMarkdownUnderscoreTest {
             "Use file_name_v2.pdf",
             PrintDocumentBuilders.textWithoutImages(
                 "Use file_name_v2.pdf",
-            ),
+            ).plainText,
         )
         assertEquals(
             listOf(

@@ -87,10 +87,10 @@ class ProperExamPrintTest {
         assertTrue(doc.blocks.any { it is PrintBlock.Table })
         val key = doc.blocks.filterIsInstance<PrintBlock.AnswerKeyEntry>()
         assertEquals(3, key.size)
-        assertEquals("42 (±0.5)", key[1].answer)
+        assertEquals("42 (±0.5)", key[1].answer.plainText)
         assertTrue(
             doc.blocks.any {
-                it is PrintBlock.Bullet && it.text.contains("Rubric:")
+                it is PrintBlock.Bullet && it.text.plainText.contains("Rubric:")
             },
         )
         // Answer key is a separate page.

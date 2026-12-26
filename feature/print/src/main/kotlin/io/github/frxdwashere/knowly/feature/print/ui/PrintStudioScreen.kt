@@ -99,6 +99,7 @@ import io.github.frxdwashere.knowly.feature.print.export.printDocument
 import io.github.frxdwashere.knowly.feature.print.export.shareExportIntent
 import io.github.frxdwashere.knowly.feature.print.export.writeExportToUri
 import io.github.frxdwashere.knowly.feature.print.layout.PlacedAlign
+import io.github.frxdwashere.knowly.feature.print.layout.PlacedText
 import io.github.frxdwashere.knowly.feature.print.layout.PrintPage
 import io.github.frxdwashere.knowly.feature.print.layout.PrintPaginator
 import io.github.frxdwashere.knowly.feature.print.model.DeckPrintMode
@@ -1531,7 +1532,7 @@ fun PrintPagePreview(
                 this.contentDescription =
                     printPreviewDescription(
                         contentDescription,
-                        page.texts.map { it.text },
+                        previewPlacedLines(page.texts),
                     )
             },
     ) {
@@ -1599,8 +1600,9 @@ fun PrintPagePreview(
                     fontWeight = if (text.bold) FontWeight.Bold else FontWeight.Normal,
                     fontStyle = if (text.italic) FontStyle.Italic else FontStyle.Normal,
                     fontFamily = when {
-                        // Code lines are mono whatever the
-                        // document face, as in vector PDF.
+                        // Code runs (fenced lines and inline
+                        // spans) are mono whatever the document
+                        // face, as in vector PDF.
                         text.mono -> FontFamily.Monospace
                         options.typeface == PaperTypeface.SERIF ||
                             (options.typeface == PaperTypeface.THEME &&
@@ -1666,6 +1668,42 @@ fun parsePrintColor(hex: String): Color {
         8 -> Color(value)
         else -> Color(0xFF1F2937)
     }
+}
+
+/**
+ * Placed runs merged back into lines for the TalkBack
+ * description: runs sharing a baseline (an inline code span
+ * between prose runs, a bullet marker beside its item, a
+ * question number beside its prompt) read as one line, not
+ * as fragments separated by full stops. Runs join directly
+ * when either side already carries the spacing or closing
+ * punctuation, with a space otherwise (marker/number beside
+ * its text, table cells on one row).
+ */
+internal fun previewPlacedLines(texts: List<PlacedText>): List<String> {
+    val lines = mutableListOf<String>()
+    var lineY: Double? = null
+    for (text in texts) {
+        if (text.text.isEmpty()) continue
+        if (lineY == text.yPt && lines.isNotEmpty()) {
+            val line = lines.last()
+            val separator = if (
+                line.isEmpty() ||
+                line.last().isWhitespace() ||
+                text.text.first().isWhitespace() ||
+                text.text.first() in ".,;:!?)]}"
+            ) {
+                ""
+            } else {
+                " "
+            }
+            lines[lines.lastIndex] = line + separator + text.text
+        } else {
+            lines += text.text
+            lineY = text.yPt
+        }
+    }
+    return lines
 }
 
 /**

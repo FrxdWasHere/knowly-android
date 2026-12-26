@@ -7,6 +7,22 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Quarantine read/export, absent-vs-empty presence,
+  print inline code mono (2026-12-26): preserved reads
+  and backup export now find a self-consistent
+  quarantine verbatim when the blob is absent (present
+  blob always wins; stale quarantine fails closed, no
+  row synthesis beside an untrusted row). DB v9 adds
+  `preserved_blob_presence`, one marker per present
+  empty-array blob — the only state rows + quarantine
+  cannot hold — synced/repaired like quarantine, with
+  flipped-read and export recovery of `[]` when the
+  blob is absent and gate blockers
+  `EMPTY_PRESENCE_NOT_RECORDED` / `STALE_PRESENCE`.
+  Blob still dual-written, NOT dropped. Print inline
+  code spans now carry run identity through pagination
+  and print mono (Courier PDF, Consolas DOCX, monospace
+  flattened/preview), verbatim. JVM tests 1,402; 256 instrumentation.
 - Pixel report 4/5, Study/Account pin fix, print quote
   style (2026-12-26): `a166148-51922931193` collected
   verbatim (81 ok / 12 changed / 0 missing / 0 new;

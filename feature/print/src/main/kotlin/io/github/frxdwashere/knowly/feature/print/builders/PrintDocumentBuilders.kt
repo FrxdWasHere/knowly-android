@@ -23,6 +23,9 @@ import io.github.frxdwashere.knowly.feature.print.model.PrintBlock
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocumentKind
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
+import io.github.frxdwashere.knowly.feature.print.model.PrintText
+import io.github.frxdwashere.knowly.feature.print.model.PrintTextRun
+import io.github.frxdwashere.knowly.feature.print.model.joinPrintText
 import kotlin.random.Random
 
 /**
@@ -159,7 +162,7 @@ object PrintDocumentBuilders {
         val resolvedMode = mode ?: options.deckPrintMode
         val blocks = mutableListOf<PrintBlock>()
         deck.description?.takeIf { it.isNotBlank() }?.let {
-            blocks += PrintBlock.Paragraph(stripMarkdown(it))
+            blocks += PrintBlock.Paragraph(richMarkdown(it))
         }
         var poolSize: Int? = null
         val printedCount: Int
@@ -319,12 +322,13 @@ object PrintDocumentBuilders {
      * field prints (#112) — options, ordering items, matching lists,
      * word-bank pool.
      */
-    fun flashcardFront(question: Question): String {
+    fun flashcardFront(question: Question): PrintText {
         val lines = mutableListOf(promptText(question.question))
         val id = question.id.value
         fun lettered(values: List<String>) {
             values.forEachIndexed { index, value ->
-                lines += "${'A' + index}. ${textWithoutImages(value)}"
+                lines += PrintText.plain("${'A' + index}. ") +
+                    textWithoutImages(value)
             }
         }
         when (question.type) {
@@ -333,7 +337,10 @@ object PrintDocumentBuilders {
             QuestionType.TRUE_FALSE -> lettered(listOf("True", "False"))
             QuestionType.ORDERING ->
                 FlashcardSelection.seededShuffle(question.items, "$id-order")
-                    .forEach { lines += "___  ${textWithoutImages(it)}" }
+                    .forEach {
+                        lines += PrintText.plain("___  ") +
+                            textWithoutImages(it)
+                    }
             QuestionType.MATCHING -> {
                 val lefts = FlashcardSelection.seededShuffle(
                     question.pairs.map { it.left }, "$id-match-left",
@@ -341,20 +348,24 @@ object PrintDocumentBuilders {
                 val rights = FlashcardSelection.seededShuffle(
                     question.pairs.map { it.right }, "$id-match",
                 )
-                lefts.forEach { lines += "___  ${textWithoutImages(it)}" }
+                lefts.forEach {
+                    lines += PrintText.plain("___  ") +
+                        textWithoutImages(it)
+                }
                 lettered(rights)
             }
             QuestionType.WORD_BANK -> {
                 val pool = question.wordBank.ifEmpty { question.blanks }
                 if (pool.isNotEmpty()) {
                     lines += FlashcardSelection.seededShuffle(pool, "$id-bank")
-                        .joinToString("  ·  ") { textWithoutImages(it) }
+                        .map { textWithoutImages(it) }
+                        .joinPrintText("  ·  ")
                 }
             }
             QuestionType.FILL_BLANK, QuestionType.SHORT_ANSWER,
             QuestionType.FLASHCARD -> Unit
         }
-        return lines.joinToString("\n")
+        return lines.joinPrintText("\n")
     }
 
     /**
@@ -423,18 +434,20 @@ object PrintDocumentBuilders {
     fun flashcardBack(
         question: Question,
         omitExplanation: Boolean = false,
-    ): String = mergeAnswerExplanation(
+    ): PrintText = mergeAnswerExplanation(
         answer = textWithoutImages(displayAnswer(question)),
         explanation = question.explanation ?: question.tutor?.whyCorrect,
         omitExplanation = omitExplanation,
     )
 
     private fun mergeAnswerExplanation(
-        answer: String,
+        answer: PrintText,
         explanation: String?,
         omitExplanation: Boolean,
-    ): String {
-        if (omitExplanation) return answer.ifBlank { "—" }
+    ): PrintText {
+        if (omitExplanation) {
+            return if (answer.isBlank()) PrintText.plain("—") else answer
+        }
         val explanation = explanation
             ?.let { textWithoutImages(it) }
             ?.takeIf { it.isNotBlank() }
@@ -444,15 +457,15 @@ object PrintDocumentBuilders {
         fun normalized(text: String): String = text
             .replace("→", "->").replace("⇒", "=>")
             .replace(Regex("\\s+"), " ").trim().lowercase()
-        val answerKey = normalized(answer)
-        val explanationKey = explanation?.let { normalized(it) }
+        val answerKey = normalized(answer.plainText)
+        val explanationKey = explanation?.let { normalized(it.plainText) }
         return when {
             explanation == null -> answer
             answer.isBlank() -> explanation
             explanationKey == answerKey ||
                 explanationKey!!.contains(answerKey) -> explanation
             answerKey.contains(explanationKey) -> answer
-            else -> "$answer\n$explanation"
+            else -> answer + "\n" + explanation
         }
     }
 
@@ -471,28 +484,32 @@ object PrintDocumentBuilders {
         omitExplanation: Boolean = false,
     ): PrintBlock.Flashcard {
         val id = question.id
-        val lines = mutableListOf<String>()
+        val lines = mutableListOf<PrintText>()
         val promptImages = mutableListOf<PrintBlock.Image>()
         fun stimulusLine(label: String?, text: String?) {
             text?.takeIf { it.isNotBlank() }?.let {
-                lines += (label?.let { l -> "$l: " } ?: "") +
+                lines += PrintText.plain(label?.let { l -> "$l: " } ?: "") +
                     textWithoutImages(it)
                 promptImages += markdownImages(it)
             }
         }
         stimulusLine(null, question.stimulus)
         question.stimulusTable?.let { table ->
-            lines += table.columns.joinToString(" | ") {
-                textWithoutImages(it)
-            }
+            lines += table.columns
+                .map { textWithoutImages(it) }
+                .joinPrintText(" | ")
             table.rows.forEach { row ->
-                lines += row.joinToString(" | ") { textWithoutImages(it) }
+                lines += row
+                    .map { textWithoutImages(it) }
+                    .joinPrintText(" | ")
             }
         }
         question.stimulusChart?.let { chart ->
             chart.labels.zip(chart.values).forEach { (label, value) ->
-                lines += "$label: ${trimPoints(value)}" +
-                    (chart.unit?.let { " $it" } ?: "")
+                lines += PrintText.plain(
+                    "$label: ${trimPoints(value)}" +
+                        (chart.unit?.let { " $it" } ?: ""),
+                )
             }
         }
         stimulusLine("Assertion", question.assertion)
@@ -515,7 +532,8 @@ object PrintDocumentBuilders {
         val frontImages = mutableListOf<PrintBlock.Image>()
         fun lettered(values: List<String>) {
             values.forEachIndexed { index, value ->
-                lines += "${'A' + index}. ${textWithoutImages(value)}"
+                lines += PrintText.plain("${'A' + index}. ") +
+                    textWithoutImages(value)
             }
             frontImages += values.flatMap { markdownImages(it) }
         }
@@ -528,7 +546,8 @@ object PrintDocumentBuilders {
                     question.items, "$id-order",
                 )
                 items.forEach {
-                    lines += "___  ${textWithoutImages(it)}"
+                    lines += PrintText.plain("___  ") +
+                        textWithoutImages(it)
                 }
                 frontImages += items.flatMap { markdownImages(it) }
             }
@@ -540,7 +559,8 @@ object PrintDocumentBuilders {
                     question.pairs.map { it.right }, "$id-match",
                 )
                 lefts.forEach {
-                    lines += "___  ${textWithoutImages(it)}"
+                    lines += PrintText.plain("___  ") +
+                        textWithoutImages(it)
                 }
                 frontImages += lefts.flatMap { markdownImages(it) }
                 lettered(rights)
@@ -558,7 +578,9 @@ object PrintDocumentBuilders {
             val pool = FlashcardSelection.seededShuffle(
                 question.wordBank, "$id-bank",
             )
-            lines += pool.joinToString("  ·  ") { textWithoutImages(it) }
+            lines += pool
+                .map { textWithoutImages(it) }
+                .joinPrintText("  ·  ")
             frontImages += pool.flatMap { markdownImages(it) }
         }
 
@@ -578,7 +600,8 @@ object PrintDocumentBuilders {
                     question.rubric.joinToString("; ") {
                         "${it.criterion} (${trimPoints(it.points)})"
                     }
-                back += "\n" + textWithoutImages(rubric)
+                back += "\n"
+                back += textWithoutImages(rubric)
                 backImages += markdownImages(rubric)
             }
             if (question.checklist.isNotEmpty()) {
@@ -586,13 +609,15 @@ object PrintDocumentBuilders {
                     question.checklist.joinToString("; ") {
                         "${it.step} (${trimPoints(it.points)})"
                     }
-                back += "\n" + textWithoutImages(checklist)
+                back += "\n"
+                back += textWithoutImages(checklist)
                 backImages += markdownImages(checklist)
             }
         }
         return PrintBlock.Flashcard(
-            front = lines.filter { it.isNotBlank() }.joinToString("\n"),
-            back = back.ifBlank { "—" },
+            front = lines.filter { it.isNotBlank() }
+                .joinPrintText("\n"),
+            back = if (back.isBlank()) PrintText.plain("—") else back,
             promptImages = promptImages.distinctBy { it.source },
             frontImages = frontImages,
             backImages = backImages.distinctBy { it.source },
@@ -705,11 +730,11 @@ object PrintDocumentBuilders {
     ): PrintDocument {
         val blocks = mutableListOf<PrintBlock>()
         module.description?.takeIf { it.isNotBlank() }?.let {
-            blocks += PrintBlock.Paragraph(stripMarkdown(it))
+            blocks += PrintBlock.Paragraph(richMarkdown(it))
         }
         if (module.objectives.isNotEmpty()) {
             blocks += PrintBlock.Heading(2, "Objectives")
-            module.objectives.forEach { blocks += PrintBlock.Bullet(stripMarkdown(it)) }
+            module.objectives.forEach { blocks += PrintBlock.Bullet(richMarkdown(it)) }
         }
         appendBlocks(
             blocks, module.blocks, module.questions, options,
@@ -747,7 +772,7 @@ object PrintDocumentBuilders {
     ): PrintDocument {
         val blocks = mutableListOf<PrintBlock>()
         course.description?.takeIf { it.isNotBlank() }?.let {
-            blocks += PrintBlock.Paragraph(stripMarkdown(it))
+            blocks += PrintBlock.Paragraph(richMarkdown(it))
         }
         if (options.includeToc) {
             blocks += PrintBlock.Heading(1, "Contents")
@@ -762,7 +787,7 @@ object PrintDocumentBuilders {
             if (options.breaks == PaperBreaks.MODULES) blocks += PrintBlock.PageBreak
             blocks += PrintBlock.Heading(1, module.title)
             module.summary?.takeIf { it.isNotBlank() }?.let {
-                blocks += PrintBlock.Paragraph(stripMarkdown(it), italic = true)
+                blocks += PrintBlock.Paragraph(richMarkdown(it), italic = true)
             }
             module.lessons.forEach { lesson ->
                 appendLesson(blocks, lesson, options, examGradeEntries)
@@ -802,10 +827,10 @@ object PrintDocumentBuilders {
         if (options.breaks == PaperBreaks.LESSONS) blocks += PrintBlock.PageBreak
         blocks += PrintBlock.Heading(2, lesson.title)
         lesson.summary?.takeIf { it.isNotBlank() }?.let {
-            blocks += PrintBlock.Paragraph(stripMarkdown(it), italic = true)
+            blocks += PrintBlock.Paragraph(richMarkdown(it), italic = true)
         }
         if (lesson.objectives.isNotEmpty()) {
-            lesson.objectives.forEach { blocks += PrintBlock.Bullet(stripMarkdown(it)) }
+            lesson.objectives.forEach { blocks += PrintBlock.Bullet(richMarkdown(it)) }
         }
         appendBlocks(
             blocks, lesson.blocks, lesson.questions, options,
@@ -831,8 +856,11 @@ object PrintDocumentBuilders {
                 }
                 BlockType.CALLOUT -> {
                     blocks += PrintBlock.Callout(
-                        title = block.title ?: block.tone?.wireName?.replaceFirstChar { it.uppercase() },
-                        text = stripMarkdown(block.markdown.orEmpty()),
+                        title = (block.title
+                            ?: block.tone?.wireName
+                                ?.replaceFirstChar { it.uppercase() })
+                            ?.let { PrintText.plain(it) },
+                        text = richMarkdown(block.markdown.orEmpty()),
                         tone = block.tone?.wireName ?: "info",
                     )
                     // Images inside the callout markdown print as
@@ -841,8 +869,8 @@ object PrintDocumentBuilders {
                 }
                 BlockType.EXAMPLE -> {
                     blocks += PrintBlock.Callout(
-                        title = block.title ?: "Example",
-                        text = stripMarkdown(block.markdown.orEmpty()),
+                        title = PrintText.plain(block.title ?: "Example"),
+                        text = richMarkdown(block.markdown.orEmpty()),
                         tone = "example",
                     )
                     blocks += markdownImages(block.markdown.orEmpty())
@@ -886,7 +914,8 @@ object PrintDocumentBuilders {
                         if (options.includeAnswerKey) {
                             val answer = displayAnswer(question)
                             blocks += PrintBlock.Paragraph(
-                                "Answer: ${textWithoutImages(answer)}",
+                                PrintText.plain("Answer: ") +
+                                    textWithoutImages(answer),
                                 italic = true,
                             )
                             blocks += markdownImages(answer)
@@ -923,11 +952,13 @@ object PrintDocumentBuilders {
                 )
             }
             is ContentBlockData.WorkedProblem -> {
-                blocks += PrintBlock.Paragraph(stripMarkdown(data.problem))
+                blocks += PrintBlock.Paragraph(richMarkdown(data.problem))
                 data.steps.forEachIndexed { index, step ->
                     blocks += PrintBlock.Bullet(
-                        (step.title?.let { "$it: " } ?: "Step ${index + 1}: ") +
-                            stripMarkdown(step.body),
+                        PrintText.plain(
+                            step.title?.let { "$it: " }
+                                ?: "Step ${index + 1}: ",
+                        ) + richMarkdown(step.body),
                     )
                 }
                 data.answer?.let { blocks += PrintBlock.Paragraph("Answer: $it") }
@@ -951,16 +982,16 @@ object PrintDocumentBuilders {
                     rowLabels = data.labels,
                 )
                 data.questions.forEach { q ->
-                    blocks += PrintBlock.Paragraph(stripMarkdown(q.question))
+                    blocks += PrintBlock.Paragraph(richMarkdown(q.question))
                     q.options.forEach { blocks += PrintBlock.Bullet(it, level = 1) }
                 }
             }
             is ContentBlockData.ReadingPassage -> {
                 data.passage.lines().filter { it.isNotBlank() }.forEach { line ->
-                    blocks += PrintBlock.Paragraph(stripMarkdown(line))
+                    blocks += PrintBlock.Paragraph(richMarkdown(line))
                 }
                 data.questions.forEach { q ->
-                    blocks += PrintBlock.Paragraph(stripMarkdown(q.question))
+                    blocks += PrintBlock.Paragraph(richMarkdown(q.question))
                     q.options.forEach { blocks += PrintBlock.Bullet(it, level = 1) }
                 }
             }
@@ -987,7 +1018,7 @@ object PrintDocumentBuilders {
                 }
             }
             is ContentBlockData.Scenario -> {
-                blocks += PrintBlock.Paragraph(stripMarkdown(data.situation))
+                blocks += PrintBlock.Paragraph(richMarkdown(data.situation))
                 data.choices.forEach { choice ->
                     blocks += PrintBlock.Bullet("${choice.label}: ${choice.outcome}")
                 }
@@ -1007,7 +1038,7 @@ object PrintDocumentBuilders {
         for (section in sheet.sections) {
             blocks += PrintBlock.Heading(2, section.title)
             section.points.forEach { point ->
-                blocks += PrintBlock.Bullet(stripMarkdown(point.text))
+                blocks += PrintBlock.Bullet(richMarkdown(point.text))
             }
         }
         return PrintDocument(
@@ -1144,14 +1175,14 @@ object PrintDocumentBuilders {
         val blocks = mutableListOf<PrintBlock>()
         var number = 0
         for (section in exam.sections) {
-            blocks += PrintBlock.Heading(1, stripMarkdown(section.title))
+            blocks += PrintBlock.Heading(1, richMarkdown(section.title))
             section.instructions?.takeIf { it.isNotBlank() }?.let {
-                blocks += PrintBlock.Paragraph(stripMarkdown(it), italic = true)
+                blocks += PrintBlock.Paragraph(richMarkdown(it), italic = true)
             }
             section.stimulus?.takeIf { it.isNotBlank() }?.let {
                 blocks += PrintBlock.Callout(
                     title = null,
-                    text = stripMarkdown(it),
+                    text = richMarkdown(it),
                     tone = "info",
                 )
                 blocks += markdownImages(it)
@@ -1251,7 +1282,7 @@ object PrintDocumentBuilders {
                             part.options.joinToString(
                                 prefix = "\n   ",
                                 separator = "\n   ",
-                            ) { textWithoutImages(it) },
+                            ) { removeMarkdownImages(it) },
                         )
                     }
                 }
@@ -1263,7 +1294,7 @@ object PrintDocumentBuilders {
                         tier2.options.joinToString(
                             prefix = "\n   ",
                             separator = "\n   ",
-                        ) { textWithoutImages(it) },
+                        ) { removeMarkdownImages(it) },
                     )
                 }
             }
@@ -1287,7 +1318,7 @@ object PrintDocumentBuilders {
     ): List<PrintBlock> {
         val blocks = mutableListOf<PrintBlock>()
         question.stimulus?.takeIf { it.isNotBlank() }?.let {
-            blocks += PrintBlock.Callout(null, stripMarkdown(it), "info")
+            blocks += PrintBlock.Callout(null, richMarkdown(it), "info")
             blocks += markdownImages(it)
         }
         question.stimulusTable?.let { table ->
@@ -1305,15 +1336,21 @@ object PrintDocumentBuilders {
             )
         }
         question.assertion?.let {
-            blocks += PrintBlock.Paragraph("Assertion: ${stripMarkdown(it)}")
+            blocks += PrintBlock.Paragraph(
+                PrintText.plain("Assertion: ") + richMarkdown(it),
+            )
             blocks += markdownImages(it)
         }
         question.reason?.let {
-            blocks += PrintBlock.Paragraph("Reason: ${stripMarkdown(it)}")
+            blocks += PrintBlock.Paragraph(
+                PrintText.plain("Reason: ") + richMarkdown(it),
+            )
             blocks += markdownImages(it)
         }
         question.diagram?.let {
-            blocks += PrintBlock.Callout("Diagram", stripMarkdown(it), "info")
+            blocks += PrintBlock.Callout(
+                PrintText.plain("Diagram"), richMarkdown(it), "info",
+            )
             blocks += markdownImages(it)
         }
         val rawPrompt = rawExamPrompt(question)
@@ -1342,7 +1379,11 @@ object PrintDocumentBuilders {
                 question.type == ExamQuestionType.RANKING
         val printedOptions = rawOptions.map {
             val text = textWithoutImages(it)
-            if (orderingPrefix) "___  $text" else text
+            if (orderingPrefix) {
+                PrintText.plain("___  ") + text
+            } else {
+                text
+            }
         }
         val answerLines = when (question.type) {
             ExamQuestionType.ESSAY -> 14
@@ -1463,7 +1504,8 @@ object PrintDocumentBuilders {
             QuestionType.TRUE_FALSE -> PrintBlock.QuestionBlock(
                 number = number,
                 prompt = prompt,
-                options = listOf("True", "False"),
+                options = listOf("True", "False")
+                    .map { PrintText.plain(it) },
                 points = points,
             )
             QuestionType.FILL_BLANK, QuestionType.SHORT_ANSWER -> PrintBlock.QuestionBlock(
@@ -1486,8 +1528,9 @@ object PrintDocumentBuilders {
                 PrintBlock.QuestionBlock(
                     number = number,
                     prompt = prompt,
-                    options = shuffled
-                        .map { "___  ${textWithoutImages(it)}" },
+                    options = shuffled.map {
+                        PrintText.plain("___  ") + textWithoutImages(it)
+                    },
                     points = points,
                     optionImages = shuffled
                         .map { markdownImages(it) },
@@ -1570,9 +1613,10 @@ object PrintDocumentBuilders {
      * it, `+` is a list marker, ordered items renumber from
      * the list's first marker, and a rule is any of `---` /
      * `***` / `___` / `- - -`. Inline markup is stripped for
-     * print (bold /
-     * italic / code / links keep their text; LaTeX keeps its
-     * source so no content is silently lost). Table detection
+     * print (bold / italic / links keep their text; LaTeX keeps
+     * its source so no content is silently lost), except inline
+     * code spans, which keep their identity as mono runs (see
+     * [richMarkdown]) as the reader renders them. Table detection
      * is the reader's lenient one (`isTableStart`): outer pipes
      * are optional and the separator may use short dashes /
      * alignment colons, so a table the reader shows as a table
@@ -1667,7 +1711,7 @@ object PrintDocumentBuilders {
                         // levels 4–6 print at the smallest size.
                         level = heading.groupValues[1].length
                             .coerceAtMost(3),
-                        text = stripMarkdown(
+                        text = richMarkdown(
                             heading.groupValues[2].trim(),
                         ),
                     )
@@ -1700,14 +1744,14 @@ object PrintDocumentBuilders {
                     ) {
                         PrintBlock.Callout(
                             title = null,
-                            text = quoted.joinToString("\n") { inner ->
+                            text = quoted.map { inner ->
                                 var text = inner
                                 while (text.startsWith(">")) {
                                     text = text.removePrefix(">")
                                         .removePrefix(" ")
                                 }
-                                stripMarkdown(text)
-                            }.trim(),
+                                richMarkdown(text)
+                            }.joinPrintText("\n").trim(),
                             tone = "info",
                         )
                     } else {
@@ -1721,7 +1765,7 @@ object PrintDocumentBuilders {
                 isTableStart(lines, i) -> {
                     flushParagraph()
                     val header = splitTableRow(line)
-                    val rows = mutableListOf<List<String>>()
+                    val rows = mutableListOf<List<PrintText>>()
                     i += 2 // header + separator
                     while (i < lines.size && lines[i].isNotBlank() &&
                         lines[i].contains('|')
@@ -1784,7 +1828,7 @@ object PrintDocumentBuilders {
                         val indent = match.groupValues[1]
                             .replace("\t", "  ").length
                         blocks += PrintBlock.Bullet(
-                            stripMarkdown(text),
+                            richMarkdown(text),
                             level = (indent / 2).coerceAtMost(3),
                             marker = if (ordered) {
                                 "${start + index}."
@@ -1870,7 +1914,7 @@ object PrintDocumentBuilders {
             }
         }
         cells += current.toString().trim()
-        return cells.map { stripMarkdown(it) }
+        return cells.map { richMarkdown(it) }
     }
 
     /**
@@ -2171,19 +2215,25 @@ object PrintDocumentBuilders {
      * the prompt. An image-only prompt keeps its alt text as the
      * prompt line, so the numbered item still says what it asks.
      */
-    fun promptText(markdown: String): String {
+    fun promptText(markdown: String): PrintText {
         val images = markdownImages(markdown)
         // Strip line by line: an exam prompt joins sub-questions
         // with newlines, and whole-text stripping could pair
-        // underscores/bold markers across those lines.
+        // underscores/bold markers across those lines. Space
+        // runs collapse in the prose only; a code span keeps
+        // its spacing verbatim (see PrintText.collapseSpaces).
         val text = removeMarkdownImages(markdown)
-            .lines().joinToString("\n") { line ->
-                stripMarkdown(line)
-                    .replace(Regex("[ \t]+"), " ").trim()
-            }.trim()
+            .lines()
+            .map { line -> richMarkdown(line).collapseSpaces().trim() }
+            .joinPrintText("\n")
+            .trim()
         if (images.isEmpty()) return text
-        return text.ifBlank {
-            images.mapNotNull { it.alt }.joinToString("; ")
+        return if (text.isBlank()) {
+            PrintText.plain(
+                images.mapNotNull { it.alt }.joinToString("; "),
+            )
+        } else {
+            text
         }
     }
 
@@ -2195,9 +2245,10 @@ object PrintDocumentBuilders {
      * must not also sit inline. An image-only option/answer
      * leaves blank text next to its figure.
      */
-    fun textWithoutImages(markdown: String): String =
-        stripMarkdown(removeMarkdownImages(markdown))
-            .replace(Regex("[ \t]+"), " ").trim()
+    fun textWithoutImages(markdown: String): PrintText =
+        richMarkdown(removeMarkdownImages(markdown))
+            .collapseSpaces()
+            .trim()
 
     /** Every markdown image in [markdown], as figure blocks. */
     fun markdownImages(markdown: String): List<PrintBlock.Image> =
@@ -2216,8 +2267,8 @@ object PrintDocumentBuilders {
     fun splitMarkdownImages(text: String): List<PrintBlock> {
         val images = scanMarkdownImages(text)
         if (images.isEmpty()) {
-            val stripped = stripMarkdown(text)
-            return if (stripped.isEmpty()) {
+            val stripped = richMarkdown(text)
+            return if (stripped.isBlank()) {
                 emptyList()
             } else {
                 listOf(PrintBlock.Paragraph(stripped))
@@ -2226,16 +2277,16 @@ object PrintDocumentBuilders {
         val blocks = mutableListOf<PrintBlock>()
         var cursor = 0
         for (image in images) {
-            val before = stripMarkdown(text.substring(cursor, image.start))
-            if (before.isNotEmpty()) blocks += PrintBlock.Paragraph(before)
+            val before = richMarkdown(text.substring(cursor, image.start))
+            if (before.isNotBlank()) blocks += PrintBlock.Paragraph(before)
             blocks += PrintBlock.Image(
                 source = image.destination,
                 alt = image.label.takeIf { it.isNotBlank() },
             )
             cursor = image.end
         }
-        val after = stripMarkdown(text.substring(cursor))
-        if (after.isNotEmpty()) blocks += PrintBlock.Paragraph(after)
+        val after = richMarkdown(text.substring(cursor))
+        if (after.isNotBlank()) blocks += PrintBlock.Paragraph(after)
         return blocks
     }
 
@@ -2249,9 +2300,20 @@ object PrintDocumentBuilders {
      * other character — every LaTeX command, `\frac`,
      * `\alpha` — is left exactly as authored.
      */
-    fun stripMarkdown(text: String): String {
-        val (protectedText, restoreLiterals) =
-            protectMarkdownLiterals(text)
+    fun stripMarkdown(text: String): String =
+        richMarkdown(text).plainText
+
+    /**
+     * [stripMarkdown] as runs: an inline code span becomes a
+     * mono [PrintTextRun] with its content verbatim (markup,
+     * LaTeX and spacing inside the backticks are content, as
+     * in the reader; tabs expand to four spaces, as fenced
+     * code prints), everything else is plain document-face
+     * text. The plain text is exactly [stripMarkdown]'s.
+     */
+    fun richMarkdown(text: String): PrintText {
+        val protectedLiterals = protectMarkdownLiterals(text)
+        val protectedText = protectedLiterals.text
         var out = stripMarkdownConstructs(protectedText, depth = 0)
         // Strong ends at the next `**` (reader `parseInlines`),
         // so single stars inside are content — nested emphasis
@@ -2309,7 +2371,30 @@ object PrintDocumentBuilders {
         )
         out = out.replace(Regex("""`([^`]+)`"""), "$1")
         out = out.replace(Regex("""^#{1,6}\s+""", RegexOption.MULTILINE), "")
-        return restoreLiterals(out).trim()
+        // Restore the protected literals as runs: a code-span
+        // placeholder becomes a mono run, escapes and math
+        // spans fold back into the plain text around them.
+        val runs = mutableListOf<PrintTextRun>()
+        val plain = StringBuilder()
+        fun flushPlain() {
+            if (plain.isNotEmpty()) {
+                runs += PrintTextRun(plain.toString())
+                plain.clear()
+            }
+        }
+        for (char in out) {
+            val literal = protectedLiterals.literalOf[char]
+            when {
+                literal == null -> plain.append(char)
+                char in protectedLiterals.codePlaceholders -> {
+                    flushPlain()
+                    runs += PrintTextRun(literal, code = true)
+                }
+                else -> plain.append(literal)
+            }
+        }
+        flushPlain()
+        return PrintText.of(runs).trim()
     }
 
     /** Characters a backslash can escape, the reader's set
@@ -2319,8 +2404,9 @@ object PrintDocumentBuilders {
 
     /**
      * [text] with its literal parts swapped for private-use
-     * placeholders, plus the inverse swap to run on the
-     * stripped result: every `\X` escape (X in
+     * placeholders, plus the placeholder -> literal map (and
+     * which placeholders are code spans) to restore runs from
+     * the stripped result: every `\X` escape (X in
      * [ESCAPABLE_CHARS]) becomes one placeholder, and every
      * code span / math span becomes one placeholder for its
      * whole content (code without its backticks, math with
@@ -2343,11 +2429,17 @@ object PrintDocumentBuilders {
      * and an unclosed backtick / dollar are copied through
      * untouched.
      */
+    private data class ProtectedLiterals(
+        val text: String,
+        val literalOf: Map<Char, String>,
+        val codePlaceholders: Set<Char>,
+    )
+
     private fun protectMarkdownLiterals(
         text: String,
-    ): Pair<String, (String) -> String> {
+    ): ProtectedLiterals {
         if (text.none { it == '\\' || it == '`' || it == '$' }) {
-            return text to { it }
+            return ProtectedLiterals(text, emptyMap(), emptySet())
         }
         val usedPrivateUse = mutableSetOf<Char>()
         for (char in text) {
@@ -2362,7 +2454,7 @@ object PrintDocumentBuilders {
             base += ESCAPABLE_CHARS.length
         }
         if (base + ESCAPABLE_CHARS.length > 0xF900) {
-            return text to { it }
+            return ProtectedLiterals(text, emptyMap(), emptySet())
         }
         val placeholderOf = ESCAPABLE_CHARS.withIndex()
             .associate { (index, char) ->
@@ -2373,8 +2465,9 @@ object PrintDocumentBuilders {
                 (char, placeholder) ->
                 placeholder to char.toString()
             }
+        val codePlaceholders = mutableSetOf<Char>()
         var nextSpanPlaceholder = base + ESCAPABLE_CHARS.length
-        fun spanPlaceholder(literal: String): Char? {
+        fun spanPlaceholder(literal: String, code: Boolean): Char? {
             while (nextSpanPlaceholder <= 0xF8FF &&
                 nextSpanPlaceholder.toChar() in usedPrivateUse
             ) {
@@ -2384,6 +2477,7 @@ object PrintDocumentBuilders {
             val placeholder = nextSpanPlaceholder.toChar()
             nextSpanPlaceholder++
             literalOf[placeholder] = literal
+            if (code) codePlaceholders += placeholder
             return placeholder
         }
         val out = StringBuilder(text.length)
@@ -2412,7 +2506,12 @@ object PrintDocumentBuilders {
                     val end = text.indexOf(fence, i + ticks)
                     val placeholder = if (end >= 0) {
                         spanPlaceholder(
-                            text.substring(i + ticks, end).trim(),
+                            // Verbatim, tabs expanded as a
+                            // fenced listing prints them.
+                            text.substring(i + ticks, end)
+                                .trim()
+                                .replace("\t", "    "),
+                            code = true,
                         )
                     } else {
                         null
@@ -2431,7 +2530,7 @@ object PrintDocumentBuilders {
                 char == '$' -> {
                     val end = mathSpanEnd(text, i)
                     val placeholder = end?.let {
-                        spanPlaceholder(text.substring(i, it))
+                        spanPlaceholder(text.substring(i, it), code = false)
                     }
                     if (placeholder != null && end != null) {
                         out.append(placeholder)
@@ -2447,17 +2546,9 @@ object PrintDocumentBuilders {
                 }
             }
         }
-        return out.toString() to { stripped ->
-            if (stripped.none { it in literalOf }) {
-                stripped
-            } else {
-                buildString(stripped.length) {
-                    for (char in stripped) {
-                        append(literalOf[char] ?: char)
-                    }
-                }
-            }
-        }
+        return ProtectedLiterals(
+            out.toString(), literalOf, codePlaceholders,
+        )
     }
 
     /**

@@ -173,12 +173,12 @@ class PrintImageEmbeddingTest {
         // Blank source keeps the labelled placeholder line.
         assertTrue(
             document.blocks.filterIsInstance<PrintBlock.Paragraph>()
-                .any { it.text == "[Image: Missing diagram]" },
+                .any { it.text.plainText == "[Image: Missing diagram]" },
         )
         // Inline markdown text survives around the figure, in order.
         val texts = document.blocks.map {
             when (it) {
-                is PrintBlock.Paragraph -> it.text
+                is PrintBlock.Paragraph -> it.text.plainText
                 is PrintBlock.Image -> "IMG:${it.source}"
                 else -> ""
             }

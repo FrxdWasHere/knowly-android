@@ -30,13 +30,13 @@ class PrintMarkdownLinkImageTest {
             "Look at now",
             PrintDocumentBuilders.promptText(
                 "Look at ![diagram](https://example.com/img_(1).png) now",
-            ),
+            ).plainText,
         )
         assertEquals(
             "Nucleus",
             PrintDocumentBuilders.textWithoutImages(
                 "Nucleus ![diagram](https://example.com/img_(1).png)",
-            ),
+            ).plainText,
         )
         assertEquals(
             listOf(
@@ -88,7 +88,7 @@ class PrintMarkdownLinkImageTest {
             "Look at now",
             PrintDocumentBuilders.promptText(
                 "Look at ![diagram](<leaf (1).png>) now",
-            ),
+            ).plainText,
         )
     }
 
@@ -107,7 +107,7 @@ class PrintMarkdownLinkImageTest {
             "",
             PrintDocumentBuilders.textWithoutImages(
                 "![diagram](leaf.png 'Leaf (green)')",
-            ),
+            ).plainText,
         )
 
         assertEquals(
@@ -131,7 +131,7 @@ class PrintMarkdownLinkImageTest {
             "see [1]",
             PrintDocumentBuilders.promptText(
                 "![see [1]](https://example.com/img.png)",
-            ),
+            ).plainText,
         )
         assertEquals(
             "see [1]",
@@ -175,7 +175,7 @@ class PrintMarkdownLinkImageTest {
         assertEquals("img\\", backslash.source)
         assertEquals(
             ".png)",
-            PrintDocumentBuilders.textWithoutImages("""![a](img\\).png)"""),
+            PrintDocumentBuilders.textWithoutImages("""![a](img\\).png)""").plainText,
         )
     }
 
@@ -189,7 +189,7 @@ class PrintMarkdownLinkImageTest {
         assertEquals("img_(1.png", unbalanced.source)
         assertEquals(
             "",
-            PrintDocumentBuilders.textWithoutImages("![diagram](img_(1.png)"),
+            PrintDocumentBuilders.textWithoutImages("![diagram](img_(1.png)").plainText,
         )
 
         val unbalancedTitled = PrintDocumentBuilders.markdownImages(
@@ -234,7 +234,7 @@ class PrintMarkdownLinkImageTest {
         )
         assertEquals(
             "alt",
-            PrintDocumentBuilders.textWithoutImages("![alt](leaf.png extra)"),
+            PrintDocumentBuilders.textWithoutImages("![alt](leaf.png extra)").plainText,
         )
         assertEquals(
             "alt and label",
@@ -265,7 +265,7 @@ class PrintMarkdownLinkImageTest {
         assertNull(emptyAlt.alt)
         assertEquals(
             "",
-            PrintDocumentBuilders.textWithoutImages("![](leaf.png)"),
+            PrintDocumentBuilders.textWithoutImages("![](leaf.png)").plainText,
         )
 
         val dataPng = PrintDocumentBuilders.markdownImages(
@@ -284,7 +284,7 @@ class PrintMarkdownLinkImageTest {
             "Icon: done",
             PrintDocumentBuilders.promptText(
                 "Icon: ![icon](data:image/svg+xml;utf8,<svg></svg>) done",
-            ),
+            ).plainText,
         )
     }
 
@@ -308,7 +308,7 @@ class PrintMarkdownLinkImageTest {
         )
         assertEquals(
             "Before middle after.",
-            PrintDocumentBuilders.promptText(text),
+            PrintDocumentBuilders.promptText(text).plainText,
         )
     }
 
@@ -318,13 +318,13 @@ class PrintMarkdownLinkImageTest {
             "diagram",
             PrintDocumentBuilders.promptText(
                 "![diagram](https://example.com/img_(1).png)",
-            ),
+            ).plainText,
         )
         assertEquals(
             "",
             PrintDocumentBuilders.textWithoutImages(
                 "![diagram](https://example.com/img_(1).png)",
-            ),
+            ).plainText,
         )
     }
 
@@ -343,7 +343,7 @@ class PrintMarkdownLinkImageTest {
         )
         assertEquals(
             "Look ![broken](leaf_(1.png",
-            PrintDocumentBuilders.promptText("Look ![broken](leaf_(1.png"),
+            PrintDocumentBuilders.promptText("Look ![broken](leaf_(1.png").plainText,
         )
 
         // Unclosed title: not an image, but stripping still

@@ -81,7 +81,7 @@ class PrintTest {
         val keyEntries = document.blocks.filterIsInstance<PrintBlock.AnswerKeyEntry>()
         assertEquals(6, questionBlocks.size)
         assertEquals(6, keyEntries.size)
-        assertEquals("Mitochondrion", keyEntries[0].answer)
+        assertEquals("Mitochondrion", keyEntries[0].answer.plainText)
         assertEquals(4, questionBlocks[0].options.size)
 
         val noKey = PrintDocumentBuilders.deck(
@@ -122,15 +122,15 @@ class PrintTest {
         )
         val blocks = document.blocks.filterIsInstance<PrintBlock.QuestionBlock>()
         assertEquals(7, blocks.size)
-        assertEquals(listOf("True", "False"), blocks[1].options)
+        assertEquals(listOf("True", "False"), blocks[1].options.map { it.plainText })
         assertTrue(blocks[2].answerLines > 0)
-        assertEquals(listOf("H", "O"), blocks[3].matchLeft)
-        assertEquals(setOf("Hydrogen", "Oxygen"), blocks[3].matchRight.toSet())
+        assertEquals(listOf("H", "O"), blocks[3].matchLeft.map { it.plainText })
+        assertEquals(setOf("Hydrogen", "Oxygen"), blocks[3].matchRight.map { it.plainText }.toSet())
         assertEquals(3, blocks[4].options.size)
-        assertEquals(listOf("leaf", "root"), blocks[5].wordBank)
+        assertEquals(listOf("leaf", "root"), blocks[5].wordBank.map { it.plainText })
         val key = document.blocks.filterIsInstance<PrintBlock.AnswerKeyEntry>()
-        assertEquals("H → Hydrogen; O → Oxygen", key[3].answer)
-        assertEquals("2, 3", key[6].answer)
+        assertEquals("H → Hydrogen; O → Oxygen", key[3].answer.plainText)
+        assertEquals("2, 3", key[6].answer.plainText)
         assertEquals(7.0, document.examHeader!!.totalPoints!!, 0.001)
     }
 
@@ -153,11 +153,12 @@ class PrintTest {
             ),
         )
         val document = PrintDocumentBuilders.module(module, PrintOptions())
-        assertTrue(document.blocks.any { it is PrintBlock.Heading && it.text == "Light reactions" })
+        assertTrue(document.blocks.any { it is PrintBlock.Heading && it.text.plainText == "Light reactions" })
         assertTrue(document.blocks.any { it is PrintBlock.Callout })
         assertTrue(
             document.blocks.filterIsInstance<PrintBlock.Paragraph>()
-                .any { it.text.contains("sunlight") && !it.text.contains("**") },
+                .any { it.text.plainText.contains("sunlight") &&
+                    !it.text.plainText.contains("**") },
         )
 
         val sheet = CheatSheet(

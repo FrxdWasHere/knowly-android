@@ -113,29 +113,29 @@ class DeckExamGradePrintTest {
         val questions = doc.blocks
             .filterIsInstance<PrintBlock.QuestionBlock>()
         assertEquals(listOf(1, 2, 3, 4, 5), questions.map { it.number })
-        assertEquals("6 * 7?", questions[2].prompt)
+        assertEquals("6 * 7?", questions[2].prompt.plainText)
         // Stimulus + table render ahead of the table question.
         assertTrue(doc.blocks.any { it is PrintBlock.Table })
         assertTrue(
             doc.blocks.any {
-                it is PrintBlock.Callout && it.text == "Read the table."
+                it is PrintBlock.Callout && it.text.plainText == "Read the table."
             },
         )
         // Authored option order, like native deck cards.
-        assertEquals(listOf("A", "B", "C"), questions[3].options)
+        assertEquals(listOf("A", "B", "C"), questions[3].options.map { it.plainText })
         // Essay gets ruled lines.
         assertEquals(14, questions[4].answerLines)
 
         val key = doc.blocks.filterIsInstance<PrintBlock.AnswerKeyEntry>()
         assertEquals(listOf(1, 2, 3, 4, 5), key.map { it.number })
-        assertEquals("42 (±0.5)", key[2].answer)
-        assertEquals("Six sevens.", key[2].explanation)
-        assertEquals("B", key[3].answer)
-        assertEquals("Model answer", key[4].answer)
+        assertEquals("42 (±0.5)", key[2].answer.plainText)
+        assertEquals("Six sevens.", key[2].explanation?.plainText)
+        assertEquals("B", key[3].answer.plainText)
+        assertEquals("Model answer", key[4].answer.plainText)
         assertTrue(
             doc.blocks.any {
                 it is PrintBlock.Bullet &&
-                    it.text.contains("Rubric: Accuracy (5)")
+                    it.text.plainText.contains("Rubric: Accuracy (5)")
             },
         )
     }
@@ -157,7 +157,7 @@ class DeckExamGradePrintTest {
         )
         assertFalse(
             doc.blocks.filterIsInstance<PrintBlock.QuestionBlock>()
-                .any { it.prompt.contains("Discuss cells") },
+                .any { it.prompt.plainText.contains("Discuss cells") },
         )
     }
 
@@ -178,12 +178,12 @@ class DeckExamGradePrintTest {
             .filterIsInstance<PrintBlock.QuestionBlock>().single()
         assertEquals(
             setOf("___  Ant", "___  Cat", "___  Horse"),
-            question.options.toSet(),
+            question.options.map { it.plainText }.toSet(),
         )
         val key = doc.blocks
             .filterIsInstance<PrintBlock.AnswerKeyEntry>().single()
         // textWithoutImages collapses the join's double spaces.
-        assertEquals("1. Ant 2. Cat 3. Horse", key.answer)
+        assertEquals("1. Ant 2. Cat 3. Horse", key.answer.plainText)
     }
 
     @Test
@@ -204,11 +204,11 @@ class DeckExamGradePrintTest {
         )
         val question = doc.blocks
             .filterIsInstance<PrintBlock.QuestionBlock>().single()
-        assertTrue(question.prompt.contains("(a) Name the organelle."))
-        assertTrue(question.prompt.contains("(b) State its job."))
+        assertTrue(question.prompt.plainText.contains("(a) Name the organelle."))
+        assertTrue(question.prompt.plainText.contains("(b) State its job."))
         val key = doc.blocks
             .filterIsInstance<PrintBlock.AnswerKeyEntry>().single()
-        assertEquals("(a) Nucleus; (b) Control", key.answer)
+        assertEquals("(a) Nucleus; (b) Control", key.answer.plainText)
     }
 
     @Test
@@ -221,21 +221,21 @@ class DeckExamGradePrintTest {
         assertEquals("Science · 5 flashcards", doc.subtitle)
         val cards = doc.blocks.filterIsInstance<PrintBlock.Flashcard>()
         assertEquals(5, cards.size)
-        val computationCard = cards.single { it.front.contains("6 * 7?") }
-        assertTrue(computationCard.back.contains("42 (±0.5)"))
-        assertTrue(computationCard.back.contains("Six sevens."))
+        val computationCard = cards.single { it.front.plainText.contains("6 * 7?") }
+        assertTrue(computationCard.back.plainText.contains("42 (±0.5)"))
+        assertTrue(computationCard.back.plainText.contains("Six sevens."))
         val tableCard = cards.single {
-            it.front.contains("Which row is largest?")
+            it.front.plainText.contains("Which row is largest?")
         }
-        assertTrue(tableCard.front.contains("Read the table."))
-        assertTrue(tableCard.front.contains("Row | Value"))
-        assertTrue(tableCard.front.contains("B | 9"))
+        assertTrue(tableCard.front.plainText.contains("Read the table."))
+        assertTrue(tableCard.front.plainText.contains("Row | Value"))
+        assertTrue(tableCard.front.plainText.contains("B | 9"))
         // Options print lettered on the front, answer on the back.
-        assertTrue(tableCard.front.contains(". B"))
-        assertEquals("B", tableCard.back)
-        val essayCard = cards.single { it.front.contains("Discuss cells.") }
-        assertTrue(essayCard.back.contains("Model answer"))
-        assertTrue(essayCard.back.contains("Rubric: Accuracy (5)"))
+        assertTrue(tableCard.front.plainText.contains(". B"))
+        assertEquals("B", tableCard.back.plainText)
+        val essayCard = cards.single { it.front.plainText.contains("Discuss cells.") }
+        assertTrue(essayCard.back.plainText.contains("Model answer"))
+        assertTrue(essayCard.back.plainText.contains("Rubric: Accuracy (5)"))
 
         // Range selection counts into the unified pool: positions
         // 3..4 are the first two exam-grade cards.
@@ -252,9 +252,9 @@ class DeckExamGradePrintTest {
         val rangedCards = ranged.blocks
             .filterIsInstance<PrintBlock.Flashcard>()
         assertEquals(2, rangedCards.size)
-        assertTrue(rangedCards[0].front.contains("6 * 7?"))
+        assertTrue(rangedCards[0].front.plainText.contains("6 * 7?"))
         assertTrue(
-            rangedCards[1].front.contains("Which row is largest?"),
+            rangedCards[1].front.plainText.contains("Which row is largest?"),
         )
     }
 
@@ -285,7 +285,7 @@ class DeckExamGradePrintTest {
         assertEquals(1, essayOnly.flashcardPoolSize)
         assertTrue(
             essayOnly.blocks.filterIsInstance<PrintBlock.Flashcard>()
-                .single().front.contains("Discuss cells."),
+                .single().front.plainText.contains("Discuss cells."),
         )
         val computationOnly = PrintDocumentBuilders.deck(
             deck(),
@@ -305,7 +305,7 @@ class DeckExamGradePrintTest {
         assertEquals(1, bookmarked.flashcardPoolSize)
         assertTrue(
             bookmarked.blocks.filterIsInstance<PrintBlock.Flashcard>()
-                .single().front.contains("Discuss cells."),
+                .single().front.plainText.contains("Discuss cells."),
         )
 
         // Suspended pool cards never enter the flashcard pool.
@@ -322,11 +322,11 @@ class DeckExamGradePrintTest {
         val card = PrintDocumentBuilders.examFlashcard(
             essay, omitExplanation = true,
         )
-        assertEquals("Model answer", card.back)
+        assertEquals("Model answer", card.back.plainText)
         val computationCard = PrintDocumentBuilders.examFlashcard(
             computation, omitExplanation = true,
         )
-        assertEquals("42 (±0.5)", computationCard.back)
+        assertEquals("42 (±0.5)", computationCard.back.plainText)
     }
 
     @Test
@@ -350,7 +350,7 @@ class DeckExamGradePrintTest {
         assertEquals(12.0, doc.examHeader!!.totalPoints!!, 0.0)
         val key = doc.blocks.filterIsInstance<PrintBlock.AnswerKeyEntry>()
         assertEquals(5, key.size)
-        assertEquals("42 (±0.5)", key[2].answer)
+        assertEquals("42 (±0.5)", key[2].answer.plainText)
     }
 
     @Test
@@ -408,7 +408,7 @@ class DeckExamGradePrintTest {
                 "6 * 7?", "Native 1?", "Discuss cells.",
                 "Native 2?", "Native 3?", "Which row is largest?",
             ),
-            questions.map { it.prompt },
+            questions.map { it.prompt.plainText },
         )
         assertEquals((1..6).toList(), questions.map { it.number })
         val key = doc.blocks.filterIsInstance<PrintBlock.AnswerKeyEntry>()
@@ -418,7 +418,7 @@ class DeckExamGradePrintTest {
                 "42 (±0.5)", "Yes 1", "Model answer",
                 "Yes 2", "Yes 3", "B",
             ),
-            key.map { it.answer },
+            key.map { it.answer.plainText },
         )
     }
 
@@ -441,7 +441,7 @@ class DeckExamGradePrintTest {
             .filterIsInstance<PrintBlock.QuestionBlock>()
         assertEquals(
             listOf("Native 1?", "6 * 7?", "Native 3?"),
-            questions.map { it.prompt },
+            questions.map { it.prompt.plainText },
         )
         assertEquals(listOf(1, 2, 3), questions.map { it.number })
     }
@@ -465,13 +465,13 @@ class DeckExamGradePrintTest {
             listOf(
                 "Native 1?", "6 * 7?", "Discuss cells.", "Native 2?",
             ),
-            questions.map { it.prompt },
+            questions.map { it.prompt.plainText },
         )
         assertEquals(listOf(1, 2, 3, 4), questions.map { it.number })
         val key = doc.blocks.filterIsInstance<PrintBlock.AnswerKeyEntry>()
         assertEquals(
             listOf("Yes 1", "42 (±0.5)", "Model answer", "Yes 2"),
-            key.map { it.answer },
+            key.map { it.answer.plainText },
         )
     }
 
@@ -514,8 +514,8 @@ class DeckExamGradePrintTest {
         val rangedCards = ranged.blocks
             .filterIsInstance<PrintBlock.Flashcard>()
         assertEquals(2, rangedCards.size)
-        assertTrue(rangedCards[0].front.contains("6 * 7?"))
-        assertTrue(rangedCards[1].front.contains("Native 2?"))
+        assertTrue(rangedCards[0].front.plainText.contains("6 * 7?"))
+        assertTrue(rangedCards[1].front.plainText.contains("Native 2?"))
     }
 
     @Test
@@ -538,7 +538,7 @@ class DeckExamGradePrintTest {
             listOf(
                 "Native 1?", "6 * 7?", "Native 2?", "Discuss cells.",
             ),
-            questions.map { it.prompt },
+            questions.map { it.prompt.plainText },
         )
         assertEquals(
             listOf(1.0, 3.0, 1.0, 5.0),
@@ -547,7 +547,7 @@ class DeckExamGradePrintTest {
         assertEquals(10.0, doc.examHeader!!.totalPoints!!, 0.0)
         val key = doc.blocks.filterIsInstance<PrintBlock.AnswerKeyEntry>()
         assertEquals(listOf(1, 2, 3, 4), key.map { it.number })
-        assertEquals("42 (±0.5)", key[1].answer)
+        assertEquals("42 (±0.5)", key[1].answer.plainText)
     }
 
     // ------------------------------------------------ module / course
@@ -587,13 +587,13 @@ class DeckExamGradePrintTest {
         // the dangling checkpoint still drops.
         assertEquals(
             listOf("Native 1?", "6 * 7?", "Native 2?"),
-            questions.map { it.prompt },
+            questions.map { it.prompt.plainText },
         )
         assertEquals(listOf(1, 2, 3), questions.map { it.number })
         val key = doc.blocks.filterIsInstance<PrintBlock.AnswerKeyEntry>()
         assertEquals(1, key.size)
         assertEquals(2, key.single().number)
-        assertEquals("42 (±0.5)", key.single().answer)
+        assertEquals("42 (±0.5)", key.single().answer.plainText)
 
         // Key off: the question still prints, no key entry.
         val noKey = PrintDocumentBuilders.module(
@@ -623,7 +623,7 @@ class DeckExamGradePrintTest {
         assertEquals(
             listOf("Native 1?", "Native 2?"),
             other.blocks.filterIsInstance<PrintBlock.QuestionBlock>()
-                .map { it.prompt },
+                .map { it.prompt.plainText },
         )
     }
 
@@ -700,7 +700,7 @@ class DeckExamGradePrintTest {
                 // Final exam, interleaved.
                 "Final computation?", "Native 21?",
             ),
-            questions.map { it.prompt },
+            questions.map { it.prompt.plainText },
         )
         assertEquals(
             listOf(1, 2, 1, 2, 3, 4, 1, 2),
@@ -718,7 +718,7 @@ class DeckExamGradePrintTest {
                 "Model answer", "Yes 11", "42 (±0.5)", "Yes 12",
                 "B", "42 (±0.5)", "Yes 21",
             ),
-            key.map { it.answer },
+            key.map { it.answer.plainText },
         )
         assertEquals(
             2,
@@ -756,7 +756,7 @@ class DeckExamGradePrintTest {
         )
         val questions = doc.blocks
             .filterIsInstance<PrintBlock.QuestionBlock>()
-        assertEquals(listOf("6 * 7?"), questions.map { it.prompt })
+        assertEquals(listOf("6 * 7?"), questions.map { it.prompt.plainText })
         val key = doc.blocks.filterIsInstance<PrintBlock.AnswerKeyEntry>()
         assertEquals(listOf(1), key.map { it.number })
         assertTrue(

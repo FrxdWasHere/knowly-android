@@ -133,10 +133,11 @@ object PdfGenerator {
         // Placeholders replaced once page object ids are known.
         repeat(6) { addTextObject("") }
 
-        // Monospace lines (fenced code) in a non-mono document
-        // print in Courier, as the reader renders code mono
-        // whatever the surrounding face: four more core-font
-        // objects (F6–F9), only when such a line exists. A
+        // Monospace runs (fenced code, inline code spans) in
+        // a non-mono document print in Courier, as the reader
+        // renders code mono whatever the surrounding face:
+        // four more core-font objects (F6–F9), only when such
+        // a run exists. A
         // mono document's F1–F4 already are Courier.
         val monoFontIds = if (!mono && pages.any { page ->
                 page.texts.any { it.mono }
@@ -655,7 +656,7 @@ object PdfGenerator {
         }
         for (text in page.texts) {
             // Alignment widths must match the face actually
-            // drawn: Courier (mono document or mono code line)
+            // drawn: Courier (mono document or mono code run)
             // advances 0.6em/glyph, not proportional widths.
             val measurer = if (mono || text.mono) {
                 MonoApproxTextMeasurer
@@ -684,7 +685,7 @@ object PdfGenerator {
                 )
                 continue
             }
-            // Mono code lines take the Courier family (F6–F9)
+            // Mono code runs take the Courier family (F6–F9)
             // in a non-mono document; in a mono document
             // F1–F4 already are Courier.
             val fontBase = if (text.mono && !mono) 6 else 1
@@ -879,7 +880,7 @@ object PdfGenerator {
         transliterateForPdf(text, literal = false)
 
     /**
-     * [literal] (mono code lines): skip the LaTeX reading —
+     * [literal] (mono code runs): skip the LaTeX reading —
      * `\alpha` in a listing is source text, not α — while
      * still transliterating characters WinAnsi cannot carry.
      */

@@ -173,8 +173,8 @@ object FlattenedPdf {
                     text.italic -> Typeface.ITALIC
                     else -> Typeface.NORMAL
                 }
-                // Code lines are mono whatever the document
-                // face, as in vector PDF.
+                // Code runs (fenced lines, inline spans) are
+                // mono whatever the document face, as in PDF.
                 paint.typeface = Typeface.create(
                     if (text.mono) Typeface.MONOSPACE else baseTypeface,
                     style,

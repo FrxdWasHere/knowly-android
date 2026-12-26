@@ -99,12 +99,12 @@ class PrintOptionAnswerImageTest {
         )
         val key = document.blocks
             .filterIsInstance<PrintBlock.AnswerKeyEntry>().single()
-        assertEquals("", key.answer)
+        assertEquals("", key.answer.plainText)
         assertEquals(
             listOf("answer.jpg"),
             key.answerImages.map { it.source },
         )
-        assertEquals("See for parts.", key.explanation)
+        assertEquals("See for parts.", key.explanation?.plainText)
         assertEquals(
             listOf("explain.jpg"),
             key.explanationImages.map { it.source },
@@ -154,19 +154,19 @@ class PrintOptionAnswerImageTest {
         )
         val blocks = document.blocks
             .filterIsInstance<PrintBlock.QuestionBlock>()
-        assertEquals(listOf("H", "O"), blocks[0].matchLeft)
+        assertEquals(listOf("H", "O"), blocks[0].matchLeft.map { it.plainText })
         assertEquals(
             setOf("h.jpg", "o.jpg"),
             blocks[0].matchImages.map { it.source }.toSet(),
         )
-        assertEquals(listOf("leaf", "root"), blocks[1].wordBank)
+        assertEquals(listOf("leaf", "root"), blocks[1].wordBank.map { it.plainText })
         assertEquals(
             listOf("leaf.jpg"),
             blocks[1].wordBankImages.map { it.source },
         )
         // Ordering figures stay parallel to their shuffled items.
         val firstIndex = blocks[2].options
-            .indexOfFirst { it.contains("First") }
+            .indexOfFirst { it.plainText.contains("First") }
         assertTrue(firstIndex >= 0)
         assertEquals(
             listOf("first.jpg"),
@@ -175,7 +175,7 @@ class PrintOptionAnswerImageTest {
         assertTrue(
             blocks.all { block ->
                 (block.options + block.matchLeft + block.matchRight +
-                    block.wordBank).none { it.contains("![") }
+                    block.wordBank.map { it.plainText }).none { it.plainText.contains("![") }
             },
         )
     }
@@ -264,8 +264,8 @@ class PrintOptionAnswerImageTest {
         )
         val card = document.blocks
             .filterIsInstance<PrintBlock.Flashcard>().single()
-        assertFalse(card.front.contains("diagram"))
-        assertFalse(card.back.contains("diagram"))
+        assertFalse(card.front.plainText.contains("diagram"))
+        assertFalse(card.back.plainText.contains("diagram"))
         assertEquals(
             setOf("nucleus.jpg", "mito.jpg"),
             card.frontImages.map { it.source }.toSet(),
@@ -328,14 +328,14 @@ class PrintOptionAnswerImageTest {
         val imageIndex = block.optionImages
             .indexOfFirst { it.isNotEmpty() }
         assertTrue(imageIndex >= 0)
-        assertEquals("", block.options[imageIndex])
+        assertEquals("", block.options[imageIndex].plainText)
         assertEquals(
             listOf("exam-opt.jpg"),
             block.optionImages[imageIndex].map { it.source },
         )
         val key = document.blocks
             .filterIsInstance<PrintBlock.AnswerKeyEntry>().single()
-        assertEquals("", key.answer)
+        assertEquals("", key.answer.plainText)
         assertEquals(
             listOf("exam-answer.jpg"),
             key.answerImages.map { it.source },

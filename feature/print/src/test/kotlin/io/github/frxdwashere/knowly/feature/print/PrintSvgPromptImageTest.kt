@@ -387,7 +387,7 @@ class PrintSvgPromptImageTest {
             .filterIsInstance<PrintBlock.QuestionBlock>().single()
         assertEquals(
             "Look at — which organelle makes ATP?",
-            question.prompt,
+            question.prompt.plainText,
         )
         assertEquals(1, question.promptImages.size)
         assertEquals("cell.png", question.promptImages[0].source)
@@ -405,7 +405,7 @@ class PrintSvgPromptImageTest {
             ),
             noCover(),
         )
-        assertEquals("Cell diagram", imageOnly.prompt)
+        assertEquals("Cell diagram", imageOnly.prompt.plainText)
         assertEquals(1, imageOnly.promptImages.size)
     }
 
@@ -516,7 +516,7 @@ class PrintSvgPromptImageTest {
         val question = document.blocks
             .filterIsInstance<PrintBlock.QuestionBlock>().single()
         assertEquals(listOf("cell.png"), question.promptImages.map { it.source })
-        assertFalse(question.prompt.contains("the cell"))
+        assertFalse(question.prompt.plainText.contains("the cell"))
         // Section stimulus image is a standalone figure block.
         assertTrue(
             document.blocks.filterIsInstance<PrintBlock.Image>()
@@ -560,7 +560,7 @@ class PrintSvgPromptImageTest {
         val document = PrintDocumentBuilders.deck(promptDeck(), options)
         val card = document.blocks
             .filterIsInstance<PrintBlock.Flashcard>().single()
-        assertFalse(card.front.contains("Cell diagram"))
+        assertFalse(card.front.plainText.contains("Cell diagram"))
         assertEquals(
             listOf("cell.png"),
             card.promptImages.map { it.source },

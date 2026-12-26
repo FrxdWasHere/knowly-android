@@ -11,6 +11,9 @@ import io.github.frxdwashere.knowly.feature.print.model.PrintDocument
 import io.github.frxdwashere.knowly.feature.print.model.PreparedPrintImage
 import io.github.frxdwashere.knowly.feature.print.model.PrintDocumentKind
 import io.github.frxdwashere.knowly.feature.print.model.PrintOptions
+import io.github.frxdwashere.knowly.feature.print.model.PrintText
+import io.github.frxdwashere.knowly.feature.print.model.PrintTextRun
+import io.github.frxdwashere.knowly.feature.print.model.joinPrintText
 import io.github.frxdwashere.knowly.feature.print.model.figures
 import io.github.frxdwashere.knowly.feature.print.model.fitImageDisplayPt
 import io.github.frxdwashere.knowly.feature.print.model.optionLetter
@@ -258,7 +261,7 @@ object DocxGenerator {
             // text, never the bullet numbering style on top of
             // it (which printed `• 1. text`).
             paragraph(
-                "${block.marker} ${block.text}",
+                PrintText.plain("${block.marker} ") + block.text,
                 italic = inQuote,
                 colorHex = if (inQuote) theme.mutedHex else null,
                 indentTwips = indentTwips + 360 + block.level * 360,
@@ -345,8 +348,12 @@ object DocxGenerator {
         is PrintBlock.QuestionBlock ->
             questionXml(block, options, theme, mediaBySource)
         is PrintBlock.AnswerKeyEntry -> paragraph(
-            "${questionNumberLabel(block.number, options.numberStyle)} ${block.answer}" +
-                (block.explanation?.let { " — $it" } ?: ""),
+            PrintText.plain(
+                "${questionNumberLabel(block.number, options.numberStyle)} ",
+            ) + block.answer +
+                (block.explanation?.let {
+                    PrintText.plain(" — ") + it
+                } ?: PrintText.EMPTY),
             options = options, theme = theme,
         ) + (block.answerImages + block.explanationImages)
             .joinToString("") { figure ->
@@ -439,7 +446,9 @@ object DocxGenerator {
         val points = block.points?.let { " (${formatPoints(it)} pt)" } ?: ""
         sb.append(
             paragraph(
-                "${questionNumberLabel(block.number, options.numberStyle)} ${block.prompt}$points",
+                PrintText.plain(
+                    "${questionNumberLabel(block.number, options.numberStyle)} ",
+                ) + block.prompt + points,
                 options = options, theme = theme,
                 keepNext = true,
             ),
@@ -452,7 +461,7 @@ object DocxGenerator {
         if (block.wordBank.isNotEmpty()) {
             sb.append(
                 paragraph(
-                    block.wordBank.joinToString("   ·   "),
+                    block.wordBank.joinPrintText("   ·   "),
                     style = "Callout",
                     options = options, theme = theme,
                 ),
@@ -464,7 +473,9 @@ object DocxGenerator {
         block.options.forEachIndexed { index, option ->
             sb.append(
                 paragraph(
-                    "${optionLetter(index, options.optionCase)} $option",
+                    PrintText.plain(
+                        "${optionLetter(index, options.optionCase)} ",
+                    ) + option,
                     indentTwips = 720,
                     options = options, theme = theme,
                 ),
@@ -482,11 +493,15 @@ object DocxGenerator {
             val rows = maxOf(block.matchLeft.size, block.matchRight.size)
             val tableRows = (0 until rows).map { row ->
                 listOf(
-                    "${row + 1}. ${block.matchLeft.getOrElse(row) { "" }}",
+                    PrintText.plain("${row + 1}. ") +
+                        block.matchLeft
+                            .getOrElse(row) { PrintText.EMPTY },
                     if (row < block.matchRight.size) {
-                        "${optionLetter(row, options.optionCase)} ${block.matchRight[row]}"
+                        PrintText.plain(
+                            "${optionLetter(row, options.optionCase)} ",
+                        ) + block.matchRight[row]
                     } else {
-                        ""
+                        PrintText.EMPTY
                     },
                 )
             }
@@ -518,7 +533,7 @@ object DocxGenerator {
                     } +
                 "</w:tblBorders></w:tblPr>",
         )
-        fun row(cells: List<String>, bold: Boolean, shade: Boolean) {
+        fun row(cells: List<PrintText>, bold: Boolean, shade: Boolean) {
             sb.append("<w:tr>")
             for (cell in cells) {
                 sb.append("<w:tc><w:tcPr>")
@@ -549,15 +564,25 @@ object DocxGenerator {
         val hasLabels = block.rowLabels.isNotEmpty()
         if (block.columns.isNotEmpty()) {
             row(
-                (if (hasLabels) listOf("") else emptyList()) + block.columns,
+                (if (hasLabels) {
+                    listOf(PrintText.EMPTY)
+                } else {
+                    emptyList()
+                }) + block.columns,
                 bold = true,
                 shade = options.printStyle.name == "DESIGN",
             )
         }
         block.rows.forEachIndexed { index, cells ->
             row(
-                (if (hasLabels) listOf(block.rowLabels.getOrElse(index) { "" }) else emptyList()) +
-                    cells,
+                (if (hasLabels) {
+                    listOf(
+                        block.rowLabels
+                            .getOrElse(index) { PrintText.EMPTY },
+                    )
+                } else {
+                    emptyList()
+                }) + cells,
                 bold = false,
                 shade = false,
             )
@@ -567,8 +592,30 @@ object DocxGenerator {
         return sb.toString()
     }
 
+    /** Plain label text through [paragraph] (document face). */
     private fun paragraph(
         text: String,
+        style: String? = null,
+        bold: Boolean = false,
+        italic: Boolean = false,
+        mono: Boolean = false,
+        colorHex: String? = null,
+        indentTwips: Int = 0,
+        rightIndentTwips: Int = 0,
+        hangingTwips: Int = 0,
+        bottomBorder: Boolean = false,
+        keepNext: Boolean = false,
+        center: Boolean = false,
+        options: PrintOptions,
+        theme: PrintDocTheme = PrintDocThemes.byId(null),
+    ): String = paragraph(
+        PrintText.plain(text), style, bold, italic, mono, colorHex,
+        indentTwips, rightIndentTwips, hangingTwips, bottomBorder,
+        keepNext, center, options, theme,
+    )
+
+    private fun paragraph(
+        text: PrintText,
         style: String? = null,
         bold: Boolean = false,
         italic: Boolean = false,
@@ -612,9 +659,16 @@ object DocxGenerator {
             )
         }
         pPr.append("</w:pPr>")
-        val rPr = StringBuilder()
-        if (bold || italic || mono || colorHex != null) {
-            rPr.append("<w:rPr>")
+        // Run properties per run: an inline code span (or the
+        // whole paragraph, for fenced code) takes Consolas
+        // whatever the document face, and stays upright as
+        // pagination places it; bold and colour carry over.
+        fun runProperties(runMono: Boolean): String {
+            val runItalic = italic && !runMono
+            if (!bold && !runItalic && !runMono && colorHex == null) {
+                return ""
+            }
+            val rPr = StringBuilder("<w:rPr>")
             if (colorHex != null) {
                 rPr.append(
                     "<w:color w:val=\"" +
@@ -622,29 +676,53 @@ object DocxGenerator {
                         "\"/>",
                 )
             }
-            if (mono) {
+            if (runMono) {
                 rPr.append(
                     "<w:rFonts w:ascii=\"Consolas\" " +
                         "w:hAnsi=\"Consolas\" w:cs=\"Consolas\"/>",
                 )
             }
             if (bold) rPr.append("<w:b/>")
-            if (italic) rPr.append("<w:i/>")
+            if (runItalic) rPr.append("<w:i/>")
             rPr.append("</w:rPr>")
+            return rPr.toString()
         }
         // Lines join with a real break: adjacent runs with no
         // <w:br/> render as one concatenated line in Word, so
         // multi-line text (code, quotes, prompts) lost its
-        // line breaks in DOCX while PDF kept them.
-        val runs = text.split("\n").mapIndexed { index, line ->
+        // line breaks in DOCX while PDF kept them. A newline
+        // inside a code span breaks the line the same way.
+        val lines = mutableListOf<List<PrintTextRun>>()
+        var line = mutableListOf<PrintTextRun>()
+        for (run in text.runs) {
+            run.text.split("\n").forEachIndexed { index, part ->
+                if (index > 0) {
+                    lines += line
+                    line = mutableListOf()
+                }
+                if (part.isNotEmpty()) {
+                    line += PrintTextRun(part, run.code)
+                }
+            }
+        }
+        lines += line
+        val runs = lines.mapIndexed { index, lineRuns ->
             val breakRun = if (index == 0) {
                 ""
             } else {
                 "<w:r><w:br/></w:r>"
             }
-            breakRun +
-                "<w:r>$rPr<w:t xml:space=\"preserve\">" +
-                "${escapeXml(line)}</w:t></w:r>"
+            val lineXml = if (lineRuns.isEmpty()) {
+                "<w:r>${runProperties(mono)}" +
+                    "<w:t xml:space=\"preserve\"></w:t></w:r>"
+            } else {
+                lineRuns.joinToString("") { run ->
+                    "<w:r>${runProperties(mono || run.code)}" +
+                        "<w:t xml:space=\"preserve\">" +
+                        "${escapeXml(run.text)}</w:t></w:r>"
+                }
+            }
+            breakRun + lineXml
         }.joinToString("")
         return "<w:p>$pPr$runs</w:p>"
     }

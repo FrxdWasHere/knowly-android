@@ -98,8 +98,8 @@ object PrintTextRasterizer {
             else -> Typeface.NORMAL
         }
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            // Code lines are mono whatever the document face,
-            // as in vector PDF.
+            // Code runs (fenced lines, inline spans) are mono
+            // whatever the document face, as in vector PDF.
             typeface = Typeface.create(
                 if (text.mono) Typeface.MONOSPACE else baseTypeface,
                 style,
