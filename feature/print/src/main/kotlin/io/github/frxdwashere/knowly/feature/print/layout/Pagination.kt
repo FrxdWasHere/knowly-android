@@ -1181,7 +1181,8 @@ object PrintPaginator {
                 is PrintBlock.Quote -> {
                     // Structured quote (reader MdNode.Quote):
                     // children flow at the reduced width behind
-                    // an accent bar, recursively — a nested
+                    // an accent bar, italic and muted as the
+                    // reader sets them, recursively — a nested
                     // quote indents again. Each child flow item
                     // keeps its height/keep rules (table header
                     // repeats included) so a long quoted list or
@@ -1197,10 +1198,53 @@ object PrintPaginator {
                             x + 2.0, y, x + 2.0, y + item.heightPt,
                             colorHex = accent, widthPt = 2.5,
                         )
+                        val textStart = page.texts.size
+                        val rectStart = page.rects.size
                         item.draw(
                             x + quoteIndent, y,
                             width - quoteIndent, page,
                         )
+                        // Reader quote style (ReaderText
+                        // MdNode.Quote): children print italic
+                        // in the muted colour, not upright ink
+                        // like the body around them. Bold runs
+                        // keep their own look — headings (the
+                        // reader's heading style overrides the
+                        // quote italic), bullet markers and
+                        // table headers stay accent/bold — and
+                        // mono code keeps the foreground, as in
+                        // the reader. Muted is only guaranteed
+                        // 4.5:1 on the paper, not on the wash
+                        // (see PrintContrastTest), so text
+                        // sitting on a wash box drawn with it
+                        // (callout / display-math / figure
+                        // placeholder) turns italic but keeps
+                        // its ink. Idempotent, so a nested
+                        // quote restyling twice is harmless.
+                        val washRects = page.rects
+                            .subList(rectStart, page.rects.size)
+                            .filter { it.fillHex == theme.washHex }
+                        for (index in textStart until page.texts.size) {
+                            val text = page.texts[index]
+                            if (text.bold || text.mono) continue
+                            val onWash = washRects.any { rect ->
+                                text.xPt >= rect.xPt &&
+                                    text.xPt < rect.xPt + rect.widthPt &&
+                                    text.yPt >= rect.yPt &&
+                                    text.yPt < rect.yPt + rect.heightPt
+                            }
+                            val inkColoured =
+                                text.colorHex == theme.inkHex ||
+                                    text.colorHex == PrintPalette.INK
+                            page.texts[index] = text.copy(
+                                italic = true,
+                                colorHex = if (inkColoured && !onWash) {
+                                    theme.mutedHex
+                                } else {
+                                    text.colorHex
+                                },
+                            )
+                        }
                     }
                     items += flowItems(
                         document.copy(

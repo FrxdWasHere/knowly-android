@@ -235,6 +235,11 @@ object DocxGenerator {
         theme: PrintDocTheme,
         mediaBySource: Map<String, DocxMedia> = emptyMap(),
         indentTwips: Int = 0,
+        // Inside a structured quote: prose children print
+        // italic in the muted colour, as the reader sets
+        // quote children and pagination now places them.
+        // Headings and mono code keep their own look.
+        inQuote: Boolean = false,
     ): String = when (block) {
         is PrintBlock.Heading -> paragraph(
             block.text,
@@ -243,7 +248,8 @@ object DocxGenerator {
             options = options, theme = theme,
         )
         is PrintBlock.Paragraph -> paragraph(
-            block.text, italic = block.italic,
+            block.text, italic = block.italic || inQuote,
+            colorHex = if (inQuote) theme.mutedHex else null,
             indentTwips = indentTwips,
             options = options, theme = theme,
         )
@@ -253,12 +259,16 @@ object DocxGenerator {
             // it (which printed `• 1. text`).
             paragraph(
                 "${block.marker} ${block.text}",
+                italic = inQuote,
+                colorHex = if (inQuote) theme.mutedHex else null,
                 indentTwips = indentTwips + 360 + block.level * 360,
                 options = options, theme = theme,
             )
         } else {
             paragraph(
                 block.text,
+                italic = inQuote,
+                colorHex = if (inQuote) theme.mutedHex else null,
                 style = if (block.level > 0) "ListBullet2" else "ListBullet",
                 // Inside a quote the direct indent must carry
                 // the numbering level's own left/hanging, or it
@@ -292,6 +302,9 @@ object DocxGenerator {
             sb.append(
                 paragraph(
                     block.text, style = "Callout",
+                    // Italic in a quote; ink kept, the
+                    // callout wash is not a muted surface.
+                    italic = inQuote,
                     indentTwips = boxIndent,
                     rightIndentTwips = boxRight,
                     options = options, theme = theme,
@@ -302,16 +315,21 @@ object DocxGenerator {
         is PrintBlock.Quote ->
             // Structured quote: children keep their own styles,
             // indented one step per nesting level, as
-            // pagination indents them behind the accent bar.
+            // pagination indents them behind the accent bar;
+            // prose children also take the reader's quote
+            // italic/muted (see inQuote).
             block.children.joinToString("") { child ->
                 blockXml(
                     child, options, theme, mediaBySource,
                     indentTwips = indentTwips + 360,
+                    inQuote = true,
                 )
             }
         is PrintBlock.DisplayMath -> paragraph(
             block.latex,
             center = true,
+            italic = inQuote,
+            colorHex = if (inQuote) theme.mutedHex else null,
             indentTwips = indentTwips,
             options = options, theme = theme,
         )
@@ -323,7 +341,7 @@ object DocxGenerator {
             rightIndentTwips = if (indentTwips == 0) 0 else 240,
             options = options, theme = theme,
         )
-        is PrintBlock.Table -> tableXml(block, options, theme)
+        is PrintBlock.Table -> tableXml(block, options, theme, inQuote = inQuote)
         is PrintBlock.QuestionBlock ->
             questionXml(block, options, theme, mediaBySource)
         is PrintBlock.AnswerKeyEntry -> paragraph(
@@ -483,7 +501,12 @@ object DocxGenerator {
         return sb.toString()
     }
 
-    private fun tableXml(block: PrintBlock.Table, options: PrintOptions, theme: PrintDocTheme): String {
+    private fun tableXml(
+        block: PrintBlock.Table,
+        options: PrintOptions,
+        theme: PrintDocTheme,
+        inQuote: Boolean = false,
+    ): String {
         val sb = StringBuilder()
         sb.append("<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/>")
         sb.append(
@@ -506,7 +529,19 @@ object DocxGenerator {
                     )
                 }
                 sb.append("</w:tcPr>")
-                sb.append(paragraph(cell, bold = bold, options = options, theme = theme))
+                sb.append(
+                    paragraph(
+                        cell, bold = bold,
+                        italic = inQuote,
+                        // Muted only off the header wash.
+                        colorHex = if (inQuote && !shade) {
+                            theme.mutedHex
+                        } else {
+                            null
+                        },
+                        options = options, theme = theme,
+                    ),
+                )
                 sb.append("</w:tc>")
             }
             sb.append("</w:tr>")
@@ -538,6 +573,7 @@ object DocxGenerator {
         bold: Boolean = false,
         italic: Boolean = false,
         mono: Boolean = false,
+        colorHex: String? = null,
         indentTwips: Int = 0,
         rightIndentTwips: Int = 0,
         hangingTwips: Int = 0,
@@ -577,8 +613,15 @@ object DocxGenerator {
         }
         pPr.append("</w:pPr>")
         val rPr = StringBuilder()
-        if (bold || italic || mono) {
+        if (bold || italic || mono || colorHex != null) {
             rPr.append("<w:rPr>")
+            if (colorHex != null) {
+                rPr.append(
+                    "<w:color w:val=\"" +
+                        colorHex.removePrefix("#").uppercase() +
+                        "\"/>",
+                )
+            }
             if (mono) {
                 rPr.append(
                     "<w:rFonts w:ascii=\"Consolas\" " +
