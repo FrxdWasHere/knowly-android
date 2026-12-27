@@ -197,7 +197,7 @@ internal fun <T> rememberDebouncedIssues(
     validate: (T) -> List<DraftIssue>,
 ): DebouncedIssues<T> {
     val state = remember(draftId) {
-        DebouncedIssues(ValidationDebouncer(draft, validate))
+        DebouncedIssues(ValidationDebouncer(draft, validate = validate))
     }
     // Restarting on every draft change cancels the pending wait, so
     // a burst of keystrokes validates once, for the latest draft.
