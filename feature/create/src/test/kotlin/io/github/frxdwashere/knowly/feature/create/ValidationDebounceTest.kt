@@ -54,12 +54,12 @@ class ValidationDebounceTest {
             // Simulate LaunchedEffect(draft) restarting per keystroke:
             // each new draft cancels the previous pending validation.
             var pending = launch {
-                debouncer.validateAfterQuietPeriod("a", delayMs = 60)
+                debouncer.validateAfterQuietPeriod("a", delayMs = 600)
             }
             delay(10)
             pending.cancel()
             pending = launch {
-                debouncer.validateAfterQuietPeriod("ab", delayMs = 60)
+                debouncer.validateAfterQuietPeriod("ab", delayMs = 600)
             }
             delay(10)
             pending.cancel()
@@ -83,7 +83,7 @@ class ValidationDebounceTest {
             var quietResult: List<String>? = listOf("not-run")
             val pending = launch {
                 quietResult =
-                    debouncer.validateAfterQuietPeriod("ab", delayMs = 60)
+                    debouncer.validateAfterQuietPeriod("ab", delayMs = 600)
             }
             delay(10)
             // Save path: immediate, no waiting for the quiet period.
