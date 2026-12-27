@@ -48,7 +48,11 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
   (`tintIndex` was seeded from `titleRes`). Tint seed is
   now route + icon name; baseline refresh withheld from
   that artifact and taken from the next complete green
-  run instead (qa-baselines/README.md).
+  run instead (`7e67140`, run `52153654222` attempt 2,
+  78 ok / 15 changed vs the old baseline: 14 More +
+  the one-time seed-pin exam frame; >=5 report count
+  restarts against the refreshed baseline;
+  qa-baselines/README.md).
 - Sync/social gates removed, live backend (2026-12-27):
   per Fred's ruling "Remove gates", the dashboard/
   moderation/schema/harness-evidence gates no longer hold
