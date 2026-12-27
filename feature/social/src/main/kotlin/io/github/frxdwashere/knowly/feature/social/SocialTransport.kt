@@ -431,7 +431,7 @@ class FakeSocialTransport(
  * client_mutation_id column, so outbox dedupe is client-side only),
  * study_rooms (id/title/host_id/code/status) + study_room_members,
  * live_rooms (id/host_id/code/status/question_count), duels
- * (challenger_id/challenged_id/status/*_score/deck_title/winner_id),
+ * (challenger_id/challenged_id/status/challenger_score/challenged_score/deck_title/winner_id),
  * league_entries (user_id/xp/week_start), activity_events
  * (user_id/action_type/deck_title/xp_earned), chat_reports
  * (reporter_id/reported_user_id/message_id/thread_id/reason),
