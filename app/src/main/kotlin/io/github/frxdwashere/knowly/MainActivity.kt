@@ -1009,10 +1009,10 @@ private fun KnowlyShellContent(
     // web exactly — pushing an Android backup blob would corrupt the
     // web library), so Sync now proves reachability and reports
     // cloud presence honestly instead of faking a transfer.
-    val syncCheckingText = stringResource(R.string.sync_status_checking)
-    val syncPresentText = stringResource(R.string.sync_status_cloud_present)
-    val syncEmptyText = stringResource(R.string.sync_status_cloud_empty)
-    val syncFailedText = stringResource(R.string.sync_status_failed)
+    val syncCheckingText = stringResource(io.github.frxdwashere.knowly.feature.social.R.string.sync_status_checking)
+    val syncPresentText = stringResource(io.github.frxdwashere.knowly.feature.social.R.string.sync_status_cloud_present)
+    val syncEmptyText = stringResource(io.github.frxdwashere.knowly.feature.social.R.string.sync_status_cloud_empty)
+    val syncFailedText = stringResource(io.github.frxdwashere.knowly.feature.social.R.string.sync_status_failed)
     fun syncNow() {
         if (syncBusy) return
         if (!authGateway.activateAccountProfile(ProfileKind.LOCAL)) {
