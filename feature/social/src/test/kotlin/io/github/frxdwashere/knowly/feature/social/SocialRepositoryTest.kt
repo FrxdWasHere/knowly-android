@@ -5,6 +5,8 @@ import io.github.frxdwashere.knowly.core.identity.FeatureGates
 import io.github.frxdwashere.knowly.core.identity.GateClosedException
 import io.github.frxdwashere.knowly.core.identity.ProfileKind
 import io.github.frxdwashere.knowly.core.identity.Session
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -300,6 +302,156 @@ class SocialRepositoryTest {
                 assertEquals(SocialFailure.UNKNOWN, expected.failure)
             }
         }
+
+    @Test
+    fun `concurrent identical sends coalesce to one transport call`() =
+        runBlocking {
+            // No server dedupe column exists (web 1f31f7c), so a
+            // double-tap must not reach the transport twice.
+            var calls = 0
+            val slow = object : SocialTransport by FakeSocialTransport() {
+                override suspend fun sendMessage(
+                    me: AccountId,
+                    threadId: String,
+                    body: String,
+                    clientMutationId: String,
+                    accessToken: String,
+                ): ChatMessage {
+                    calls++
+                    delay(50)
+                    return ChatMessage(
+                        "msg-$calls", threadId, me, body, 1L, clientMutationId,
+                    )
+                }
+            }
+            val repo = SocialRepository(
+                transport = slow,
+                gates = FeatureGates.closed(),
+                config = null,
+                profileProvider = { ProfileKind.ACCOUNT },
+                sessionProvider = { session },
+                allowFakeTransportWithoutEvidence = true,
+            )
+            val first = async { repo.sendMessage("dm-1", "hello") }
+            val second = async { repo.sendMessage("dm-1", "hello") }
+            assertEquals(first.await().id, second.await().id)
+            assertEquals(1, calls)
+            // After settling, the same text is a new message again.
+            repo.sendMessage("dm-1", "hello")
+            assertEquals(2, calls)
+        }
+
+    @Test
+    fun `live transport dedupes retries by client mutation id`() = runBlocking {
+        val config = io.github.frxdwashere.knowly.core.identity.CloudConfig(
+            "https://example.supabase.co", "sb_publishable_test",
+        )
+        var posts = 0
+        val counting = SupabaseSocialTransport(
+            config,
+            FeatureGates.live(),
+            object : io.github.frxdwashere.knowly.core.identity.HttpExecutor {
+                override suspend fun execute(
+                    request: io.github.frxdwashere.knowly.core.identity.HttpRequest,
+                ): io.github.frxdwashere.knowly.core.identity.HttpResponse {
+                    posts++
+                    return io.github.frxdwashere.knowly.core.identity.HttpResponse(
+                        201,
+                        """[{"id":"srv-$posts","thread_id":"dm-1",""" +
+                            """"sender_id":"acct-me","body":"hello",""" +
+                            """"created_at":"2026-12-28T00:00:00Z"}]""",
+                    )
+                }
+            },
+        )
+        val first = counting.sendMessage(me, "dm-1", "hello", "mut-1", "token")
+        val retry = counting.sendMessage(me, "dm-1", "hello", "mut-1", "token")
+        assertEquals(first.id, retry.id)
+        assertEquals(1, posts)
+        counting.sendMessage(me, "dm-1", "hello", "mut-2", "token")
+        assertEquals(2, posts)
+    }
+
+    @Test
+    fun `unknown outcome retry reconciles instead of double posting`() =
+        runBlocking {
+            val config = io.github.frxdwashere.knowly.core.identity.CloudConfig(
+                "https://example.supabase.co", "sb_publishable_test",
+            )
+            var posts = 0
+            val flaky = SupabaseSocialTransport(
+                config,
+                FeatureGates.live(),
+                object : io.github.frxdwashere.knowly.core.identity.HttpExecutor {
+                    override suspend fun execute(
+                        request: io.github.frxdwashere.knowly.core.identity.HttpRequest,
+                    ): io.github.frxdwashere.knowly.core.identity.HttpResponse {
+                        if (request.method == "POST") {
+                            posts++
+                            // Insert may have committed; response lost.
+                            throw java.io.IOException("response lost")
+                        }
+                        val now = java.time.Instant.now().toString()
+                        return io.github.frxdwashere.knowly.core.identity
+                            .HttpResponse(
+                                200,
+                                """[{"id":"srv-landed","thread_id":"dm-1",""" +
+                                    """"sender_id":"acct-me","body":"hello",""" +
+                                    """"created_at":"$now"}]""",
+                            )
+                    }
+                },
+            )
+            try {
+                flaky.sendMessage(me, "dm-1", "hello", "mut-9", "token")
+                fail("lost response must surface")
+            } catch (expected: java.io.IOException) {
+                // expected
+            }
+            val reconciled =
+                flaky.sendMessage(me, "dm-1", "hello", "mut-9", "token")
+            assertEquals("srv-landed", reconciled.id)
+            assertEquals(1, posts)
+        }
+
+    @Test
+    fun `definite refusal allows retry with same mutation id`() = runBlocking {
+        val config = io.github.frxdwashere.knowly.core.identity.CloudConfig(
+            "https://example.supabase.co", "sb_publishable_test",
+        )
+        var posts = 0
+        val refusing = SupabaseSocialTransport(
+            config,
+            FeatureGates.live(),
+            object : io.github.frxdwashere.knowly.core.identity.HttpExecutor {
+                override suspend fun execute(
+                    request: io.github.frxdwashere.knowly.core.identity.HttpRequest,
+                ): io.github.frxdwashere.knowly.core.identity.HttpResponse {
+                    posts++
+                    return if (posts == 1) {
+                        io.github.frxdwashere.knowly.core.identity
+                            .HttpResponse(403, """{"code":"42501"}""")
+                    } else {
+                        io.github.frxdwashere.knowly.core.identity.HttpResponse(
+                            201,
+                            """[{"id":"srv-ok","thread_id":"dm-1",""" +
+                                """"sender_id":"acct-me","body":"hello",""" +
+                                """"created_at":"2026-12-28T00:00:00Z"}]""",
+                        )
+                    }
+                }
+            },
+        )
+        try {
+            refusing.sendMessage(me, "dm-1", "hello", "mut-7", "token")
+            fail("403 must throw")
+        } catch (expected: SocialException) {
+            assertEquals(SocialFailure.BLOCKED, expected.failure)
+        }
+        val sent = refusing.sendMessage(me, "dm-1", "hello", "mut-7", "token")
+        assertEquals("srv-ok", sent.id)
+        assertEquals(2, posts)
+    }
 
     @Test
     fun `share link round-trips through repository`() = runBlocking {

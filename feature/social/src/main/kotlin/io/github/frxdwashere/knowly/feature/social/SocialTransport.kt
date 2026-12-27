@@ -425,10 +425,16 @@ class FakeSocialTransport(
  * the live schema by anon probes 2026-12-27: friendships
  * (requester_id/addressee_id/status/blocked_by — blocks live here,
  * there is no `blocks` table), profiles (id/display_name/username/
- * bio/school/grade_level/invite_code; no privacy columns exist),
+ * bio/school/grade_level/invite_code; no privacy columns exist —
+ * re-verified against web main 1f31f7c 2026-12-28: the generated
+ * `profiles` Row in src/integrations/supabase/types.ts has 24
+ * columns, none privacy-shaped under any name, and web privacy
+ * toggles are per-device localStorage only,
+ * src/lib/social/privacy-preferences.ts),
  * chat_threads (id/title/created_by/kind), chat_thread_members,
  * chat_messages (thread_id/sender_id/body/kind/attachment_url — no
- * client_mutation_id column, so outbox dedupe is client-side only),
+ * client_mutation_id column in web types or send path either, so
+ * outbox dedupe is client-side only; see sendMessage),
  * study_rooms (id/title/host_id/code/status) + study_room_members,
  * live_rooms (id/host_id/code/status/question_count), duels
  * (challenger_id/challenged_id/status/challenger_score/challenged_score/deck_title/winner_id),
@@ -732,6 +738,41 @@ class SupabaseSocialTransport(
         }
     }
 
+    /**
+     * Client-side send dedupe (Track J, 2026-12-28). Web main
+     * 1f31f7c has no `client_mutation_id` column on `chat_messages`
+     * and no idempotency key in its send path, so the server will
+     * happily store a retried insert twice. Until the column +
+     * unique index in docs/BACKEND-CONTRACT-GAPS.md land:
+     *  - a mutation id that already succeeded returns the cached
+     *    message without re-POSTing;
+     *  - a mutation id whose outcome is UNKNOWN (transport threw —
+     *    the insert may have committed and only the response was
+     *    lost) reconciles against the thread before re-POSTing;
+     *  - a definite HTTP refusal (SocialException) clears the way
+     *    for a plain retry.
+     * The cache is process-local and bounded; it is NOT server
+     * exactly-once and copy must not claim otherwise.
+     */
+    private data class SendAttempt(
+        val threadId: String,
+        val body: String,
+        val startedAtEpochMs: Long,
+        val settled: ChatMessage? = null,
+        val outcomeUnknown: Boolean = false,
+    )
+
+    private val sendAttempts = LinkedHashMap<String, SendAttempt>()
+
+    private fun rememberAttempt(mutationId: String, attempt: SendAttempt) {
+        synchronized(sendAttempts) {
+            sendAttempts[mutationId] = attempt
+            while (sendAttempts.size > MAX_REMEMBERED_SENDS) {
+                sendAttempts.remove(sendAttempts.keys.first())
+            }
+        }
+    }
+
     override suspend fun sendMessage(
         me: AccountId,
         threadId: String,
@@ -739,20 +780,67 @@ class SupabaseSocialTransport(
         clientMutationId: String,
         accessToken: String,
     ): ChatMessage {
-        // No client_mutation_id column live: the id stays local for
-        // optimistic-UI correlation; server dedupe is not claimed.
-        val responseBody = post(
-            "/rest/v1/chat_messages",
-            buildJsonObject {
-                put("thread_id", threadId)
-                put("sender_id", me.value)
-                put("body", body)
-            }.toString(),
-            accessToken,
-        )
+        val prior = synchronized(sendAttempts) { sendAttempts[clientMutationId] }
+        if (prior != null && prior.threadId == threadId && prior.body == body) {
+            prior.settled?.let { return it }
+            if (prior.outcomeUnknown) {
+                // The first insert may have landed. Look for our own
+                // identical message at/after the attempt start
+                // (small skew allowance) before posting a second copy.
+                val landed = runCatching {
+                    messages(me, threadId, accessToken)
+                        .filter {
+                            it.authorId == me && it.body == body &&
+                                it.sentAtEpochMs >=
+                                prior.startedAtEpochMs - SEND_RECONCILE_SKEW_MS
+                        }
+                        .maxByOrNull { it.sentAtEpochMs }
+                }.getOrNull()
+                if (landed != null) {
+                    val reconciled = landed.copy(
+                        clientMutationId = clientMutationId,
+                    )
+                    rememberAttempt(
+                        clientMutationId,
+                        prior.copy(settled = reconciled, outcomeUnknown = false),
+                    )
+                    return reconciled
+                }
+            }
+        }
+        val attempt = SendAttempt(threadId, body, System.currentTimeMillis())
+        rememberAttempt(clientMutationId, attempt)
+        val responseBody = try {
+            post(
+                "/rest/v1/chat_messages",
+                buildJsonObject {
+                    put("thread_id", threadId)
+                    put("sender_id", me.value)
+                    put("body", body)
+                }.toString(),
+                accessToken,
+            )
+        } catch (refused: SocialException) {
+            // Definite server refusal: nothing was stored, a retry
+            // with the same mutation id may POST again.
+            synchronized(sendAttempts) { sendAttempts.remove(clientMutationId) }
+            throw refused
+        } catch (unknown: Throwable) {
+            if (unknown is kotlin.coroutines.cancellation.CancellationException) {
+                // Cancelled mid-flight is also outcome-unknown.
+                rememberAttempt(
+                    clientMutationId, attempt.copy(outcomeUnknown = true),
+                )
+                throw unknown
+            }
+            rememberAttempt(
+                clientMutationId, attempt.copy(outcomeUnknown = true),
+            )
+            throw unknown
+        }
         val row = (Json.parseToJsonElement(responseBody) as? JsonArray)
             ?.firstOrNull()?.jsonObject
-        return ChatMessage(
+        val sent = ChatMessage(
             id = row?.let { str(it, "id") } ?: clientMutationId,
             threadId = threadId,
             authorId = me,
@@ -761,6 +849,8 @@ class SupabaseSocialTransport(
                 ?.takeIf { it > 0 } ?: System.currentTimeMillis(),
             clientMutationId = clientMutationId,
         )
+        rememberAttempt(clientMutationId, attempt.copy(settled = sent))
+        return sent
     }
 
     override suspend fun rooms(me: AccountId, accessToken: String): List<StudyRoom> {
@@ -814,6 +904,9 @@ class SupabaseSocialTransport(
         // room as another user" for anon/mismatched p_user_id), so
         // sending our own session id is safe; identity still comes
         // from the JWT server-side.
+        // NOTE (Track J): Android has no join_live_room_by_code call
+        // yet. Its identity-check ordering is a server-side flag —
+        // see docs/BACKEND-CONTRACT-GAPS.md §4 before wiring it.
         val profile = runCatching { myProfile(me, accessToken) }.getOrNull()
         val body = post(
             "/rest/v1/rpc/join_study_room_by_code",
@@ -1025,9 +1118,15 @@ class SupabaseSocialTransport(
         settings: PrivacySettings,
         accessToken: String,
     ) {
-        // Live `profiles` has no privacy columns (probed 2026-12-27):
-        // there is nowhere server-side to persist these toggles yet.
-        // Surface that honestly instead of pretending they saved.
+        // Live `profiles` has no privacy columns (probed 2026-12-27;
+        // web main 1f31f7c re-checked 2026-12-28 — no privacy
+        // columns under other names, web toggles are localStorage
+        // per-device with opposite defaults). There is nowhere
+        // server-side to persist these toggles yet, so surface that
+        // honestly instead of pretending they saved. The SQL that
+        // would add the columns (Fred-run, leak-fix pack style) is
+        // in docs/BACKEND-CONTRACT-GAPS.md §2; wire this method to
+        // a profiles PATCH only after that migration is verified.
         throw SocialException(SocialFailure.UNKNOWN)
     }
 
@@ -1102,6 +1201,12 @@ class SupabaseSocialTransport(
     )
 
     companion object {
+        /** Bounded send-dedupe memory; oldest mutation ids evict first. */
+        const val MAX_REMEMBERED_SENDS: Int = 128
+
+        /** Clock-skew allowance when reconciling an unknown-outcome send. */
+        const val SEND_RECONCILE_SKEW_MS: Long = 5_000L
+
         fun createOrNull(
             config: CloudConfig?,
             gates: FeatureGates,

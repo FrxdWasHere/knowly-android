@@ -40,7 +40,11 @@ longer held behind dashboard/moderation/schema or harness evidence.
    p_user_id)` and the server rejects joining as another user.
    Anon writes are RLS-denied on every table probed; anon reads
    return zero rows. `profiles` has no privacy columns, so privacy
-   toggles fail honestly instead of pretending to save.
+   toggles fail honestly instead of pretending to save. Backend
+   contract gaps from these probes (prune RPC signature, privacy
+   storage SQL, chat dedupe, join-live-room identity ordering) are
+   tracked in `docs/BACKEND-CONTRACT-GAPS.md` (Track J 2026-12-28,
+   verified against web main 1f31f7c).
 4. Realtime joining is not implemented on Android (REST refresh is
    the live path); descriptors remain private-only by type. Web
    channels are still public incl. `chat-presence:global` until
@@ -111,8 +115,11 @@ Still required before any data feature opens:
   config, storage flags, and deletion completeness are unproven
   until the harness runs against throwaway accounts. Nothing here
   claims live behaviour.
-- Chat outbox dedupe sends a client mutation id; until the backend
-  honours it (CHAT-24), duplicate risk must be stated in copy.
+- Chat dedupe is client-side only (in-flight coalescing +
+  mutation-id cache/reconciliation, Track J); until the backend
+  honours `client_mutation_id` (CHAT-24, SQL in
+  `docs/BACKEND-CONTRACT-GAPS.md` §3), residual duplicate risk
+  must be stated in copy.
 - Duel/league scores are client-computed: UI labels duels casual;
   never gate rewards/access on them.
 - Sync is not end-to-end encrypted; account UI copy says so.

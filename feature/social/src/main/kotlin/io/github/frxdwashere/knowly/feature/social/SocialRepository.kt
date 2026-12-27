@@ -10,6 +10,7 @@ import io.github.frxdwashere.knowly.core.identity.NetworkPolicy
 import io.github.frxdwashere.knowly.core.identity.ProfileKind
 import io.github.frxdwashere.knowly.core.identity.Session
 import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
 
 /**
  * Social repository, LIVE per owner ruling 2026-12-27 ("Remove
@@ -111,20 +112,66 @@ class SocialRepository(
         return transport.messages(session.accountId, threadId, session.accessToken)
     }
 
-    suspend fun sendMessage(threadId: String, body: String): ChatMessage {
+    /**
+     * In-flight sends keyed by (account, thread, body) — or by the
+     * caller-supplied mutation id when one is given. There is NO
+     * server dedupe column (web main 1f31f7c: `chat_messages` has no
+     * `client_mutation_id`, and the web send path in
+     * src/lib/social/chat.ts inserts {thread_id, sender_id, body}
+     * with no idempotency key), so a double-tap or a UI retry while
+     * the first send is still in flight must coalesce here or it
+     * posts twice. Only CONCURRENT identical sends coalesce: once a
+     * send settles, sending the same text again is a new message.
+     */
+    private val inFlightSends = mutableMapOf<String, CompletableDeferred<ChatMessage>>()
+
+    suspend fun sendMessage(
+        threadId: String,
+        body: String,
+        clientMutationId: String? = null,
+    ): ChatMessage {
         val session = requireAccess(CloudFeature.SOCIAL)
         val trimmed = body.trim()
         require(trimmed.isNotEmpty()) { "message must not be blank" }
-        // Client mutation id: outbox retries dedupe server-side once
-        // the backend honours it (CHAT-24); until then duplicate risk
-        // is explicit in copy, never silently claimed solved.
-        return transport.sendMessage(
-            me = session.accountId,
-            threadId = threadId,
-            body = trimmed,
-            clientMutationId = UUID.randomUUID().toString(),
-            accessToken = session.accessToken,
-        )
+        // Client mutation id: generated per logical send; an outbox
+        // retry MUST pass the same id back in so the transport can
+        // dedupe it (see SupabaseSocialTransport.sendMessage). The
+        // backend does not honour it yet (CHAT-24), so dedupe is
+        // client-side only and dies with the process — never claim
+        // server-side exactly-once in copy.
+        val mutationId = clientMutationId ?: UUID.randomUUID().toString()
+        val key = if (clientMutationId != null) {
+            "mutation:${session.accountId.value}:$mutationId"
+        } else {
+            "send:${session.accountId.value}:$threadId:$trimmed"
+        }
+        val (deferred, owner) = synchronized(inFlightSends) {
+            val existing = inFlightSends[key]
+            if (existing != null) {
+                existing to false
+            } else {
+                val created = CompletableDeferred<ChatMessage>()
+                inFlightSends[key] = created
+                created to true
+            }
+        }
+        if (!owner) return deferred.await()
+        try {
+            val sent = transport.sendMessage(
+                me = session.accountId,
+                threadId = threadId,
+                body = trimmed,
+                clientMutationId = mutationId,
+                accessToken = session.accessToken,
+            )
+            deferred.complete(sent)
+            return sent
+        } catch (failure: Throwable) {
+            deferred.completeExceptionally(failure)
+            throw failure
+        } finally {
+            synchronized(inFlightSends) { inFlightSends.remove(key) }
+        }
     }
 
     suspend fun rooms(): List<StudyRoom> {
