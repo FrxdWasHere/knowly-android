@@ -497,7 +497,7 @@ class SocialQaTest {
                 }
             }
         }
-        assertShown("Social is not switched on yet")
+        assertShown("Sign in to use social")
         assertTrue(
             rule.onAllNodesWithText("Friends").fetchSemanticsNodes().isEmpty(),
         )
@@ -583,7 +583,7 @@ class SocialQaTest {
                 )
             }
         }
-        assertShown("Accounts are not switched on yet")
+        assertShown("Accounts are not configured in this build")
         captureNonBlank()
     }
 
