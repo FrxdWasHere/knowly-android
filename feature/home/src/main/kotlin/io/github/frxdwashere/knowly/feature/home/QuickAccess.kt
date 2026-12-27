@@ -58,6 +58,19 @@ data class QuickTile(
 data class QuickGroup(val titleRes: Int, val tiles: List<QuickTile>)
 
 /**
+ * Stable per-tile tint seed. Never seed from a resource id:
+ * aapt renumbers `R.string.*` whenever strings are added or
+ * removed, so `titleRes`-seeded tints rotated across builds
+ * (356ff65 pixel review: More tile washes swapped with no
+ * copy or layout change). Route + icon name are source-level
+ * constants, unique across the catalogue, and `String.hashCode`
+ * is specified, so a tile keeps its tint across builds and
+ * search filtering.
+ */
+internal fun QuickTile.stableTintIndex(): Int =
+    (route + "|" + icon.name).hashCode()
+
+/**
  * Pure tile catalogue: badges arrive pre-resolved so the caller can
  * remember the whole list instead of rebuilding 27 tiles (and
  * re-resolving their search text) on every search keystroke.

@@ -129,6 +129,7 @@ count toward the 5; the comparison stays report-only until
 | `a166148-51922931193` | crawl job failure (unpinned Study/Account tiles); other 10 jobs success | 81 | 12 | 0 | 0 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
 | `c706d73-51934194562` | success (11/11 jobs) | 80 | 13 | 0 | 0 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
 | `d4ebca8-51945530366` | crawl job failure (named-deck row not tappable, frame missing + renumbered); other 10 jobs success | 24 | 2 | 67 | 66 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
+| `356ff65-52139996791` | success (11/11 jobs) | 81 | 12 | 0 | 0 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
 
 Report 1/5 against the refreshed baseline is
 `b510435-51893210646` (collected verbatim): 81 ok /
@@ -241,6 +242,64 @@ below-fold branch). Refresh only from the next complete
 run (0 missing/new) if its changed set is exact-anchor
 More + timing only, then restart the count. Do not enable
 `--fail-on-diff`.
+
+The next complete run, `356ff65-52139996791` (collected
+verbatim; CI all 11 jobs green): 81 ok / 12 changed /
+0 missing / 0 new. Changed: the 11 More/More-tiles frames
+plus `11-exam-sitting.png` at 8.84%. The exam frame was
+reviewed pixel-by-pixel against the baseline before any
+refresh: zero changed pixels above y=737 or below y=1445 --
+chrome, header, pinned offset, Submit bar, and even the
+countdown (`Time left 29:28` in both) are identical; the
+whole diff is the question card. Baseline Question 1 is the
+Science short-answer lightning question, candidate Question
+1 is the Science word-bank water question. Cause: the
+sitting seed is wall-clock (`Wave2Screens` EXAM branch mints
+`System.currentTimeMillis()` per surface visit) and exam
+assembly shuffles selection and order from it, so Question 1
+is a fresh draw from the 60-question demo pool every run.
+This frame has changed in every collected report
+(2.29-18.7%); it is capture-content nondeterminism, not a
+UI change (gate removal and editor-perf commits do not touch
+exam-sitting rendering, and every other exam frame in this
+run is 0.0%). No crawl settle/pin can fix a seed, and
+rejection-sampling the baseline question would take ~60
+sittings in expectation; the smoke now logs the dealt
+question (`exam_sitting_note`) so future reports diagnose
+themselves from the CI log. A deterministic frame needs an
+app-side seed pin (e.g. fixed seed for the DEMO profile);
+until then this frame stays above the 2% known-noisy cap and
+blocks READY honestly -- do not raise the cap or mask the
+card. For refresh purposes this run's changed set is
+More + this documented timing/shuffle frame on a complete
+run; refreshing bakes in whichever question was dealt, and
+the frame will change again next run regardless.
+
+The 11 More frames of that run were then reviewed
+side-by-side against the baseline (2026-12-28): no copy
+changed in any of them -- the account tile still reads
+"Local-first; cloud gated" in both, so gate removal did
+not touch More tile copy. The diffs are (a) the known
+exact-anchor scroll offset (candidate card edges a
+uniform 3-8px above the baseline, identical spacing)
+and (b) tile container-tint rotation on the tiles frames
+(worst `119-more-tiles-account.png` 35.18%: Import/Account
+washes swapped). Cause of (b): `tintIndex` was seeded
+from `tile.titleRes`, and aapt renumbers resource ids
+whenever strings change, so tints churn across builds
+with no UI change. That is unintended, so a baseline
+refresh from the `356ff65` artifact is NOT justified --
+it would bake in churned tints the next build rotates
+again. The seed is now route + icon name
+(`QuickTile.stableTintIndex`, uniqueness pinned by
+`QuickAccessTintSeedTest`). Refresh only from the next
+complete green run if its changed set is More
+(offset + tint-fix) plus the exam frame; note the demo
+sitting seed is now pinned app-side, so that run's
+`11-exam-sitting.png` changes once more against this
+baseline (dealt question becomes the pinned one) and is
+stable thereafter. Then restart the >=5 count against
+the new baseline. Do not enable `--fail-on-diff`.
 
 Both reports cover the same 93 frames with no
 `size-mismatch`/`error` frames, and the **same 20 frames are
@@ -393,7 +452,12 @@ vacuously.
   `142-exam-paper-dark.png`, `151-exam-paper-potato.png`,
   `160-exam-paper-filipino.png`, `170-exam-paper-200pct.png`) —
   live countdown (e.g. "19:55 left" on the light frame).
-- `11-exam-sitting.png` — live countdown ("Time left 29:56").
+- `11-exam-sitting.png` — dealt Question 1 redrawn per run
+  (wall-clock sitting seed; see the `356ff65` report above),
+  plus the live countdown as a minor term. Changed in every
+  collected report, 2.29-18.7% -- above the 2% known-noisy
+  cap, so declaring it known-noisy does not excuse it; it
+  blocks READY until the seed is pinned app-side.
 - `121-notebooks-create-dialog-light.png` — soft keyboard up over
   the dialog, including the IME "Suggest contact names?" banner;
   keyboard state/banner may vary between runs.

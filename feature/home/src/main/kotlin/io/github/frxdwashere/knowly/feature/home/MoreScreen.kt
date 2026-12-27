@@ -247,10 +247,10 @@ fun MoreScreen(
                             .fillMaxWidth()
                             .height(IntrinsicSize.Max),
                     ) {
-                        row.forEachIndexed { index, tile ->
+                        row.forEach { tile ->
                             QuickAccessTile(
                                 tile = tile,
-                                tintIndex = tile.titleRes + index,
+                                tintIndex = tile.stableTintIndex(),
                                 onClick = {
                                     // Drop search focus so the
                                     // keyboard does not re-show

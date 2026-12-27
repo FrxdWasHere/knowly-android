@@ -28,3 +28,19 @@ class QuickAccessColumnsTest {
         assertEquals(1, quickAccessColumns(widthDp = 840, fontScale = 2f))
     }
 }
+
+/**
+ * Tile tints must not churn when aapt renumbers resource ids
+ * (356ff65 pixel review): the seed is route + icon name, unique
+ * per tile and identical across calls/builds.
+ */
+class QuickAccessTintSeedTest {
+    @Test
+    fun tintSeed_uniquePerTileAndDeterministic() {
+        val tiles = quickAccessGroups(dueBadge = null, demoBadge = null)
+            .flatMap { it.tiles }
+        val seeds = tiles.map { it.stableTintIndex() }
+        assertEquals(tiles.size, seeds.toSet().size)
+        assertEquals(seeds, tiles.map { it.stableTintIndex() })
+    }
+}
