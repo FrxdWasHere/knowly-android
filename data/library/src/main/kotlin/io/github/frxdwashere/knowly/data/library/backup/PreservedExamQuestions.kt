@@ -627,8 +627,11 @@ private fun preservedShadowRows(
  * derivation. Row order does not matter (rows are compared in
  * entry-index order), so a DAO read in any order can be checked.
  * A null/blank/corrupt/non-array blob is in parity only with
- * zero rows — stale rows left beside a deleted or emptied blob
- * are a mismatch, not a harmless extra.
+ * zero rows — rows beside an emptied or unrepresentable
+ * present blob are a mismatch the write seam clears, and
+ * rows beside an absent blob are not blob parity at all:
+ * they stand or fall as a standalone pool under
+ * [preservedShadowRowsAreSelfConsistent].
  */
 fun preservedShadowsInParity(
     generationId: String,
@@ -641,15 +644,26 @@ fun preservedShadowsInParity(
  * Backfill decision for one generation: null when [existing]
  * rows already mirror [blobJson] exactly (nothing to write),
  * otherwise the full derived row set to replace them with —
- * possibly empty, when the blob is gone/empty but stale rows
- * remain and must be cleared. Pure and total, so the DAO
- * transaction that applies it stays a thin read-check-rewrite.
+ * possibly empty, when a present empty/blank/corrupt/
+ * non-array blob supersedes stale rows and they must clear.
+ * An absent blob never rewrites, exactly like the quarantine
+ * and presence-marker rewrites: beside no blob the rows may
+ * be the pool's only copy (the post-drop state backup export
+ * synthesizes from and generation copy carries), and clearing
+ * them here would destroy that copy in the act of reading or
+ * sweeping it. Explicit blob deletion, generation prune, and
+ * erase clear rows at their own seams, where the deletion is
+ * intentional and generation-scoped; a self-inconsistent
+ * absent-blob row set is left for the drop gate to name, not
+ * silently discarded. Pure and total, so the DAO transaction
+ * that applies it stays a thin read-check-rewrite.
  */
 fun preservedShadowRewrite(
     generationId: String,
     blobJson: String?,
     existing: List<PreservedExamQuestionShadowEntity>,
 ): List<PreservedExamQuestionShadowEntity>? {
+    if (blobJson == null) return null
     val derived = preservedShadowRows(generationId, blobJson)
     return if (existing.sortedBy { it.entryIndex } == derived) {
         null
@@ -657,6 +671,31 @@ fun preservedShadowRewrite(
         derived
     }
 }
+
+/**
+ * Whether [rows] are a trustworthy standalone pool for
+ * [generationId] beside an absent blob: reassembling them
+ * and re-deriving shadow rows from the result reproduces
+ * them exactly (same generation, contiguous entry indices
+ * from 0, identity columns and canonical raw entry JSON
+ * matching the entries). That one parity proof rejects
+ * corrupt or non-canonical raw JSON, duplicate/gapped/
+ * negative indices, wrong-generation rows, and identity
+ * drift together. It is the proof backup-export synthesis,
+ * generation copy, the flipped read, and write-path pool
+ * resolution all share for the absent-blob state; an empty
+ * row set is trivially self-consistent (an empty pool, whose
+ * absent-vs-`[]` presence the marker records separately).
+ * Pure and total: never throws.
+ */
+fun preservedShadowRowsAreSelfConsistent(
+    generationId: String,
+    rows: List<PreservedExamQuestionShadowEntity>,
+): Boolean = rows.isEmpty() || preservedShadowsInParity(
+    generationId,
+    reassemblePreservedBlobJson(rows),
+    rows,
+)
 
 /**
  * Shadow rows for a generation copy: the row-wise copy the
@@ -722,10 +761,8 @@ fun preservedShadowRowsForCopy(
                 copiedBlobJson,
             )
         }
-    } else if (sourceRows.isNotEmpty() &&
-        !preservedShadowsInParity(
+    } else if (!preservedShadowRowsAreSelfConsistent(
             fromGenerationId,
-            reassemblePreservedBlobJson(sourceRows),
             sourceRows,
         )
     ) {
@@ -768,18 +805,27 @@ fun reassemblePreservedBlobJson(
  * [preservedBlobQuarantineTextForAbsentBlob]) is returned
  * verbatim, exactly as if that text were still the present
  * blob — rows beside it are extra by derivation and never
- * override it. Absent beside an empty-array presence
- * marker ([presence], schema v9) and no quarantine row
+ * override it. Absent with no quarantine row and a
+ * self-consistent shadow-row set
+ * ([preservedShadowRowsAreSelfConsistent]) returns the pool
+ * reassembled from those rows — the same synthesis backup
+ * export performs ([preservedBackupExportBlobJson]), so a
+ * rows-only pool reads exactly as it exports and copies;
+ * rows win over a conflicting presence marker, as in
+ * export. Absent beside an empty-array presence marker
+ * ([presence], schema v9), no quarantine row, and no rows
  * returns `[]` — the marker is the post-drop proof the
  * pool was present-but-empty, a distinction rows alone
- * cannot hold — while absent with neither row nor marker
+ * cannot hold — while absent with neither rows nor marker
  * stays absent (never invented as `[]`, so callers that
- * distinguish absent from empty keep doing so), and
- * absent beside a stale or self-inconsistent quarantine
- * row fails closed to absent, matching the drop gate's
- * STALE_QUARANTINE semantics. Rows alone
- * never synthesize a read here; that is backup export's
- * absent-blob step ([preservedBackupExportBlobJson]).
+ * distinguish absent from empty keep doing so), absent
+ * beside a stale or self-inconsistent quarantine row
+ * fails closed to absent, matching the drop gate's
+ * STALE_QUARANTINE semantics, and absent beside a
+ * self-inconsistent row set fails closed to absent too
+ * (the marker beside it is not resurrected as `[]`): the
+ * rows are left in place for the gate to name, never
+ * cleared by a read.
  * Entry-for-entry the reassembled array equals the blob
  * array; only text formatting compacts, since raw entry JSON
  * is stored as parsed. The DAO seam repairs rows and
@@ -808,11 +854,21 @@ fun preservedBlobJsonFromShadowRows(
                 quarantine,
             )
         }
+        // Rows-only pool: a self-consistent row set is the
+        // only copy, reassembled exactly as backup export
+        // synthesizes it. It wins over a conflicting marker;
+        // a self-inconsistent set fails closed to absent.
+        if (rows.isNotEmpty()) {
+            return reassemblePreservedBlobJson(rows).takeIf {
+                preservedShadowRowsAreSelfConsistent(
+                    generationId,
+                    rows,
+                )
+            }
+        }
         // Present-but-empty proof, exactly stamped and with
         // no rows claiming a non-empty pool beside it.
-        if (presence?.generationId == generationId &&
-            rows.isEmpty()
-        ) {
+        if (presence?.generationId == generationId) {
             return "[]"
         }
         return null
@@ -920,9 +976,8 @@ fun preservedBackupExportBlobJson(
             presence?.generationId == generationId
         }
     }
-    val synthesized = reassemblePreservedBlobJson(rows)
-    return synthesized.takeIf {
-        preservedShadowsInParity(generationId, it, rows)
+    return reassemblePreservedBlobJson(rows).takeIf {
+        preservedShadowRowsAreSelfConsistent(generationId, rows)
     }
 }
 
@@ -962,10 +1017,14 @@ data class PreservedShadowBackfillReport(
  * generation never read or written since schema v7 still has
  * a preserved blob with no shadow rows. [checkedGenerationIds]
  * is the sorted union of every generation id the caller knows
- * about; [rewrites] holds only the generations not already in
- * exact parity, mapped to the full derived row set that
- * replaces their rows (empty = clear stale rows beside a
- * gone/empty/corrupt blob). Applying every rewrite makes a
+ * about; [rewrites] holds only the generations not already
+ * in exact parity with a present blob, mapped to the full
+ * derived row set that replaces their rows (empty = clear
+ * stale rows beside a present empty/blank/corrupt/
+ * non-array blob). Rows beside an absent blob are never
+ * rewritten — they may be the pool's only copy, exactly as
+ * an absent blob's quarantine row and presence marker are
+ * kept below. Applying every rewrite makes a
  * second plan over the result empty — idempotent. The blob
  * is only read, never rewritten: it stays the fallback
  * authority the flipped read checks rows against.
@@ -1015,8 +1074,9 @@ data class PreservedShadowBackfillPlan(
  * the current shadow rows per generation that has any. The
  * checked set is the union of all three, because there are
  * no foreign keys: the generations table alone would miss an
- * orphan blob or orphan stale rows, blobs alone would miss
- * stale rows beside a deleted blob, and rows alone would
+ * orphan blob or orphan rows, blobs alone would miss rows
+ * beside an absent blob (kept, as the possible only copy,
+ * and checked by the drop gate), and rows alone would
  * miss exactly the pre-v7 blob this sweep exists for.
  * [existingQuarantineByGeneration] (schema v8) joins the
  * union the same way, so an orphan quarantine row is

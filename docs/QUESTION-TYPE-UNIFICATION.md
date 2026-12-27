@@ -699,3 +699,56 @@ whole-blob rewrite to rows, move invalidation to the
 shadow table, then delete blob rows + dual-write behind
 a passing gate — deleting blob rows only, never
 quarantine or presence rows.
+
+Write-path rewiring step 2026-12-26: the direct write-path
+blob readers and deck-tools whole-blob rewrite are rewired
+to shadow rows, and flow invalidation moved to the pool
+tables — the blob is still dual-written, NOT dropped.
+Landed: pure three-valued write resolution
+(`PreservedPoolState`: Absent / Present text / Untrusted
+with reason) over rows + quarantine + marker with the
+present blob as fallback authority, and a pure whole-pool
+write plan (rows/quarantine/marker derivation); DAO seams
+`preservedPoolStateForWrite` (repair-then-resolve in one
+transaction, failure propagates — no blob-text fallback
+for writers) and `replacePreservedPool` (plan + dual-write
+blob row atomically; generic opaque upserts delegate for
+the preserved key). Editor save, exam-grade commit orphan
+guard, and card-flag write resolve membership/base from
+rows instead of the blob column (untrusted = refuse / not
+known); both ImportApplier per-container merges resolve
+their base the same way and leave an untrusted pool
+exactly as stored instead of clobbering its only copies;
+deck-tools staging takes the resolved pool state, refuses
+untrusted or corrupt/non-array pools (previously a corrupt
+pool was silently replaced whole, destroying other
+containers' entries), keeps malformed non-object entries
+verbatim, and leaves an absent pool absent (null plan)
+instead of inventing `[]`. Absent-blob semantics unified:
+backfill-on-read and the sweep no longer clear rows beside
+an absent blob (they may be the only copy — previously any
+flipped read destroyed a rows-only pool), the flipped read
+reassembles a self-consistent rows-only pool exactly as
+export synthesizes it, and the drop gate passes such
+generations as surfaced shadow-only while still naming
+self-inconsistent sets row by row. Invalidation:
+observeLibrary / observeDeck / observeDeckExamGradeIds /
+observeStructuredLibrary track
+`preserved_exam_question_shadows` +
+`preserved_blob_quarantine` + `preserved_blob_presence`
+instead of `opaque_blobs` / `observeOpaqueBlob` (deleted);
+every pool write rewrites its carrier table, and other
+opaque blobs feed none of those states. Pinned by
+`PreservedShadowRowsTest` (resolution matrix, untrusted
+fail-closed, rows-only editor/import transforms, write
+plan), `PreservedBlobDropGateTest` (shadow-only pass,
+inconsistent block), `PreservedBlobPresenceTest` (rows win
+over marker), and `DeckToolsStagingTest` (refusal,
+absent-stays-absent, malformed kept); DAO/Room wiring is
+CI compile/instrumentation, not host tests. Remaining
+before an actual drop: delete the preserved blob rows +
+dual-write behind a passing gate as a runtime data step
+that re-verifies in its transaction (never a migration;
+deleting blob rows only, never quarantine/presence/rows),
+then remove the blob fallback reads (flipped-read pre-read,
+export present-blob branch) and the gate's blob snapshot.

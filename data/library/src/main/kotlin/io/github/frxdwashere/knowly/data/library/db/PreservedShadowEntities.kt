@@ -14,9 +14,15 @@ import androidx.room.PrimaryKey
  * Reads have flipped to these rows, with the blob as fallback
  * authority: a preserved read proves or repairs parity in one
  * transaction and returns the JSON reassembled from rows in
- * entry-index order only under exact parity with an array
- * blob, the blob text exactly as stored otherwise
- * (SettingsDao.preservedBlobJsonBackfillingShadows). The blob
+ * entry-index order under exact parity with an array blob,
+ * the blob text exactly as stored otherwise, and — beside an
+ * absent blob, where these rows may be the pool's only
+ * copy — the pool reassembled from a self-consistent row
+ * set, never cleared by a read or sweep
+ * (SettingsDao.preservedBlobJsonBackfillingShadows). Write
+ * paths resolve and replace the pool through the same rows
+ * (SettingsDao.preservedPoolStateForWrite /
+ * replacePreservedPool). The blob
  * is still dual-written and not dropped — dropping it is the
  * later slice, gated on the blob-drop gate
  * (SettingsDao.runPreservedBlobDropGate: all-generations

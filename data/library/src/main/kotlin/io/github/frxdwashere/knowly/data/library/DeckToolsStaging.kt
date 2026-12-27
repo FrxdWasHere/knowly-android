@@ -14,9 +14,12 @@ import io.github.frxdwashere.knowly.core.model.DeckId
 import io.github.frxdwashere.knowly.core.model.SrsCard
 import io.github.frxdwashere.knowly.data.library.backup.PRESERVED_POSITION_KEY
 import io.github.frxdwashere.knowly.data.library.backup.PRESERVED_POSITION_QUESTION_KEY
+import io.github.frxdwashere.knowly.data.library.backup.PreservedBlobQuarantineReason
 import io.github.frxdwashere.knowly.data.library.backup.PreservedExamQuestion
+import io.github.frxdwashere.knowly.data.library.backup.PreservedPoolState
 import io.github.frxdwashere.knowly.data.library.backup.normalizePreservedEntries
 import io.github.frxdwashere.knowly.data.library.backup.parsePreservedExamQuestions
+import io.github.frxdwashere.knowly.data.library.backup.preservedBlobQuarantineReason
 import io.github.frxdwashere.knowly.data.library.backup.stripPreservedPositionMirror
 import io.github.frxdwashere.knowly.data.library.generation.GenerationSource
 import io.github.frxdwashere.knowly.data.library.generation.ProfileKind
@@ -93,8 +96,14 @@ internal data class DeckToolsSource(
 internal data class DeckToolsPlan(
     val staged: StagedImport,
     val removeDeckIds: Set<String>,
-    /** Whole replacement preserved-questions blob for the swap. */
-    val preservedBlobJson: String,
+    /**
+     * Whole replacement preserved pool for the swap, or null
+     * to leave the copied pool untouched — an absent pool
+     * stays absent (never invented as `[]`, which would
+     * change the backup state key) when no result deck
+     * carries exam-grade questions.
+     */
+    val preservedBlobJson: String?,
     /**
      * Card rows for preserved exam-grade questions. They cannot ride
      * in [StagedImport.srsCards] (staged validation keys cards to
@@ -115,8 +124,14 @@ private data class ResultDeck(
 
 /**
  * Plan merging [sources] (in pick order) into one deck, or null
- * when fewer than two sources are given. Blank [title] falls back
- * to web's "Merged deck"; blank [subject] to the first deck's.
+ * when fewer than two sources are given, or when the preserved
+ * pool cannot be rewritten safely ([preservedPool] untrusted,
+ * or present but corrupt/non-array — rewriting it whole would
+ * silently destroy every other container's exam-grade
+ * questions, the refusal editor save already makes; a blank
+ * pool carries no entries and rewrites like an empty one).
+ * Blank [title] falls back to web's "Merged deck"; blank
+ * [subject] to the first deck's.
  */
 internal fun planDeckMerge(
     profileId: String,
@@ -126,9 +141,11 @@ internal fun planDeckMerge(
     newDeckId: String,
     nowMs: Long,
     deckCount: Int,
-    preservedBlobJson: String?,
+    preservedPool: PreservedPoolState,
 ): DeckToolsPlan? {
     if (sources.size < 2) return null
+    val preservedBlobJson =
+        (rewritablePreservedPoolJson(preservedPool) ?: return null).json
     val merged = mergeDecks(
         decks = sources.map { it.deck },
         newId = DeckId(newDeckId),
@@ -168,7 +185,9 @@ internal fun planDeckMerge(
 /**
  * Plan splitting [source] by tag or size, or null when the split
  * would produce fewer than two non-empty pieces (web refuses the
- * same way). [newDeckId] mints each piece id in piece order.
+ * same way), or when the preserved pool cannot be rewritten
+ * safely (see [planDeckMerge]). [newDeckId] mints each piece id
+ * in piece order.
  * [pickedTags] empty in tag mode means every tag on the deck's
  * cards, matching web's default.
  */
@@ -179,8 +198,10 @@ internal fun planDeckSplit(
     size: Double,
     pickedTags: List<String>,
     newDeckId: () -> String,
-    preservedBlobJson: String?,
+    preservedPool: PreservedPoolState,
 ): DeckToolsPlan? {
+    val preservedBlobJson =
+        (rewritablePreservedPoolJson(preservedPool) ?: return null).json
     val original = source.deck
     val preserved = preservedForDecks(preservedBlobJson, listOf(original.id.value))
     val allTags = (
@@ -506,24 +527,75 @@ private fun resultPayloadJson(result: ResultDeck): String {
 }
 
 /**
- * Whole replacement preserved-questions blob: every entry not owned
- * by a removed deck verbatim, plus the result decks' exam-grade
- * questions re-homed under their new deck ids. Positions reindex
- * after each result deck's native pool (the authored interleaving
- * of the source decks cannot survive a merge/split), then the blob
- * is normalized so identity stays total.
+ * The pool text a merge/split may rewrite whole, or null to
+ * refuse the plan: [PreservedPoolState.Absent] rewrites as
+ * an absent pool (null text, distinguished from refusal by
+ * the wrapper), a present array or blank pool rewrites as
+ * its text, and an untrusted pool or a present corrupt/
+ * non-array pool refuses — its entries cannot be re-homed,
+ * and replacing it whole would destroy them. The wrapper
+ * keeps "absent" and "refuse" apart for the two plan
+ * functions; [rewritePreservedBlob] then decides whether
+ * the replacement itself is null (absent stays absent).
+ */
+private fun rewritablePreservedPoolJson(
+    preservedPool: PreservedPoolState,
+): RewritablePool? = when (preservedPool) {
+    PreservedPoolState.Absent -> RewritablePool(null)
+    is PreservedPoolState.Present -> {
+        val reason = preservedBlobQuarantineReason(preservedPool.json)
+        if (reason == null ||
+            reason == PreservedBlobQuarantineReason.BLANK
+        ) {
+            RewritablePool(preservedPool.json)
+        } else {
+            null
+        }
+    }
+    is PreservedPoolState.Untrusted -> null
+}
+
+/** [json] null means the pool is absent, not refused. */
+private data class RewritablePool(val json: String?)
+
+/**
+ * Whole replacement preserved pool: every entry not owned
+ * by a removed deck verbatim (malformed non-object entries
+ * included, exactly as editor save and import merge keep
+ * them), plus the result decks' exam-grade questions
+ * re-homed under their new deck ids. Positions reindex
+ * after each result deck's native pool (the authored
+ * interleaving of the source decks cannot survive a
+ * merge/split), then the pool is normalized so identity
+ * stays total. Null when the pool was absent and no result
+ * carries exam-grade questions: the copied pool stays
+ * absent instead of being invented as `[]`. Callers have
+ * already refused a corrupt/non-array pool
+ * ([rewritablePreservedPoolJson]), so a present text here
+ * is an array or blank (no entries either way).
  */
 private fun rewritePreservedBlob(
     preservedBlobJson: String?,
     removeDeckIds: Set<String>,
     results: List<ResultDeck>,
-): String {
+): String? {
+    if (preservedBlobJson == null &&
+        results.all { it.preserved.isEmpty() }
+    ) {
+        return null
+    }
     val kept = mutableListOf<JsonObject>()
+    val malformed = mutableListOf<JsonElement>()
     val existing = preservedBlobJson?.let {
-        runCatching { Json.parseToJsonElement(it) as? JsonArray }.getOrNull()
+        runCatching { Json.parseToJsonElement(it) as? JsonArray }
+            .getOrNull()
     }
     for (entry in existing.orEmpty()) {
-        val obj = entry as? JsonObject ?: continue
+        val obj = entry as? JsonObject
+        if (obj == null) {
+            malformed += entry
+            continue
+        }
         val ownedByRemoved = obj.stringOrNull("container") == "deck" &&
             obj.stringOrNull("containerId") in removeDeckIds
         if (!ownedByRemoved) kept += obj
@@ -549,5 +621,7 @@ private fun rewritePreservedBlob(
             )
         }
     }
-    return JsonArray(normalizePreservedEntries(kept)).toJsonText()
+    return JsonArray(
+        normalizePreservedEntries(kept) + malformed,
+    ).toJsonText()
 }

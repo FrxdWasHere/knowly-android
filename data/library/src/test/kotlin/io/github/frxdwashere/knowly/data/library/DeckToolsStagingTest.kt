@@ -6,6 +6,8 @@ import io.github.frxdwashere.knowly.core.model.DeckId
 import io.github.frxdwashere.knowly.core.model.Question
 import io.github.frxdwashere.knowly.core.model.QuestionId
 import io.github.frxdwashere.knowly.core.model.QuestionType
+import io.github.frxdwashere.knowly.data.library.backup.PreservedPoolState
+import io.github.frxdwashere.knowly.data.library.backup.PreservedPoolUntrustedReason
 import io.github.frxdwashere.knowly.data.library.backup.parsePreservedExamQuestions
 import io.github.frxdwashere.knowly.data.library.importing.StagedSrsCard
 import io.github.frxdwashere.knowly.data.library.importing.validateStagedImport
@@ -108,11 +110,13 @@ class DeckToolsStagingTest {
             newDeckId = "merged-1",
             nowMs = 123L,
             deckCount = 2,
-            preservedBlobJson = preservedBlob(
-                examEntry("a", "exam-1"),
-                examEntry("b", "exam-1"),
-                examEntry("b", "exam-2"),
-                examEntry("other", "exam-9"),
+            preservedPool = PreservedPoolState.Present(
+                preservedBlob(
+                    examEntry("a", "exam-1"),
+                    examEntry("b", "exam-1"),
+                    examEntry("b", "exam-2"),
+                    examEntry("other", "exam-9"),
+                ),
             ),
         )!!
 
@@ -159,7 +163,7 @@ class DeckToolsStagingTest {
                 newDeckId = "m",
                 nowMs = 0L,
                 deckCount = 1,
-                preservedBlobJson = null,
+                preservedPool = PreservedPoolState.Absent,
             ),
         )
     }
@@ -189,9 +193,11 @@ class DeckToolsStagingTest {
             size = 20.0,
             pickedTags = emptyList(),
             newDeckId = { "piece-${++nextId}" },
-            preservedBlobJson = preservedBlob(
-                examEntry("d", "exam-1", "cells"),
-                examEntry("d", "exam-2"),
+            preservedPool = PreservedPoolState.Present(
+                preservedBlob(
+                    examEntry("d", "exam-1", "cells"),
+                    examEntry("d", "exam-2"),
+                ),
             ),
         )!!
 
@@ -247,7 +253,7 @@ class DeckToolsStagingTest {
             size = 2.9,
             pickedTags = emptyList(),
             newDeckId = { "piece-${++nextId}" },
-            preservedBlobJson = null,
+            preservedPool = PreservedPoolState.Absent,
         )!!
         assertEquals(
             listOf("Bio (1)", "Bio (2)", "Bio (3)"),
@@ -268,7 +274,7 @@ class DeckToolsStagingTest {
                 size = 200.0,
                 pickedTags = emptyList(),
                 newDeckId = { "piece-x" },
-                preservedBlobJson = null,
+                preservedPool = PreservedPoolState.Absent,
             ),
         )
     }
@@ -291,7 +297,7 @@ class DeckToolsStagingTest {
             size = 3.0,
             pickedTags = emptyList(),
             newDeckId = { "piece-${++nextId}" },
-            preservedBlobJson = null,
+            preservedPool = PreservedPoolState.Absent,
         )!!
         assertEquals(
             listOf("q", "q-3", "q-2", "x", "y"),
@@ -320,10 +326,12 @@ class DeckToolsStagingTest {
             size = Double.NaN,
             pickedTags = emptyList(),
             newDeckId = { "piece-${++nextId}" },
-            preservedBlobJson = preservedBlob(
-                examEntry("d", "exam-1"),
-                examEntry("d", "exam-2"),
-                examEntry("d", "exam-3"),
+            preservedPool = PreservedPoolState.Present(
+                preservedBlob(
+                    examEntry("d", "exam-1"),
+                    examEntry("d", "exam-2"),
+                    examEntry("d", "exam-3"),
+                ),
             ),
         )!!
         assertEquals(3, plan.staged.decks.size)
@@ -331,6 +339,122 @@ class DeckToolsStagingTest {
         assertEquals(
             listOf("piece-1", "piece-2", "piece-3"),
             preserved.map { it.containerId },
+        )
+    }
+
+    @Test fun mergeAndSplitRefuseUnrewritablePool() {
+        // A corrupt/non-array or untrusted pool cannot be
+        // re-homed entry by entry; rewriting it whole would
+        // silently destroy every other container's exam-grade
+        // questions. Both plans refuse, as editor save does.
+        val a = Deck(DeckId("a"), "A", questions = listOf(q("a1")))
+        val b = Deck(DeckId("b"), "B", questions = listOf(q("b1")))
+        val original = Deck(
+            id = DeckId("d"), title = "Bio",
+            questions = listOf(q("q1"), q("q2")),
+        )
+        val unrewritable = listOf(
+            PreservedPoolState.Present("{not json"),
+            PreservedPoolState.Present("""{"kept":true}"""),
+            PreservedPoolState.Untrusted(
+                PreservedPoolUntrustedReason.INCONSISTENT_SHADOW_ROWS,
+            ),
+        )
+        for (pool in unrewritable) {
+            assertNull(
+                planDeckMerge(
+                    profileId = "local",
+                    sources = listOf(source(a), source(b, sortIndex = 1)),
+                    title = "M",
+                    subject = "",
+                    newDeckId = "m",
+                    nowMs = 0L,
+                    deckCount = 2,
+                    preservedPool = pool,
+                ),
+            )
+            assertNull(
+                planDeckSplit(
+                    profileId = "local",
+                    source = source(original),
+                    mode = DeckSplitMode.SIZE,
+                    size = 1.0,
+                    pickedTags = emptyList(),
+                    newDeckId = { "piece-x" },
+                    preservedPool = pool,
+                ),
+            )
+        }
+        // A blank pool carries no entries and rewrites like
+        // an empty one.
+        assertTrue(
+            planDeckMerge(
+                profileId = "local",
+                sources = listOf(source(a), source(b, sortIndex = 1)),
+                title = "M",
+                subject = "",
+                newDeckId = "m",
+                nowMs = 0L,
+                deckCount = 2,
+                preservedPool = PreservedPoolState.Present("  "),
+            ) != null,
+        )
+    }
+
+    @Test fun absentPoolStaysAbsentAndMalformedEntriesSurvive() {
+        val a = Deck(DeckId("a"), "A", questions = listOf(q("a1")))
+        val b = Deck(DeckId("b"), "B", questions = listOf(q("b1")))
+        // No pool anywhere: the plan leaves the copied pool
+        // untouched (null), never inventing [].
+        val absentPlan = planDeckMerge(
+            profileId = "local",
+            sources = listOf(source(a), source(b, sortIndex = 1)),
+            title = "M",
+            subject = "",
+            newDeckId = "m",
+            nowMs = 0L,
+            deckCount = 2,
+            preservedPool = PreservedPoolState.Absent,
+        )!!
+        assertNull(absentPlan.preservedBlobJson)
+        // Present-but-empty stays present: [] rewrites to [].
+        val emptyPlan = planDeckMerge(
+            profileId = "local",
+            sources = listOf(source(a), source(b, sortIndex = 1)),
+            title = "M",
+            subject = "",
+            newDeckId = "m",
+            nowMs = 0L,
+            deckCount = 2,
+            preservedPool = PreservedPoolState.Present("[]"),
+        )!!
+        assertEquals("[]", emptyPlan.preservedBlobJson)
+        // Malformed non-object entries are kept verbatim,
+        // exactly as editor save and import merge keep them;
+        // other containers' entries stay put.
+        val malformedPlan = planDeckMerge(
+            profileId = "local",
+            sources = listOf(source(a), source(b, sortIndex = 1)),
+            title = "M",
+            subject = "",
+            newDeckId = "m",
+            nowMs = 0L,
+            deckCount = 2,
+            preservedPool = PreservedPoolState.Present(
+                preservedBlob(
+                    examEntry("other", "exam-9"),
+                    "\"junk\"",
+                    "42",
+                ),
+            ),
+        )!!
+        val rewritten = malformedPlan.preservedBlobJson!!
+        assertTrue(rewritten.contains("\"junk\""))
+        assertTrue(rewritten.contains("42"))
+        assertEquals(
+            listOf("other" to "exam-9"),
+            parsePreservedExamQuestions(rewritten)
+                .map { it.containerId to it.question.id },
         )
     }
 }

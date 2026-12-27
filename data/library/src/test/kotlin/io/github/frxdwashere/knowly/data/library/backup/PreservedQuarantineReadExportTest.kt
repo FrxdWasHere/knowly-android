@@ -191,10 +191,15 @@ class PreservedQuarantineReadExportTest {
     }
 
     @Test
-    fun `absent blob with no quarantine stays absent`() {
+    fun `absent blob with no quarantine reads from rows only`() {
         assertNull(read(null))
-        // Rows alone never synthesize a read.
-        assertNull(read(null, rows()))
+        // Self-consistent rows beside an absent blob are the
+        // pool's only copy (the post-drop state): the read
+        // reassembles them exactly as export synthesizes.
+        assertEquals(
+            reassemblePreservedBlobJson(rows()),
+            read(null, rows()),
+        )
         assertNull(exportDecision(null))
         // Export synthesis from rows is unchanged when no
         // quarantine row claims the pool.

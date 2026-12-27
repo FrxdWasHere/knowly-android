@@ -50,10 +50,13 @@ import io.github.frxdwashere.knowly.data.library.backup.ExternalBackupSnapshot
 import io.github.frxdwashere.knowly.data.library.backup.PreparedBackupReplace
 import io.github.frxdwashere.knowly.data.library.backup.ProductivityBackup
 import io.github.frxdwashere.knowly.data.library.backup.PRESERVED_QUESTIONS_KEY
+import io.github.frxdwashere.knowly.data.library.backup.PreservedBlobQuarantineReason
 import io.github.frxdwashere.knowly.data.library.backup.PreservedExamQuestion
+import io.github.frxdwashere.knowly.data.library.backup.PreservedPoolState
 import io.github.frxdwashere.knowly.data.library.backup.parseNotebooksBackup
 import io.github.frxdwashere.knowly.data.library.backup.parsePreservedExamQuestions
 import io.github.frxdwashere.knowly.data.library.backup.preservedBackupExportBlobJson
+import io.github.frxdwashere.knowly.data.library.backup.preservedBlobQuarantineReason
 import io.github.frxdwashere.knowly.data.library.backup.preservedCheckpointExamCounts
 import io.github.frxdwashere.knowly.data.library.backup.preservedCount
 import io.github.frxdwashere.knowly.data.library.backup.replacePreservedEntries
@@ -239,19 +242,21 @@ class RoomKnowlyRepository(
      * blob is still dual-written and remains the fallback
      * authority — it is not dropped — so entry-for-entry the
      * result equals the blob; only text formatting compacts.
-     * The one absent-blob exception: a self-consistent
-     * quarantine row (the post-drop only copy of an
-     * unrepresentable blob) is returned verbatim, exactly as
-     * if that text were still the present blob; absent with
-     * no row, or a stale/self-inconsistent one, stays absent.
-     * No proven-parity cache: a cached proof would return blob
-     * text without reading rows, which is exactly the unflipped
-     * read this replaces, so every read pays blob + rows +
-     * parity derivation until the blob can drop. Safe inside a
+     * Absent-blob pools resolve from whichever only copy
+     * remains: a self-consistent quarantine row verbatim, a
+     * self-consistent shadow-row set reassembled, or `[]`
+     * from the presence marker; absent with none of those,
+     * or a stale/self-inconsistent claim, stays absent, and
+     * no read ever clears absent-blob rows. No proven-parity
+     * cache: a cached proof would return blob text without
+     * reading rows, which is exactly the unflipped read this
+     * replaces, so every read pays blob + rows + parity
+     * derivation until the blob can drop. Safe inside a
      * caller's read snapshot transaction (the check/repair
-     * joins it, so rows and snapshot agree); deliberately not
-     * used on write paths that read the blob before rewriting
-     * it, where the DAO write seam already syncs rows. A flip
+     * joins it, so rows and snapshot agree). Write paths
+     * resolve through SettingsDao.preservedPoolStateForWrite
+     * instead, which fails closed on untrusted claims a read
+     * may simply not see. A flip
      * failure never fails the read: the pre-read blob text is
      * returned exactly as before the flip, parity stays
      * unproven, and the next read retries.
@@ -363,8 +368,8 @@ class RoomKnowlyRepository(
                     // for it. Invalidation of any table it reads
                     // re-runs one SQL aggregate (DeckLibraryRow) plus
                     // a question COUNT, the progress row, and the
-                    // preserved-questions blob; exam-grade card
-                    // state is fetched by id only when that blob is
+                    // preserved pool; exam-grade card
+                    // state is fetched by id only when that pool is
                     // non-empty. A suspend aggregate (not a Flow DAO
                     // query) keeps due counts on a fresh clock per
                     // emission instead of the subscription time.
@@ -374,13 +379,13 @@ class RoomKnowlyRepository(
                     // recomposing the shell, as before.
                     database.invalidationTracker.createFlow(
                         "decks", "questions", "srs_cards",
-                        "progress", "opaque_blobs",
+                        "progress", *PRESERVED_POOL_TABLES,
                     )
                         .map { loadLibraryState(profile, generationId) }
                         .distinctUntilChanged()
                 }
             }
-            // The preserved-questions blob parse and the equality
+            // The preserved-pool parse and the equality
             // check stay off the collector's thread (Main); the
             // queries themselves run on Room's executors.
             .flowOn(Dispatchers.Default)
@@ -605,14 +610,14 @@ class RoomKnowlyRepository(
                     // and the preserved blob together can never
                     // emit a transient mix of the two states.
                     // Pool membership is part of deck state, so
-                    // opaque_blobs is tracked alongside decks,
-                    // questions, and srs_cards; invalidation is
-                    // table-level, so unrelated writes re-read the
-                    // snapshot and distinctUntilChanged suppresses
-                    // equal decks.
+                    // the preserved-pool tables are tracked
+                    // alongside decks, questions, and srs_cards;
+                    // invalidation is table-level, so unrelated
+                    // writes re-read the snapshot and
+                    // distinctUntilChanged suppresses equal decks.
                     database.invalidationTracker.createFlow(
                         "decks", "questions", "srs_cards",
-                        "opaque_blobs",
+                        *PRESERVED_POOL_TABLES,
                     )
                         .map {
                             database.withTransaction {
@@ -629,17 +634,17 @@ class RoomKnowlyRepository(
             .flowOn(Dispatchers.Default)
 
     /**
-     * Live exam-grade ids for deck detail. Tracks only the two
-     * tables the set depends on — the deck row (existence) and
-     * the preserved-questions blob — instead of piggybacking on
+     * Live exam-grade ids for deck detail. Tracks only what
+     * the set depends on — the deck row (existence) and the
+     * preserved-pool tables — instead of piggybacking on
      * [observeDeck], whose distinct-suppressed [Deck] can stay
      * equal across a preserved-only edit and would leave the
-     * detail counts/practice entry stale. Deck row + blob are
+     * detail counts/practice entry stale. Deck row + pool are
      * read in one transaction (a concurrent replace/import can
-     * never pair a deck from one state with a blob from
-     * another); the blob parse is the cached
+     * never pair a deck from one state with a pool from
+     * another); the pool parse is the cached
      * [preservedDeckQuestions], so unrelated table writes only
-     * re-read the row/blob text and [distinctUntilChanged]
+     * re-read the row/pool and [distinctUntilChanged]
      * suppresses equal sets before they can recompose readers.
      * A missing deck or generation reads as the empty set.
      */
@@ -655,11 +660,11 @@ class RoomKnowlyRepository(
                     flowOf<Set<QuestionId>>(emptySet())
                 } else {
                     database.invalidationTracker.createFlow(
-                        "decks", "opaque_blobs",
+                        "decks", *PRESERVED_POOL_TABLES,
                     )
                         .map {
                             // Null covers both "deck missing"
-                            // and "no preserved blob": either
+                            // and "no preserved pool": either
                             // way the id set is empty.
                             val blobJson = database.withTransaction {
                                 if (
@@ -813,6 +818,11 @@ class RoomKnowlyRepository(
             ensureProfileLocked(profile)
             val loaded = loadDeckToolsSources(profile, distinctIds)
                 ?: return@withLock DeckToolsResult.NotFound
+            if (!loaded.preservedPoolRewritable) {
+                return@withLock DeckToolsResult.Invalid(
+                    listOf(PRESERVED_POOL_DAMAGED_MESSAGE),
+                )
+            }
             val plan = planDeckMerge(
                 profileId = profile.profileId,
                 sources = loaded.sources,
@@ -821,7 +831,7 @@ class RoomKnowlyRepository(
                 newDeckId = "deck-" + UUID.randomUUID().toString(),
                 nowMs = clock(),
                 deckCount = loaded.deckCount,
-                preservedBlobJson = loaded.preservedBlobJson,
+                preservedPool = loaded.preservedPool,
             ) ?: return@withLock DeckToolsResult.Invalid(
                 listOf("Merge needs at least two decks."),
             )
@@ -848,6 +858,11 @@ class RoomKnowlyRepository(
             ensureProfileLocked(profile)
             val loaded = loadDeckToolsSources(profile, listOf(deckId))
                 ?: return@withLock DeckToolsResult.NotFound
+            if (!loaded.preservedPoolRewritable) {
+                return@withLock DeckToolsResult.Invalid(
+                    listOf(PRESERVED_POOL_DAMAGED_MESSAGE),
+                )
+            }
             val plan = planDeckSplit(
                 profileId = profile.profileId,
                 source = loaded.sources.single(),
@@ -855,7 +870,7 @@ class RoomKnowlyRepository(
                 size = size,
                 pickedTags = pickedTags,
                 newDeckId = { "deck-" + UUID.randomUUID().toString() },
-                preservedBlobJson = loaded.preservedBlobJson,
+                preservedPool = loaded.preservedPool,
             ) ?: return@withLock DeckToolsResult.Invalid(
                 listOf("This deck cannot be split into two or more decks."),
             )
@@ -866,8 +881,29 @@ class RoomKnowlyRepository(
     private data class LoadedDeckToolsSources(
         val sources: List<DeckToolsSource>,
         val deckCount: Int,
-        val preservedBlobJson: String?,
-    )
+        val preservedPool: PreservedPoolState,
+    ) {
+        /**
+         * Whether merge/split may rewrite the pool whole:
+         * absent, array, and blank pools may; an untrusted
+         * pool or a present corrupt/non-array pool may not
+         * (its entries cannot be re-homed, and replacing it
+         * would destroy them — DeckToolsStaging refuses the
+         * same states; this check only names the refusal).
+         */
+        val preservedPoolRewritable: Boolean
+            get() = when (val pool = preservedPool) {
+                PreservedPoolState.Absent -> true
+                is PreservedPoolState.Present -> {
+                    val reason =
+                        preservedBlobQuarantineReason(pool.json)
+                    reason == null ||
+                        reason ==
+                        PreservedBlobQuarantineReason.BLANK
+                }
+                is PreservedPoolState.Untrusted -> false
+            }
+    }
 
     /**
      * Load the stored rows a merge/split plan needs, in [deckIds]
@@ -924,7 +960,11 @@ class RoomKnowlyRepository(
                     )
                 },
                 deckCount = database.deckDao().deckCount(generationId),
-                preservedBlobJson = readPreservedBlobJson(generationId),
+                // Write-path resolution, not the flipped read:
+                // an untrusted pool must refuse the plan, not
+                // read as an empty pool the rewrite clobbers.
+                preservedPool = database.settingsDao()
+                    .preservedPoolStateForWrite(generationId),
             )
         }
         return snapshot
@@ -2075,10 +2115,12 @@ class RoomKnowlyRepository(
             // marker (the post-drop present-but-empty state);
             // a stale/self-inconsistent quarantine row
             // fails closed to absent, rows included (see
-            // preservedBackupExportBlobJson). The flip must NOT
-            // run here — its repair clears rows beside an
-            // absent blob, which would destroy that only copy
-            // in the act of backing it up. Absent blob + no
+            // preservedBackupExportBlobJson). The flipped read
+            // resolves the same states now, but its failure
+            // fallback returns the absent blob text — a backup
+            // silently missing the pool — so export keeps this
+            // direct decision whose read failure fails the
+            // export instead. Absent blob + no
             // quarantine + no marker + no/invalid rows stays
             // absent, exactly as before. A row-, quarantine-,
             // or marker-read failure fails the export (null)
@@ -2547,19 +2589,20 @@ class RoomKnowlyRepository(
                         // Summary checkpoint counts span the
                         // preserved pool, so a pool-only edit
                         // (lesson/module/assessment exam-grade
-                        // editor save) must re-emit too.
-                        database.settingsDao().observeOpaqueBlob(
-                            generationId,
-                            "state:$PRESERVED_QUESTIONS_KEY",
+                        // editor save) must re-emit too. The
+                        // pool tables are tracked, not the blob
+                        // row: every pool write rewrites its
+                        // shadow/quarantine/marker carrier (see
+                        // PRESERVED_POOL_TABLES).
+                        database.invalidationTracker.createFlow(
+                            *PRESERVED_POOL_TABLES,
                         ),
-                    ) { _, _, _, blob -> generationId to blob?.blobJson }
-                        .map { (id, blobJson) ->
+                    ) { _, _, _, _ -> generationId }
+                        .map { id ->
                             structuredLibraryState(
                                 readStructuredSnapshot(id),
                                 checkpointExamCounts(
-                                    flippedPreservedBlobJson(
-                                        id, blobJson,
-                                    ),
+                                    readPreservedBlobJson(id),
                                 ),
                             )
                         }
@@ -3147,24 +3190,30 @@ questionCount = countExportedQuestions(json),
                 }
                 if (!exists) return@withTransaction false
             }
-            val blob = database.settingsDao()
-                .opaqueBlob(generationId, "state:$PRESERVED_QUESTIONS_KEY")
-                ?.blobJson
+            // Base pool from shadow rows / quarantine /
+            // marker (blob as fallback while dual-written),
+            // never the blob column alone: a rows-only pool
+            // keeps its other containers, an unrepresentable
+            // pool refuses inside replacePreservedEntries,
+            // and an untrusted pool refuses here rather than
+            // reading as empty and clobbering the only copy.
+            val base = when (
+                val state = database.settingsDao()
+                    .preservedPoolStateForWrite(generationId)
+            ) {
+                PreservedPoolState.Absent -> null
+                is PreservedPoolState.Present -> state.json
+                is PreservedPoolState.Untrusted ->
+                    return@withTransaction false
+            }
             val merged = replacePreservedEntries(
-                blob, container, containerId, rawQuestions,
+                base, container, containerId, rawQuestions,
             ) ?: return@withTransaction false
             val now = clock()
-            database.settingsDao().upsertOpaqueBlobs(
-                listOf(
-                    OpaqueBlobEntity(
-                        generationId = generationId,
-                        blobKey = "state:$PRESERVED_QUESTIONS_KEY",
-                        blobJson = merged,
-                        byteSize = merged.toByteArray(Charsets.UTF_8)
-                            .size.toLong(),
-                        updatedAtMs = now,
-                    ),
-                ),
+            database.settingsDao().replacePreservedPool(
+                generationId,
+                merged,
+                now,
             )
             database.profileDao().bumpLibraryVersion(profile.profileId, now)
             true
@@ -3592,11 +3641,8 @@ questionCount = countExportedQuestions(json),
                 .mapNotNull { item(it.deckId, it.questionId, it.concept) }
             // 29-type unification: preserved exam-grade deck questions
             // plan (and carry SRS) exactly like the original nine.
-            val blob = database.settingsDao().opaqueBlobs(generationId)
-                .firstOrNull { it.blobKey == "state:$PRESERVED_QUESTIONS_KEY" }
-                ?.blobJson
             val examGradeItems = parsePreservedExamQuestions(
-                flippedPreservedBlobJson(generationId, blob),
+                readPreservedBlobJson(generationId),
                 container = "deck",
             )
                 .mapNotNull {
@@ -3734,12 +3780,23 @@ questionCount = countExportedQuestions(json),
                 }
                 // Orphan guard: only a preserved exam-grade question of
                 // this deck may create an SRS row outside the nine types.
-                val blob = database.settingsDao().opaqueBlobs(generationId)
-                    .firstOrNull { it.blobKey == "state:$PRESERVED_QUESTIONS_KEY" }
-                    ?.blobJson
-                val known = parsePreservedExamQuestions(
-                    blob, container = "deck", containerId = deckId,
-                ).any { it.question.id == question.id }
+                // Membership resolves from shadow rows / quarantine /
+                // marker, not the blob column; an untrusted pool
+                // knows no questions (fail closed, as a corrupt
+                // blob parsed to none before).
+                val known = when (
+                    val state = database.settingsDao()
+                        .preservedPoolStateForWrite(generationId)
+                ) {
+                    PreservedPoolState.Absent -> false
+                    is PreservedPoolState.Present ->
+                        parsePreservedExamQuestions(
+                            state.json,
+                            container = "deck",
+                            containerId = deckId,
+                        ).any { it.question.id == question.id }
+                    is PreservedPoolState.Untrusted -> false
+                }
                 if (!known || database.deckDao().deck(generationId, deckId) == null) {
                     return@withTransaction false
                 }
@@ -4542,17 +4599,24 @@ questionCount = countExportedQuestions(json),
             }
             val nativeExists = database.questionDao()
                 .question(generationId, deckId, questionId.value) != null
-            // The preserved blob is read (cached parse) only when
-            // the id is not native, keeping the common flag write
-            // off the blob entirely.
+            // The preserved pool is resolved (cached parse) only
+            // when the id is not native, keeping the common flag
+            // write off the pool entirely. Resolution reads
+            // shadow rows / quarantine / marker, not the blob
+            // column; an untrusted pool knows no questions.
             val known = nativeExists || isKnownDeckQuestion(
                 questionId = questionId.value,
                 deckId = deckId,
                 nativeExists = false,
                 preserved = preservedDeckQuestions(
-                    database.settingsDao().opaqueBlob(
-                        generationId, "state:$PRESERVED_QUESTIONS_KEY",
-                    )?.blobJson,
+                    when (
+                        val state = database.settingsDao()
+                            .preservedPoolStateForWrite(generationId)
+                    ) {
+                        PreservedPoolState.Absent -> null
+                        is PreservedPoolState.Present -> state.json
+                        is PreservedPoolState.Untrusted -> null
+                    },
                 ),
             )
             if (!known) return@withTransaction false
@@ -4567,6 +4631,29 @@ questionCount = countExportedQuestions(json),
 
     private companion object {
         const val MAX_STAGED_IMPORTS: Int = 8
+
+        /**
+         * Tables every preserved-pool write touches, tracked
+         * for flow invalidation instead of `opaque_blobs`:
+         * the pool write seam rewrites shadow rows,
+         * quarantine, and marker together (a pool state is
+         * always carried by at least one of the three, and
+         * every write deletes/re-inserts its carrier), and
+         * generation copy/prune/erase and explicit pool
+         * deletion clear them together. Other opaque blobs
+         * (timetable, labels, shelves) feed none of the
+         * observed states, so their writes no longer
+         * re-emit library/deck/structured flows.
+         */
+        const val PRESERVED_POOL_DAMAGED_MESSAGE: String =
+            "The exam-grade question pool is damaged, so decks " +
+                "cannot be merged or split until it is repaired."
+
+        val PRESERVED_POOL_TABLES: Array<String> = arrayOf(
+            "preserved_exam_question_shadows",
+            "preserved_blob_quarantine",
+            "preserved_blob_presence",
+        )
 
         /** IN-list chunk for exam card state (API 26 SQLite: 999 vars max). */
         const val EXAM_CARD_STATE_CHUNK: Int = 400

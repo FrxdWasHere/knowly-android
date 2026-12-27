@@ -214,13 +214,42 @@ class PreservedBlobDropGateTest {
     }
 
     @Test
-    fun `extra rows beside an absent blob fail by container`() {
+    fun `self-consistent rows beside absent blob pass shadow-only`() {
+        // The post-drop only-copy state: rows reassemble and
+        // re-derive exactly, so they are checked entries,
+        // surfaced by generation, not extra rows.
         val report = verifyPreservedBlobDropGate(
             listOf("gen-1"),
             emptyMap(),
             mapOf("gen-1" to preservedShadowRows("gen-1", otherBlob)),
         )
+        assertTrue(report.passed)
+        assertEquals(listOf("gen-1"), report.shadowOnlyGenerationIds)
+        assertEquals(1, report.checkedEntries)
+        assertEquals(
+            listOf(
+                PreservedBlobDropContainer(
+                    "gen-1", "assessment", "assess-1",
+                ),
+            ),
+            report.checkedContainers,
+        )
+    }
+
+    @Test
+    fun `inconsistent rows beside absent blob fail by container`() {
+        // Identity drift breaks self-consistency: the sweep
+        // keeps the rows (possible only copy), the gate
+        // names them instead of discarding them.
+        val rows = preservedShadowRows("gen-1", otherBlob)
+            .map { it.copy(wireType = "computation") }
+        val report = verifyPreservedBlobDropGate(
+            listOf("gen-1"),
+            emptyMap(),
+            mapOf("gen-1" to rows),
+        )
         assertFalse(report.passed)
+        assertTrue(report.shadowOnlyGenerationIds.isEmpty())
         val blocker = report.blockers.single()
         assertEquals(
             PreservedBlobDropBlockerKind.EXTRA_SHADOW_ROW,

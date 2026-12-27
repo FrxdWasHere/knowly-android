@@ -25,9 +25,9 @@ import org.junit.Test
  * verbatim, because an unrepresentable blob is the only copy
  * of whatever it carries and rows beside it are stale by
  * derivation. The Room wiring (readBackupExportInput: flip
- * for a present blob, synthesis without the flip's
- * row-clearing repair for an absent one, row-read failure
- * fails the export) needs Room, which host tests do not
+ * for a present blob, direct synthesis for an absent one so
+ * a row-read failure fails the export instead of silently
+ * dropping the pool) needs Room, which host tests do not
  * run; these tests pin the pure decision it calls and the
  * synthesized text through the real backup export builder.
  */

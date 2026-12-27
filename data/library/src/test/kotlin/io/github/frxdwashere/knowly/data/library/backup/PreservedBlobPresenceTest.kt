@@ -327,10 +327,15 @@ class PreservedBlobPresenceTest {
                 presence = marker("gen-other"),
             ),
         )
-        // Rows beside the marker claim a non-empty pool:
-        // no [] read (the DAO flip clears stale rows beside
-        // an absent blob before this decision in practice).
-        assertNull(
+        // Rows beside the marker claim a non-empty pool and
+        // win over it, exactly as in backup export: the
+        // marker is the conflicting claim (the gate blocks
+        // it as STALE_PRESENCE), never a reason to hide the
+        // rows-only pool behind [] or absent.
+        assertEquals(
+            reassemblePreservedBlobJson(
+                preservedShadowRows("gen-1", arrayBlob),
+            ),
             preservedBlobJsonFromShadowRows(
                 "gen-1", null,
                 preservedShadowRows("gen-1", arrayBlob),

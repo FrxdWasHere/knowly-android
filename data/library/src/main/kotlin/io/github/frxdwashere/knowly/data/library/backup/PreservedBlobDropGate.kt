@@ -69,14 +69,27 @@ import kotlinx.serialization.json.Json
  * that it broke. Details are structural only — no blob or
  * question content is copied into a report.
  *
+ * A self-consistent shadow-row set beside an absent blob
+ * ([preservedShadowRowsAreSelfConsistent], no quarantine
+ * or marker claiming the generation instead) is likewise
+ * the post-drop only-copy state: surfaced in
+ * [PreservedBlobDropGateReport.shadowOnlyGenerationIds],
+ * not a blocker, and its entries count as checked. A
+ * self-inconsistent set beside an absent blob blocks row
+ * by row as before — the sweep no longer clears it, so the
+ * gate is where it is named, never silently discarded.
+ *
  * What a pass does and does not prove: a pass proves every
  * checked generation's preserved entries (malformed,
  * duplicate-id, and blank-id entries included — they mirror
  * as rows) are held entry-for-entry by shadow rows, so the
  * blob *content* is redundant. It does not by itself make
- * the drop safe: write-path blob readers, flow invalidation
- * on the shadow table, and generation copy are code
- * changes the drop slice still owes. The
+ * the drop safe: deleting the blob rows and the dual-write
+ * behind a passing gate, as a runtime data step that
+ * re-verifies in its transaction, is the code change the
+ * drop slice still owes (write-path readers, deck-tools
+ * staging, generation copy, and shadow-table invalidation
+ * have landed). The
  * absent-vs-empty-array presence distinction is recorded
  * by the schema-v9 marker this gate proves (surfaced in
  * [PreservedBlobDropGateReport.emptyBlobGenerationIds]),
@@ -250,6 +263,17 @@ data class PreservedBlobDropGateReport(
      * must keep reading/exporting from quarantine.
      */
     val quarantinedGenerationIds: List<String> = emptyList(),
+    /**
+     * Generations whose pool is held by shadow rows alone:
+     * an absent blob beside a self-consistent row set with
+     * no quarantine or presence claim (the post-drop
+     * only-copy state). Not blockers — the entries survive
+     * a blob drop in the rows, and flipped reads, backup
+     * export, generation copy, and write-path resolution
+     * already find them there — but named so the drop slice
+     * knows exactly which generations rely on rows alone.
+     */
+    val shadowOnlyGenerationIds: List<String> = emptyList(),
 ) {
     /** True only when the blob content is proven redundant. */
     val passed: Boolean
@@ -324,6 +348,7 @@ fun verifyPreservedBlobDropGate(
     val emptyBlobGenerationIds = mutableListOf<String>()
     val orphanGenerationIds = mutableListOf<String>()
     val quarantinedGenerationIds = mutableListOf<String>()
+    val shadowOnlyGenerationIds = mutableListOf<String>()
     var checkedEntries = 0
 
     for (generationId in checked) {
@@ -523,7 +548,27 @@ fun verifyPreservedBlobDropGate(
             }
         }
 
-        val derived = preservedShadowRows(generationId, blobJson)
+        // Absent blob, no quarantine/marker claim, and a
+        // self-consistent row set: the rows are the pool's
+        // only copy and their own derivation — reassembling
+        // and re-deriving reproduces them exactly — so they
+        // check as entries, not as extra rows. Any other
+        // absent-blob row set (inconsistent, or beside a
+        // conflicting claim) derives from the absent blob:
+        // zero entries, every row extra and named below.
+        val shadowOnly = blobJson == null &&
+            quarantine == null && presence == null &&
+            rows.isNotEmpty() &&
+            preservedShadowRowsAreSelfConsistent(
+                generationId,
+                rows,
+            )
+        if (shadowOnly) shadowOnlyGenerationIds += generationId
+        val derived = if (shadowOnly) {
+            rows.sortedBy { it.entryIndex }
+        } else {
+            preservedShadowRows(generationId, blobJson)
+        }
         checkedEntries += derived.size
         for (row in derived + rows) {
             val kind = row.containerKind
@@ -661,6 +706,7 @@ fun verifyPreservedBlobDropGate(
         orphanGenerationIds = orphanGenerationIds,
         blockers = blockers,
         quarantinedGenerationIds = quarantinedGenerationIds,
+        shadowOnlyGenerationIds = shadowOnlyGenerationIds,
     )
 }
 

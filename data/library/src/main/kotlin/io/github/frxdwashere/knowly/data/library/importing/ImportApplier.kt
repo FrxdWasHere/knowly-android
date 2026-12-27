@@ -3,6 +3,7 @@ package io.github.frxdwashere.knowly.data.library.importing
 import androidx.room.withTransaction
 import io.github.frxdwashere.knowly.data.library.backup.ExternalBackupSnapshot
 import io.github.frxdwashere.knowly.data.library.backup.PRESERVED_QUESTIONS_KEY
+import io.github.frxdwashere.knowly.data.library.backup.PreservedPoolState
 import io.github.frxdwashere.knowly.data.library.backup.mergePreservedEntries
 import io.github.frxdwashere.knowly.data.library.backup.replaceStudySystemsBackup
 import io.github.frxdwashere.knowly.data.library.backup.studySystemsProfileKey
@@ -392,8 +393,9 @@ class ImportApplier(
      * (their result decks arrive in [staged]), [extraCards] carries
      * card rows for preserved exam-grade questions (which staged
      * validation cannot key to native questions), and
-     * [replacePreservedBlobJson] replaces the preserved-questions
-     * blob whole instead of merging per container. All of it lands
+     * [replacePreservedBlobJson] replaces the preserved pool
+     * whole instead of merging per container (null leaves the
+     * copied pool untouched). All of it lands
      * or none of it does; the pre-swap generation is the recovery
      * point either way.
      */
@@ -541,46 +543,27 @@ class ImportApplier(
                 }
                 // Staged preserved exam-grade entries (deck/module/
                 // course import) merge per-container into the
-                // copied blob; other containers stay untouched.
-                // Merge/split instead replaces the blob whole: its
+                // copied pool, resolved from its shadow rows /
+                // quarantine / marker (blob as fallback while
+                // dual-written); other containers stay untouched.
+                // Merge/split instead replaces the pool whole: its
                 // plan already re-homed the removed decks' entries
-                // under the result decks.
+                // under the result decks, and a null plan leaves
+                // the copied pool exactly as copied.
                 if (replacePreservedBlobJson != null) {
-                    database.settingsDao().upsertOpaqueBlobs(
-                        listOf(
-                            OpaqueBlobEntity(
-                                generationId = candidateId,
-                                blobKey = PRESERVED_BLOB_KEY,
-                                blobJson = replacePreservedBlobJson,
-                                byteSize = replacePreservedBlobJson
-                                    .toByteArray(Charsets.UTF_8)
-                                    .size.toLong(),
-                                updatedAtMs = now,
-                            ),
-                        ),
+                    database.settingsDao().replacePreservedPool(
+                        candidateId,
+                        replacePreservedBlobJson,
+                        now,
                     )
                 }
                 staged.opaqueBlobs
                     .firstOrNull { it.blobKey == PRESERVED_BLOB_KEY }
                     ?.let { blob ->
-                        val merged = mergePreservedEntries(
-                            database.settingsDao()
-                                .opaqueBlob(candidateId, blob.blobKey)
-                                ?.blobJson,
+                        mergeStagedPreservedPool(
+                            candidateId,
                             blob.blobJson,
-                        )
-                        database.settingsDao().upsertOpaqueBlobs(
-                            listOf(
-                                OpaqueBlobEntity(
-                                    generationId = candidateId,
-                                    blobKey = blob.blobKey,
-                                    blobJson = merged,
-                                    byteSize = merged
-                                        .toByteArray(Charsets.UTF_8)
-                                        .size.toLong(),
-                                    updatedAtMs = now,
-                                ),
-                            ),
+                            now,
                         )
                     }
                 preservedCards.chunked(INSERT_CHUNK).forEach { chunk ->
@@ -1035,6 +1018,43 @@ class ImportApplier(
         }
     }
 
+    /**
+     * Merge staged preserved entries into [generationId]'s
+     * stored pool per container. The base pool resolves from
+     * shadow rows / quarantine / presence marker with the
+     * dual-written blob as fallback
+     * (SettingsDao.preservedPoolStateForWrite), never from
+     * the blob column alone, so a rows-only or
+     * quarantine-only pool merges exactly as a blob pool
+     * does — including [mergePreservedEntries]' keep-verbatim
+     * rule for a corrupt/non-array base. An untrusted stored
+     * pool is left exactly as stored and the staged entries
+     * are not merged: writing any replacement would derive
+     * rows/quarantine/marker from the new text and discard
+     * the only copies the untrusted claims may hold, the
+     * same outcome a corrupt blob already produced (staged
+     * entries unmerged, pool preserved) without the clobber.
+     */
+    private suspend fun mergeStagedPreservedPool(
+        generationId: String,
+        stagedEntriesJson: String,
+        now: Long,
+    ) {
+        val base = when (
+            val state = database.settingsDao()
+                .preservedPoolStateForWrite(generationId)
+        ) {
+            PreservedPoolState.Absent -> null
+            is PreservedPoolState.Present -> state.json
+            is PreservedPoolState.Untrusted -> return
+        }
+        database.settingsDao().replacePreservedPool(
+            generationId,
+            mergePreservedEntries(base, stagedEntriesJson),
+            now,
+        )
+    }
+
     private suspend fun insertContent(
         generationId: String,
         staged: StagedImport,
@@ -1064,33 +1084,56 @@ class ImportApplier(
                 )
             }
             if (staged.opaqueBlobs.isNotEmpty()) {
-                database.settingsDao().upsertOpaqueBlobs(
-                    staged.opaqueBlobs.map { blob ->
-                        // Preserved exam-grade entries merge
-                        // per-container; a single-item import must
-                        // never clobber other containers' pools.
-                        val json = if (
-                            blob.blobKey == PRESERVED_BLOB_KEY
-                        ) {
-                            mergePreservedEntries(
-                                database.settingsDao()
-                                    .opaqueBlob(generationId, blob.blobKey)
-                                    ?.blobJson,
-                                blob.blobJson,
+                val plain = staged.opaqueBlobs
+                    .filter { it.blobKey != PRESERVED_BLOB_KEY }
+                if (plain.isNotEmpty()) {
+                    database.settingsDao().upsertOpaqueBlobs(
+                        plain.map { blob ->
+                            OpaqueBlobEntity(
+                                generationId = generationId,
+                                blobKey = blob.blobKey,
+                                blobJson = blob.blobJson,
+                                byteSize = blob.blobJson
+                                    .toByteArray(Charsets.UTF_8)
+                                    .size.toLong(),
+                                updatedAtMs = now,
                             )
-                        } else {
-                            blob.blobJson
+                        },
+                    )
+                }
+                // Preserved exam-grade entries merge
+                // per-container into the pool already stored
+                // for this generation, resolved from shadow
+                // rows / quarantine / marker; a single-item
+                // import must never clobber other containers'
+                // pools. Duplicate staged preserved entries
+                // each merge against the same pre-import pool
+                // and the last write wins, as the previous
+                // single upsert of the mapped list did.
+                val stagedPreserved = staged.opaqueBlobs
+                    .filter { it.blobKey == PRESERVED_BLOB_KEY }
+                if (stagedPreserved.isNotEmpty()) {
+                    val state = database.settingsDao()
+                        .preservedPoolStateForWrite(generationId)
+                    // Untrusted stored pool: leave it exactly
+                    // as stored (see mergeStagedPreservedPool).
+                    if (state !is PreservedPoolState.Untrusted) {
+                        val base =
+                            (state as? PreservedPoolState.Present)
+                                ?.json
+                        for (blob in stagedPreserved) {
+                            database.settingsDao()
+                                .replacePreservedPool(
+                                    generationId,
+                                    mergePreservedEntries(
+                                        base,
+                                        blob.blobJson,
+                                    ),
+                                    now,
+                                )
                         }
-                        OpaqueBlobEntity(
-                            generationId = generationId,
-                            blobKey = blob.blobKey,
-                            blobJson = json,
-                            byteSize = json.toByteArray(Charsets.UTF_8)
-                                .size.toLong(),
-                            updatedAtMs = now,
-                        )
-                    },
-                )
+                    }
+                }
             }
         }
     }
