@@ -3,15 +3,21 @@ package io.github.frxdwashere.knowly.feature.notebooks.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -21,13 +27,16 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
@@ -38,10 +47,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign as ComposeTextAlign
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
+import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPotato
 import io.github.frxdwashere.knowly.feature.notebooks.model.InkGeometry
 import io.github.frxdwashere.knowly.feature.notebooks.model.InkTool
 import io.github.frxdwashere.knowly.feature.notebooks.model.NoteBounds
@@ -59,6 +70,8 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 /** Parse `#rgb`/`#rrggbb`/`#aarrggbb`; falls back to paper ink. */
 fun parseNoteColor(hex: String, fallback: Color = Color(0xFF1F2937)): Color {
@@ -112,18 +125,111 @@ fun NotebookCanvas(
 ) {
     val palette = LocalKnowlyPalette.current
     val textMeasurer = rememberTextMeasurer()
-    var zoom by remember(page.id, fitSignal) { mutableFloatStateOf(1f) }
-    var pan by remember(page.id, fitSignal) { mutableStateOf(Offset.Zero) }
+    val potato = LocalKnowlyPotato.current
+    val density = LocalDensity.current
+    // Explicit holders: the static layer's graphicsLayer block and
+    // the settle effect read zoom/pan outside composition, so a
+    // gesture frame recomposes nothing. The delegated views keep
+    // the pointer/overlay code below unchanged.
+    val zoomState = remember(page.id, fitSignal) {
+        mutableFloatStateOf(1f)
+    }
+    var zoom by zoomState
+    val panState = remember(page.id, fitSignal) {
+        mutableStateOf(Offset.Zero)
+    }
+    var pan by panState
+    // Zoom the static page was last rasterised at (layer mode).
+    // Updated once the gesture settles, or mid-pinch when the
+    // layer upscale would exceed MAX_LAYER_UPSCALE.
+    val settledZoomState = remember(page.id, fitSignal) {
+        mutableFloatStateOf(1f)
+    }
+    LaunchedEffect(page.id, fitSignal) {
+        snapshotFlow { zoomState.floatValue }.collectLatest { current ->
+            if (current >
+                settledZoomState.floatValue * MAX_LAYER_UPSCALE
+            ) {
+                settledZoomState.floatValue = current
+            } else {
+                delay(RASTER_SETTLE_MS)
+                settledZoomState.floatValue = current
+            }
+        }
+    }
     var liveStroke by remember(page.id) { mutableStateOf<StrokeBuilder?>(null) }
     var liveBox by remember(page.id) { mutableStateOf<NoteBounds?>(null) }
     // Bump to redraw while a stroke is being sampled.
     var liveTick by remember(page.id) { mutableStateOf(0) }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .background(palette.surface2)
+            // The static layer is page-sized and translated by the
+            // gesture; without this it would paint over the chrome
+            // around the canvas instead of clipping to it as the
+            // direct-draw canvas always did.
+            .clipToBounds()
             .semantics { this.contentDescription = contentDescription },
     ) {
+        val viewportWidthPx = with(density) {
+            if (maxWidth == Dp.Infinity) 0f else maxWidth.toPx()
+        }
+        val viewportHeightPx = with(density) {
+            if (maxHeight == Dp.Infinity) 0f else maxHeight.toPx()
+        }
+        val fit = if (viewportWidthPx > 0f && viewportHeightPx > 0f) {
+            min(
+                viewportWidthPx / page.width.toFloat(),
+                viewportHeightPx / page.height.toFloat(),
+            ).coerceAtLeast(0.01f)
+        } else {
+            0.01f
+        }
+        val layerZoomCap = staticLayerZoomCap(
+            pageWidth = page.width.toFloat(),
+            pageHeight = page.height.toFloat(),
+            fit = fit,
+            potato = potato,
+        )
+        // Layer mode only on the pan tool (the only tool that
+        // zooms/pans) and only while the whole-page raster stays
+        // within its pixel budget. Editing tools and deep zoom
+        // keep the direct vector draw: edits redraw a viewport
+        // crop, not a page-sized raster, and deep zoom stays
+        // crisp instead of upscaling a capped layer. The derived
+        // boolean notifies composition only when the mode flips,
+        // never per gesture frame.
+        val layerModeState = remember(
+            tool, layerZoomCap, page.id, fitSignal,
+        ) {
+            derivedStateOf {
+                tool == NoteTool.PAN &&
+                    zoomState.floatValue <= layerZoomCap
+            }
+        }
+        val layerMode = layerModeState.value
+        // Read settled zoom in composition only in layer mode:
+        // a settle then resizes/re-rasters the layer once, while
+        // in direct mode it must not force a redraw.
+        val layerZoom = if (layerMode) {
+            min(settledZoomState.floatValue, layerZoomCap)
+        } else {
+            1f
+        }
+        val layerSizePx = staticLayerSizePx(
+            pageWidth = page.width.toFloat(),
+            pageHeight = page.height.toFloat(),
+            fit = fit,
+            layerZoom = layerZoom,
+        )
+        val layerOffsetPx = staticLayerOffsetPx(
+            viewport = Size(viewportWidthPx, viewportHeightPx),
+            pageWidth = page.width.toFloat(),
+            pageHeight = page.height.toFloat(),
+            fit = fit,
+            layerZoom = layerZoom,
+        )
         // Two draw layers, deliberately separate nodes: the static
         // page (template, every element, text measurement, images)
         // below, and the live stroke/box overlay above it. Inking
@@ -132,21 +238,86 @@ fun NotebookCanvas(
         // dense dotted page re-measured every text box and
         // re-stroked every finished stroke per sampled point —
         // quadratic lag on Potato hardware. Now a move redraws
-        // only the in-progress stroke. The base layer still
-        // redraws when the page/selection/media actually change
-        // (stroke finished, erase, drag) and on zoom/pan, which
-        // both layers read in the draw phase.
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val (scale, origin) = pageTransform(size, page, zoom, pan)
-            drawPage(
-                page = page,
-                origin = origin,
-                scale = scale,
-                selectedElementId = selectedElementId,
-                mediaBitmaps = mediaBitmaps,
-                textMeasurer = textMeasurer,
-                selectionColor = palette.primary,
-            )
+        // only the in-progress stroke.
+        //
+        // Pan/zoom used to redraw the static page the same way:
+        // both draw layers read zoom/pan in the draw phase, so
+        // every gesture frame re-measured every text box and
+        // re-stroked every stroke. In layer mode the static page
+        // is rasterised once, whole-page, at the settled zoom,
+        // and the gesture only updates the graphicsLayer
+        // transform (GPU scale/translate, no redraw, no
+        // recomposition). Whole-page — not viewport-cropped — so
+        // panning can never reveal a region that was clipped out
+        // of the raster. The raster is re-recorded when the page,
+        // selection or media change, when the mode flips, and
+        // once per settle (crisp at the new zoom; during the
+        // pinch itself the layer upscales, bounded by
+        // MAX_LAYER_UPSCALE). Zooming out downscales the raster,
+        // which is supersampling, not blur.
+        val staticModifier = if (layerMode) {
+            Modifier
+                .requiredSize(
+                    width = with(density) { layerSizePx.width.toDp() },
+                    height = with(density) { layerSizePx.height.toDp() },
+                )
+                .offset {
+                    IntOffset(
+                        layerOffsetPx.x.toInt(),
+                        layerOffsetPx.y.toInt(),
+                    )
+                }
+                .graphicsLayer {
+                    // Read in the layer phase only: updating these
+                    // properties neither recomposes nor redraws.
+                    val current = staticLayerPlacement(
+                        viewport = Size(
+                            viewportWidthPx, viewportHeightPx,
+                        ),
+                        pageWidth = page.width.toFloat(),
+                        pageHeight = page.height.toFloat(),
+                        fit = fit,
+                        zoom = zoomState.floatValue,
+                        pan = panState.value,
+                        layerZoom = layerZoom,
+                        layerSizePx = layerSizePx,
+                    )
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    scaleX = current.scale.x
+                    scaleY = current.scale.y
+                    translationX = current.translation.x
+                    translationY = current.translation.y
+                }
+        } else {
+            Modifier.fillMaxSize()
+        }
+        Canvas(modifier = staticModifier) {
+            if (layerMode) {
+                // The layer is exactly the page: origin at its
+                // top-left, scale from its actual pixel size so
+                // rounding in the dp conversion cannot drift the
+                // page against the live overlay.
+                drawPage(
+                    page = page,
+                    origin = Offset.Zero,
+                    scale = size.width / page.width.toFloat(),
+                    selectedElementId = selectedElementId,
+                    mediaBitmaps = mediaBitmaps,
+                    textMeasurer = textMeasurer,
+                    selectionColor = palette.primary,
+                )
+            } else {
+                val (scale, origin) = pageTransform(size, page, zoom, pan)
+                drawPage(
+                    page = page,
+                    origin = origin,
+                    scale = scale,
+                    selectedElementId = selectedElementId,
+                    mediaBitmaps = mediaBitmaps,
+                    textMeasurer = textMeasurer,
+                    selectionColor = palette.primary,
+                )
+            }
         }
         Canvas(
             modifier = Modifier
@@ -436,6 +607,114 @@ private fun pageTransform(
         (canvasSize.height - page.height.toFloat() * scale) / 2f + pan.y,
     )
     return scale to origin
+}
+
+/** Quiet period after a zoom gesture before the static layer
+ * re-rasters crisp at the settled zoom. */
+private const val RASTER_SETTLE_MS: Long = 200L
+
+/** Largest transient layer upscale during a pinch before a
+ * mid-gesture re-raster bounds the blur. */
+private const val MAX_LAYER_UPSCALE: Float = 2f
+
+/**
+ * Highest zoom at which the whole page may rasterise into the
+ * static layer, from a pixel budget: the layer is page-sized at
+ * `fit * zoom`, so its area grows with zoom squared. Normal
+ * hardware gets 8 MP / 4096 px per side, Potato 4 MP / 2560 px.
+ * Never below 1: at fit zoom the layer is no larger than the
+ * canvas raster the direct draw already pays for. Above the cap
+ * the canvas falls back to direct vector draw (crisp deep zoom,
+ * per-frame redraw exactly as before this layer existed).
+ */
+internal fun staticLayerZoomCap(
+    pageWidth: Float,
+    pageHeight: Float,
+    fit: Float,
+    potato: Boolean,
+): Float {
+    val fitWidth = pageWidth * fit
+    val fitHeight = pageHeight * fit
+    if (fitWidth <= 0f || fitHeight <= 0f) return 1f
+    val maxAreaPx = if (potato) 4_000_000f else 8_000_000f
+    val maxSidePx = if (potato) 2560f else 4096f
+    val byArea = kotlin.math.sqrt(maxAreaPx / (fitWidth * fitHeight))
+    val bySide = maxSidePx / max(fitWidth, fitHeight)
+    return max(1f, min(byArea, bySide))
+}
+
+/** Pixel size of the whole-page static layer at [layerZoom]. */
+internal fun staticLayerSizePx(
+    pageWidth: Float,
+    pageHeight: Float,
+    fit: Float,
+    layerZoom: Float,
+): IntSize = IntSize(
+    width = (pageWidth * fit * layerZoom).toInt().coerceAtLeast(1),
+    height = (pageHeight * fit * layerZoom).toInt().coerceAtLeast(1),
+)
+
+/**
+ * Layout position of the static layer: the page centred in the
+ * viewport at [layerZoom]. Depends only on the settled zoom, so
+ * it changes on settle/mode flips, never per gesture frame; the
+ * gesture itself is carried by the layer transform below.
+ */
+internal fun staticLayerOffsetPx(
+    viewport: Size,
+    pageWidth: Float,
+    pageHeight: Float,
+    fit: Float,
+    layerZoom: Float,
+): Offset = Offset(
+    x = (viewport.width - pageWidth * fit * layerZoom) / 2f,
+    y = (viewport.height - pageHeight * fit * layerZoom) / 2f,
+)
+
+/** Graphics-layer transform for the static page. */
+internal data class StaticLayerPlacement(
+    val scale: Offset,
+    val translation: Offset,
+)
+
+/**
+ * Layer scale/translation (transform origin at the layer's
+ * top-left) that places the whole-page raster exactly where the
+ * direct draw would place the page at [zoom]/[pan]: the page
+ * origin lands at `centre - page * fit * zoom / 2 + pan` and a
+ * page point `q` lands at `origin + q * fit * zoom`, identical
+ * to [pageTransform] plus the per-point scaling in [drawPage].
+ * Scale is derived from the layer's actual pixel size, so dp
+ * rounding of the layout size cannot drift the static page
+ * against the live overlay.
+ */
+internal fun staticLayerPlacement(
+    viewport: Size,
+    pageWidth: Float,
+    pageHeight: Float,
+    fit: Float,
+    zoom: Float,
+    pan: Offset,
+    layerZoom: Float,
+    layerSizePx: IntSize,
+): StaticLayerPlacement {
+    val offset = staticLayerOffsetPx(
+        viewport, pageWidth, pageHeight, fit, layerZoom,
+    )
+    val displayedOrigin = Offset(
+        x = (viewport.width - pageWidth * fit * zoom) / 2f + pan.x,
+        y = (viewport.height - pageHeight * fit * zoom) / 2f + pan.y,
+    )
+    return StaticLayerPlacement(
+        scale = Offset(
+            x = fit * zoom / (layerSizePx.width / pageWidth),
+            y = fit * zoom / (layerSizePx.height / pageHeight),
+        ),
+        translation = Offset(
+            x = displayedOrigin.x - offset.x,
+            y = displayedOrigin.y - offset.y,
+        ),
+    )
 }
 
 /** Finger pressure is meaningless on most devices; centre it at 0.5. */

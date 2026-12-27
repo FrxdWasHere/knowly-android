@@ -9,11 +9,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -276,6 +278,10 @@ internal fun ExamPoolEditor(
     allowAdd: Boolean = true,
     onChange: (List<ExamQuestionDraft>) -> Unit,
 ) {
+    // Latest-pool holders for the stable row callbacks; see
+    // StableDrafts. Untouched rows skip while typing in one.
+    val questionsState = rememberUpdatedState(examQuestions)
+    val onChangeState = rememberUpdatedState(onChange)
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
         Text(
             text = stringResource(
@@ -291,48 +297,44 @@ internal fun ExamPoolEditor(
         )
         examQuestions.forEachIndexed { index, exam ->
             key(exam.id) {
+            val callbacks = rememberPoolRowCallbacks(
+                index = index,
+                itemsState = questionsState,
+                onChangeState = onChangeState,
+            )
             ExamQuestionEditor(
-                draft = exam,
+                stableDraft = StableExamQuestionDraft(exam),
                 index = index,
                 total = examQuestions.size,
-                onChange = { updated ->
-                    onChange(
-                        examQuestions.mapIndexed { i, old ->
-                            if (i == index) updated else old
-                        },
-                    )
-                },
-                onMoveUp = {
-                    if (index > 0) {
-                        onChange(examQuestions.moved(index, index - 1))
-                    }
-                },
-                onMoveDown = {
-                    if (index < examQuestions.lastIndex) {
-                        onChange(examQuestions.moved(index, index + 1))
-                    }
-                },
-                onDelete = {
-                    onChange(
-                        examQuestions.filterIndexed { i, _ -> i != index },
-                    )
-                },
+                onChange = callbacks.onChange,
+                onMoveUp = callbacks.onMoveUp,
+                onMoveDown = callbacks.onMoveDown,
+                onDelete = callbacks.onDelete,
             )
             }
         }
         if (allowAdd) {
+            val onAdd = remember {
+                { addExamQuestion(questionsState, onChangeState) }
+            }
             KnowlyButton(
                 text = stringResource(R.string.cr_add_exam_question),
-                onClick = {
-                    onChange(
-                        examQuestions + ExamQuestionDraft(
-                            payloadLoaded = true,
-                        ).seededExamPayload("odd-one-out"),
-                    )
-                },
+                onClick = onAdd,
             )
         }
     }
+}
+
+/** Append a seeded exam question to the latest pool. */
+internal fun addExamQuestion(
+    questionsState: State<List<ExamQuestionDraft>>,
+    onChangeState: State<(List<ExamQuestionDraft>) -> Unit>,
+) {
+    onChangeState.value(
+        questionsState.value + ExamQuestionDraft(
+            payloadLoaded = true,
+        ).seededExamPayload("odd-one-out"),
+    )
 }
 
 /**
@@ -370,45 +372,37 @@ internal fun LazyListScope.examPoolItems(
         contentType = { "exam-question-row" },
     ) { index ->
         val exam = examQuestions[index]
+        // Item content still runs per keystroke (it captures the
+        // pool), but it only refreshes the latest-state holders;
+        // the row itself skips unless its own draft changed.
+        // See StableDrafts.
+        val questionsState = rememberUpdatedState(examQuestions)
+        val onChangeState = rememberUpdatedState(onChange)
+        val callbacks = rememberPoolRowCallbacks(
+            index = index,
+            itemsState = questionsState,
+            onChangeState = onChangeState,
+        )
         ExamQuestionEditor(
-            draft = exam,
+            stableDraft = StableExamQuestionDraft(exam),
             index = index,
             total = examQuestions.size,
-            onChange = { updated ->
-                onChange(
-                    examQuestions.mapIndexed { i, old ->
-                        if (i == index) updated else old
-                    },
-                )
-            },
-            onMoveUp = {
-                if (index > 0) {
-                    onChange(examQuestions.moved(index, index - 1))
-                }
-            },
-            onMoveDown = {
-                if (index < examQuestions.lastIndex) {
-                    onChange(examQuestions.moved(index, index + 1))
-                }
-            },
-            onDelete = {
-                onChange(
-                    examQuestions.filterIndexed { i, _ -> i != index },
-                )
-            },
+            onChange = callbacks.onChange,
+            onMoveUp = callbacks.onMoveUp,
+            onMoveDown = callbacks.onMoveDown,
+            onDelete = callbacks.onDelete,
         )
     }
     if (allowAdd) {
         item(key = "add-exam-question", contentType = "add-exam-question") {
+            val questionsState = rememberUpdatedState(examQuestions)
+            val onChangeState = rememberUpdatedState(onChange)
+            val onAdd = remember {
+                { addExamQuestion(questionsState, onChangeState) }
+            }
             KnowlyButton(
                 text = stringResource(R.string.cr_add_exam_question),
-                onClick = {
-                    onChange(
-                        examQuestions + ExamQuestionDraft(
-                            payloadLoaded = true,
-                        ).seededExamPayload("odd-one-out"),
-                    )
-                },
+                onClick = onAdd,
             )
         }
     }
@@ -584,16 +578,22 @@ internal fun DeckEditor(
 
 @Composable
 internal fun BlockEditor(
-    draft: BlockDraft,
+    stableDraft: StableBlockDraft,
     index: Int,
     total: Int,
-    pool: List<QuestionDraft>,
-    examPool: List<ExamQuestionDraft> = emptyList(),
+    stablePool: StableList<QuestionDraft>,
+    stableExamPool: StableList<ExamQuestionDraft> =
+        StableList(emptyList()),
     onChange: (BlockDraft) -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val draft = stableDraft.draft
+    // Checkpoint pools; callers pass empty lists for other block
+    // types so question-pool keystrokes cannot recompose them.
+    val pool = stablePool.items
+    val examPool = stableExamPool.items
     KnowlyCard(variant = KnowlyCardVariant.Flat) {
         Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
             RowControls(
@@ -847,27 +847,46 @@ internal fun BlockListEditor(
     onChange: (List<BlockDraft>) -> Unit,
     examPool: List<ExamQuestionDraft> = emptyList(),
 ) {
+    val blocksState = rememberUpdatedState(blocks)
+    val onChangeState = rememberUpdatedState(onChange)
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
         blocks.forEachIndexed { index, block ->
             key(block.id) {
+            val callbacks = rememberPoolRowCallbacks(
+                index = index,
+                itemsState = blocksState,
+                onChangeState = onChangeState,
+            )
             BlockEditor(
-                draft = block,
+                stableDraft = StableBlockDraft(block),
                 index = index,
                 total = blocks.size,
-                pool = pool,
-                examPool = examPool,
-                onChange = { onChange(blocks.replaced(index, it)) },
-                onMoveUp = { onChange(blocks.moved(index, index - 1)) },
-                onMoveDown = { onChange(blocks.moved(index, index + 1)) },
-                onDelete = {
-                    onChange(blocks.filterIndexed { i, _ -> i != index })
+                // Only checkpoint blocks read the pools; passing
+                // them to every block would recompose all blocks
+                // on every question-pool keystroke.
+                stablePool = if (block.type == "checkpoint") {
+                    StableList(pool)
+                } else {
+                    StableList(emptyList())
                 },
+                stableExamPool = if (block.type == "checkpoint") {
+                    StableList(examPool)
+                } else {
+                    StableList(emptyList())
+                },
+                onChange = callbacks.onChange,
+                onMoveUp = callbacks.onMoveUp,
+                onMoveDown = callbacks.onMoveDown,
+                onDelete = callbacks.onDelete,
             )
             }
         }
+        val onAdd = remember {
+            { onChangeState.value(blocksState.value + BlockDraft()) }
+        }
         AddButton(
             text = stringResource(R.string.cr_add_block),
-            onClick = { onChange(blocks + BlockDraft()) },
+            onClick = onAdd,
         )
     }
 }
@@ -889,24 +908,43 @@ internal fun LazyListScope.blockListItems(
         key = { index -> "block-${blocks[index].id}" },
         contentType = { "block-editor-row" },
     ) { index ->
+        val block = blocks[index]
+        val blocksState = rememberUpdatedState(blocks)
+        val onChangeState = rememberUpdatedState(onChange)
+        val callbacks = rememberPoolRowCallbacks(
+            index = index,
+            itemsState = blocksState,
+            onChangeState = onChangeState,
+        )
         BlockEditor(
-            draft = blocks[index],
+            stableDraft = StableBlockDraft(block),
             index = index,
             total = blocks.size,
-            pool = pool,
-            examPool = examPool,
-            onChange = { onChange(blocks.replaced(index, it)) },
-            onMoveUp = { onChange(blocks.moved(index, index - 1)) },
-            onMoveDown = { onChange(blocks.moved(index, index + 1)) },
-            onDelete = {
-                onChange(blocks.filterIndexed { i, _ -> i != index })
+            stablePool = if (block.type == "checkpoint") {
+                StableList(pool)
+            } else {
+                StableList(emptyList())
             },
+            stableExamPool = if (block.type == "checkpoint") {
+                StableList(examPool)
+            } else {
+                StableList(emptyList())
+            },
+            onChange = callbacks.onChange,
+            onMoveUp = callbacks.onMoveUp,
+            onMoveDown = callbacks.onMoveDown,
+            onDelete = callbacks.onDelete,
         )
     }
     item(key = "add-block", contentType = "add-block") {
+        val blocksState = rememberUpdatedState(blocks)
+        val onChangeState = rememberUpdatedState(onChange)
+        val onAdd = remember {
+            { onChangeState.value(blocksState.value + BlockDraft()) }
+        }
         AddButton(
             text = stringResource(R.string.cr_add_block),
-            onClick = { onChange(blocks + BlockDraft()) },
+            onClick = onAdd,
         )
     }
 }

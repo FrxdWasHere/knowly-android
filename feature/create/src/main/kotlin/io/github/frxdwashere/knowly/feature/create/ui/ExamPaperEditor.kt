@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,7 +58,11 @@ internal fun ExamPaperEditor(
     session: EditorSession,
     initial: ExamPaperDraft,
 ) {
-    var draft by remember(session.draftId) { mutableStateOf(initial) }
+    // Explicit state holder so remembered row callbacks can act
+    // on the latest draft without capturing a snapshot (see
+    // StableDrafts); `draft` remains the delegated view.
+    val draftState = remember(session.draftId) { mutableStateOf(initial) }
+    var draft by draftState
     val (busy, saved, saveError) = rememberSaveState()
     val failureTexts = rememberSaveFailureTexts()
     val scope = rememberCoroutineScope()
@@ -349,72 +354,32 @@ internal fun ExamPaperEditor(
                             "$number · $targetTitle"
                         }
                 }
+                // Stable row parameters + callbacks (StableDrafts):
+                // typing in one question must not recompose every
+                // visible question row on the paper. The move
+                // targets are rebuilt here per keystroke but wrap
+                // in StableList, whose equality is the list's, so
+                // an unchanged target set still lets the row skip.
+                val callbacks = rememberExamPaperRowCallbacks(
+                    draftState = draftState,
+                    sectionIndex = sectionIndex,
+                    questionIndex = questionIndex,
+                )
+                val typeWires = remember {
+                    StableList(EXAM_ALL_TYPE_WIRES)
+                }
                 ExamQuestionEditor(
-                    draft = question,
+                    stableDraft = StableExamQuestionDraft(question),
                     index = questionIndex,
                     total = section.questions.size,
-                    onChange = { updated ->
-                        updateSection(sectionIndex) { current ->
-                            current.copy(
-                                questions = current.questions.replaced(
-                                    questionIndex, updated,
-                                ),
-                            )
-                        }
-                    },
-                    onMoveUp = {
-                        updateSection(sectionIndex) { current ->
-                            current.copy(
-                                questions = current.questions.moved(
-                                    questionIndex, questionIndex - 1,
-                                ),
-                            )
-                        }
-                    },
-                    onMoveDown = {
-                        updateSection(sectionIndex) { current ->
-                            current.copy(
-                                questions = current.questions.moved(
-                                    questionIndex, questionIndex + 1,
-                                ),
-                            )
-                        }
-                    },
-                    onDelete = {
-                        updateSection(sectionIndex) { current ->
-                            current.copy(
-                                questions = current.questions
-                                    .filterIndexed { i, _ ->
-                                        i != questionIndex
-                                    },
-                            )
-                        }
-                    },
-                    typeWires = EXAM_ALL_TYPE_WIRES,
-                    onDuplicate = {
-                        updateSection(sectionIndex) { current ->
-                            val copy = question.copy(
-                                id = newLocalId("eq"),
-                                rawJson = "",
-                            )
-                            current.copy(
-                                questions = current.questions
-                                    .toMutableList()
-                                    .also { it.add(questionIndex + 1, copy) },
-                            )
-                        }
-                    },
-                    sectionMoveTargets = moveTargets,
-                    onMoveToSection = { targetIndex ->
-                        // Relocates the draft as-is (id, marks,
-                        // payload, rawJson); autosave and debounced
-                        // validation pick the new draft up as usual.
-                        draft = draft.moveExamQuestion(
-                            fromSectionIndex = sectionIndex,
-                            questionIndex = questionIndex,
-                            toSectionIndex = targetIndex,
-                        )
-                    },
+                    onChange = callbacks.onChange,
+                    onMoveUp = callbacks.onMoveUp,
+                    onMoveDown = callbacks.onMoveDown,
+                    onDelete = callbacks.onDelete,
+                    typeWires = typeWires,
+                    onDuplicate = callbacks.onDuplicate,
+                    sectionMoveTargets = StableList(moveTargets),
+                    onMoveToSection = callbacks.onMoveToSection,
                 )
             }
             item(key = "add-question-${section.id}", contentType = "add-question") {
@@ -496,4 +461,79 @@ internal fun ExamPaperEditor(
             )
         }
     }
+}
+
+/** Stable callbacks for one exam-paper question row. */
+private class ExamPaperRowCallbacks(
+    val onChange: (ExamQuestionDraft) -> Unit,
+    val onMoveUp: () -> Unit,
+    val onMoveDown: () -> Unit,
+    val onDelete: () -> Unit,
+    val onDuplicate: () -> Unit,
+    val onMoveToSection: (Int) -> Unit,
+)
+
+/**
+ * Row callbacks minted once per (section, question) position,
+ * acting on the latest draft through [draftState] — the
+ * exam-paper twin of `rememberPoolRowCallbacks` (StableDrafts).
+ * Every action is the same transform the captured-snapshot
+ * lambdas performed; a stale position (row deleted without an
+ * intervening recomposition) no-ops instead of resurrecting the
+ * captured paper. Move-to-section relocates the draft as-is
+ * (id, marks, payload, rawJson); autosave and debounced
+ * validation pick the new draft up as usual.
+ */
+@Composable
+private fun rememberExamPaperRowCallbacks(
+    draftState: MutableState<ExamPaperDraft>,
+    sectionIndex: Int,
+    questionIndex: Int,
+): ExamPaperRowCallbacks = remember(sectionIndex, questionIndex) {
+    fun updateQuestions(
+        transform: (List<ExamQuestionDraft>) -> List<ExamQuestionDraft>,
+    ) {
+        val current = draftState.value
+        val section = current.sections.getOrNull(sectionIndex) ?: return
+        if (questionIndex !in section.questions.indices) return
+        draftState.value = current.copy(
+            sections = current.sections.replaced(
+                sectionIndex,
+                section.copy(questions = transform(section.questions)),
+            ),
+        )
+    }
+    ExamPaperRowCallbacks(
+        onChange = { updated ->
+            updateQuestions { it.replaced(questionIndex, updated) }
+        },
+        onMoveUp = {
+            updateQuestions { it.moved(questionIndex, questionIndex - 1) }
+        },
+        onMoveDown = {
+            updateQuestions { it.moved(questionIndex, questionIndex + 1) }
+        },
+        onDelete = {
+            updateQuestions {
+                it.filterIndexed { i, _ -> i != questionIndex }
+            }
+        },
+        onDuplicate = {
+            updateQuestions { questions ->
+                val copy = questions[questionIndex].copy(
+                    id = newLocalId("eq"),
+                    rawJson = "",
+                )
+                questions.toMutableList()
+                    .also { it.add(questionIndex + 1, copy) }
+            }
+        },
+        onMoveToSection = { targetIndex ->
+            draftState.value = draftState.value.moveExamQuestion(
+                fromSectionIndex = sectionIndex,
+                questionIndex = questionIndex,
+                toSectionIndex = targetIndex,
+            )
+        },
+    )
 }

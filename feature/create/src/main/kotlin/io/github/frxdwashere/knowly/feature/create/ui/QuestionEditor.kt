@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -119,7 +120,7 @@ internal fun blockTypeLabel(wire: String): String = stringResource(
  */
 @Composable
 internal fun QuestionEditor(
-    draft: QuestionDraft,
+    stableDraft: StableQuestionDraft,
     index: Int,
     total: Int,
     onChange: (QuestionDraft) -> Unit,
@@ -128,6 +129,9 @@ internal fun QuestionEditor(
     onDelete: () -> Unit,
     onDuplicate: () -> Unit,
 ) {
+    // Unwrapped once; see StableDrafts for why the parameter is
+    // wrapped (skippable rows while typing in a sibling).
+    val draft = stableDraft.draft
     var showTutor by remember(draft.id) { mutableStateOf(false) }
     var showMeta by remember(draft.id) { mutableStateOf(false) }
     val label = stringResource(R.string.cr_question_number, index + 1)
@@ -617,37 +621,48 @@ internal fun QuestionPoolEditor(
     onChange: (List<QuestionDraft>) -> Unit,
     addText: String,
 ) {
+    // Latest-pool holders for the stable row callbacks; see
+    // StableDrafts. This Column still recomposes per keystroke
+    // (its parameters are the pool itself), but each untouched
+    // row below now skips.
+    val questionsState = rememberUpdatedState(questions)
+    val onChangeState = rememberUpdatedState(onChange)
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md)) {
         questions.forEachIndexed { index, question ->
             key(question.id) {
+            val callbacks = rememberPoolRowCallbacks(
+                index = index,
+                itemsState = questionsState,
+                onChangeState = onChangeState,
+                duplicate = ::duplicateQuestionAt,
+            )
             QuestionEditor(
-                draft = question,
+                stableDraft = StableQuestionDraft(question),
                 index = index,
                 total = questions.size,
-                onChange = { onChange(questions.replaced(index, it)) },
-                onMoveUp = { onChange(questions.moved(index, index - 1)) },
-                onMoveDown = { onChange(questions.moved(index, index + 1)) },
-                onDelete = {
-                    onChange(questions.filterIndexed { i, _ -> i != index })
-                },
-                onDuplicate = {
-                    val copy = question.copy(
-                        id = io.github.frxdwashere.knowly.feature.create
-                            .newLocalId("q"),
-                    )
-                    onChange(
-                        questions.toMutableList()
-                            .also { it.add(index + 1, copy) },
-                    )
-                },
+                onChange = callbacks.onChange,
+                onMoveUp = callbacks.onMoveUp,
+                onMoveDown = callbacks.onMoveDown,
+                onDelete = callbacks.onDelete,
+                onDuplicate = callbacks.onDuplicate!!,
             )
             }
         }
-        AddButton(
-            text = addText,
-            onClick = { onChange(questions + QuestionDraft()) },
-        )
+        val onAdd = remember {
+            { onChangeState.value(questionsState.value + QuestionDraft()) }
+        }
+        AddButton(text = addText, onClick = onAdd)
     }
+}
+
+/** Duplicate the question at [index] with a fresh id, in place. */
+internal fun duplicateQuestionAt(
+    questions: List<QuestionDraft>,
+    index: Int,
+): List<QuestionDraft> {
+    val question = questions.getOrNull(index) ?: return questions
+    val copy = question.copy(id = newLocalId("q"))
+    return questions.toMutableList().also { it.add(index + 1, copy) }
 }
 
 
@@ -669,33 +684,35 @@ internal fun LazyListScope.questionPoolItems(
         contentType = { "question-editor-row" },
     ) { index ->
         val question = questions[index]
+        // Item content still runs per keystroke (it captures the
+        // pool), but it only refreshes the latest-state holders;
+        // the row itself skips unless its own draft changed.
+        val questionsState = rememberUpdatedState(questions)
+        val onChangeState = rememberUpdatedState(onChange)
+        val callbacks = rememberPoolRowCallbacks(
+            index = index,
+            itemsState = questionsState,
+            onChangeState = onChangeState,
+            duplicate = ::duplicateQuestionAt,
+        )
         QuestionEditor(
-            draft = question,
+            stableDraft = StableQuestionDraft(question),
             index = index,
             total = questions.size,
-            onChange = { onChange(questions.replaced(index, it)) },
-            onMoveUp = { onChange(questions.moved(index, index - 1)) },
-            onMoveDown = { onChange(questions.moved(index, index + 1)) },
-            onDelete = {
-                onChange(questions.filterIndexed { i, _ -> i != index })
-            },
-            onDuplicate = {
-                val copy = question.copy(
-                    id = io.github.frxdwashere.knowly.feature.create
-                        .newLocalId("q"),
-                )
-                onChange(
-                    questions.toMutableList()
-                        .also { it.add(index + 1, copy) },
-                )
-            },
+            onChange = callbacks.onChange,
+            onMoveUp = callbacks.onMoveUp,
+            onMoveDown = callbacks.onMoveDown,
+            onDelete = callbacks.onDelete,
+            onDuplicate = callbacks.onDuplicate!!,
         )
     }
     item(key = "add-question", contentType = "add-question") {
-        AddButton(
-            text = stringResource(addTextRes),
-            onClick = { onChange(questions + QuestionDraft()) },
-        )
+        val questionsState = rememberUpdatedState(questions)
+        val onChangeState = rememberUpdatedState(onChange)
+        val onAdd = remember {
+            { onChangeState.value(questionsState.value + QuestionDraft()) }
+        }
+        AddButton(text = stringResource(addTextRes), onClick = onAdd)
     }
 }
 
@@ -711,23 +728,25 @@ internal fun LazyListScope.questionPoolItems(
  */
 @Composable
 internal fun ExamQuestionEditor(
-    draft: ExamQuestionDraft,
+    stableDraft: StableExamQuestionDraft,
     index: Int,
     total: Int,
     onChange: (ExamQuestionDraft) -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onDelete: () -> Unit,
-    typeWires: List<String> = EXAM_GRADE_TYPE_WIRES,
+    typeWires: StableList<String> = StableList(EXAM_GRADE_TYPE_WIRES),
     onDuplicate: (() -> Unit)? = null,
     /** Exam-paper only: (section index, label) for every section
      * this question can move to — all sections except its own.
      * Empty with a non-null [onMoveToSection] means the paper has
      * a single section, so a hint is shown instead of chips.
      * Checkpoint-pool editors pass neither and show nothing. */
-    sectionMoveTargets: List<Pair<Int, String>> = emptyList(),
+    sectionMoveTargets: StableList<Pair<Int, String>> =
+        StableList(emptyList()),
     onMoveToSection: ((Int) -> Unit)? = null,
 ) {
+    val draft = stableDraft.draft
     var showTutor by remember(draft.id) { mutableStateOf(false) }
     var showMeta by remember(draft.id) { mutableStateOf(false) }
     // Registry labels: EN matches the old ExamQuestionType.label,
@@ -754,7 +773,7 @@ internal fun ExamQuestionEditor(
                 onDelete = onDelete,
             )
             ChipRow(
-                options = typeWires.map { wire ->
+                options = typeWires.items.map { wire ->
                     wire to (QuestionTypeRegistry.fromWireName(wire)
                         ?.label(filipino) ?: wire)
                 },
@@ -824,7 +843,7 @@ internal fun ExamQuestionEditor(
                 }
             }
             if (onMoveToSection != null) {
-                if (sectionMoveTargets.isEmpty()) {
+                if (sectionMoveTargets.items.isEmpty()) {
                     Text(
                         text = stringResource(
                             R.string.cr_exam_move_to_section_single,
@@ -838,7 +857,7 @@ internal fun ExamQuestionEditor(
                     // the question to the end of that section (see
                     // moveExamQuestion); marks/payload are untouched.
                     ChipRow(
-                        options = sectionMoveTargets.map {
+                        options = sectionMoveTargets.items.map {
                             (sectionIndex, label) ->
                             sectionIndex.toString() to label
                         },
