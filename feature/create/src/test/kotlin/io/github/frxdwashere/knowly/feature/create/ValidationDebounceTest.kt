@@ -127,9 +127,11 @@ class ValidationDebounceTest {
                 val result =
                     debouncer.validateAfterQuietPeriod("ab", delayMs = 1)
                 assertEquals(listOf("ab"), result)
-                assertEquals(
-                    "validation-worker",
-                    synchronized(threads) { threads.last() },
+                // Prefix, not equality: debug probes append
+                // " @coroutine#n" to the worker thread name too.
+                assertTrue(
+                    synchronized(threads) { threads.last() }
+                        .startsWith("validation-worker"),
                 )
                 assertEquals(listOf("ab"), debouncer.result)
             } finally {
