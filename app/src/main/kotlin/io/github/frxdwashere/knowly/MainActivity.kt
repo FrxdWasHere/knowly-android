@@ -826,6 +826,8 @@ private fun KnowlyShellContent(
     var resetLinkSentEmail by rememberSaveable { mutableStateOf<String?>(null) }
     var liveProofLines by remember { mutableStateOf<List<String>>(emptyList()) }
     var liveProofBusy by remember { mutableStateOf(false) }
+    var syncBusy by remember { mutableStateOf(false) }
+    var syncStatusMessage by remember { mutableStateOf<String?>(null) }
     val authErrorText = authError?.let { failure ->
         stringResource(
             when (failure) {
@@ -857,6 +859,8 @@ private fun KnowlyShellContent(
         diagnosticsLine = authGateway.diagnostics().summaryLine(),
         liveProofLines = liveProofLines,
         liveProofBusy = liveProofBusy,
+        syncBusy = syncBusy,
+        syncStatusMessage = syncStatusMessage,
     )
 
     fun beginAuthFlow(): Boolean {
@@ -996,6 +1000,49 @@ private fun KnowlyShellContent(
             resetLinkSentEmail = null
             // Back to login-first; local library stays on device.
             chooseEntry(EntryChoice.SIGNED_OUT, AppProfile.LOCAL)
+        }
+    }
+
+    // Live sync check (gates removed 2026-12-27): read-only fetch +
+    // validate of the cloud snapshot. Push/pull of the whole-library
+    // JSON is owned by the data layer (snapshot format must match
+    // web exactly — pushing an Android backup blob would corrupt the
+    // web library), so Sync now proves reachability and reports
+    // cloud presence honestly instead of faking a transfer.
+    val syncCheckingText = stringResource(R.string.sync_status_checking)
+    val syncPresentText = stringResource(R.string.sync_status_cloud_present)
+    val syncEmptyText = stringResource(R.string.sync_status_cloud_empty)
+    val syncFailedText = stringResource(R.string.sync_status_failed)
+    fun syncNow() {
+        if (syncBusy) return
+        if (!authGateway.activateAccountProfile(ProfileKind.LOCAL)) {
+            syncStatusMessage = syncFailedText
+            return
+        }
+        val engine = authGateway.syncEngine()
+        if (engine == null) {
+            syncStatusMessage = syncFailedText
+            return
+        }
+        syncBusy = true
+        syncStatusMessage = syncCheckingText
+        scope.launch {
+            try {
+                syncStatusMessage = when (engine.probeRemote()) {
+                    io.github.frxdwashere.knowly.core.sync.SyncEngine
+                        .RemoteProbe.PRESENT -> syncPresentText
+                    io.github.frxdwashere.knowly.core.sync.SyncEngine
+                        .RemoteProbe.EMPTY -> syncEmptyText
+                    io.github.frxdwashere.knowly.core.sync.SyncEngine
+                        .RemoteProbe.UNREADABLE -> syncFailedText
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                syncStatusMessage = syncFailedText
+            } finally {
+                syncBusy = false
+            }
         }
     }
 
@@ -2189,6 +2236,7 @@ private fun KnowlyShellContent(
                                     onSignInExisting = ::signInExisting,
                                     onForgotPassword = ::forgotPassword,
                                     onSignOut = { signOutAccount(false) },
+                                    onSyncNow = { syncNow() },
                                     onRunLiveProof = {
                                         if (!liveProofBusy) {
                                             liveProofBusy = true
@@ -2211,7 +2259,11 @@ private fun KnowlyShellContent(
                                 )
                             }
                             entry<SocialKey> {
-                                SocialRoute(profile = profile, onBack = { goBack() })
+                                SocialRoute(
+                                    profile = profile,
+                                    authGateway = authGateway,
+                                    onBack = { goBack() },
+                                )
                             }
                             entry<BookmarksKey> {
                                 BookmarksRoute(

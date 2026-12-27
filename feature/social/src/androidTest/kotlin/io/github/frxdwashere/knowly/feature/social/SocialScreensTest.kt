@@ -171,6 +171,63 @@ class SocialScreensTest {
     }
 
     @Test
+    fun liveSocialShowsProfileLoadingErrorsAndRetryFires() {
+        var retries = 0
+        rule.setContent {
+            KnowlyTheme {
+                SocialScreen(
+                    state = SocialUiState(
+                        gateOpen = true,
+                        loading = true,
+                        loadError = true,
+                        actionError = true,
+                        myProfile = SocialProfile(
+                            AccountId("me1"),
+                            "Fred",
+                            "fred",
+                        ),
+                    ),
+                    callbacks = SocialCallbacks(onRetry = { retries++ }),
+                )
+            }
+        }
+        rule.onNodeWithTag("social_action_error_banner")
+            .assertIsDisplayed()
+        rule.onNodeWithTag("social_loading").assertIsDisplayed()
+        rule.onNodeWithTag("social_error_banner").assertIsDisplayed()
+        rule.onNodeWithTag("social_my_profile")
+            .performScrollTo().assertIsDisplayed()
+        clickNode(rule.onNodeWithTag("social_retry_button"))
+        assertEquals(1, retries)
+    }
+
+    @Test
+    fun syncNowFiresAndStatusMessageShows() {
+        var syncs = 0
+        rule.setContent {
+            KnowlyTheme {
+                AccountScreen(
+                    state = AccountUiState(
+                        gateOpen = true,
+                        signedInEmail = "learner@example.com",
+                        syncGateOpen = true,
+                        syncStatusMessage = "Cloud state checked.",
+                    ),
+                    callbacks = AccountCallbacks(
+                        onSyncNow = { syncs++ },
+                    ),
+                )
+            }
+        }
+        rule.onNodeWithTag("sync_status_message")
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("sync_now_button")
+            .performScrollTo().assertIsEnabled()
+        clickNode(rule.onNodeWithTag("sync_now_button"))
+        assertEquals(1, syncs)
+    }
+
+    @Test
     fun gatedAccountShowsBannerAndNoDeletion() {
         rule.setContent {
             KnowlyTheme {

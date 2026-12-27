@@ -158,6 +158,18 @@ data class Report(
     val reporterVisibleToReported: Boolean = false,
 )
 
+/** Share-token link (`share_links` row; the row id is the token). */
+data class ShareLink(
+    val token: String,
+    val ownerId: AccountId,
+    val resourceType: String,
+    val resourceId: String,
+    val title: String? = null,
+    val visibility: String? = null,
+    val expiresAtEpochMs: Long? = null,
+    val payloadJson: String? = null,
+)
+
 class SocialException(val failure: SocialFailure) : Exception(failure.name)
 
 enum class SocialFailure {

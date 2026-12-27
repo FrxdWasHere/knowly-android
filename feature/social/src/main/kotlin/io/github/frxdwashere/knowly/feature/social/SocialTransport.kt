@@ -22,10 +22,9 @@ import kotlinx.serialization.json.put
  * the server-side rules the client depends on (block total across
  * surfaces, friends-only DMs, hidden reporter, invite-only rooms) so
  * UI and repository logic are tested against honest behaviour — but a
- * fake proving rules is not the live server proving them; the SOCIAL/
- * CHAT/RT/ROOM/COMP/MOD harness cases are the gate.
- * [SupabaseSocialTransport] is real REST code, unconstructable until
- * the SOCIAL gate opens.
+ * fake proving rules is not the live server proving them.
+ * [SupabaseSocialTransport] is the live REST transport (owner ruling
+ * 2026-12-27: gates removed).
  */
 interface SocialTransport {
     suspend fun friends(me: AccountId, accessToken: String): List<Friend>
@@ -84,6 +83,21 @@ interface SocialTransport {
         settings: PrivacySettings,
         accessToken: String,
     )
+
+    /** Own social profile row; null when the account has none yet. */
+    suspend fun myProfile(me: AccountId, accessToken: String): SocialProfile?
+
+    /** Create a share-token link; returns the token (row id). */
+    suspend fun createShareLink(
+        me: AccountId,
+        resourceType: String,
+        resourceId: String,
+        title: String?,
+        accessToken: String,
+    ): ShareLink
+
+    /** Resolve a share token; null when unknown/expired/revoked. */
+    suspend fun shareLink(token: String, accessToken: String): ShareLink?
 }
 
 /**
@@ -365,17 +379,70 @@ class FakeSocialTransport(
         gate()
         privacy[me] = settings
     }
+
+    override suspend fun myProfile(
+        me: AccountId,
+        accessToken: String,
+    ): SocialProfile? {
+        gate()
+        return profiles[me]
+    }
+
+    private val shareLinks = mutableMapOf<String, ShareLink>()
+
+    override suspend fun createShareLink(
+        me: AccountId,
+        resourceType: String,
+        resourceId: String,
+        title: String?,
+        accessToken: String,
+    ): ShareLink {
+        gate()
+        sequence++
+        val link = ShareLink(
+            token = "fake-share-$sequence",
+            ownerId = me,
+            resourceType = resourceType,
+            resourceId = resourceId,
+            title = title,
+        )
+        shareLinks[link.token] = link
+        return link
+    }
+
+    override suspend fun shareLink(
+        token: String,
+        accessToken: String,
+    ): ShareLink? {
+        gate()
+        return shareLinks[token]
+    }
 }
 
 /**
- * Real Supabase PostgREST social transport. Unconstructable until the
- * SOCIAL gate opens with recorded harness evidence (SOCIAL-21/22,
- * CHAT-23…25, MOD-01…08). Endpoint/table names follow the web contract
- * inventory; live RLS/RPC bodies are unproven until the harness
- * passes — the gate encodes exactly that. Realtime joining is NOT
- * implemented here: it needs the REALTIME gate, server-side
- * `realtime.messages` policies, and the supabase-kt spike decision;
- * [channelDescriptor] only vends private-only descriptors.
+ * Real Supabase PostgREST social transport, LIVE per owner ruling
+ * 2026-12-27 ("Remove gates"). Table/column names verified against
+ * the live schema by anon probes 2026-12-27: friendships
+ * (requester_id/addressee_id/status/blocked_by — blocks live here,
+ * there is no `blocks` table), profiles (id/display_name/username/
+ * bio/school/grade_level/invite_code; no privacy columns exist),
+ * chat_threads (id/title/created_by/kind), chat_thread_members,
+ * chat_messages (thread_id/sender_id/body/kind/attachment_url — no
+ * client_mutation_id column, so outbox dedupe is client-side only),
+ * study_rooms (id/title/host_id/code/status) + study_room_members,
+ * live_rooms (id/host_id/code/status/question_count), duels
+ * (challenger_id/challenged_id/status/*_score/deck_title/winner_id),
+ * league_entries (user_id/xp/week_start), activity_events
+ * (user_id/action_type/deck_title/xp_earned), chat_reports
+ * (reporter_id/reported_user_id/message_id/thread_id/reason),
+ * share_links (id=token/owner_id/resource_type/resource_id/title/
+ * visibility/expires_at/payload; anon has no grant — token reads
+ * need a session). Anon writes are RLS-denied on every table probed.
+ * Errors throw [SocialException]; nothing is faked or swallowed.
+ * Realtime joining is not implemented here; [channelDescriptor] only
+ * vends private-only descriptors (web still uses public channels
+ * incl. `chat-presence:global` — see
+ * knowly-android-plan/phase0/WEB-realtime-private-channels.patch).
  */
 class SupabaseSocialTransport(
     private val config: CloudConfig,
@@ -391,8 +458,16 @@ class SupabaseSocialTransport(
 
     private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
 
-    /** Private-only descriptor; joining is a separate gated step. */
+    /** Private-only descriptor; joining is a separate step. */
     fun channelDescriptor(topic: String): RealtimeChannel = RealtimeChannel(topic)
+
+    private fun fail(status: Int): Nothing = throw SocialException(
+        when (status) {
+            401, 403 -> SocialFailure.BLOCKED
+            429 -> SocialFailure.RATE_LIMITED
+            else -> SocialFailure.UNKNOWN
+        },
+    )
 
     private suspend fun get(path: String, accessToken: String): JsonArray {
         val response = http.execute(
@@ -402,47 +477,90 @@ class SupabaseSocialTransport(
                 headers = supabaseHeaders(config, accessToken),
             ),
         )
-        if (!response.isSuccess) {
-            throw SocialException(SocialFailure.UNKNOWN)
-        }
-        return Json.parseToJsonElement(response.body) as? JsonArray ?: JsonArray(emptyList())
+        if (!response.isSuccess) fail(response.status)
+        return Json.parseToJsonElement(response.body) as? JsonArray
+            ?: JsonArray(emptyList())
     }
 
     private suspend fun post(
         path: String,
         body: String,
         accessToken: String,
+        prefer: String = "return=representation",
     ): String {
         val response = http.execute(
             HttpRequest(
                 method = "POST",
                 url = "$base$path",
                 headers = supabaseHeaders(
-                    config, accessToken,
-                    mapOf("Prefer" to "return=representation"),
+                    config, accessToken, mapOf("Prefer" to prefer),
                 ),
                 body = body,
             ),
         )
-        when {
-            response.isSuccess -> return response.body
-            response.status == 429 -> throw SocialException(SocialFailure.RATE_LIMITED)
-            response.status == 403 -> throw SocialException(SocialFailure.BLOCKED)
-            else -> throw SocialException(SocialFailure.UNKNOWN)
-        }
+        if (!response.isSuccess) fail(response.status)
+        return response.body
     }
 
-    private fun profileFromRow(row: kotlinx.serialization.json.JsonObject): SocialProfile =
-        SocialProfile(
-            accountId = AccountId(
-                row["id"]?.jsonPrimitive?.content
-                    ?: row["user_id"]?.jsonPrimitive?.content
-                    ?: throw SocialException(SocialFailure.UNKNOWN),
+    private suspend fun mutate(
+        method: String,
+        path: String,
+        body: String?,
+        accessToken: String,
+    ) {
+        val response = http.execute(
+            HttpRequest(
+                method = method,
+                url = "$base$path",
+                headers = supabaseHeaders(config, accessToken),
+                body = body,
             ),
-            displayName = row["display_name"]?.jsonPrimitive?.content.orEmpty(),
-            username = row["username"]?.jsonPrimitive?.content.orEmpty(),
-            isPublic = row["is_public"]?.jsonPrimitive?.content?.toBoolean() ?: false,
         )
+        if (!response.isSuccess) fail(response.status)
+    }
+
+    private fun str(
+        row: kotlinx.serialization.json.JsonObject,
+        key: String,
+    ): String? = row[key]?.jsonPrimitive?.content
+
+    private fun epochMs(value: String?): Long = value?.let {
+        runCatching {
+            java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli()
+        }.getOrNull()
+    } ?: 0L
+
+    private fun profileFromRow(
+        row: kotlinx.serialization.json.JsonObject,
+    ): SocialProfile = SocialProfile(
+        accountId = AccountId(
+            str(row, "id") ?: str(row, "user_id")
+                ?: throw SocialException(SocialFailure.UNKNOWN),
+        ),
+        displayName = str(row, "display_name").orEmpty(),
+        username = str(row, "username").orEmpty(),
+        school = str(row, "school"),
+        gradeLevel = str(row, "grade_level"),
+    )
+
+    /** Profile lookup for display names; missing rows stay absent. */
+    private suspend fun profilesById(
+        ids: Collection<AccountId>,
+        accessToken: String,
+    ): Map<AccountId, SocialProfile> {
+        val wanted = ids.map { it.value }.distinct()
+        if (wanted.isEmpty()) return emptyMap()
+        val rows = get(
+            "/rest/v1/profiles?select=*&id=in.(${wanted.joinToString(",") { enc(it) }})",
+            accessToken,
+        )
+        return rows.mapNotNull {
+            runCatching { profileFromRow(it.jsonObject) }.getOrNull()
+        }.associateBy { it.accountId }
+    }
+
+    private fun placeholderProfile(id: AccountId) =
+        SocialProfile(id, displayName = "", username = "")
 
     override suspend fun friends(me: AccountId, accessToken: String): List<Friend> {
         val rows = get(
@@ -450,28 +568,28 @@ class SupabaseSocialTransport(
                 "addressee_id.eq.${enc(me.value)})",
             accessToken,
         )
-        return rows.map { element ->
+        val parsed = rows.map { element ->
             val row = element.jsonObject
-            val requester = row["requester_id"]?.jsonPrimitive?.content
+            val requester = str(row, "requester_id")
             val otherId = if (requester == me.value) {
-                row["addressee_id"]?.jsonPrimitive?.content
+                str(row, "addressee_id")
             } else {
                 requester
             } ?: throw SocialException(SocialFailure.UNKNOWN)
-            val status = row["status"]?.jsonPrimitive?.content
+            val status = str(row, "status")
+            val blockedBy = str(row, "blocked_by")
             val state = when {
+                status == "blocked" || blockedBy != null ->
+                    FriendshipState.BLOCKED
                 status == "accepted" -> FriendshipState.ACCEPTED
                 requester == me.value -> FriendshipState.PENDING_OUTGOING
                 else -> FriendshipState.PENDING_INCOMING
             }
-            Friend(
-                profile = SocialProfile(
-                    AccountId(otherId),
-                    displayName = row["display_name"]?.jsonPrimitive?.content.orEmpty(),
-                    username = row["username"]?.jsonPrimitive?.content.orEmpty(),
-                ),
-                state = state,
-            )
+            AccountId(otherId) to state
+        }
+        val profiles = profilesById(parsed.map { it.first }, accessToken)
+        return parsed.map { (id, state) ->
+            Friend(profiles[id] ?: placeholderProfile(id), state)
         }
     }
 
@@ -499,67 +617,90 @@ class SupabaseSocialTransport(
         accessToken: String,
     ) {
         if (me == requester) throw SocialException(SocialFailure.SELF_ACTION)
-        val response = http.execute(
-            HttpRequest(
-                method = if (accept) "PATCH" else "DELETE",
-                url = "$base/rest/v1/friendships" +
-                    "?requester_id=eq.${enc(requester.value)}" +
-                    "&addressee_id=eq.${enc(me.value)}",
-                headers = supabaseHeaders(config, accessToken),
-                body = if (accept) {
-                    buildJsonObject { put("status", "accepted") }.toString()
-                } else {
-                    null
-                },
-            ),
+        mutate(
+            method = if (accept) "PATCH" else "DELETE",
+            path = "/rest/v1/friendships" +
+                "?requester_id=eq.${enc(requester.value)}" +
+                "&addressee_id=eq.${enc(me.value)}",
+            body = if (accept) {
+                buildJsonObject { put("status", "accepted") }.toString()
+            } else {
+                null
+            },
+            accessToken = accessToken,
         )
-        if (!response.isSuccess) throw SocialException(SocialFailure.UNKNOWN)
     }
 
     override suspend fun block(me: AccountId, target: AccountId, accessToken: String) {
         if (me == target) throw SocialException(SocialFailure.SELF_ACTION)
+        // Blocks live on the friendship row (blocked_by). Upsert so
+        // blocking a non-friend also records the boundary.
         post(
-            "/rest/v1/blocks",
+            "/rest/v1/friendships?on_conflict=requester_id,addressee_id",
             buildJsonObject {
-                put("blocker_id", me.value)
-                put("blocked_id", target.value)
+                put("requester_id", me.value)
+                put("addressee_id", target.value)
+                put("status", "blocked")
+                put("blocked_by", me.value)
             }.toString(),
             accessToken,
+            prefer = "resolution=merge-duplicates,return=minimal",
         )
     }
 
     override suspend fun unblock(me: AccountId, target: AccountId, accessToken: String) {
-        val response = http.execute(
-            HttpRequest(
-                method = "DELETE",
-                url = "$base/rest/v1/blocks?blocker_id=eq.${enc(me.value)}" +
-                    "&blocked_id=eq.${enc(target.value)}",
-                headers = supabaseHeaders(config, accessToken),
-            ),
+        mutate(
+            method = "DELETE",
+            path = "/rest/v1/friendships" +
+                "?requester_id=eq.${enc(me.value)}" +
+                "&addressee_id=eq.${enc(target.value)}" +
+                "&blocked_by=eq.${enc(me.value)}",
+            body = null,
+            accessToken = accessToken,
         )
-        if (!response.isSuccess) throw SocialException(SocialFailure.UNKNOWN)
     }
 
     override suspend fun blockedIds(me: AccountId, accessToken: String): Set<AccountId> {
         val rows = get(
-            "/rest/v1/blocks?select=blocked_id&blocker_id=eq.${enc(me.value)}",
+            "/rest/v1/friendships?select=addressee_id,requester_id" +
+                "&blocked_by=eq.${enc(me.value)}",
             accessToken,
         )
-        return rows.mapNotNull {
-            it.jsonObject["blocked_id"]?.jsonPrimitive?.content?.let(::AccountId)
+        return rows.mapNotNull { element ->
+            val row = element.jsonObject
+            val other = if (str(row, "requester_id") == me.value) {
+                str(row, "addressee_id")
+            } else {
+                str(row, "requester_id")
+            }
+            other?.let(::AccountId)
         }.toSet()
     }
 
     override suspend fun threads(me: AccountId, accessToken: String): List<ChatThread> {
-        val rows = get("/rest/v1/chat_threads?select=*", accessToken)
+        val memberRows = get(
+            "/rest/v1/chat_thread_members?select=thread_id,user_id",
+            accessToken,
+        )
+        val participants = memberRows.groupBy(
+            { str(it.jsonObject, "thread_id").orEmpty() },
+            { str(it.jsonObject, "user_id").orEmpty() },
+        )
+        val rows = get(
+            "/rest/v1/chat_threads?select=*&order=updated_at.desc",
+            accessToken,
+        )
         return rows.map { element ->
             val row = element.jsonObject
+            val id = str(row, "id")
+                ?: throw SocialException(SocialFailure.UNKNOWN)
+            val memberIds = participants[id].orEmpty()
+                .filter { it.isNotEmpty() }.map(::AccountId)
             ChatThread(
-                id = row["id"]?.jsonPrimitive?.content
-                    ?: throw SocialException(SocialFailure.UNKNOWN),
-                title = row["title"]?.jsonPrimitive?.content.orEmpty(),
-                participantIds = emptyList(),
-                isGroup = row["is_group"]?.jsonPrimitive?.content?.toBoolean() ?: false,
+                id = id,
+                title = str(row, "title").orEmpty(),
+                participantIds = memberIds,
+                isGroup = str(row, "kind") == "group" || memberIds.size > 2,
             )
         }
     }
@@ -577,21 +718,16 @@ class SupabaseSocialTransport(
         return rows.map { element ->
             val row = element.jsonObject
             ChatMessage(
-                id = row["id"]?.jsonPrimitive?.content
+                id = str(row, "id")
                     ?: throw SocialException(SocialFailure.UNKNOWN),
                 threadId = threadId,
                 authorId = AccountId(
-                    row["author_id"]?.jsonPrimitive?.content
+                    str(row, "sender_id")
                         ?: throw SocialException(SocialFailure.UNKNOWN),
                 ),
-                body = row["body"]?.jsonPrimitive?.content.orEmpty(),
-                sentAtEpochMs = row["created_at"]?.jsonPrimitive?.content
-                    ?.let {
-                        runCatching {
-                            java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli()
-                        }.getOrNull()
-                    } ?: 0L,
-                clientMutationId = row["client_mutation_id"]?.jsonPrimitive?.content,
+                body = str(row, "body").orEmpty(),
+                sentAtEpochMs = epochMs(str(row, "created_at")),
+                attachmentId = str(row, "attachment_url"),
             )
         }
     }
@@ -603,46 +739,68 @@ class SupabaseSocialTransport(
         clientMutationId: String,
         accessToken: String,
     ): ChatMessage {
+        // No client_mutation_id column live: the id stays local for
+        // optimistic-UI correlation; server dedupe is not claimed.
         val responseBody = post(
             "/rest/v1/chat_messages",
             buildJsonObject {
                 put("thread_id", threadId)
-                put("author_id", me.value)
+                put("sender_id", me.value)
                 put("body", body)
-                put("client_mutation_id", clientMutationId)
             }.toString(),
             accessToken,
         )
-        val rows = Json.parseToJsonElement(responseBody) as? JsonArray
-        val row = rows?.firstOrNull()?.jsonObject
+        val row = (Json.parseToJsonElement(responseBody) as? JsonArray)
+            ?.firstOrNull()?.jsonObject
         return ChatMessage(
-            id = row?.get("id")?.jsonPrimitive?.content ?: clientMutationId,
+            id = row?.let { str(it, "id") } ?: clientMutationId,
             threadId = threadId,
             authorId = me,
             body = body,
-            sentAtEpochMs = System.currentTimeMillis(),
+            sentAtEpochMs = row?.let { epochMs(str(it, "created_at")) }
+                ?.takeIf { it > 0 } ?: System.currentTimeMillis(),
             clientMutationId = clientMutationId,
         )
     }
 
     override suspend fun rooms(me: AccountId, accessToken: String): List<StudyRoom> {
-        val rows = get("/rest/v1/study_rooms?select=*", accessToken)
-        return rows.map { element ->
-            val row = element.jsonObject
-            StudyRoom(
-                id = row["id"]?.jsonPrimitive?.content
-                    ?: throw SocialException(SocialFailure.UNKNOWN),
-                title = row["title"]?.jsonPrimitive?.content.orEmpty(),
-                kind = RoomKind.STUDY,
-                hostId = AccountId(
-                    row["host_id"]?.jsonPrimitive?.content ?: me.value,
-                ),
-                memberIds = emptyList(),
-                inviteOnly = row["invite_only"]?.jsonPrimitive?.content
-                    ?.toBoolean() ?: true,
-                locked = row["locked"]?.jsonPrimitive?.content?.toBoolean() ?: false,
-            )
-        }
+        val memberRows = get(
+            "/rest/v1/study_room_members?select=room_id,user_id",
+            accessToken,
+        )
+        val members = memberRows.groupBy(
+            { str(it.jsonObject, "room_id").orEmpty() },
+            { str(it.jsonObject, "user_id").orEmpty() },
+        )
+        val study = get("/rest/v1/study_rooms?select=*", accessToken)
+            .map { element ->
+                val row = element.jsonObject
+                val id = str(row, "id")
+                    ?: throw SocialException(SocialFailure.UNKNOWN)
+                StudyRoom(
+                    id = id,
+                    title = str(row, "title").orEmpty(),
+                    kind = RoomKind.STUDY,
+                    hostId = AccountId(str(row, "host_id") ?: me.value),
+                    memberIds = members[id].orEmpty()
+                        .filter { it.isNotEmpty() }.map(::AccountId),
+                    locked = str(row, "status") == "locked",
+                )
+            }
+        val live = get("/rest/v1/live_rooms?select=*", accessToken)
+            .map { element ->
+                val row = element.jsonObject
+                StudyRoom(
+                    id = str(row, "id")
+                        ?: throw SocialException(SocialFailure.UNKNOWN),
+                    title = str(row, "code")?.let { "Live room $it" }.orEmpty(),
+                    kind = RoomKind.LIVE_QUIZ,
+                    hostId = AccountId(str(row, "host_id") ?: me.value),
+                    memberIds = emptyList(),
+                    locked = str(row, "status") == "locked",
+                )
+            }
+        return study + live
     }
 
     override suspend fun joinRoomByCode(
@@ -650,44 +808,78 @@ class SupabaseSocialTransport(
         code: String,
         accessToken: String,
     ): StudyRoom {
-        // Identity from the JWT only. The web RPC's client-supplied
-        // p_user_id is a named spoofing unknown (audit §2.2); Android
-        // must not send it — if the live RPC requires it, the harness
-        // must prove the server checks it against auth.uid() first.
+        // Live RPC signature (probed 2026-12-27):
+        // join_study_room_by_code(p_code, p_display_name, p_user_id).
+        // The server rejects joining as another user ("cannot join a
+        // room as another user" for anon/mismatched p_user_id), so
+        // sending our own session id is safe; identity still comes
+        // from the JWT server-side.
+        val profile = runCatching { myProfile(me, accessToken) }.getOrNull()
         val body = post(
             "/rest/v1/rpc/join_study_room_by_code",
-            buildJsonObject { put("p_code", code.trim()) }.toString(),
+            buildJsonObject {
+                put("p_code", code.trim())
+                put("p_display_name", profile?.displayName.orEmpty())
+                put("p_user_id", me.value)
+            }.toString(),
             accessToken,
         )
-        val row = (Json.parseToJsonElement(body) as? JsonArray)
-            ?.firstOrNull()?.jsonObject
-            ?: Json.parseToJsonElement(body).jsonObject
+        val element = Json.parseToJsonElement(body)
+        val row = (element as? JsonArray)?.firstOrNull()?.jsonObject
+            ?: element as? kotlinx.serialization.json.JsonObject
+            ?: throw SocialException(SocialFailure.INVALID_INVITE)
         return StudyRoom(
-            id = row["id"]?.jsonPrimitive?.content
+            id = str(row, "id") ?: str(row, "room_id")
                 ?: throw SocialException(SocialFailure.INVALID_INVITE),
-            title = row["title"]?.jsonPrimitive?.content.orEmpty(),
+            title = str(row, "title").orEmpty(),
             kind = RoomKind.STUDY,
-            hostId = AccountId(row["host_id"]?.jsonPrimitive?.content ?: me.value),
+            hostId = AccountId(str(row, "host_id") ?: me.value),
             memberIds = listOf(me),
         )
     }
 
     override suspend fun duels(me: AccountId, accessToken: String): List<Duel> {
-        val rows = get("/rest/v1/duels?select=*", accessToken)
-        return rows.map { element ->
+        val rows = get(
+            "/rest/v1/duels?select=*&or=(challenger_id.eq.${enc(me.value)}," +
+                "challenged_id.eq.${enc(me.value)})&order=created_at.desc",
+            accessToken,
+        )
+        val parsed = rows.map { element ->
             val row = element.jsonObject
+            val challenger = str(row, "challenger_id")
+            val opponentId = if (challenger == me.value) {
+                str(row, "challenged_id")
+            } else {
+                challenger
+            } ?: throw SocialException(SocialFailure.UNKNOWN)
+            val iAmChallenger = challenger == me.value
+            Triple(
+                row,
+                AccountId(opponentId),
+                iAmChallenger,
+            )
+        }
+        val profiles = profilesById(parsed.map { it.second }, accessToken)
+        return parsed.map { (row, opponentId, iAmChallenger) ->
             Duel(
-                id = row["id"]?.jsonPrimitive?.content
+                id = str(row, "id")
                     ?: throw SocialException(SocialFailure.UNKNOWN),
-                opponent = SocialProfile(
-                    AccountId(
-                        row["opponent_id"]?.jsonPrimitive?.content
-                            ?: throw SocialException(SocialFailure.UNKNOWN),
-                    ),
-                    displayName = row["opponent_name"]?.jsonPrimitive?.content.orEmpty(),
-                    username = "",
-                ),
-                state = DuelState.ACTIVE,
+                opponent = profiles[opponentId]
+                    ?: placeholderProfile(opponentId),
+                state = when (str(row, "status")) {
+                    "finished", "completed" -> DuelState.FINISHED
+                    "declined" -> DuelState.DECLINED
+                    "pending", "invited" -> DuelState.INVITED
+                    else -> DuelState.ACTIVE
+                },
+                myScore = str(
+                    row,
+                    if (iAmChallenger) "challenger_score" else "challenged_score",
+                )?.toIntOrNull(),
+                opponentScore = str(
+                    row,
+                    if (iAmChallenger) "challenged_score" else "challenger_score",
+                )?.toIntOrNull(),
                 casual = true,
                 serverVerified = false,
             )
@@ -695,40 +887,68 @@ class SupabaseSocialTransport(
     }
 
     override suspend fun league(me: AccountId, accessToken: String): List<LeagueEntry> {
-        val rows = get("/rest/v1/league_entries?select=*&order=xp.desc", accessToken)
-        return rows.mapIndexed { index, element ->
+        val rows = get(
+            "/rest/v1/league_entries?select=*&order=xp.desc&limit=100",
+            accessToken,
+        )
+        val parsed = rows.map { element ->
             val row = element.jsonObject
-            val profile = profileFromRow(row)
+            val userId = AccountId(
+                str(row, "user_id")
+                    ?: throw SocialException(SocialFailure.UNKNOWN),
+            )
+            userId to (str(row, "xp")?.toIntOrNull() ?: 0)
+        }
+        val profiles = profilesById(parsed.map { it.first }, accessToken)
+        return parsed.mapIndexed { index, (userId, xp) ->
             LeagueEntry(
-                profile = profile,
-                xp = row["xp"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0,
+                profile = profiles[userId] ?: placeholderProfile(userId),
+                xp = xp,
                 rank = index + 1,
-                isMe = profile.accountId == me,
+                isMe = userId == me,
             )
         }
     }
 
     override suspend fun activity(me: AccountId, accessToken: String): List<ActivityItem> {
         val rows = get(
-            "/rest/v1/activity_feed?select=*&order=created_at.desc&limit=50",
+            "/rest/v1/activity_events?select=*&order=created_at.desc&limit=50",
             accessToken,
         )
-        return rows.map { element ->
+        val parsed = rows.map { element ->
             val row = element.jsonObject
-            ActivityItem(
-                id = row["id"]?.jsonPrimitive?.content
+            val actorId = AccountId(
+                str(row, "user_id")
                     ?: throw SocialException(SocialFailure.UNKNOWN),
-                actor = SocialProfile(
-                    AccountId(
-                        row["actor_id"]?.jsonPrimitive?.content
-                            ?: throw SocialException(SocialFailure.UNKNOWN),
-                    ),
-                    displayName = row["actor_name"]?.jsonPrimitive?.content.orEmpty(),
-                    username = "",
-                ),
-                kind = ActivityKind.STUDIED,
-                summary = row["summary"]?.jsonPrimitive?.content.orEmpty(),
-                atEpochMs = 0L,
+            )
+            row to actorId
+        }
+        val profiles = profilesById(parsed.map { it.second }, accessToken)
+        return parsed.map { (row, actorId) ->
+            val action = str(row, "action_type").orEmpty()
+            val deckTitle = str(row, "deck_title")
+            val xp = str(row, "xp_earned")?.toIntOrNull()
+            ActivityItem(
+                id = str(row, "id")
+                    ?: throw SocialException(SocialFailure.UNKNOWN),
+                actor = profiles[actorId] ?: placeholderProfile(actorId),
+                kind = when {
+                    action.contains("duel", ignoreCase = true) ->
+                        ActivityKind.DUEL_FINISHED
+                    action.contains("publish", ignoreCase = true) ->
+                        ActivityKind.DECK_PUBLISHED
+                    action.contains("streak", ignoreCase = true) ->
+                        ActivityKind.STREAK
+                    action.contains("achievement", ignoreCase = true) ->
+                        ActivityKind.ACHIEVEMENT
+                    else -> ActivityKind.STUDIED
+                },
+                summary = listOfNotNull(
+                    action.replace('_', ' ').takeIf { it.isNotBlank() },
+                    deckTitle?.takeIf { it.isNotBlank() },
+                    xp?.takeIf { it > 0 }?.let { "+$it XP" },
+                ).joinToString(" · "),
+                atEpochMs = epochMs(str(row, "created_at")),
             )
         }
     }
@@ -742,20 +962,33 @@ class SupabaseSocialTransport(
         accessToken: String,
     ): Report {
         val body = post(
-            "/rest/v1/reports",
+            "/rest/v1/chat_reports",
             buildJsonObject {
                 put("reporter_id", me.value)
-                put("target_kind", targetKind.name.lowercase())
-                put("target_id", targetId)
-                put("reason", reason.name.lowercase())
-                if (details != null) put("details", details)
+                when (targetKind) {
+                    ReportTargetKind.USER, ReportTargetKind.PROFILE ->
+                        put("reported_user_id", targetId)
+                    ReportTargetKind.MESSAGE -> put("message_id", targetId)
+                    ReportTargetKind.GROUP, ReportTargetKind.ROOM ->
+                        put("thread_id", targetId)
+                    else -> put("reported_user_id", targetId)
+                }
+                put(
+                    "reason",
+                    listOfNotNull(
+                        reason.name.lowercase(),
+                        targetKind.name.lowercase()
+                            .takeIf { targetKind == ReportTargetKind.DECK },
+                        details,
+                    ).joinToString(": "),
+                )
             }.toString(),
             accessToken,
         )
         val row = (Json.parseToJsonElement(body) as? JsonArray)
             ?.firstOrNull()?.jsonObject
         return Report(
-            id = row?.get("id")?.jsonPrimitive?.content ?: "submitted",
+            id = row?.let { str(it, "id") } ?: "submitted",
             targetKind = targetKind,
             targetId = targetId,
             reason = reason,
@@ -764,22 +997,25 @@ class SupabaseSocialTransport(
 
     override suspend fun myReports(me: AccountId, accessToken: String): List<Report> {
         val rows = get(
-            "/rest/v1/reports?select=*&reporter_id=eq.${enc(me.value)}",
+            "/rest/v1/chat_reports?select=*&reporter_id=eq.${enc(me.value)}",
             accessToken,
         )
         return rows.map { element ->
             val row = element.jsonObject
             Report(
-                id = row["id"]?.jsonPrimitive?.content.orEmpty(),
-                targetKind = ReportTargetKind.USER,
-                targetId = row["target_id"]?.jsonPrimitive?.content.orEmpty(),
-                reason = ReportReason.OTHER,
-                status = when (row["status"]?.jsonPrimitive?.content) {
-                    "in_review" -> ReportStatus.IN_REVIEW
-                    "actioned" -> ReportStatus.ACTIONED
-                    "dismissed" -> ReportStatus.DISMISSED
-                    else -> ReportStatus.RECEIVED
+                id = str(row, "id").orEmpty(),
+                targetKind = when {
+                    str(row, "message_id") != null -> ReportTargetKind.MESSAGE
+                    str(row, "thread_id") != null -> ReportTargetKind.GROUP
+                    else -> ReportTargetKind.USER
                 },
+                targetId = str(row, "reported_user_id")
+                    ?: str(row, "message_id")
+                    ?: str(row, "thread_id").orEmpty(),
+                reason = ReportReason.entries.firstOrNull {
+                    str(row, "reason")?.startsWith(it.name.lowercase()) == true
+                } ?: ReportReason.OTHER,
+                status = ReportStatus.RECEIVED,
             )
         }
     }
@@ -789,20 +1025,81 @@ class SupabaseSocialTransport(
         settings: PrivacySettings,
         accessToken: String,
     ) {
-        val response = http.execute(
-            HttpRequest(
-                method = "PATCH",
-                url = "$base/rest/v1/profiles?id=eq.${enc(me.value)}",
-                headers = supabaseHeaders(config, accessToken),
-                body = buildJsonObject {
-                    put("is_public", settings.profilePublic)
-                    put("activity_visible", settings.activityVisibleToFriends)
-                    put("presence_visible", settings.presenceVisible)
-                }.toString(),
-            ),
-        )
-        if (!response.isSuccess) throw SocialException(SocialFailure.UNKNOWN)
+        // Live `profiles` has no privacy columns (probed 2026-12-27):
+        // there is nowhere server-side to persist these toggles yet.
+        // Surface that honestly instead of pretending they saved.
+        throw SocialException(SocialFailure.UNKNOWN)
     }
+
+    override suspend fun myProfile(
+        me: AccountId,
+        accessToken: String,
+    ): SocialProfile? {
+        val rows = get(
+            "/rest/v1/profiles?select=*&id=eq.${enc(me.value)}",
+            accessToken,
+        )
+        return rows.firstOrNull()?.let { profileFromRow(it.jsonObject) }
+    }
+
+    override suspend fun createShareLink(
+        me: AccountId,
+        resourceType: String,
+        resourceId: String,
+        title: String?,
+        accessToken: String,
+    ): ShareLink {
+        val body = post(
+            "/rest/v1/share_links",
+            buildJsonObject {
+                put("owner_id", me.value)
+                put("resource_type", resourceType)
+                put("resource_id", resourceId)
+                if (title != null) put("title", title)
+            }.toString(),
+            accessToken,
+        )
+        val row = (Json.parseToJsonElement(body) as? JsonArray)
+            ?.firstOrNull()?.jsonObject
+            ?: throw SocialException(SocialFailure.UNKNOWN)
+        return shareLinkFromRow(row)
+    }
+
+    override suspend fun shareLink(
+        token: String,
+        accessToken: String,
+    ): ShareLink? {
+        val rows = get(
+            "/rest/v1/share_links?select=*&id=eq.${enc(token.trim())}",
+            accessToken,
+        )
+        val row = rows.firstOrNull()?.jsonObject ?: return null
+        val link = shareLinkFromRow(row)
+        val expires = link.expiresAtEpochMs
+        if (expires != null && expires > 0 &&
+            expires < System.currentTimeMillis()
+        ) {
+            return null
+        }
+        return link
+    }
+
+    private fun shareLinkFromRow(
+        row: kotlinx.serialization.json.JsonObject,
+    ): ShareLink = ShareLink(
+        token = str(row, "id")
+            ?: throw SocialException(SocialFailure.UNKNOWN),
+        ownerId = AccountId(
+            str(row, "owner_id")
+                ?: throw SocialException(SocialFailure.UNKNOWN),
+        ),
+        resourceType = str(row, "resource_type").orEmpty(),
+        resourceId = str(row, "resource_id").orEmpty(),
+        title = str(row, "title"),
+        visibility = str(row, "visibility"),
+        expiresAtEpochMs = epochMs(str(row, "expires_at")).takeIf { it > 0 },
+        payloadJson = row["payload"]?.toString(),
+    )
 
     companion object {
         fun createOrNull(
@@ -811,7 +1108,9 @@ class SupabaseSocialTransport(
             http: HttpExecutor = UrlConnectionHttpExecutor(),
         ): SupabaseSocialTransport? {
             if (config == null) return null
-            return runCatching { SupabaseSocialTransport(config, gates, http) }.getOrNull()
+            return runCatching {
+                SupabaseSocialTransport(config, gates, http)
+            }.getOrNull()
         }
     }
 }

@@ -2,8 +2,8 @@
 <resources>
     <string name="social_title">Mga kaibigan at sabay na pag-aaral</string>
     <string name="social_eyebrow">Social</string>
-    <string name="social_gated_title">Hindi pa naka-on ang social</string>
-    <string name="social_gated_body">Naka-off muna ang mga kaibigan, chat, rooms, duels at leagues hanggang pumasa ang safety checks ng Knowly sa live service. Gumagana nang buo offline ang aklatan at pag-aaral mo habang wala pa ito.</string>
+    <string name="social_gated_title">Mag-sign in para magamit ang social</string>
+    <string name="social_gated_body">Kailangan ng Knowly account mo ang mga kaibigan, chat, rooms, duels, leagues at activity. Mag-sign in mula sa account page; gumagana nang buo offline ang aklatan at pag-aaral mo habang wala pa ito.</string>
     <string name="social_demo_title">Nananatili ang demo sa device na ito</string>
     <string name="social_demo_body">Hindi kumokonekta ang demo sa account o sa ibang tao. Lumabas sa demo para gamitin ang sarili mong aklatan.</string>
     <string name="social_tab_friends">Mga kaibigan</string>
@@ -80,8 +80,8 @@
     <string name="social_chat_send">Ipadala ang mensahe</string>
     <string name="account_title">Account</string>
     <string name="account_eyebrow">Account at sync</string>
-    <string name="account_gated_title">Hindi pa naka-on ang mga account</string>
-    <string name="account_gated_body">Naka-off muna ang sync hanggang pumasa ang safety checks ng Knowly sa live service. Nananatili ang aklatan mo sa device na ito at gumagana offline.</string>
+    <string name="account_gated_title">Hindi naka-configure ang mga account sa build na ito</string>
+    <string name="account_gated_body">Walang naka-configure na account service ang build na ito, kaya hindi available dito ang sign-in at sync. Nananatili ang aklatan mo sa device na ito at gumagana offline.</string>
     <string name="account_signed_in_as">Naka-sign in bilang %1$s</string>
     <string name="account_sync_not_e2e">Hindi end-to-end encrypted ang sync. Naka-store ang aklatan mo sa sync service para maibahagi ito ng mga device mo.</string>
     <string name="account_sign_out">Mag-sign out sa device na ito</string>
@@ -103,7 +103,7 @@
     <string name="sync_conflict_keep_both">Itago ang dalawang aklatan</string>
     <string name="sync_status_title">Sync</string>
     <string name="sync_status_ready_body">Naka-on ang sync. Ibinabahagi ang aklatan mo sa iba mong device.</string>
-    <string name="sync_status_off_body">Naka-off ang sync. Nananatili ang aklatan mo sa device na ito.</string>
+    <string name="sync_status_off_body">Mag-sign in para mag-sync. Hanggang doon, nananatili ang aklatan mo sa device na ito.</string>
     <string name="social_blocked_label">Naka-block</string>
     <string name="login_headline">Panatilihing nagliliyab.</string>
     <string name="login_sub">Ang iyong mga deck, streak at progreso — mag-sign in para magpatuloy kung saan ka huminto, o panatilihin ang lahat sa device na ito.</string>
@@ -112,7 +112,7 @@
     <string name="login_password_label">Password</string>
     <string name="login_password_placeholder">Ang iyong password</string>
     <string name="login_connect">Kumonekta</string>
-    <string name="login_gated_note">Hindi pa naka-on ang sign-in, kaya naka-disable ang mga field na ito — walang ipinapadala kahit saan.</string>
+    <string name="login_gated_note">Hindi naka-configure ang sign-in sa build na ito, kaya naka-disable ang mga field na ito — walang ipinapadala kahit saan.</string>
     <string name="login_terms">Sa pag-sign in, sumasang-ayon ka sa Terms of Use. Tingnan ang Privacy policy kung paano hinahawakan ang iyong data.</string>
     <string name="login_demo_cta">Subukan ang demo</string>
     <string name="login_local_cta">Magpatuloy gamit ang local account</string>
@@ -144,4 +144,16 @@
     <string name="password_reset_error_title">Hindi maitakda ang password mo</string>
     <string name="password_reset_cancel">Kanselahin at mag-sign out</string>
     <string name="password_reset_cancel_note">Ang pagkansela ay magsa-sign out sa reset session na ito at babalik sa login page. Mananatili ang aklatan mo sa device na ito.</string>
+    <string name="social_loading">Naglo-load mula sa account mo…</string>
+    <string name="social_error_title">Hindi ma-load ang social</string>
+    <string name="social_error_body">Hindi maabot ang server o tinanggihan ang request. Walang nabago. Suriin ang koneksyon mo at subukan ulit.</string>
+    <string name="social_retry">Subukan ulit</string>
+    <string name="social_action_failed">Hindi natuloy iyon. Suriin ang koneksyon mo at subukan ulit.</string>
+    <string name="social_profile_you">Profile mo</string>
+    <string name="social_privacy_unsaved">Hindi pa ma-save sa account mo ang privacy toggles, kaya nananatiling private ang mga ito.</string>
+    <string name="sync_now">Mag-sync ngayon</string>
+    <string name="sync_status_checking">Sinusuri ang cloud library mo…</string>
+    <string name="sync_status_cloud_present">May nakitang cloud library. Live ang sync para sa account na ito.</string>
+    <string name="sync_status_cloud_empty">Wala pang cloud library para sa account na ito. Live ang sync; ang unang upload ay manggagaling sa aklatan mo.</string>
+    <string name="sync_status_failed">Hindi maabot ng sync ang server. Walang nabago. Suriin ang koneksyon mo at subukan ulit.</string>
 </resources>

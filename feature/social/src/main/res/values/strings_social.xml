@@ -2,8 +2,8 @@
 <resources>
     <string name="social_title">Friends &amp; study together</string>
     <string name="social_eyebrow">Social</string>
-    <string name="social_gated_title">Social is not switched on yet</string>
-    <string name="social_gated_body">Friends, chat, rooms, duels and leagues stay off until Knowly\'s safety checks pass on the live service. Your library and studying work fully offline in the meantime.</string>
+    <string name="social_gated_title">Sign in to use social</string>
+    <string name="social_gated_body">Friends, chat, rooms, duels, leagues and activity need your Knowly account. Sign in from the account page; your library and studying work fully offline in the meantime.</string>
     <string name="social_demo_title">Demo stays on this device</string>
     <string name="social_demo_body">The demo never connects to an account or other people. Exit the demo to use your own library.</string>
     <string name="social_tab_friends">Friends</string>
@@ -13,7 +13,7 @@
     <string name="social_tab_leagues">Leagues</string>
     <string name="social_tab_activity">Activity</string>
     <string name="social_friends_empty_title">No friends yet</string>
-    <string name="social_friends_empty_body">When social opens, friends you add will appear here. Nothing is shared until you choose to share it.</string>
+    <string name="social_friends_empty_body">Friends you add will appear here. Nothing is shared until you choose to share it.</string>
     <string name="social_chat_empty_title">No conversations</string>
     <string name="social_chat_empty_body">Direct messages are only between accepted friends.</string>
     <string name="social_rooms_empty_title">No rooms yet</string>
@@ -49,7 +49,7 @@
     <string name="social_report_details_label">Details (optional)</string>
     <string name="social_report_submit">Send report</string>
     <string name="social_report_sent_title">Report received</string>
-    <string name="social_report_sent_body">Thank you. A moderator will review it. You can check its status in your reports.</string>
+    <string name="social_report_sent_body">Thank you. Your report was sent. The person you reported never sees who reported them.</string>
     <string name="social_privacy_title">Social privacy</string>
     <string name="social_privacy_body">Everything starts private. Turn on only what you want friends to see.</string>
     <string name="social_privacy_profile">Public profile</string>
@@ -80,8 +80,8 @@
     <string name="social_chat_send">Send message</string>
     <string name="account_title">Account</string>
     <string name="account_eyebrow">Account &amp; sync</string>
-    <string name="account_gated_title">Accounts are not switched on yet</string>
-    <string name="account_gated_body">Sync stays off until Knowly\'s safety checks pass on the live service. Your library stays on this device and keeps working offline.</string>
+    <string name="account_gated_title">Accounts are not configured in this build</string>
+    <string name="account_gated_body">This build has no account service configured, so sign-in and sync are unavailable here. Your library stays on this device and keeps working offline.</string>
     <string name="account_signed_in_as">Signed in as %1$s</string>
     <string name="account_sync_not_e2e">Sync is not end-to-end encrypted. Your library is stored on the sync service so your devices can share it.</string>
     <string name="account_sign_out">Sign out on this device</string>
@@ -103,7 +103,7 @@
     <string name="sync_conflict_keep_both">Keep both libraries</string>
     <string name="sync_status_title">Sync</string>
     <string name="sync_status_ready_body">Sync is on. Your library is shared with your other devices.</string>
-    <string name="sync_status_off_body">Sync is off. Your library stays on this device.</string>
+    <string name="sync_status_off_body">Sign in to sync. Until then your library stays on this device.</string>
     <string name="social_blocked_label">Blocked</string>
     <string name="login_headline">Keep the flame going.</string>
     <string name="login_sub">Your decks, streak and progress — sign in to pick up where you left off, or keep everything on this device.</string>
@@ -112,7 +112,7 @@
     <string name="login_password_label">Password</string>
     <string name="login_password_placeholder">Your password</string>
     <string name="login_connect">Connect</string>
-    <string name="login_gated_note">Sign-in is not switched on yet, so these fields stay disabled — nothing is sent anywhere.</string>
+    <string name="login_gated_note">Sign-in is not configured in this build, so these fields stay disabled — nothing is sent anywhere.</string>
     <string name="login_terms">By signing in, you agree to the Terms of Use. See the Privacy policy for how your data is handled.</string>
     <string name="login_demo_cta">Explore the demo</string>
     <string name="login_local_cta">Continue with a local account</string>
@@ -144,4 +144,16 @@
     <string name="password_reset_error_title">Could not set your password</string>
     <string name="password_reset_cancel">Cancel and sign out</string>
     <string name="password_reset_cancel_note">Cancelling signs this reset session out and returns to the login page. Your library on this device stays put.</string>
+    <string name="social_loading">Loading from your account…</string>
+    <string name="social_error_title">Could not load social</string>
+    <string name="social_error_body">The server could not be reached or refused the request. Nothing was changed. Check your connection and try again.</string>
+    <string name="social_retry">Try again</string>
+    <string name="social_action_failed">That did not go through. Check your connection and try again.</string>
+    <string name="social_profile_you">Your profile</string>
+    <string name="social_privacy_unsaved">Privacy toggles could not be saved to your account yet, so they stay private.</string>
+    <string name="sync_now">Sync now</string>
+    <string name="sync_status_checking">Checking your cloud library…</string>
+    <string name="sync_status_cloud_present">Cloud library found. Sync is live for this account.</string>
+    <string name="sync_status_cloud_empty">No cloud library yet for this account. Sync is live; the first upload happens from your library.</string>
+    <string name="sync_status_failed">Sync could not reach the server. Nothing was changed. Check your connection and try again.</string>
 </resources>

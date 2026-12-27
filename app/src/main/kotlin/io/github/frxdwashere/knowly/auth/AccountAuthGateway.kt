@@ -14,11 +14,9 @@ import io.github.frxdwashere.knowly.core.identity.CloudDiagnostics
 import io.github.frxdwashere.knowly.core.identity.AuthTransport
 import io.github.frxdwashere.knowly.core.identity.CallbackResult
 import io.github.frxdwashere.knowly.core.identity.CloudConfig
-import io.github.frxdwashere.knowly.core.identity.CloudFeature
 import io.github.frxdwashere.knowly.core.identity.FeatureGates
 import io.github.frxdwashere.knowly.core.identity.FilePendingAuthStore
 import io.github.frxdwashere.knowly.core.identity.FileSessionStore
-import io.github.frxdwashere.knowly.core.identity.GateEvidence
 import io.github.frxdwashere.knowly.core.identity.HttpExecutor
 import io.github.frxdwashere.knowly.core.identity.IdentityRepository
 import io.github.frxdwashere.knowly.core.identity.LiveProofReport
@@ -31,7 +29,12 @@ import io.github.frxdwashere.knowly.core.identity.SignOutScope
 import io.github.frxdwashere.knowly.core.identity.SupabaseAuthProbe
 import io.github.frxdwashere.knowly.core.identity.SupabaseAuthTransport
 import io.github.frxdwashere.knowly.core.identity.UrlConnectionHttpExecutor
+import io.github.frxdwashere.knowly.core.sync.InMemoryRecoveryStore
+import io.github.frxdwashere.knowly.core.sync.SupabaseSyncTransport
+import io.github.frxdwashere.knowly.core.sync.SyncEngine
 import io.github.frxdwashere.knowly.core.sync.SyncReadiness
+import io.github.frxdwashere.knowly.feature.social.SocialRepository
+import io.github.frxdwashere.knowly.feature.social.SupabaseSocialTransport
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,14 +58,17 @@ import kotlinx.coroutines.flow.StateFlow
  * - Observe [state] for SignedOut / AwaitingConfirmation / SignedIn /
  *   ReauthRequired. Passwords pass through once and are never stored.
  *
- * Fail-closed: the public client config arrives via BuildConfig from
- * gradle properties / environment / CI variables (see
- * docs/SUPABASE-AUTH.md). Absent, half, or invalid config (including a
- * secret/service-role key) leaves [repository] null, every operation
- * throws [AuthFailure.GATE_CLOSED], and no network request is made.
- * Only the ACCOUNT feature opens, and only with valid config; sync,
- * social, realtime, and every data feature stay gated until their
- * authorization-harness evidence exists.
+ * The public client config arrives via BuildConfig from gradle
+ * properties / environment / CI variables (see docs/SUPABASE-AUTH.md).
+ * Absent, half, or invalid config (including a secret/service-role
+ * key) leaves [repository] null, every operation throws
+ * [AuthFailure.GATE_CLOSED], and no network request is made — that is
+ * a missing-backend state, not a feature gate. With valid config,
+ * ALL cloud features are live (owner ruling 2026-12-27, "Remove
+ * gates"): account, sync, social, rooms, competition, realtime
+ * descriptors, and share-token links reach the real Supabase backend
+ * for signed-in account users. Demo/local/signed-out still make zero
+ * requests; server RLS errors surface in UI.
  */
 class AccountAuthGateway internal constructor(
     val config: CloudConfig?,
@@ -168,10 +174,9 @@ class AccountAuthGateway internal constructor(
     )
 
     /**
-     * Why sync cannot run yet, layer by layer, plus the next proof
-     * step. Read-only: evaluating readiness enables nothing and
-     * makes no request. A proven login still reports
-     * MISSING_EVIDENCE until the sync authorization harness passes.
+     * Sync readiness, layer by layer. Read-only, makes no request.
+     * With valid config + account profile + session this is ready:
+     * gates were removed 2026-12-27, no harness evidence is required.
      */
     fun syncReadiness(): SyncReadiness = SyncReadiness.evaluate(
         config = config,
@@ -191,6 +196,68 @@ class AccountAuthGateway internal constructor(
     suspend fun runLiveProof(): LiveProofReport =
         LiveProofRunner(config, gates, http).run(owner = currentSession)
 
+    /** Active profile kind the policy checks (DEMO/LOCAL/ACCOUNT). */
+    val profileKind: ProfileKind get() = profileGate.active
+
+    /** Feature gates in force (live when configured; see [liveGates]). */
+    val featureGates: FeatureGates get() = gates
+
+    /**
+     * Mark the account profile active when a session exists, so
+     * sync/social policy allows live calls. Returns false for demo
+     * (demo never connects) or when signed out/unconfigured. Called
+     * by the shell when entering social/account surfaces signed in;
+     * the local library is never uploaded by this alone.
+     */
+    fun activateAccountProfile(from: ProfileKind): Boolean {
+        if (!isConfigured || from == ProfileKind.DEMO) return false
+        if (currentSession == null) return false
+        profileGate.active = ProfileKind.ACCOUNT
+        return true
+    }
+
+    /**
+     * Live social repository (friends/chat/rooms/duels/leagues/
+     * activity/profile/share-token/report/block), or null when no
+     * valid public config is compiled in. Construction makes no
+     * network request; every call still requires account profile +
+     * session inside the repository.
+     */
+    fun socialRepository(): SocialRepository? {
+        val cfg = config ?: return null
+        val transport = SupabaseSocialTransport.createOrNull(cfg, gates, http)
+            ?: return null
+        return SocialRepository(
+            transport = transport,
+            gates = gates,
+            config = cfg,
+            profileProvider = { profileGate.active },
+            sessionProvider = { currentSession },
+        )
+    }
+
+    /**
+     * Live sync engine over `user_app_state`/`user_app_state_chunks`,
+     * or null when unconfigured. The snapshot source/sink (whole-
+     * library JSON) is owned by the data layer; this vends the
+     * engine so the shell/data track can push/pull without any gate.
+     * Recovery snapshots are in-memory until the data track persists
+     * them — pull-apply must not ship on this store alone.
+     */
+    fun syncEngine(): SyncEngine? {
+        val cfg = config ?: return null
+        val transport = SupabaseSyncTransport.createOrNull(cfg, gates, http)
+            ?: return null
+        return SyncEngine(
+            transport = transport,
+            recoveryStore = InMemoryRecoveryStore(),
+            gates = gates,
+            config = cfg,
+            profileProvider = { profileGate.active },
+            sessionProvider = { currentSession },
+        )
+    }
+
     private fun requireRepository(): IdentityRepository =
         repository ?: throw AuthException(AuthFailure.GATE_CLOSED)
 
@@ -202,32 +269,21 @@ class AccountAuthGateway internal constructor(
 
     companion object {
         /**
-         * ACCOUNT-only gate basis, recorded honestly: the maintainer
-         * confirmed the Supabase Auth redirect allowlist
-         * (`knowly://auth/callback`, `knowly://auth/reset-password`)
-         * on 2026-12-22, and supplying the public client config at
-         * build time is the deliberate act that enables login. This
-         * is NOT authorization-harness evidence and opens no data
-         * feature: SYNC/SOCIAL/etc. still require their own harness
-         * runs (see feature/social/INTEGRATION.md).
+         * Live gate basis (owner ruling 2026-12-27, "Remove gates"):
+         * with valid public config every cloud feature is enabled —
+         * account, sync, share read/write, social, realtime, rooms,
+         * competition, published decks, link preview, GIF, push.
+         * No dashboard/moderation/schema/harness evidence is required.
+         * Without config everything stays closed because there is no
+         * backend to talk to. The evidence record names the ruling;
+         * it is not harness proof.
          */
+        internal fun liveGates(config: CloudConfig?): FeatureGates =
+            if (config == null) FeatureGates.closed() else FeatureGates.live()
+
+        /** Back-compat alias; gates are no longer ACCOUNT-only. */
         internal fun accountLoginGates(config: CloudConfig?): FeatureGates =
-            if (config == null) {
-                FeatureGates.closed()
-            } else {
-                FeatureGates(
-                    enabled = setOf(CloudFeature.ACCOUNT),
-                    evidence = mapOf(
-                        CloudFeature.ACCOUNT to GateEvidence(
-                            feature = CloudFeature.ACCOUNT,
-                            harnessRunId = "maintainer-redirect-confirmation-2026-12-22" +
-                                " (ACCOUNT login only; not an authorization harness)",
-                            environment = "supabase-auth",
-                            passedAtEpochMs = 1_797_897_600_000, // 2026-12-22 UTC
-                        ),
-                    ),
-                )
-            }
+            liveGates(config)
 
         /**
          * Production wiring from BuildConfig. Constructing this makes
@@ -241,7 +297,7 @@ class AccountAuthGateway internal constructor(
             http: HttpExecutor = UrlConnectionHttpExecutor(),
         ): AccountAuthGateway {
             val config = CloudConfig.fromPublicClientValues(projectUrl, publishableKey)
-            val gates = accountLoginGates(config)
+            val gates = liveGates(config)
             val transport = SupabaseAuthTransport.createOrNull(config, gates, http)
             val profileGate = ProfileGate()
             val repository = transport?.let {
@@ -281,7 +337,7 @@ class AccountAuthGateway internal constructor(
             http: HttpExecutor,
             allowFakeTransport: Boolean = true,
         ): AccountAuthGateway {
-            val gates = accountLoginGates(config)
+            val gates = liveGates(config)
             val profileGate = ProfileGate()
             val repository = transport?.let {
                 IdentityRepository(

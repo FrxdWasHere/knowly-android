@@ -236,4 +236,77 @@ class SocialRepositoryTest {
             SupabaseSocialTransport.createOrNull(config, FeatureGates.closed()),
         )
     }
+
+    @Test
+    fun `supabase social transport live with removed gates`() {
+        val config = io.github.frxdwashere.knowly.core.identity.CloudConfig(
+            "https://example.supabase.co", "sb_publishable_test",
+        )
+        assertTrue(
+            SupabaseSocialTransport.createOrNull(
+                config, FeatureGates.live(),
+            ) != null,
+        )
+    }
+
+    @Test
+    fun `live transport surfaces RLS and network errors, never fake data`() =
+        runBlocking {
+            val config =
+                io.github.frxdwashere.knowly.core.identity.CloudConfig(
+                    "https://example.supabase.co", "sb_publishable_test",
+                )
+            val denied = SupabaseSocialTransport(
+                config,
+                FeatureGates.live(),
+                object :
+                    io.github.frxdwashere.knowly.core.identity.HttpExecutor {
+                    override suspend fun execute(
+                        request:
+                        io.github.frxdwashere.knowly.core.identity.HttpRequest,
+                    ) = io.github.frxdwashere.knowly.core.identity
+                        .HttpResponse(403, "{\"code\":\"42501\"}")
+                },
+            )
+            try {
+                denied.friends(me, "token")
+                fail("RLS denial must throw, not return fake friends")
+            } catch (expected: SocialException) {
+                assertEquals(SocialFailure.BLOCKED, expected.failure)
+            }
+            val rateLimited = SupabaseSocialTransport(
+                config,
+                FeatureGates.live(),
+                object :
+                    io.github.frxdwashere.knowly.core.identity.HttpExecutor {
+                    override suspend fun execute(
+                        request:
+                        io.github.frxdwashere.knowly.core.identity.HttpRequest,
+                    ) = io.github.frxdwashere.knowly.core.identity
+                        .HttpResponse(429, "{}")
+                },
+            )
+            try {
+                rateLimited.activity(me, "token")
+                fail("429 must throw")
+            } catch (expected: SocialException) {
+                assertEquals(SocialFailure.RATE_LIMITED, expected.failure)
+            }
+            // Privacy has no live columns: saving must fail honestly.
+            try {
+                denied.updatePrivacy(me, PrivacySettings(), "token")
+                fail("privacy save must not pretend to persist")
+            } catch (expected: SocialException) {
+                assertEquals(SocialFailure.UNKNOWN, expected.failure)
+            }
+        }
+
+    @Test
+    fun `share link round-trips through repository`() = runBlocking {
+        val repo = repository()
+        val link = repo.createShareLink("deck", "deck-1", "Biology")
+        assertEquals("deck-1", link.resourceId)
+        assertEquals(link, repo.shareLink(link.token))
+        assertEquals(null, repo.shareLink("no-such-token"))
+    }
 }

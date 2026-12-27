@@ -16,11 +16,10 @@ import io.github.frxdwashere.knowly.core.identity.ProfileKind
  * "sync unavailable".
  *
  * [ready] is true only when [NetworkPolicy] would allow a sync call
- * right now: valid public config + SYNC flag on + recorded
- * authorization-harness evidence + account profile + live session.
- * Until the harness evidence exists, [nextStep] stays
- * "run_authorization_harness_sync" no matter how healthy login is:
- * a proven login is not sync proof.
+ * right now: valid public config + account profile + live session
+ * (feature gates removed 2026-12-27; production wiring enables every
+ * feature, so FEATURE_DISABLED/MISSING_EVIDENCE only appear in
+ * closed-gate test/preview wiring).
  */
 enum class SyncBlocker {
     DEMO_PROFILE,

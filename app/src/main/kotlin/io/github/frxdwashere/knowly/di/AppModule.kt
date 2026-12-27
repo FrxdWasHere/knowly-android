@@ -20,9 +20,10 @@ import javax.inject.Singleton
 /**
  * App wiring: the Room database, the repository the shell consumes,
  * the device-local settings store, and the optional account-login
- * gateway. Constructing this graph makes no network request: the
- * gateway is fail-closed unless a valid Supabase public client config
- * was compiled in (docs/SUPABASE-AUTH.md), and demo/local study never
+ * gateway. Constructing this graph makes no network request: with a
+ * valid Supabase public client config compiled in, account/sync/
+ * social are live for signed-in users (gates removed 2026-12-27;
+ * docs/SUPABASE-AUTH.md), and demo/local study never
  * touches it, which keeps the demo profile's zero-network boundary
  * structural.
  */

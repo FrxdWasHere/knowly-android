@@ -39,6 +39,47 @@ class CloudGateTest {
     }
 
     @Test
+    fun `live gates open every feature for signed-in account only`() {
+        // Owner ruling 2026-12-27 ("Remove gates").
+        val gates = FeatureGates.live()
+        for (feature in CloudFeature.entries) {
+            assertTrue("$feature live", gates.isOpen(feature))
+            assertTrue(
+                NetworkPolicy.decide(
+                    ProfileKind.ACCOUNT, signedIn = true, feature,
+                    gates, config,
+                ).allowed,
+            )
+            // Demo/local/signed-out/unconfigured still deny: those are
+            // auth invariants, not feature gates.
+            assertFalse(
+                NetworkPolicy.decide(
+                    ProfileKind.DEMO, signedIn = true, feature,
+                    gates, config,
+                ).allowed,
+            )
+            assertFalse(
+                NetworkPolicy.decide(
+                    ProfileKind.ACCOUNT, signedIn = false, feature,
+                    gates, config,
+                ).allowed,
+            )
+            assertFalse(
+                NetworkPolicy.decide(
+                    ProfileKind.ACCOUNT, signedIn = true, feature,
+                    gates, null,
+                ).allowed,
+            )
+        }
+        // Evidence names the ruling, never claims harness proof.
+        assertTrue(
+            gates.evidence.values.all {
+                it.harnessRunId.contains("owner-ruling-remove-gates")
+            },
+        )
+    }
+
+    @Test
     fun `flag without evidence still denies`() {
         val gates = FeatureGates(enabled = setOf(CloudFeature.SYNC))
         val decision = NetworkPolicy.decide(

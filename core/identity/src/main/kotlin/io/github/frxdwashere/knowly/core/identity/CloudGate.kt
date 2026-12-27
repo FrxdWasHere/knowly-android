@@ -4,22 +4,22 @@ import java.net.URI
 import java.util.Base64
 
 /**
- * Fail-closed cloud gating (BACKEND-SECURITY-AUDIT §6).
+ * Cloud feature policy. Owner ruling 2026-12-27 ("Remove gates"):
+ * sync/social/realtime/rooms/competition/share are LIVE against the
+ * real Supabase backend in production wiring ([FeatureGates.live]);
+ * they are no longer held behind dashboard/moderation/schema or
+ * authorization-harness evidence. What remains is not a gate but
+ * authentication and safety invariants: a valid public client config,
+ * an account (non-demo, non-local) profile, and — for everything
+ * except the sign-in flow itself — a live session. Demo/local/
+ * signed-out still make zero requests, and server RLS errors are
+ * surfaced in UI, never masked with fake data.
  *
- * A live path is reachable only when ALL layers agree: a valid public
- * client config, the per-feature flag on, recorded authorization-harness
- * evidence for that feature, an account (non-demo, non-local) profile,
- * and — for everything except the sign-in flow itself — a live session.
- * Any layer off means the path is unconstructable: repositories check
- * [NetworkPolicy] before touching a transport, and the Supabase
- * transports refuse construction without flag + evidence + valid config.
- *
- * Defaults are closed. There is no remote-config kill switch and no
- * way for server data to open a gate; only a new build that records
- * harness evidence can.
+ * [FeatureGates.closed] remains the default for tests/previews and
+ * for builds with no valid public config compiled in.
  */
 
-/** Independently gated cloud surfaces. Each needs its own evidence. */
+/** Cloud surfaces, all live in production wiring (2026-12-27). */
 enum class CloudFeature {
     ACCOUNT,
     SYNC,
@@ -155,8 +155,29 @@ data class FeatureGates(
         feature in enabled && evidence[feature]?.feature == feature
 
     companion object {
-        /** Every live path off. Local/debug/demo builds use this. */
+        /** Every live path off. Tests/previews/unconfigured builds. */
         fun closed(): FeatureGates = FeatureGates()
+
+        /**
+         * Production live posture (owner ruling 2026-12-27): every
+         * cloud feature enabled. The evidence record names the ruling
+         * honestly — it is NOT authorization-harness proof, and live
+         * behaviour is proven only by live tests/probes, not by this
+         * flag. Callers must still require valid config + account
+         * profile + session via [NetworkPolicy].
+         */
+        fun live(): FeatureGates = FeatureGates(
+            enabled = CloudFeature.entries.toSet(),
+            evidence = CloudFeature.entries.associateWith { feature ->
+                GateEvidence(
+                    feature = feature,
+                    harnessRunId = "owner-ruling-remove-gates-2026-12-27" +
+                        " (live enablement; not an authorization harness)",
+                    environment = "supabase-prod",
+                    passedAtEpochMs = 1_798_329_600_000, // 2026-12-27 UTC
+                )
+            },
+        )
     }
 }
 

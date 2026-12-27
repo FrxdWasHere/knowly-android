@@ -20,33 +20,36 @@ Modules added by this slice (nothing else was edited):
   EN/FIL strings (`strings_social.xml`, 133 keys each:
   132 strings + 1 plurals, recounted 2026-12-23).
 
-## Gate posture (fail-closed, audit §6)
+## Gate posture (REMOVED 2026-12-27, owner ruling "Remove gates")
 
-Every live path is off by default and unconstructable:
+Sync/social/realtime/rooms/competition/share are LIVE against the
+real Supabase backend for signed-in account users. They are no
+longer held behind dashboard/moderation/schema or harness evidence.
 
-1. No Supabase SDK dependency. (Update 2026-12-22: `INTERNET` +
-   build-time public config + deep links are wired for ACCOUNT login
-   only — see docs/SUPABASE-AUTH.md. Every data feature below stays
-   gated exactly as described.)
-2. `FeatureGates.closed()` is the only default. A feature opens only
-   with flag + recorded `GateEvidence` (harness run id, environment,
-   timestamp) + valid public `CloudConfig` + account profile +
-   session. Demo/local/signed-out always deny, before any transport
-   call (zero requests, unit-tested).
-3. Supabase transports throw `GateClosedException` on construction
-   while gated; `createOrNull(...)` returns null so wiring can simply
-   omit the UI.
-4. `CloudConfig` rejects `sb_secret_` and service-role JWTs. No
-   service-role key exists anywhere in this slice.
-5. Realtime is private-only by type (`RealtimeChannel` rejects public
-   channels and any global/legacy presence topic). Joining is not
-   implemented: it needs the REALTIME gate, server-side
-   `realtime.messages` policies (blocker B2), and the supabase-kt
-   spike decision.
+1. Production wiring (`AccountAuthGateway.liveGates`) enables every
+   `CloudFeature` when a valid public config is compiled in; without
+   config there is no backend and everything stays closed.
+2. Remaining checks are auth invariants, not gates: account
+   (non-demo, non-local) profile + live session + valid config.
+   Demo/local/signed-out record zero requests (unit-tested).
+3. Live schema verified by anon probes 2026-12-27 (see
+   `SupabaseSocialTransport` header): blocks live on
+   `friendships.blocked_by`, reports are `chat_reports`, activity is
+   `activity_events`, share token is the `share_links` row id, room
+   join RPC is `join_study_room_by_code(p_code, p_display_name,
+   p_user_id)` and the server rejects joining as another user.
+   Anon writes are RLS-denied on every table probed; anon reads
+   return zero rows. `profiles` has no privacy columns, so privacy
+   toggles fail honestly instead of pretending to save.
+4. Realtime joining is not implemented on Android (REST refresh is
+   the live path); descriptors remain private-only by type. Web
+   channels are still public incl. `chat-presence:global` until
+   Fred merges `WEB-realtime-private-channels.patch` — flagged, not
+   re-gated.
+5. `CloudConfig` rejects `sb_secret_` and service-role JWTs.
 
-Fake transports are the debug/test default. Repositories accept
-`allowFakeTransportWithoutEvidence = true` only for fakes; never set
-it with a live transport.
+Fake transports remain the test default. Repositories accept
+`allowFakeTransportWithoutEvidence = true` only for fakes.
 
 ## Wiring (done — historical checklist below)
 
@@ -82,7 +85,7 @@ stay gated as described above.
    applying a pulled snapshot transactionally after the recovery
    snapshot the engine saves.
 
-## The 0.4 gate change (separate, reviewed as a security change)
+## Historical: the 0.4 gate change (superseded 2026-12-27)
 
 ACCOUNT login shipped ahead of the data features (2026-12-22, B3
 redirect allowlist confirmed): `INTERNET` + Network Security Config

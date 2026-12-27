@@ -288,11 +288,11 @@ class FakeSyncTransport(
 }
 
 /**
- * Real Supabase PostgREST sync transport. Unconstructable until the
- * SYNC gate opens with recorded harness evidence (SYNC-12…19, ANON-01,
- * AND-01/08). Table/RPC names follow the web contract (P0-06 §3);
- * live RLS/grants are unproven until the harness passes — that is
- * what the gate encodes. No service-role key is ever used: requests
+ * Real Supabase PostgREST sync transport, LIVE per owner ruling
+ * 2026-12-27 ("Remove gates"). Tables verified live 2026-12-27:
+ * user_app_state (user_id/payload/format_version/updated_at) and
+ * user_app_state_chunks (user_id/generation/chunk_index/data); anon
+ * has no grant on either. No service-role key is ever used: requests
  * carry the publishable key + the user's own access token, and every
  * query is additionally scoped to the session account.
  */

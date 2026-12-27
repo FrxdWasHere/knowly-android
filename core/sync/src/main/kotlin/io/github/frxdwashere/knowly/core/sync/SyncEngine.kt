@@ -16,8 +16,9 @@ import java.util.UUID
  * no WorkManager/background sync until separately ruled.
  *
  * Invariants:
- * - policy first: demo/local/signed-out/gate-closed records zero
- *   transport requests;
+ * - policy first: demo/local/signed-out/unconfigured records zero
+ *   transport requests (feature gates removed 2026-12-27; signed-in
+ *   account users sync live);
  * - identity re-checked after every await (account switch mid-sync
  *   discards the completion);
  * - chunks land before the manifest flip; the flip is the commit;
@@ -180,6 +181,28 @@ class SyncEngine(
                 session, fetched.json, fetched.revision,
                 currentLocalJson, apply,
             )
+        }
+    }
+
+    /** Outcome of a read-only cloud-state check ([probeRemote]). */
+    enum class RemoteProbe { EMPTY, PRESENT, UNREADABLE }
+
+    /**
+     * Read-only live check: fetch + validate the remote snapshot
+     * without applying or uploading anything. Lets the account page
+     * prove sync reachability honestly before the data layer wires
+     * snapshot push/pull. Throws on network/auth/RLS failure.
+     */
+    suspend fun probeRemote(): RemoteProbe {
+        val session = requireSyncAccess()
+        return when (val fetched = fetchValidatedRemote(session)) {
+            is FetchedRemote.Valid -> RemoteProbe.PRESENT
+            is FetchedRemote.Refused ->
+                if (fetched.reason == "no cloud snapshot yet") {
+                    RemoteProbe.EMPTY
+                } else {
+                    RemoteProbe.UNREADABLE
+                }
         }
     }
 

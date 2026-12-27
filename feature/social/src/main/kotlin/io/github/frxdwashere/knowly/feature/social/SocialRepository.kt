@@ -12,11 +12,13 @@ import io.github.frxdwashere.knowly.core.identity.Session
 import java.util.UUID
 
 /**
- * Policy-first social repository. Every entry point checks the gate
- * for its feature (SOCIAL / ROOMS / COMPETITION / REALTIME) before
- * touching the transport, so demo/local/signed-out/gate-closed
- * records zero requests. Client checks are UX only — the server must
- * enforce the same rules against direct-API callers (harness proof).
+ * Social repository, LIVE per owner ruling 2026-12-27 ("Remove
+ * gates"): production wiring passes [FeatureGates.live], so signed-in
+ * account users reach the real backend. Entry points still check
+ * profile/session/config before touching the transport, so
+ * demo/local/signed-out records zero requests. Client checks are UX
+ * only — server RLS enforces the same rules against direct-API
+ * callers (anon writes probed RLS-denied 2026-12-27).
  */
 class SocialRepository(
     private val transport: SocialTransport,
@@ -152,10 +154,8 @@ class SocialRepository(
 
     /**
      * Report flow: reporter identity is never exposed to the reported
-     * user, and the report lands in a moderation queue with a named
-     * owner — if MOD drill cannot be staffed, social does not ship
-     * publicly (audit §7.5). This client call proves nothing about
-     * staffing; the SOCIAL gate evidence includes MOD-01…08.
+     * user. This client call proves nothing about moderation staffing
+     * or review time; UI copy must not promise either.
      */
     suspend fun report(
         targetKind: ReportTargetKind,
@@ -185,10 +185,36 @@ class SocialRepository(
     }
 
     /**
-     * Private-only realtime descriptor for a topic, gated on REALTIME
-     * evidence. Returns the descriptor the integration layer hands to
-     * the realtime client; constructing it grants no access by itself.
+     * Private-only realtime descriptor for a topic. Returns the
+     * descriptor the integration layer hands to the realtime client;
+     * constructing it grants no access by itself. Joining is not yet
+     * implemented on Android (no realtime client wired); REST refresh
+     * is the live path. Web channels are still public incl.
+     * `chat-presence:global` until Fred merges the private-channel
+     * patch — flagged, not re-gated.
      */
+    suspend fun myProfile(): SocialProfile? {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        return transport.myProfile(session.accountId, session.accessToken)
+    }
+
+    suspend fun createShareLink(
+        resourceType: String,
+        resourceId: String,
+        title: String? = null,
+    ): ShareLink {
+        val session = requireAccess(CloudFeature.SHARE_WRITE)
+        return transport.createShareLink(
+            session.accountId, resourceType, resourceId, title,
+            session.accessToken,
+        )
+    }
+
+    suspend fun shareLink(token: String): ShareLink? {
+        val session = requireAccess(CloudFeature.SHARE_READ)
+        return transport.shareLink(token, session.accessToken)
+    }
+
     fun realtimeChannel(topic: String): RealtimeChannel {
         requireAccess(CloudFeature.REALTIME)
         return RealtimeChannel(topic)

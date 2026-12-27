@@ -80,16 +80,29 @@ class AccountAuthGatewayTest {
     }
 
     @Test
-    fun `account gate opens only for ACCOUNT and only with config`() {
-        val open = AccountAuthGateway.accountLoginGates(config)
-        assertTrue(open.isOpen(CloudFeature.ACCOUNT))
-        for (feature in CloudFeature.entries - CloudFeature.ACCOUNT) {
-            assertFalse("$feature must stay gated", open.isOpen(feature))
-        }
-        val closed = AccountAuthGateway.accountLoginGates(null)
+    fun `gates removed - every feature live with config, closed without`() {
+        // Owner ruling 2026-12-27 ("Remove gates").
+        val open = AccountAuthGateway.liveGates(config)
         for (feature in CloudFeature.entries) {
-            assertFalse("$feature must stay gated", closed.isOpen(feature))
+            assertTrue("$feature must be live", open.isOpen(feature))
         }
+        val closed = AccountAuthGateway.liveGates(null)
+        for (feature in CloudFeature.entries) {
+            assertFalse("$feature must stay closed", closed.isOpen(feature))
+        }
+    }
+
+    @Test
+    fun `live social and sync wiring constructable only with config`() {
+        val http = RecordingHttp()
+        val gateway = gateway(config, FakeAuthTransport(), http)
+        assertTrue(gateway.socialRepository() != null)
+        assertTrue(gateway.syncEngine() != null)
+        // Construction alone makes no network request.
+        assertTrue(http.requests.isEmpty())
+        val closed = gateway(config = null, fake = null, http = RecordingHttp())
+        assertEquals(null, closed.socialRepository())
+        assertEquals(null, closed.syncEngine())
     }
 
     @Test
@@ -177,7 +190,7 @@ class AccountAuthGatewayTest {
     }
 
     @Test
-    fun `diagnostics are boolean-only and sync stays evidence-blocked`() =
+    fun `diagnostics are boolean-only and every gate reports live`() =
         runBlocking {
             val http = RecordingHttp()
             val gateway = gateway(config, FakeAuthTransport(), http)
@@ -185,17 +198,20 @@ class AccountAuthGatewayTest {
             assertTrue(diagnostics.configPresent)
             assertTrue(diagnostics.configValid)
             assertTrue(diagnostics.accountGateOpen)
-            assertFalse(diagnostics.syncGateOpen)
-            assertFalse(diagnostics.socialGateOpen)
-            assertFalse(diagnostics.realtimeGateOpen)
+            assertTrue(diagnostics.syncGateOpen)
+            assertTrue(diagnostics.socialGateOpen)
+            assertTrue(diagnostics.realtimeGateOpen)
             assertFalse(diagnostics.signedIn)
             assertFalse(
                 diagnostics.summaryLine().contains("sb_publishable_testkey"),
             )
             val readiness = gateway.syncReadiness()
+            // Gates removed: only profile/session block sync now.
             assertFalse(readiness.ready)
-            assertTrue(SyncBlocker.MISSING_EVIDENCE in readiness.blockers)
-            assertEquals("run_authorization_harness_sync", readiness.nextStep)
+            assertFalse(SyncBlocker.MISSING_EVIDENCE in readiness.blockers)
+            assertFalse(SyncBlocker.FEATURE_DISABLED in readiness.blockers)
+            assertTrue(readiness.featureEnabled)
+            assertTrue(readiness.evidenceRecorded)
             // Diagnostics/readiness make no network requests.
             assertTrue(http.requests.isEmpty())
 

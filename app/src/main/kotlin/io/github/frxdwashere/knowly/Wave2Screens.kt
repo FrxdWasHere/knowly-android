@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,7 +38,8 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
-import io.github.frxdwashere.knowly.core.identity.FeatureGates
+import io.github.frxdwashere.knowly.auth.AccountAuthGateway
+import io.github.frxdwashere.knowly.core.identity.AuthState
 import io.github.frxdwashere.knowly.core.identity.ProfileKind
 import io.github.frxdwashere.knowly.core.model.CheatSheetId
 import io.github.frxdwashere.knowly.core.model.CourseId
@@ -86,6 +88,9 @@ import io.github.frxdwashere.knowly.feature.social.AccountScreen
 import io.github.frxdwashere.knowly.feature.social.AccountUiState
 import io.github.frxdwashere.knowly.feature.social.LoginScreen
 import io.github.frxdwashere.knowly.feature.social.PasswordResetScreen
+import io.github.frxdwashere.knowly.feature.social.ReportTargetKind
+import io.github.frxdwashere.knowly.feature.social.SocialCallbacks
+import io.github.frxdwashere.knowly.feature.social.SocialRepository
 import io.github.frxdwashere.knowly.feature.social.SocialScreen
 import io.github.frxdwashere.knowly.feature.social.SocialUiState
 import io.github.frxdwashere.knowly.feature.studysystems.DrillPhase
@@ -1614,7 +1619,7 @@ internal fun PrintRoute(
     }
 }
 
-// ------------------------------------------------------------ gated cloud
+// ------------------------------------------------------------ live cloud
 
 /**
  * Auth surface state the shell owns (gateway + entry routing) and
@@ -1632,6 +1637,10 @@ internal data class AuthSurfaceState(
     val diagnosticsLine: String = "",
     val liveProofLines: List<String> = emptyList(),
     val liveProofBusy: Boolean = false,
+    /** Sync attempt in flight. */
+    val syncBusy: Boolean = false,
+    /** Last sync outcome line (already localized by the shell). */
+    val syncStatusMessage: String? = null,
 )
 
 private fun AppProfile.kind(): ProfileKind =
@@ -1709,6 +1718,7 @@ internal fun AccountRoute(
     onForgotPassword: (String) -> Unit = {},
     onSignOut: () -> Unit = {},
     onRunLiveProof: () -> Unit = {},
+    onSyncNow: () -> Unit = {},
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         Wave2BackBar(onBack)
@@ -1717,11 +1727,15 @@ internal fun AccountRoute(
             state = AccountUiState(
                 profileKind = profile.kind(),
                 gateOpen = auth.gateOpen,
-                // Fail-closed: live sync is not wired/proven yet,
-                // so the sync card shows honest off copy and the
-                // conflict choices stay unreachable.
-                syncGateOpen = false,
+                // Live sync (gates removed 2026-12-27): open for
+                // signed-in users on a configured build. Conflict
+                // choices appear only if the data layer reports a
+                // pending CAS conflict.
+                syncGateOpen = auth.gateOpen &&
+                    auth.signedInEmail != null,
                 syncConflictPending = false,
+                syncBusy = auth.syncBusy,
+                syncStatusMessage = auth.syncStatusMessage,
                 signedInEmail = auth.signedInEmail,
                 authBusy = auth.busy,
                 authError = auth.error,
@@ -1738,6 +1752,7 @@ internal fun AccountRoute(
                 onForgotPassword = onForgotPassword,
                 onSignOut = onSignOut,
                 onSignOutEverywhere = onSignOut,
+                onSyncNow = onSyncNow,
             ),
         )
         }
@@ -1769,20 +1784,196 @@ internal fun AccountRoute(
     }
 }
 
+/**
+ * Live social route (owner ruling 2026-12-27, "Remove gates").
+ * Signed-in account users load real friends/chat/rooms/duels/
+ * leagues/activity/profile from Supabase via the gateway's
+ * [SocialRepository]; every action calls the backend and reloads.
+ * Demo/signed-out/unconfigured render the honest sign-in/demo state
+ * with zero network calls. Network/auth/RLS failures surface as an
+ * error banner with retry — never fake data, never a crash.
+ * Realtime joining is not wired on Android yet; this route refreshes
+ * over REST on entry/action/retry. (Web channels remain public,
+ * incl. `chat-presence:global`, until Fred merges the
+ * private-channel patch.)
+ */
 @Composable
-internal fun SocialRoute(profile: AppProfile, onBack: () -> Unit) {
-    val gates = remember { FeatureGates.closed() }
-    @Suppress("UNUSED_EXPRESSION") gates
-    Column(modifier = Modifier.fillMaxSize()) {
-        Wave2BackBar(onBack)
-        SocialScreen(
-            state = SocialUiState(
+internal fun SocialRoute(
+    profile: AppProfile,
+    authGateway: AccountAuthGateway,
+    onBack: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val authState by authGateway.state.collectAsStateWithLifecycle()
+    val signedIn = authState is AuthState.SignedIn
+    val live = profile != AppProfile.DEMO && signedIn &&
+        authGateway.isConfigured
+    var state by remember {
+        mutableStateOf(
+            SocialUiState(
                 profileKind = if (profile == AppProfile.DEMO) {
                     ProfileKind.DEMO
                 } else {
                     ProfileKind.LOCAL
                 },
                 gateOpen = false,
+            ),
+        )
+    }
+    var reloadTick by remember { mutableIntStateOf(0) }
+
+    fun repository(): SocialRepository? {
+        if (!live) return null
+        // Signed-in account surface: activate ACCOUNT profile so
+        // repository policy allows live calls (demo refused inside).
+        if (!authGateway.activateAccountProfile(ProfileKind.LOCAL)) {
+            return null
+        }
+        return authGateway.socialRepository()
+    }
+
+    suspend fun load() {
+        val repo = repository()
+        if (repo == null) {
+            state = state.copy(gateOpen = false, loading = false)
+            return
+        }
+        state = state.copy(
+            gateOpen = true,
+            profileKind = ProfileKind.ACCOUNT,
+            loading = true,
+            loadError = false,
+            myAccountId = authGateway.currentSession?.accountId,
+        )
+        try {
+            // Each surface loads independently: one failing table
+            // (e.g. RLS/schema drift) must not blank the rest, but
+            // the failure is still surfaced, not hidden.
+            var failed = false
+            suspend fun <T> part(block: suspend () -> T): T? =
+                try {
+                    block()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failed = true
+                    null
+                }
+            val friends = part { repo.friends() }
+            val threads = part { repo.threads() }
+            val rooms = part { repo.rooms() }
+            val duels = part { repo.duels() }
+            val league = part { repo.league() }
+            val activity = part { repo.activity() }
+            val myProfile = part { repo.myProfile() }
+            state = state.copy(
+                friends = friends ?: state.friends,
+                threads = threads ?: state.threads,
+                rooms = rooms ?: state.rooms,
+                duels = duels ?: state.duels,
+                league = league ?: state.league,
+                activity = activity ?: state.activity,
+                myProfile = myProfile ?: state.myProfile,
+                loading = false,
+                loadError = failed,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            state = state.copy(loading = false, loadError = true)
+        }
+    }
+
+    LaunchedEffect(live, reloadTick) {
+        if (live) load() else {
+            state = state.copy(gateOpen = false, loading = false)
+        }
+    }
+
+    fun act(block: suspend (SocialRepository) -> Unit) {
+        val repo = repository() ?: return
+        scope.launch {
+            try {
+                block(repo)
+                state = state.copy(actionError = false)
+                load()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                state = state.copy(actionError = true, loading = false)
+            }
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Wave2BackBar(onBack)
+        SocialScreen(
+            state = state,
+            callbacks = SocialCallbacks(
+                onAcceptFriend = { id ->
+                    act { it.respondFriendRequest(id, accept = true) }
+                },
+                onDeclineFriend = { id ->
+                    act { it.respondFriendRequest(id, accept = false) }
+                },
+                onBlock = { id -> act { it.block(id) } },
+                onUnblock = { id -> act { it.unblock(id) } },
+                onReportUser = { id, reason, details ->
+                    act { repo ->
+                        repo.report(
+                            ReportTargetKind.USER,
+                            id.value,
+                            reason,
+                            details,
+                        )
+                        state = state.copy(reportSent = true)
+                    }
+                },
+                onOpenThread = { threadId ->
+                    val thread = state.threads.firstOrNull {
+                        it.id == threadId
+                    }
+                    act { repo ->
+                        val messages = repo.messages(threadId)
+                        state = state.copy(
+                            openThread = thread,
+                            openThreadMessages = messages,
+                            authorNames = state.friends.associate {
+                                it.profile.accountId to
+                                    it.profile.displayName
+                            },
+                        )
+                    }
+                },
+                onCloseThread = {
+                    state = state.copy(
+                        openThread = null,
+                        openThreadMessages = emptyList(),
+                    )
+                },
+                onSendMessage = { threadId, body ->
+                    if (body.isNotBlank()) {
+                        act { repo ->
+                            repo.sendMessage(threadId, body)
+                            state = state.copy(
+                                openThreadMessages =
+                                    repo.messages(threadId),
+                            )
+                        }
+                    }
+                },
+                onJoinRoom = { code ->
+                    if (code.isNotBlank()) {
+                        act { it.joinRoomByCode(code) }
+                    }
+                },
+                onPrivacyChange = { settings ->
+                    // Live profiles has no privacy columns yet: the
+                    // repository throws, we surface the failure and
+                    // keep the private defaults shown.
+                    act { it.updatePrivacy(settings) }
+                },
+                onRetry = { reloadTick++ },
             ),
         )
     }

@@ -109,12 +109,12 @@ data class AccountUiState(
     /** Password-reset link requested for this email; mailbox next. */
     val resetLinkSentEmail: String? = null,
     /**
-     * Sync gate open (config + SYNC feature gate + signed in).
-     * Fail-closed by construction: the shell passes false until
-     * live sync is wired and proven, so conflict choices are
-     * unreachable in the shipped default.
+     * Sync live (valid config + signed in; gates removed
+     * 2026-12-27). False only when signed out/unconfigured/demo.
      */
     val syncGateOpen: Boolean = false,
+    /** Last sync attempt outcome line; null when none yet. */
+    val syncStatusMessage: String? = null,
     /** A CAS conflict is waiting for the user's choice. */
     val syncConflictPending: Boolean = false,
     /** Conflict resolution in flight: choices lock. */
@@ -161,8 +161,10 @@ data class AccountCallbacks(
      * silently becomes a normal signed-in session.
      */
     val onCancelPasswordReset: () -> Unit = {},
-    /** Conflict choice; only fired when the sync gate is open. */
+    /** Conflict choice; only fired when sync is live. */
     val onSyncChoice: (ConflictChoice) -> Unit = {},
+    /** Manual sync check/run; only fired when sync is live. */
+    val onSyncNow: () -> Unit = {},
     val onSignOut: () -> Unit = {},
     val onSignOutEverywhere: () -> Unit = {},
     /** Password is re-proved by the repository; never stored in state. */
@@ -418,9 +420,10 @@ fun SyncConflictChoices(
 }
 
 /**
- * Sync status on the account page. Gate closed (shipped default):
- * honest off copy, no choices. Gate open + conflict pending: the
- * Keep both / cloud / mine choices, locked while resolving.
+ * Sync status on the account page. Signed out/unconfigured: honest
+ * off copy, no choices. Live: ready copy + Sync now; conflict
+ * pending shows the Keep both / cloud / mine choices, locked while
+ * resolving. Errors from the last attempt show as status text.
  */
 @Composable
 fun SyncSection(
@@ -455,10 +458,28 @@ fun SyncSection(
                     enabled = !state.syncBusy,
                 )
             }
-            else -> Text(
-                text = stringResource(R.string.sync_status_ready_body),
+            else -> {
+                Text(
+                    text = stringResource(R.string.sync_status_ready_body),
+                    style = KnowlyTextStyles.Meta,
+                    color = LocalKnowlyPalette.current.mutedForeground,
+                )
+                Spacer(Modifier.height(KnowlySpacing.Sm))
+                KnowlyButton(
+                    text = stringResource(R.string.sync_now),
+                    onClick = callbacks.onSyncNow,
+                    enabled = !state.syncBusy,
+                    modifier = Modifier.testTag("sync_now_button"),
+                )
+            }
+        }
+        state.syncStatusMessage?.let { message ->
+            Spacer(Modifier.height(KnowlySpacing.Xs))
+            Text(
+                text = message,
                 style = KnowlyTextStyles.Meta,
                 color = LocalKnowlyPalette.current.mutedForeground,
+                modifier = Modifier.testTag("sync_status_message"),
             )
         }
     }

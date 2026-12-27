@@ -5,7 +5,7 @@
          (docs/SUPABASE-AUTH.md, PRIVACY.md). Local/demo study makes
          zero network requests; builds without the public client
          config compiled in cannot reach any backend (fail-closed),
-         and sync/social data features stay gated. Cleartext is off
+         and sync/social are live for signed-in users (gates removed 2026-12-27). Cleartext is off
          and the network security config trusts system CAs only. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />

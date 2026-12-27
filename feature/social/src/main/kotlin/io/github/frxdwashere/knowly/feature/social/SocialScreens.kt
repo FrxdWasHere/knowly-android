@@ -55,11 +55,15 @@ import java.util.Locale
 
 /**
  * Social surface (friends/chat/rooms/duels/leagues/activity),
- * state-hoisted for QA. When the gate is closed — the default, and
- * always in demo — the screen renders the honest gated state and no
- * transport exists behind it. Bound Edition components only; every
- * control is ≥48dp via the design system, headings are semantic, and
- * status is never colour-only (chips/banners carry text).
+ * state-hoisted for QA. Live per owner ruling 2026-12-27: signed-in
+ * account users load real backend data. [SocialUiState.gateOpen]
+ * false now means demo / signed out / unconfigured — the screen
+ * renders the honest sign-in (or demo) state and no transport call
+ * is made. Loading and server/RLS/network errors are explicit
+ * states with retry; empty lists are honest empties, never fake
+ * friends. Bound Edition components only; every control is ≥48dp
+ * via the design system, headings are semantic, and status is never
+ * colour-only (chips/banners carry text).
  */
 data class SocialUiState(
     val profileKind: ProfileKind = ProfileKind.LOCAL,
@@ -77,6 +81,14 @@ data class SocialUiState(
     val activity: List<ActivityItem> = emptyList(),
     val privacy: PrivacySettings = PrivacySettings.PrivateByDefault,
     val reportSent: Boolean = false,
+    /** Live load in flight (initial or retry). */
+    val loading: Boolean = false,
+    /** Load/action failed (network/auth/RLS); shown with retry. */
+    val loadError: Boolean = false,
+    /** Transient action failure banner (send/block/report/…). */
+    val actionError: Boolean = false,
+    /** Own social profile, when the account has one. */
+    val myProfile: SocialProfile? = null,
 )
 
 data class SocialCallbacks(
@@ -90,6 +102,7 @@ data class SocialCallbacks(
     val onSendMessage: (String, String) -> Unit = { _, _ -> },
     val onJoinRoom: (String) -> Unit = {},
     val onPrivacyChange: (PrivacySettings) -> Unit = {},
+    val onRetry: () -> Unit = {},
 )
 
 @Composable
@@ -122,7 +135,8 @@ fun SocialScreen(
         }
 
         if (!state.gateOpen) {
-            // Honest gated state: no fake friends, no fictional graph.
+            // Signed out / demo / unconfigured: no fake friends,
+            // no fictional graph, zero network calls.
             if (state.profileKind == ProfileKind.DEMO) {
                 KnowlyBanner(
                     title = stringResource(R.string.social_demo_title),
@@ -141,6 +155,67 @@ fun SocialScreen(
                 )
             }
             return@Column
+        }
+
+        if (state.actionError) {
+            KnowlyBanner(
+                title = stringResource(R.string.social_error_title),
+                body = stringResource(R.string.social_action_failed),
+                status = KnowlyStatus.Warning,
+                icon = KnowlyIcons.WifiOff,
+                modifier = Modifier.testTag("social_action_error_banner"),
+            )
+        }
+
+        if (state.loading) {
+            Text(
+                text = stringResource(R.string.social_loading),
+                style = KnowlyTextStyles.Description,
+                color = palette.mutedForeground,
+                modifier = Modifier.testTag("social_loading"),
+            )
+        }
+
+        if (state.loadError) {
+            KnowlyBanner(
+                title = stringResource(R.string.social_error_title),
+                body = stringResource(R.string.social_error_body),
+                status = KnowlyStatus.Warning,
+                icon = KnowlyIcons.WifiOff,
+                modifier = Modifier.testTag("social_error_banner"),
+            )
+            KnowlyButton(
+                text = stringResource(R.string.social_retry),
+                onClick = callbacks.onRetry,
+                modifier = Modifier.testTag("social_retry_button"),
+            )
+        }
+
+        state.myProfile?.let { profile ->
+            KnowlyCard(
+                modifier = Modifier.testTag("social_my_profile"),
+                variant = KnowlyCardVariant.Flat,
+            ) {
+                Text(
+                    text = stringResource(R.string.social_profile_you),
+                    style = KnowlyTextStyles.Meta,
+                    color = palette.mutedForeground,
+                )
+                if (profile.displayName.isNotBlank()) {
+                    Text(
+                        text = profile.displayName,
+                        style = KnowlyTextStyles.CardTitle,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                }
+                if (profile.username.isNotBlank()) {
+                    Text(
+                        text = "@${profile.username}",
+                        style = KnowlyTextStyles.Meta,
+                        color = palette.mutedForeground,
+                    )
+                }
+            }
         }
 
         val tabs = listOf(
@@ -388,10 +463,9 @@ private fun ChatTab(
 }
 
 /**
- * Gated chat thread (web `1f31f7c`): all authors share the same
+ * Chat thread (web `1f31f7c`): all authors share the same
  * left-aligned flow — own messages are plain text on the left like
- * everyone else's, never a right-aligned bubble. Only reachable
- * when the social gate is open; no transport is created here.
+ * everyone else's, never a right-aligned bubble.
  */
 @Composable
 private fun ChatThreadView(

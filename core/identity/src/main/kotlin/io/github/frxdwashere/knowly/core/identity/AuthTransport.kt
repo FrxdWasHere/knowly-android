@@ -11,8 +11,8 @@ import kotlinx.serialization.json.put
  * Adapter boundary for account operations (audit §5.1). Two
  * implementations: [FakeAuthTransport] (in-memory, the default in
  * tests/debug/demo — it cannot touch a network) and
- * [SupabaseAuthTransport] (real REST code, unconstructable until the
- * ACCOUNT gate opens with recorded harness evidence).
+ * [SupabaseAuthTransport] (real REST code, live with valid public
+ * config; gates removed 2026-12-27).
  *
  * Passwords pass through exactly once, to the transport; they are
  * never stored, logged, or placed in state.
