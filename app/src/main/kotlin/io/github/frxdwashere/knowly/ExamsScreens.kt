@@ -49,6 +49,7 @@ import io.github.frxdwashere.knowly.feature.studysystems.buildSampleExamAttempts
 import io.github.frxdwashere.knowly.feature.studysystems.buildSampleExams
 import io.github.frxdwashere.knowly.feature.studysystems.ui.ExamPaperScreen
 import io.github.frxdwashere.knowly.feature.studysystems.ui.ExamPaperStrings
+import io.github.frxdwashere.knowly.feature.studysystems.ui.StudySurface
 import java.util.UUID
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -65,6 +66,46 @@ import kotlinx.coroutines.launch
  * Android terms) and a few completed sittings, and can sit them,
  * but never imports, exports, or deletes.
  */
+
+/**
+ * Seed sites in this file, salted apart for the DEMO profile so
+ * build / paper / practice / daily-review (and each retake) do
+ * not all deal the same presentation shuffle of a shared pool.
+ */
+internal enum class ExamSeedSite {
+    BUILD, PAPER, PAPER_RETAKE, PRACTICE, PRACTICE_RETAKE,
+    DAILY_REVIEW, DAILY_REVIEW_RETAKE,
+}
+
+/**
+ * Exam seed via [sittingSeed] (Wave2Screens): DEMO gets the fixed
+ * DEMO_SITTING_SEED, salted per [site], so the crawl's
+ * exam-paper frames deal identical option/matching order every
+ * run. Those frames were already near-stable in qa-baselines
+ * reports (never `changed`; <=0.14% diff, countdown digits), so
+ * this pin is for uniformity with the Wave2 surfaces, not a
+ * known-noisy fix. Real profiles are bit-identical to the old
+ * sites: the masked wall clock is passed as `nowMs`, so
+ * [sittingSeed]'s real branch returns exactly
+ * `(nowMs and 0x7fffffff).toInt()` and no site salt applies.
+ */
+internal fun examSeed(
+    profile: AppProfile,
+    site: ExamSeedSite,
+    nowMs: Long,
+): Int {
+    val base = sittingSeed(
+        profile,
+        StudySurface.EXAM,
+        nowMs = nowMs and 0x7fffffff,
+    )
+    return if (profile == AppProfile.DEMO) {
+        // Golden-ratio salt per site, as in sittingSeed itself.
+        base xor (site.ordinal * -1640531527)
+    } else {
+        base
+    }
+}
 
 private data class ExamRow(
     val exam: Exam,
@@ -418,7 +459,7 @@ internal suspend fun buildAndSaveExamFrom(
     sourceId: String,
 ): String? {
     val now = System.currentTimeMillis()
-    val seed = (now and 0x7fffffff).toInt()
+    val seed = examSeed(profile, ExamSeedSite.BUILD, now)
     val examId = "exam-" + UUID.randomUUID()
     val built = when (kind) {
         "deck" -> {
@@ -526,7 +567,7 @@ internal fun ExamPaperHostScreen(
                 nowMsState.longValue = now
                 sitting = ExamSittingState(
                     exam = exam,
-                    seed = (now and 0x7fffffff).toInt(),
+                    seed = examSeed(profile, ExamSeedSite.PAPER, now),
                     startedAt = now,
                 )
             }
@@ -608,7 +649,10 @@ internal fun ExamPaperHostScreen(
             onRetake = {
                 val now = System.currentTimeMillis()
                 nowMsState.longValue = now
-                sitting = state.retake(now, (now and 0x7fffffff).toInt())
+                sitting = state.retake(
+                    now,
+                    examSeed(profile, ExamSeedSite.PAPER_RETAKE, now),
+                )
             },
             onDone = onDone,
             strings = if (languageTag.startsWith("fil")) {
@@ -733,7 +777,7 @@ internal fun ExamPracticeHostScreen(
                 )
                 sitting = ExamSittingState(
                     exam = exam,
-                    seed = (now and 0x7fffffff).toInt(),
+                    seed = examSeed(profile, ExamSeedSite.PRACTICE, now),
                     startedAt = now,
                 )
             }
@@ -799,7 +843,10 @@ internal fun ExamPracticeHostScreen(
             onRetake = {
                 val now = System.currentTimeMillis()
                 nowMsState.longValue = now
-                sitting = state.retake(now, (now and 0x7fffffff).toInt())
+                sitting = state.retake(
+                    now,
+                    examSeed(profile, ExamSeedSite.PRACTICE_RETAKE, now),
+                )
             },
             onDone = onDone,
             strings = if (languageTag.startsWith("fil")) {
@@ -870,7 +917,9 @@ internal fun ExamReviewHostScreen(
                     instructions = "",
                     nowMs = now,
                 ),
-                seed = (now and 0x7fffffff).toInt(),
+                seed = examSeed(
+                    profile, ExamSeedSite.DAILY_REVIEW, now,
+                ),
                 startedAt = now,
             ),
         )
@@ -965,7 +1014,10 @@ internal fun ExamReviewHostScreen(
         onRetake = {
             val now = System.currentTimeMillis()
             nowMsState.longValue = now
-            sitting = state.retake(now, (now and 0x7fffffff).toInt())
+            sitting = state.retake(
+                now,
+                examSeed(profile, ExamSeedSite.DAILY_REVIEW_RETAKE, now),
+            )
         },
         onDone = onDone,
         strings = if (languageTag.startsWith("fil")) {

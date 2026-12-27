@@ -270,5 +270,34 @@ class StudySmokeAlignContainingTest(unittest.TestCase):
                                      smoke.ALIGN_MAX_DRAGS)
 
 
+class ExamSittingNoteTest(unittest.TestCase):
+    # 356ff65 (run 52139996791): 11-exam-sitting changed 8.84%
+    # vs the 90d8cd7 baseline with identical chrome, offset, and
+    # countdown (29:28 both) -- Question 1 was a different draw
+    # (wall-clock sitting seed). The note logs the dealt
+    # question so the next changed report diagnoses itself.
+    def test_note_names_dealt_question(self):
+        nodes = [
+            ("Back", "", (32, 86, 196, 212)),
+            ("EXAM · CRAM · ARENA · FOCUS", "", (100, 274, 612, 306)),
+            ("Exam sitting", "", (53, 340, 380, 398)),
+            ("Question 1 of 30", "", (53, 450, 318, 484)),
+            ("Time left 29:28", "", (53, 568, 338, 608)),
+            ("DEMO: SCIENCE 10 ESSENTIALS · WORD BANK · EASY", "",
+             (164, 738, 938, 806)),
+            ("Water is made of ___ and ___.", "", (116, 868, 925, 922)),
+            ("Submit exam", "", (416, 1540, 660, 1586)),
+        ]
+        self.assertEqual(
+            smoke.exam_sitting_note(nodes),
+            "Question 1 of 30 | Time left 29:28 | "
+            "DEMO: SCIENCE 10 ESSENTIALS · WORD BANK · EASY | "
+            "Water is made of ___ and ___.")
+
+    def test_note_empty_dump(self):
+        self.assertEqual(smoke.exam_sitting_note([]),
+                         "(no question text in dump)")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

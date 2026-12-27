@@ -319,10 +319,18 @@ def scroll_to_top(attempts=10):
     the Submit hunt's variable swipe count stopped (4.7% changed
     in one report, 14.5% in the next, vs the 12b9808 baseline).
     Pinning to the true top -- visible signature unchanged across
-    a swipe -- makes the captured offset reproducible. The live
-    countdown digits still vary; that is the documented
-    known-noisy part, not the scroll offset. Best-effort: the
-    smoke's job is navigation proof, so a miss only prints.
+    a swipe -- makes the captured offset reproducible. What it
+    cannot pin: which question was dealt first. The sitting seed
+    is wall-clock (Wave2Screens EXAM branch mints
+    System.currentTimeMillis() per surface visit) and assembly
+    shuffles selection + order from it, so Question 1 is a fresh
+    draw from the 60-question demo pool every run -- that, not
+    the countdown (29:28 in both the 90d8cd7 baseline and the
+    356ff65 candidate), is the 8.8-18.7% changed class on this
+    frame in every collected report. No crawl-side settle/pin
+    fixes a seed; see qa-baselines/README.md known-noisy entry.
+    Best-effort: the smoke's job is navigation proof, so a miss
+    only prints.
     """
     signature = None
     still = 0
@@ -343,6 +351,39 @@ def scroll_to_top(attempts=10):
         time.sleep(1)
     print("study smoke: scroll_to_top did not pin; capturing anyway")
     return False
+
+
+def exam_sitting_note(nodes):
+    """One-line identity of the dealt first question, for the log.
+
+    11-exam-sitting changes in every pixel report because the
+    sitting seed is wall-clock (see scroll_to_top), so Question 1
+    is redrawn per run. Logging which question was dealt makes a
+    future changed report self-diagnosing from the CI log alone,
+    without downloading the screenshots artifact to tell a fresh
+    draw from a real UI change. Pure over dump_nodes() output.
+    """
+    texts = [text.strip() for text, _, _ in nodes if text.strip()]
+    parts = []
+    for prefix in ("Question ", "Time left"):
+        match = next((t for t in texts if t.startswith(prefix)), None)
+        if match:
+            parts.append(match)
+    meta = next((t for t in texts if t.upper().startswith("DEMO:")),
+                None)
+    if meta:
+        parts.append(meta)
+    chrome = ("Back", "Exam sitting", "Submit exam", "Previous",
+              "Next")
+    question = max(
+        (t for t in texts
+         if t not in parts and t not in chrome
+         and not t.startswith(("Question ", "Time left"))
+         and "CRAM" not in t.upper()),
+        key=len, default=None)
+    if question:
+        parts.append(question[:120])
+    return " | ".join(parts) if parts else "(no question text in dump)"
 
 
 # Exact-anchor alignment, ported from qa-crawl.py's
@@ -900,8 +941,15 @@ def main():
         fail("'Exam sitting' not tappable", dump_nodes())
     if not tap_label("Start"):
         fail("exam 'Start' not tappable", dump_nodes())
-    if wait_for("Question 1 of") is None:
+    nodes = wait_for("Question 1 of")
+    if nodes is None:
         fail("exam sitting never showed Question 1", dump_nodes())
+    # Which question the wall-clock seed dealt first: the
+    # 11-exam-sitting pixel diff is this draw, not the layout
+    # (see exam_sitting_note). Logged, never asserted -- any
+    # dealt question is a valid sitting.
+    print("study smoke: exam sitting dealt: "
+          + exam_sitting_note(nodes))
     # Exam mode defers grading: Previous/Next/Submit sit below the
     # options on small screens; scroll to them.
     for _ in range(6):
@@ -913,7 +961,9 @@ def main():
         fail("exam sitting never showed Submit exam", dump_nodes())
     print("study smoke: exam sitting composed with Submit exam")
     # Capture from the pinned top, not wherever the Submit hunt
-    # stopped scrolling; only the countdown digits should vary.
+    # stopped scrolling. Offset and countdown reproduce (29:28
+    # in baseline and 356ff65 candidate alike); the dealt
+    # Question 1 does not -- wall-clock seed, see scroll_to_top.
     scroll_to_top()
     screenshot("11-exam-sitting")
     back(3)  # sitting -> surface -> hub -> Home

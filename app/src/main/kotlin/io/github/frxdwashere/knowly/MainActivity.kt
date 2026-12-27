@@ -2071,8 +2071,32 @@ private fun KnowlyShellContent(
                                             ) {
                                                 // Fresh shuffle per study entry;
                                                 // restored snapshots keep their
-                                                // saved seed in the codec.
-                                                kotlin.random.Random.nextInt()
+                                                // saved seed in the codec. DEMO
+                                                // (the profile the study smoke
+                                                // drives) instead deals the
+                                                // fixed sittingSeed, salted
+                                                // under QUESTION_BANK as a
+                                                // namespace only, so the
+                                                // 06-study-question frame is
+                                                // reproducible run to run;
+                                                // that frame was already
+                                                // near-stable in qa-baselines
+                                                // reports (never `changed`;
+                                                // <=0.19% diff), so this is
+                                                // uniformity, not a noisy-
+                                                // frame fix. Real profiles
+                                                // keep Random.nextInt()
+                                                // exactly -- sittingSeed's
+                                                // real branch is wall-clock
+                                                // and must not replace it.
+                                                if (profile == AppProfile.DEMO) {
+                                                    sittingSeed(
+                                                        profile,
+                                                        StudySurface.QUESTION_BANK,
+                                                    )
+                                                } else {
+                                                    kotlin.random.Random.nextInt()
+                                                }
                                             },
                                             onBack = { goBack() },
                                             onFinished = { goBack() },

@@ -306,6 +306,34 @@ internal fun Wave2BackBar(onBack: () -> Unit) {
     )
 }
 
+/**
+ * Sitting seed for a study-systems surface.
+ *
+ * The DEMO profile is seeded sample content and the profile the
+ * QA crawl / study smoke drive, so its seed is a fixed constant
+ * (salted per surface so exam/cram/arena/focus/drill do not all
+ * deal the same shuffle of a shared pool): the queue preview and
+ * the sitting it starts are identical on every visit and every
+ * run, which is what makes the 11-exam-sitting pixel frame
+ * reproducible (previously a wall-clock seed dealt a fresh
+ * Question 1 from the demo pool each run). Real profiles keep
+ * the wall-clock seed, so a fresh shuffle per visit is unchanged
+ * for actual study.
+ */
+internal const val DEMO_SITTING_SEED: Int = 0x4B4E4F57 // "KNOW"
+
+internal fun sittingSeed(
+    profile: AppProfile,
+    surface: StudySurface,
+    nowMs: Long = System.currentTimeMillis(),
+): Int = if (profile == AppProfile.DEMO) {
+    // Golden-ratio salt per surface, as in SittingEngine's
+    // per-question seed mixing.
+    DEMO_SITTING_SEED xor (surface.ordinal * -1640531527)
+} else {
+    nowMs.toInt()
+}
+
 @Composable
 internal fun StudySystemsRoute(
     repository: KnowlyRepository,
@@ -647,8 +675,8 @@ internal fun StudySystemsRoute(
                 // Start carries the whole queue into the
                 // heterogeneous mode sitting.
                 StudySurface.EXAM -> {
-                    val seed = remember(surface) {
-                        System.currentTimeMillis().toInt()
+                    val seed = remember(surface, profile) {
+                        sittingSeed(profile, StudySurface.EXAM)
                     }
                     ExamQueueScreen(
                         library = lib, strings = strings,
@@ -665,8 +693,8 @@ internal fun StudySystemsRoute(
                     )
                 }
                 StudySurface.CRAM -> {
-                    val seed = remember(surface) {
-                        System.currentTimeMillis().toInt()
+                    val seed = remember(surface, profile) {
+                        sittingSeed(profile, StudySurface.CRAM)
                     }
                     CramQueueScreen(
                         library = lib, strings = strings,
@@ -682,8 +710,8 @@ internal fun StudySystemsRoute(
                     )
                 }
                 StudySurface.ARENA -> {
-                    val seed = remember(surface) {
-                        System.currentTimeMillis().toInt()
+                    val seed = remember(surface, profile) {
+                        sittingSeed(profile, StudySurface.ARENA)
                     }
                     ArenaQueueScreen(
                         library = lib, strings = strings,
@@ -699,8 +727,8 @@ internal fun StudySystemsRoute(
                     )
                 }
                 StudySurface.FOCUS -> {
-                    val seed = remember(surface) {
-                        System.currentTimeMillis().toInt()
+                    val seed = remember(surface, profile) {
+                        sittingSeed(profile, StudySurface.FOCUS)
                     }
                     FocusQueueScreen(
                         library = lib, strings = strings,
@@ -722,7 +750,7 @@ internal fun StudySystemsRoute(
                         startSitting {
                             controller.startDrillEntries(
                                 entries,
-                                seed = System.currentTimeMillis().toInt(),
+                                seed = sittingSeed(profile, StudySurface.REPAIR),
                                 nowMs = System.currentTimeMillis(),
                             )
                         }
@@ -734,7 +762,7 @@ internal fun StudySystemsRoute(
                         startSitting {
                             controller.startDrillEntries(
                                 entries,
-                                seed = System.currentTimeMillis().toInt(),
+                                seed = sittingSeed(profile, StudySurface.LEECHES),
                                 nowMs = System.currentTimeMillis(),
                             )
                         }
@@ -759,7 +787,7 @@ internal fun StudySystemsRoute(
                         if (entries.isNotEmpty()) startSitting {
                             controller.startDrillEntries(
                                 entries,
-                                seed = System.currentTimeMillis().toInt(),
+                                seed = sittingSeed(profile, StudySurface.WEAK_SPOTS),
                                 nowMs = System.currentTimeMillis(),
                             )
                         }
@@ -781,7 +809,7 @@ internal fun StudySystemsRoute(
                         if (entries.isNotEmpty()) startSitting {
                             controller.startDrillEntries(
                                 entries,
-                                seed = System.currentTimeMillis().toInt(),
+                                seed = sittingSeed(profile, StudySurface.TAGS),
                                 nowMs = System.currentTimeMillis(),
                             )
                         }
@@ -842,7 +870,7 @@ internal fun StudySystemsRoute(
                             if (nodeEntries.isNotEmpty()) startSitting {
                                 controller.startDrillEntries(
                                     nodeEntries,
-                                    seed = System.currentTimeMillis().toInt(),
+                                    seed = sittingSeed(profile, StudySurface.LEARNING_PATH),
                                     nowMs = System.currentTimeMillis(),
                                 )
                             }
