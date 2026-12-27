@@ -81,7 +81,7 @@ class StableDraftsTest {
         )
         assertEquals(
             StableList(emptyList<String>()),
-            StableList(emptyList()),
+            StableList(emptyList<String>()),
         )
     }
 
