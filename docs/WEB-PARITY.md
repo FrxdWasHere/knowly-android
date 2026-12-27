@@ -377,15 +377,18 @@ Not implemented / not proven — never faked:
   the `knowly://auth/*` redirects 2026-12-22), so checkpoint APKs
   compile the config in and the account form is live. Earlier
   checkpoint APKs (through 9ad03b4) were built before the variables
-  existed and show login gated. Sync/social remain gated; live
-  proof needs Fred's Infinix sign-in test plus dashboard/moderation
-  gates, and the schema baseline needs his private dump.
+  existed and show login gated. Sync/social gates were REMOVED
+  2026-12-27 per Fred's ruling: all 12 features live for signed-in
+  account users, anon probes confirm RLS closed; authenticated
+  proof still needs Fred's Infinix sign-in run, and sync
+  push/pull wiring is not yet implemented ("Sync now" is a
+  cloud-state check).
 - **Live sync**: the Keep both merge, engine conflict resolution
   (merge → CAS push → apply, fail-closed without a merger) and the
   account-page conflict UI are implemented and unit/UI-tested with
-  fakes, but the shipped gate stays closed — no live Supabase
-  sync/social proof until Fred's config/dashboard/moderation
-  gates clear.
+  fakes; gates removed 2026-12-27, but live push/pull is not yet
+  wired and authenticated sync/social proof awaits Fred's
+  signed-in device run.
 - **Full 29-type unification (remaining)**: the deck question model
   still models the original nine types natively (exam-grade lives
   in the preserved side channel) — the 29 types are first-class
@@ -480,21 +483,21 @@ percent would hide exactly the split that matters
 not been recounted feature by feature. What can be stated
 exactly, recounted 2026-12-25 by counting `@Test` declarations
 per module (method and table in
-`docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`): 1,432 JVM `@Test`s and
-256 instrumentation `@Test`s across 8 androidTest modules
+`docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`): 1,447 JVM `@Test`s and
+258 instrumentation `@Test`s across 8 androidTest modules
 (the instrumentation total is the one
 `scripts/qa/check_instrumentation_coverage.py` verifies).
 Those counts say how much is test-covered, not how close to
 web parity the app is. The unproven remainder is still mostly
 live backend proof, physical-device proof, and final polish.
 
-Recount 2026-12-25 (weighting local 40 / UI 20 / performance
+Recount 2026-12-27 (weighting local 40 / UI 20 / performance
 15 / account-sync-social 15 / release 10, proven discounted
-below implemented): **~84–85% to true full parity** — local
-~96, UI ~90, performance ~76 proven, account/sync/social ~60,
-release ~74. Earlier same-day ~89–90 claims were generous;
-this recount supersedes them. Without the sync/social gate
-opening, the realistic ceiling is ~88–89 even if every other
-item lands; 90 needs Fred's Infinix sign-in/perf verdicts, the
-Supabase dashboard/moderation/schema-dump gates, and a signing
+below implemented): **~85% to true full parity** (weighted
+~85.4) — local ~96, UI ~90, performance ~76 proven,
+account/sync/social ~68 (gates removed and live paths wired
+2026-12-27, up from ~60; authenticated proof and sync
+push/pull still outstanding), release ~74. Earlier ~89–90
+claims were generous; this recount supersedes them. 90 still
+needs Fred's Infinix sign-in/perf verdicts and a signing
 keystore.

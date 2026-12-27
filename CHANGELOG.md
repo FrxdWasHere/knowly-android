@@ -7,6 +7,67 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Sync/social gates removed, live backend (2026-12-27):
+  per Fred's ruling "Remove gates", the dashboard/
+  moderation/schema/harness-evidence gates no longer hold
+  sync, social, realtime, rooms, competition, or share
+  closed. `AccountAuthGateway.liveGates` enables all 12
+  `CloudFeature`s when a valid public config is compiled
+  in; the remaining checks are auth invariants (account
+  profile + live session + valid config — demo/local/
+  signed-out still record zero requests). `SocialRoute`
+  loads real friends/chat/rooms/duels/league/activity
+  with explicit loading/error/retry states. "Sync now"
+  is a cloud-state check, NOT push/pull — snapshot
+  push/pull wiring is not yet implemented and the copy
+  does not claim otherwise. Schema drift found by anon
+  probes fixed in the transports (blocks on
+  `friendships.blocked_by`, reports `chat_reports`,
+  activity `activity_events`, share token = `share_links`
+  row id, room join RPC signature); anon writes are
+  RLS-denied and anon reads return zero rows on every
+  table probed, so no server change was needed to go
+  live. Authenticated end-to-end proof still needs a
+  real signed-in device run. Counts: JVM tests 1,447;
+  258 instrumentation tests; 584 shipped-UI control
+  call sites; 143 testTag call sites; the ratchet names
+  the 0 unreferenced static testTags; 2,294 string
+  entries per locale.
+- Editor validation/encode off the main thread
+  (2026-12-27): quiet-period draft validation computes
+  on `Dispatchers.Default` (generation-guarded; save
+  flush still synchronous and always wins) and the
+  shared autosave encodes the draft envelope on Default
+  before the IO store write, for all five editors.
+  Device frame effect unverified (see
+  docs/PERFORMANCE.md).
+- QA crawl demo-banner occlusion fix (2026-12-27):
+  `clear_bottom` in qa-crawl.py/study-smoke.py matched
+  the shell demo strip by prefix and mistook the
+  in-content demo banner (identical title, top of list)
+  for shell furniture, collapsing the tappable region
+  and flinging the named deck row away during the hunt.
+  The strip is now matched exactly (EN/FIL labels, lower
+  half only); deck-row hunt also accepts the title as a
+  middle segment of the merged row description.
+- Preserved-pool write-path rewiring (2026-12-26): every
+  preserved exam-grade pool writer/reader that still
+  consulted the stored blob directly — editor save,
+  exam-grade orphan guard, card-flag write, import
+  per-container merges, deck-tools merge/split rewrite,
+  readiness items — now resolves the pool through one
+  fail-closed state decision over shadow rows, quarantine,
+  and presence marker (`PreservedPoolState`) and writes
+  through one seam (`SettingsDao.replacePreservedPool`);
+  Room observation moved from `opaque_blobs` to the three
+  pool tables. Absent-blob rows are never cleared by a
+  read/sweep and reassemble as the pool's only copy;
+  deck-tools refuses a corrupt/non-array/untrusted pool
+  instead of silently replacing it, keeps malformed
+  entries, and leaves an absent pool absent. Blob still
+  dual-written, NOT dropped — the drop itself stays a
+  runtime data step behind the passing gate. JVM tests
+  1,440; 256 instrumentation.
 - PrintInlineCodeTest, row-wise shadow copy, exact-pin
   study smoke (2026-12-26): dedicated 23-test inline-code
   suite exposed and fixed exam stimulus-table spans
