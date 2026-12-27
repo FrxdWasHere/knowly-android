@@ -40,7 +40,6 @@ import io.github.frxdwashere.knowly.feature.create.seededExamPayload
 import io.github.frxdwashere.knowly.feature.create.toEnvelope
 import io.github.frxdwashere.knowly.feature.create.totalMarks
 import io.github.frxdwashere.knowly.feature.create.validateExamPaper
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -63,10 +62,9 @@ internal fun ExamPaperEditor(
     val failureTexts = rememberSaveFailureTexts()
     val scope = rememberCoroutineScope()
     LaunchedEffect(draft) {
-        delay(700)
-        session.draftStore.save(
-            draft.toEnvelope(session.draftId, session.nowMs()),
-        )
+        session.autosaveDraft {
+            draft.toEnvelope(session.draftId, session.nowMs())
+        }
     }
     val validation = rememberDebouncedIssues(
         session.draftId, draft, ::validateExamPaper,

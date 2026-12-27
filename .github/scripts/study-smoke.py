@@ -163,7 +163,18 @@ def bottom_bar_present(nodes=None):
 # 51932644730: 'Start Daily Review' bounds (116,1452,964,1492),
 # four centre taps, session never composed; the previous run's
 # taller sliver (116,1423,964,1492) happened to register).
-DEMO_STRIP_PREFIX = "Demo profile \u2014"
+# Matched EXACTLY, never by prefix: the in-content DemoBanner
+# on Library/Review/More/deck detail carries the identical
+# title (w4_demo_label == shell_demo_strip) with the
+# explanation appended in its merged description, near the
+# top of the list. A prefix match read that banner as shell
+# furniture, collapsing clear_bottom to the banner top and
+# flinging every deck row below it out of the tap hunt
+# ("no demo deck row tappable in Library", d4ebca8/93c8973).
+# The shell strip is a bare exact-text node in the lower
+# half; the in-content banner never is. Mirror of qa-crawl.py.
+DEMO_STRIP_LABELS = ("Demo profile \u2014 sample decks only",
+                     "Demo profile \u2014 mga sample deck lang")
 
 
 def clear_bottom(nodes, height):
@@ -174,8 +185,9 @@ def clear_bottom(nodes, height):
     old height-40 screen-edge rule."""
     bottom = height - 40
     for text, desc, bounds in nodes:
-        if text.startswith(DEMO_STRIP_PREFIX) or \
-                desc.startswith(DEMO_STRIP_PREFIX):
+        if (text in DEMO_STRIP_LABELS
+                or desc in DEMO_STRIP_LABELS) \
+                and bounds[1] >= height * 0.5:
             bottom = min(bottom, bounds[1] - 40)
     for label in TAB_LABELS:
         tab = find_tab(nodes, label)

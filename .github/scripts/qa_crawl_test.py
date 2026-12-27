@@ -825,6 +825,25 @@ class QaCrawlVariantSurfaceTest(unittest.TestCase):
                          (0, 400, 1000, 700))
         self.assertIsNone(qa.find_entry(nodes, "Notebooks"))
 
+    def test_find_entry_matches_deck_row_merged_desc_segment(self):
+        # LightDeckRow merges desc="$action. $title. $subtitle.
+        # $meta": the deck title is a middle segment, never the
+        # prefix the feature-entry rows use. The named-deck hunt
+        # must still match the merged row when no exact title
+        # text node is dumped.
+        nodes = [
+            node("", desc="Open deck. Demo: English at Filipino. "
+                          "A small original starter deck. "
+                          "English / Filipino",
+                 bounds=(53, 1070, 1027, 1355)),
+            node("", desc="Open deck. Demo: Math 10 Warm-Up. "
+                          "A small original starter deck.",
+                 bounds=(53, 1390, 1027, 1600)),
+        ]
+        self.assertEqual(
+            qa.find_entry(nodes, "Demo: English at Filipino"),
+            (53, 1070, 1027, 1355))
+
     def test_missing_entry_fails_loudly_and_continues(self):
         shots, _, _ = self._run_visits(
             "dark", "en", tap_results={"Create & Forge": False})
@@ -1355,6 +1374,53 @@ class QaCrawlClearBottomTest(unittest.TestCase):
         nodes = self.home_nodes((116, 1452, 964, 1492))
         self.assertEqual(qa.clear_bottom(nodes, 1794), 1480)
         self.assertEqual(qa.clear_bottom([], 1794), 1754)
+
+    def library_nodes(self, with_title_text=True):
+        # Library at rest (104-library-light geometry): the
+        # in-content DemoBanner near the top carries the shell
+        # strip's exact title plus its explanation in the merged
+        # description; the named demo deck row is fully visible
+        # below it. The old prefix match read the banner as
+        # shell furniture, clear_bottom collapsed to ~535, and
+        # the occluded-nudge flung the row away (d4ebca8,
+        # 93c8973: "no demo deck row tappable in Library").
+        nodes = [
+            node("", desc="Demo profile \u2014 sample decks "
+                          "only. You are in the demo. These "
+                          "sample decks are separate from "
+                          "your library",
+                 bounds=(53, 575, 1027, 660)),
+            node("Search decks and cards",
+                 bounds=(53, 720, 500, 770)),
+            node("", desc="Open deck. Demo: English at "
+                          "Filipino. A small original starter "
+                          "deck. English / Filipino",
+                 bounds=(53, 1070, 1027, 1355)),
+        ]
+        if with_title_text:
+            nodes.append(node("Demo: English at Filipino",
+                              bounds=(210, 1090, 680, 1140)))
+        nodes += [node(label,
+                       bounds=(i * 200, 1610, i * 200 + 180, 1794))
+                  for i, label in enumerate(qa.TAB_LABELS)]
+        return nodes
+
+    def test_clear_bottom_ignores_in_content_demo_banner(self):
+        # Only the bottom bar limits the tap zone on Library;
+        # the banner at the top is content, not furniture.
+        self.assertEqual(
+            qa.clear_bottom(self.library_nodes(), 1920), 1570)
+
+    def test_tap_entry_label_taps_visible_deck_row_no_swipe(self):
+        for with_title_text in (True, False):
+            self.commands = []
+            nodes = self.library_nodes(with_title_text)
+            qa.dump_nodes = lambda nodes=nodes: nodes
+            self.assertTrue(qa.tap_entry_label(
+                "Demo: English at Filipino", attempts=4))
+            kinds = [c[2] for c in self.commands
+                     if c[:2] == ("shell", "input")]
+            self.assertEqual(kinds, ["tap"])
 
     def test_tap_label_scrolls_clipped_target_clear(self):
         screens = [self.home_nodes((116, 1452, 964, 1492)),

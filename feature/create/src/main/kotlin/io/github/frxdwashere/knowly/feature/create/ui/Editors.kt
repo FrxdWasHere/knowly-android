@@ -39,6 +39,7 @@ import io.github.frxdwashere.knowly.feature.create.CourseDraft
 import io.github.frxdwashere.knowly.feature.create.CourseModuleDraft
 import io.github.frxdwashere.knowly.feature.create.CreateGateway
 import io.github.frxdwashere.knowly.feature.create.DeckDraft
+import io.github.frxdwashere.knowly.feature.create.DraftEnvelope
 import io.github.frxdwashere.knowly.feature.create.DraftIssue
 import io.github.frxdwashere.knowly.feature.create.DraftStore
 import io.github.frxdwashere.knowly.feature.create.ExamQuestionDraft
@@ -64,8 +65,10 @@ import io.github.frxdwashere.knowly.feature.create.validateCourse
 import io.github.frxdwashere.knowly.feature.create.validateDeck
 import io.github.frxdwashere.knowly.feature.create.validateModule
 import io.github.frxdwashere.knowly.feature.create.withContent
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The four artifact editors. Each owns its draft state, autosaves to
@@ -85,6 +88,24 @@ internal class EditorSession(
     val onSaved: () -> Unit,
     val onBack: () -> Unit,
 )
+
+/**
+ * Debounced draft autosave shared by every editor. The envelope is a
+ * full JSON encode of the whole draft (a course draft is lessons +
+ * blocks + checkpoints), so it runs on [Dispatchers.Default]: on the
+ * main thread it landed 700 ms after typing stopped, exactly when
+ * the next keystroke or scroll wants the frame. The store write was
+ * already on IO. A newer keystroke cancels the effect, discarding a
+ * superseded encode instead of saving a stale draft over fresher
+ * state; the newer effect saves the newer draft.
+ */
+internal suspend fun EditorSession.autosaveDraft(
+    envelope: () -> DraftEnvelope,
+) {
+    delay(700)
+    val encoded = withContext(Dispatchers.Default) { envelope() }
+    draftStore.save(encoded)
+}
 
 @Composable
 internal fun SaveBar(
@@ -405,8 +426,9 @@ internal fun DeckEditor(
     val failureTexts = rememberSaveFailureTexts()
     val scope = rememberCoroutineScope()
     LaunchedEffect(draft) {
-        delay(700)
-        session.draftStore.save(draft.toEnvelope(session.draftId, session.nowMs()))
+        session.autosaveDraft {
+            draft.toEnvelope(session.draftId, session.nowMs())
+        }
     }
     val validation = rememberDebouncedIssues(session.draftId, draft, ::validateDeck)
     val issues = validation.issues
@@ -901,8 +923,9 @@ internal fun ModuleEditor(
     val failureTexts = rememberSaveFailureTexts()
     val scope = rememberCoroutineScope()
     LaunchedEffect(draft) {
-        delay(700)
-        session.draftStore.save(draft.toEnvelope(session.draftId, session.nowMs()))
+        session.autosaveDraft {
+            draft.toEnvelope(session.draftId, session.nowMs())
+        }
     }
     val validation = rememberDebouncedIssues(session.draftId, draft, ::validateModule)
     val issues = validation.issues
@@ -1094,8 +1117,9 @@ internal fun CourseEditor(
     val failureTexts = rememberSaveFailureTexts()
     val scope = rememberCoroutineScope()
     LaunchedEffect(draft) {
-        delay(700)
-        session.draftStore.save(draft.toEnvelope(session.draftId, session.nowMs()))
+        session.autosaveDraft {
+            draft.toEnvelope(session.draftId, session.nowMs())
+        }
     }
     val validation = rememberDebouncedIssues(session.draftId, draft, ::validateCourse)
     val issues = validation.issues
@@ -1644,8 +1668,9 @@ internal fun CheatSheetEditor(
     val failureTexts = rememberSaveFailureTexts()
     val scope = rememberCoroutineScope()
     LaunchedEffect(draft) {
-        delay(700)
-        session.draftStore.save(draft.toEnvelope(session.draftId, session.nowMs()))
+        session.autosaveDraft {
+            draft.toEnvelope(session.draftId, session.nowMs())
+        }
     }
     val validation = rememberDebouncedIssues(session.draftId, draft, ::validateCheatSheet)
     val issues = validation.issues

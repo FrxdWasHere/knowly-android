@@ -166,11 +166,20 @@ def find_entry(nodes, label):
     exact text and the hunt scrolled past). Accept exact text/
     desc or the merged-desc prefix; smallest area wins so a
     body mentioning the label cannot shadow the row.
+
+    Deck rows merge differently: LightDeckRow's description is
+    "$action. $title. $subtitle. $meta" ("Open deck. Demo: …"),
+    so the title is a middle segment, never the prefix. Accept
+    a whole ". $label. " segment (or trailing ". $label") too,
+    so the named-deck hunt matches the merged row even when no
+    exact title text node is dumped.
     """
     matches = [
         n["bounds"] for n in nodes
         if (n["text"] == label or n["desc"] == label
-            or n["desc"].startswith(label + ". "))
+            or n["desc"].startswith(label + ". ")
+            or (". " + label + ". ") in n["desc"]
+            or n["desc"].endswith(". " + label))
         and n["bounds"][2] > n["bounds"][0]
         and n["bounds"][3] > n["bounds"][1]
     ]
@@ -283,7 +292,25 @@ def find_tab(nodes, label):
 # 51932644730 study-smoke: 'Start Daily Review' bounds
 # (116,1452,964,1492), four centre taps, session never
 # composed). Same guard as study-smoke.py's clear_bottom.
-DEMO_STRIP_PREFIX = "Demo profile \u2014"
+#
+# The strip must be matched EXACTLY, never by prefix: the
+# in-content DemoBanner on Library/Review/More/deck detail
+# carries the identical title (w4_demo_label ==
+# shell_demo_strip) with the explanation appended in its
+# merged description ("Demo profile — sample decks only. You
+# are in the demo…"), near the TOP of the list. The old
+# prefix match read that banner as shell furniture, so
+# clear_bottom collapsed to the banner top (~535px on
+# Library) and every deck row below it counted as occluded:
+# the hunt issued a ~1000px nudge swipe that flung the named
+# demo deck row off/disposed it, then only ever swiped up,
+# away from it, until the budget ran out ("no demo deck row
+# tappable in Library", d4ebca8 + 93c8973; the row was fully
+# visible at rest in the ok 104-library-light frame). The
+# shell strip is a bare exact-text node in the lower half;
+# the in-content banner never is.
+DEMO_STRIP_LABELS = ("Demo profile \u2014 sample decks only",
+                     "Demo profile \u2014 mga sample deck lang")
 
 
 def clear_bottom(nodes, height):
@@ -294,8 +321,9 @@ def clear_bottom(nodes, height):
     old height-40 screen-edge rule."""
     bottom = height - 40
     for n in nodes:
-        if n["text"].startswith(DEMO_STRIP_PREFIX) or \
-                n["desc"].startswith(DEMO_STRIP_PREFIX):
+        if (n["text"] in DEMO_STRIP_LABELS
+                or n["desc"] in DEMO_STRIP_LABELS) \
+                and n["bounds"][1] >= height * 0.5:
             bottom = min(bottom, n["bounds"][1] - 40)
     for label in TAB_LABELS:
         tab = find_tab(nodes, label)

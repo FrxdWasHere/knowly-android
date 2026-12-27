@@ -63,7 +63,7 @@ exists, and what still needs the physical device.
   displayed second changes (was twice a second).
 
 - **Lifecycle-aware flow collection**: UI flow collection
-  (8 `collectAsStateWithLifecycle` call sites in 4 main-source
+  (9 `collectAsStateWithLifecycle` call sites in 4 main-source
   files, recounted 2026-12-25, zero
   plain `collectAsState` in main sources) now uses
   `collectAsStateWithLifecycle`, so collection — and the
@@ -146,6 +146,24 @@ exists, and what still needs the physical device.
   without signing secrets — on the CI emulator and on Fred's
   Infinix. Profiling a debug build measures the wrong thing;
   this is the build to trace with Perfetto/simpleperf.
+
+- **Editor quiet-period work off the main thread** (2026-12-27):
+  all five editors (deck/module/course/cheat-sheet/exam-paper)
+  revalidated the whole draft on Main 300 ms after typing stopped
+  (`ValidationDebouncer.validateAfterQuietPeriod` called
+  `validateNow` inline) and JSON-encoded the whole draft envelope
+  on Main 700 ms after typing stopped (`draft.toEnvelope(...)` in
+  the autosave `LaunchedEffect`; only the store write was on IO).
+  For a course draft that is lessons + blocks + checkpoints walked
+  twice in the same typing pause, competing with the next
+  keystroke/scroll. Quiet-period validation now computes on
+  `Dispatchers.Default` (generation-guarded so a save-path
+  `validateNow` flush always wins over an in-flight stale result;
+  initial validation and the save flush stay synchronous), and the
+  shared `EditorSession.autosaveDraft` encodes the envelope on
+  Default before the IO store write. Unit-tested
+  (`ValidationDebounceTest`: dispatcher thread + flush-wins race);
+  device frame effect unverified.
 
 ## Evidence
 

@@ -63,6 +63,26 @@ class StudySmokeClearBottomTest(unittest.TestCase):
         self.assertEqual(smoke.clear_bottom(nodes, 1794), 1480)
         self.assertEqual(smoke.clear_bottom([], 1794), 1754)
 
+    def test_clear_bottom_ignores_in_content_demo_banner(self):
+        # Library's in-content DemoBanner shares the shell
+        # strip's title, with its explanation appended in the
+        # merged description near the top of the list. It is
+        # content, not shell furniture: only the bottom bar
+        # limits the tap zone (d4ebca8/93c8973 deck-row hunt).
+        nodes = [
+            ("", "Demo profile \u2014 sample decks only. "
+                 "You are in the demo. These sample decks "
+                 "are separate from your library",
+             (53, 575, 1027, 660)),
+            ("Demo: English at Filipino", "",
+             (210, 1090, 680, 1140)),
+        ]
+        nodes += [
+            (label, "", (i * 200, 1610, i * 200 + 180, 1794))
+            for i, label in enumerate(smoke.TAB_LABELS)
+        ]
+        self.assertEqual(smoke.clear_bottom(nodes, 1920), 1570)
+
     def test_tap_label_scrolls_clipped_target_clear(self):
         screens = [home_nodes((116, 1452, 964, 1492)),
                    home_nodes((116, 1200, 964, 1340))]

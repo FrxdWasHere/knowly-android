@@ -1,5 +1,11 @@
 package io.github.frxdwashere.knowly.feature.create
 
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -87,6 +93,72 @@ class ValidationDebounceTest {
             assertNull(quietResult)
             assertEquals(listOf("a", "ab"), validated)
             assertEquals(listOf("ab"), debouncer.result)
+        }
+
+    @Test
+    fun `quiet period validation runs on the injected dispatcher`() =
+        runBlocking {
+            val executor = Executors.newSingleThreadExecutor { runnable ->
+                Thread(runnable, "validation-worker")
+            }
+            try {
+                val threads = mutableListOf<String>()
+                val debouncer = ValidationDebouncer(
+                    "a",
+                    dispatcher = executor.asCoroutineDispatcher(),
+                ) { draft: String ->
+                    synchronized(threads) {
+                        threads += Thread.currentThread().name
+                    }
+                    listOf(draft)
+                }
+                // Initial validation is synchronous on the caller.
+                assertEquals(
+                    listOf(Thread.currentThread().name),
+                    synchronized(threads) { threads.toList() },
+                )
+                val result =
+                    debouncer.validateAfterQuietPeriod("ab", delayMs = 1)
+                assertEquals(listOf("ab"), result)
+                assertEquals(
+                    "validation-worker",
+                    synchronized(threads) { threads.last() },
+                )
+                assertEquals(listOf("ab"), debouncer.result)
+            } finally {
+                executor.shutdownNow()
+            }
+        }
+
+    @Test
+    fun `save flush during quiet compute discards the stale result`() =
+        runBlocking {
+            val computeStarted = CountDownLatch(1)
+            val releaseCompute = CountDownLatch(1)
+            val debouncer = ValidationDebouncer("a") { draft: String ->
+                if (draft == "ab") {
+                    computeStarted.countDown()
+                    // Hold the quiet-period compute open so the save
+                    // flush below lands while it is still running.
+                    releaseCompute.await(5, TimeUnit.SECONDS)
+                }
+                listOf(draft)
+            }
+            // Off the runBlocking thread: the latch wait below blocks
+            // it, and the quiet period must still be able to start.
+            val quiet = async(Dispatchers.Default) {
+                debouncer.validateAfterQuietPeriod("ab", delayMs = 1)
+            }
+            assertTrue(computeStarted.await(5, TimeUnit.SECONDS))
+            // Save path flushes a newer draft synchronously.
+            assertEquals(listOf("abc"), debouncer.validateNow("abc"))
+            releaseCompute.countDown()
+
+            // The stale quiet-period result must not overwrite it.
+            assertNull(quiet.await())
+            assertEquals(listOf("abc"), debouncer.result)
+            assertFalse(debouncer.needsValidation("abc"))
+            assertTrue(debouncer.needsValidation("ab"))
         }
 
     @Test
