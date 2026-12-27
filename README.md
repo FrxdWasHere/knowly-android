@@ -15,7 +15,7 @@ inside the app, no ads, no analytics, no subscriptions.
 > all 29 question types (exam paper editor included), and print
 > (two-column flow, flattened printer-safe PDF, typable
 > cards-per-page N-up flashcards, real image/SVG embedding) are
-> built, with 1,447 JVM unit `@Test`s in 169 files across all 16
+> built, with 1,493 JVM unit `@Test`s in 175 files across all 16
 > modules and 258 instrumentation `@Test`s in 24 files across
 > 8 modules wired into CI (lint, R8 release assemble, and the
 > API 26 emulator job). Source counts recounted 2026-12-25;

@@ -7,6 +7,48 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Sync push/pull wired (2026-12-28): explicit "Sync now"
+  now runs the real snapshot transfer (`SyncCoordinator`
+  over `CloudSnapshotCodec`/`SyncMerge`/
+  `PersistentSyncStores` in `:core:sync`, contract in
+  docs/SYNC-CONTRACT.md). The cloud row holds the web
+  cloud-snapshot shape, never the backup-v2 envelope --
+  the codec refuses the wrong shape in both directions.
+  A recovery copy of the local library is saved before
+  any transfer; a both-changed conflict overwrites
+  nothing and offers Keep mine / Use cloud / Keep both.
+  Implemented and unit-tested, NOT live-proven: the
+  authenticated Android -> web -> Android round-trip
+  still needs Fred's signed-in device run. Counts: JVM
+  tests 1,493; 258 instrumentation tests; 584 shipped-UI
+  control call sites; 143 testTag call sites; the
+  ratchet names the 0 unreferenced static testTags;
+  2,301 string entries per locale.
+- Backend contract hardening (2026-12-28): chunk-prune
+  failures now defer instead of failing the sync
+  (`SyncPruneRpcTest`), and chat sends carry a dedupe
+  guard against double-posting on retry. Remaining
+  backend gaps and Fred-run diagnostics SQL (nothing
+  run) are recorded in docs/BACKEND-CONTRACT-GAPS.md.
+- Editor/notebook performance (2026-12-28): editor rows
+  use stable draft identities (`StableDrafts`) so typing
+  recomposes only the edited row, and notebook pan/zoom
+  moves to a `graphicsLayer` transform instead of
+  relayout. Device frame effect unverified.
+- Demo sitting seed pinned (2026-12-28): exam sitting,
+  exam paper, and study surfaces in the demo profile
+  deal from a fixed seed instead of wall-clock, so the
+  dealt Question 1 is deterministic (`SittingSeedTest`);
+  the `11-exam-sitting.png` pixel frame changes once
+  against the current baseline and is stable after.
+- Pixel report `356ff65-52139996791` collected and the
+  11 changed More frames reviewed (2026-12-28): no copy
+  changed; diffs are exact-anchor scroll offset plus
+  tile-tint rotation from aapt resource-id churn
+  (`tintIndex` was seeded from `titleRes`). Tint seed is
+  now route + icon name; baseline refresh withheld from
+  that artifact and taken from the next complete green
+  run instead (qa-baselines/README.md).
 - Sync/social gates removed, live backend (2026-12-27):
   per Fred's ruling "Remove gates", the dashboard/
   moderation/schema/harness-evidence gates no longer hold

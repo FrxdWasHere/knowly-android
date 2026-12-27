@@ -70,23 +70,23 @@ for a commit still comes from CI running them (see status line).
 
 | Module | JVM `@Test` | Instrumentation `@Test` |
 |---|---:|---:|
-| `:app` | 42 | 31 |
+| `:app` | 48 | 31 |
 | `:core:model` | 31 | — |
 | `:core:contracts` | 107 | — |
 | `:core:domain` | 110 | — |
 | `:core:designsystem` | 54 | — |
 | `:core:navigation` | 8 | — |
 | `:core:identity` | 64 | — |
-| `:core:sync` | 23 | — |
+| `:core:sync` | 47 | — |
 | `:data:library` | 298 | — |
-| `:feature:home` | 121 | 82 |
+| `:feature:home` | 122 | 82 |
 | `:feature:reader` | 51 | 26 |
-| `:feature:create` | 134 | 15 |
+| `:feature:create` | 140 | 15 |
 | `:feature:study-systems` | 97 | 47 |
-| `:feature:social` | 17 | 38 |
-| `:feature:notebooks` | 54 | 11 |
+| `:feature:social` | 21 | 38 |
+| `:feature:notebooks` | 59 | 11 |
 | `:feature:print` | 236 | 8 |
-| **Total** | **1,447** | **258** |
+| **Total** | **1,493** | **258** |
 
 Instrumentation lives in 24 files across 8 modules. `:app`'s 31
 are `ShellNavigationTest` 8, `KnowlyShellComposeTest` 10 (the real
@@ -101,9 +101,9 @@ ui-test dependencies in Wave 3; later waves added testTags where
 semantics were ambiguous (bottom bar, login, onboarding).
 
 Same recount, strings and test tags (final, after all wave
-slices landed): Android resources hold 2,223 `<string>` + 71
-`<plurals>` = 2,294 entries per locale across 8 modules
-(`:app` 149, `:core:designsystem` 7, `:feature:home` 766,
+slices landed): Android resources hold 2,230 `<string>` + 71
+`<plurals>` = 2,301 entries per locale across 8 modules
+(`:app` 156, `:core:designsystem` 7, `:feature:home` 766,
 `:feature:reader` 224, `:feature:create` 731,
 `:feature:social` 153, `:feature:notebooks` 126,
 `:feature:print` 138), with EN/FIL key+type parity exact in

@@ -76,7 +76,7 @@ keep the two in sync when status changes.
   nine-type Check matrix. Plus the CI real-app QA crawl with
   dark/Potato/Filipino/200% screenshots. Live social/sync went live 2026-12-27 (gates removed;
   authenticated device proof pending — see Wave 3 doc).
-- JVM unit tests: 1,447 `@Test`s across 169 files under
+- JVM unit tests: 1,493 `@Test`s across 175 files under
   `src/test`, spanning all 16 modules (recounted 2026-12-25;
   per-module table in `docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`).
   Instrumentation by module: `:app` 31, `:feature:home` 82,
