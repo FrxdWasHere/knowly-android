@@ -15,4 +15,11 @@
     <string name="w2_print_cheat">Mga cheat sheet</string>
     <string name="w2_notebooks_demo">Naka-save ang mga notebook sa device na ito. Sa demo, hiwalay ang mga ito sa local notebooks mo.</string>
     <string name="w2_print_flashcards">Mga flashcard</string>
+    <string name="sync_status_syncing">Sini-sync ang aklatan mo…</string>
+    <string name="sync_status_pushed">Na-upload ang aklatan. Makukuha ng iba mong device ang kopyang ito kapag nag-sync sila.</string>
+    <string name="sync_status_pulled">Na-download ang cloud library sa device na ito. May na-save munang recovery copy ng dating aklatan.</string>
+    <string name="sync_status_current">Updated na. Magkatugma ang device na ito at ang cloud copy.</string>
+    <string name="sync_status_conflict">Nagbago ang aklatan mo sa dalawang lugar, kaya walang na-overwrite. Piliin sa ibaba kung aling kopya ang pananatilihin. May na-save nang recovery copy ng aklatan ng device na ito.</string>
+    <string name="sync_status_ambiguous">Naantala ang sync habang nagse-save, kaya hindi pa kumpirmado ang resulta. Mag-sync ulit para suriin — walang ma-o-overwrite nang hindi mo pinipili.</string>
+    <string name="sync_status_refused">Hindi tumakbo ang sync: %1$s</string>
 </resources>

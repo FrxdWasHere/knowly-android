@@ -270,12 +270,55 @@ class SyncEngineTest {
     }
 
     @Test
-    fun `potato fields never reach the cloud copy`() = runBlocking {
+    fun `settings potatoMode never reaches the cloud copy`() = runBlocking {
         val engine = engine()
-        val withPotato = """{"decks":[{"title":"Bio"}],"potatoMode":true,"deviceId":"x"}"""
+        val withPotato = """{"version":10,"decks":[{"title":"Bio"}],""" +
+            """"settings":{"potatoMode":true,"theme":"dark"}}"""
         engine.push(withPotato, null)
         var applied: String? = null
         engine.pull(currentLocalJson = { "{}" }, apply = { applied = it })
-        assertEquals("""{"decks":[{"title":"Bio"}]}""", applied)
+        assertEquals(
+            """{"version":10,"decks":[{"title":"Bio"}],"settings":{"theme":"dark"}}""",
+            applied,
+        )
+    }
+
+    @Test
+    fun `backup envelope push is refused before any request`() = runBlocking {
+        try {
+            engine().push(
+                """{"kind":"knowly-backup","version":2,"state":{"decks":[]}}""",
+                null,
+            )
+            fail("backup envelope push must be refused")
+        } catch (expected: SyncGuardException) {
+            assertTrue(GuardViolation.BACKUP_ENVELOPE in expected.violations)
+        }
+        assertEquals(0, transport.requestCount)
+    }
+
+    @Test
+    fun `future version remote is refused on fetch and pull`() = runBlocking {
+        val engine = engine()
+        // Seed a plain future-version snapshot directly at the
+        // transport (a newer Knowly wrote it); engine guards would
+        // refuse to push it, and fetch must refuse to apply it.
+        transport.flipManifest(
+            AccountId("acct-1"),
+            "{\"version\":11,\"decks\":[{\"id\":\"d1\"}]}",
+            formatVersion = 1,
+            expected = null,
+            newRevision = Revision(now),
+            accessToken = "fake-access",
+        )
+        val fetched = engine.fetchRemote()
+        assertTrue(fetched is SyncEngine.RemoteFetch.Refused)
+        var applied: String? = null
+        val pulled = engine.pull(
+            currentLocalJson = { "{\"decks\":[]}" },
+            apply = { applied = it },
+        )
+        assertTrue(pulled is SyncResult.Refused)
+        assertNull(applied)
     }
 }

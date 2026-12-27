@@ -184,6 +184,37 @@ class SyncEngine(
         }
     }
 
+    /** Account the current session belongs to, if signed in. */
+    fun currentAccountId(): AccountId? = sessionProvider()?.accountId
+
+    /** Validated remote snapshot, for the sync coordinator. */
+    sealed interface RemoteFetch {
+        data object Empty : RemoteFetch
+        data class Present(val json: String, val revision: Revision) : RemoteFetch
+        data class Refused(val reason: String) : RemoteFetch
+    }
+
+    /**
+     * Fetch + validate the remote snapshot without applying or
+     * uploading anything. Validation includes the snapshot shape
+     * guard ([CloudSnapshotCodec.validateCloudSnapshot]): a backup
+     * envelope in the cloud row, a future state version, or a
+     * decks-less object is refused, never handed to an apply path.
+     * Throws on network/auth/RLS failure and on policy denial.
+     */
+    suspend fun fetchRemote(): RemoteFetch {
+        val session = requireSyncAccess()
+        return when (val fetched = fetchValidatedRemote(session)) {
+            is FetchedRemote.Valid -> RemoteFetch.Present(fetched.json, fetched.revision)
+            is FetchedRemote.Refused ->
+                if (fetched.reason == "no cloud snapshot yet") {
+                    RemoteFetch.Empty
+                } else {
+                    RemoteFetch.Refused(fetched.reason)
+                }
+        }
+    }
+
     /** Outcome of a read-only cloud-state check ([probeRemote]). */
     enum class RemoteProbe { EMPTY, PRESENT, UNREADABLE }
 
@@ -230,7 +261,7 @@ class SyncEngine(
                 "unknown sync envelope: ${remote.detail}",
             )
             is RemoteSnapshot.Plain ->
-                FetchedRemote.Valid(remote.json, remote.revision)
+                validOrRefused(remote.json, remote.revision)
             is RemoteSnapshot.Inline -> {
                 val chunks = remote.base64Chunks.map {
                     SyncCodec.fromBase64(it)
@@ -239,7 +270,7 @@ class SyncEngine(
                     ?: return FetchedRemote.Refused(
                         "inline snapshot failed validation",
                     )
-                FetchedRemote.Valid(json, remote.revision)
+                validOrRefused(json, remote.revision)
             }
             is RemoteSnapshot.Chunked -> {
                 var chunks = transport.downloadChunks(
@@ -266,19 +297,30 @@ class SyncEngine(
                         checkIdentity(session.accountId)
                         decoded = decodeOrRefuse(reread.manifest, chunks)
                         if (decoded != null) {
-                            return FetchedRemote.Valid(
-                                decoded, reread.revision,
-                            )
+                            return validOrRefused(decoded, reread.revision)
                         }
                     }
                     return FetchedRemote.Refused(
                         "chunked snapshot failed validation",
                     )
                 }
-                FetchedRemote.Valid(decoded, remote.revision)
+                validOrRefused(decoded, remote.revision)
             }
         }
     }
+
+    /**
+     * Shape/version guard on every fetched snapshot (plain, inline
+     * and chunked alike): backup envelopes, future state versions
+     * and decks-less objects refuse with local data untouched.
+     */
+    private fun validOrRefused(json: String, revision: Revision): FetchedRemote =
+        try {
+            CloudSnapshotCodec.parseAndValidateCloud(json)
+            FetchedRemote.Valid(json, revision)
+        } catch (e: CloudSnapshotCodec.SnapshotException) {
+            FetchedRemote.Refused(e.message ?: "cloud snapshot refused")
+        }
 
     private fun applyPulled(
         session: Session,

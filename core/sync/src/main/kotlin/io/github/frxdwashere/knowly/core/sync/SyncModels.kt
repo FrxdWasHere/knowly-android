@@ -97,6 +97,12 @@ enum class GuardViolation {
 
     /** Snapshot exceeds the 256 MiB raw ceiling. */
     TOO_LARGE,
+
+    /** Local payload is a backup envelope, not a cloud snapshot. */
+    BACKUP_ENVELOPE,
+
+    /** Local snapshot state version is newer than this build. */
+    FUTURE_VERSION,
 }
 
 class SyncGuardException(val violations: List<GuardViolation>) :

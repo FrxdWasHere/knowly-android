@@ -29,10 +29,16 @@ import io.github.frxdwashere.knowly.core.identity.SignOutScope
 import io.github.frxdwashere.knowly.core.identity.SupabaseAuthProbe
 import io.github.frxdwashere.knowly.core.identity.SupabaseAuthTransport
 import io.github.frxdwashere.knowly.core.identity.UrlConnectionHttpExecutor
+import io.github.frxdwashere.knowly.core.sync.FileRecoveryStore
+import io.github.frxdwashere.knowly.core.sync.FileSyncStateStore
 import io.github.frxdwashere.knowly.core.sync.InMemoryRecoveryStore
+import io.github.frxdwashere.knowly.core.sync.InMemorySyncStateStore
+import io.github.frxdwashere.knowly.core.sync.RecoveryStore
 import io.github.frxdwashere.knowly.core.sync.SupabaseSyncTransport
+import io.github.frxdwashere.knowly.core.sync.SyncCoordinator
 import io.github.frxdwashere.knowly.core.sync.SyncEngine
 import io.github.frxdwashere.knowly.core.sync.SyncReadiness
+import io.github.frxdwashere.knowly.core.sync.SyncStateStore
 import io.github.frxdwashere.knowly.feature.social.SocialRepository
 import io.github.frxdwashere.knowly.feature.social.SupabaseSocialTransport
 import java.io.File
@@ -77,6 +83,12 @@ class AccountAuthGateway internal constructor(
     private val profileGate: ProfileGate,
     private val gates: FeatureGates = FeatureGates.closed(),
     private val http: HttpExecutor = UrlConnectionHttpExecutor(),
+    /**
+     * Directory for persistent sync recovery/baseline stores
+     * (no-backup files dir in production). Null only in tests,
+     * where in-memory stores are used.
+     */
+    private val syncFilesDir: File? = null,
 ) {
     /** True only when a valid public config was compiled in. */
     val isConfigured: Boolean get() = config != null && repository != null
@@ -236,13 +248,20 @@ class AccountAuthGateway internal constructor(
         )
     }
 
+    // One recovery/baseline store pair per gateway, persistent in
+    // production: a recovery snapshot saved before a pull must
+    // survive process death, and the last-synced baseline is what
+    // makes push-vs-pull-vs-conflict decidable across launches.
+    private val recoveryStore: RecoveryStore by lazy {
+        syncFilesDir?.let { FileRecoveryStore(it) } ?: InMemoryRecoveryStore()
+    }
+    private val syncStateStore: SyncStateStore by lazy {
+        syncFilesDir?.let { FileSyncStateStore(it) } ?: InMemorySyncStateStore()
+    }
+
     /**
      * Live sync engine over `user_app_state`/`user_app_state_chunks`,
-     * or null when unconfigured. The snapshot source/sink (whole-
-     * library JSON) is owned by the data layer; this vends the
-     * engine so the shell/data track can push/pull without any gate.
-     * Recovery snapshots are in-memory until the data track persists
-     * them — pull-apply must not ship on this store alone.
+     * or null when unconfigured.
      */
     fun syncEngine(): SyncEngine? {
         val cfg = config ?: return null
@@ -250,11 +269,29 @@ class AccountAuthGateway internal constructor(
             ?: return null
         return SyncEngine(
             transport = transport,
-            recoveryStore = InMemoryRecoveryStore(),
+            recoveryStore = recoveryStore,
             gates = gates,
             config = cfg,
             profileProvider = { profileGate.active },
             sessionProvider = { currentSession },
+        )
+    }
+
+    /**
+     * Whole-library sync coordinator (explicit Sync now / conflict
+     * choices), or null when unconfigured. The shell supplies the
+     * local backup export/apply seam over the repository; the
+     * coordinator owns conversion to the web cloud snapshot,
+     * pre-sync recovery persistence, baseline tracking and
+     * conflict decisions.
+     */
+    fun syncCoordinator(appVersion: String): SyncCoordinator? {
+        val engine = syncEngine() ?: return null
+        return SyncCoordinator(
+            engine = engine,
+            recoveryStore = recoveryStore,
+            stateStore = syncStateStore,
+            appVersion = appVersion,
         )
     }
 
@@ -325,6 +362,7 @@ class AccountAuthGateway internal constructor(
                 profileGate = profileGate,
                 gates = gates,
                 http = http,
+                syncFilesDir = File(context.noBackupFilesDir, "sync"),
             )
         }
 

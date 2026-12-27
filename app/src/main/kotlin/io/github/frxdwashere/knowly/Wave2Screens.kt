@@ -1669,6 +1669,8 @@ internal data class AuthSurfaceState(
     val syncBusy: Boolean = false,
     /** Last sync outcome line (already localized by the shell). */
     val syncStatusMessage: String? = null,
+    /** A sync conflict is waiting for the user's choice. */
+    val syncConflictPending: Boolean = false,
 )
 
 private fun AppProfile.kind(): ProfileKind =
@@ -1747,6 +1749,7 @@ internal fun AccountRoute(
     onSignOut: () -> Unit = {},
     onRunLiveProof: () -> Unit = {},
     onSyncNow: () -> Unit = {},
+    onSyncChoice: (io.github.frxdwashere.knowly.core.sync.ConflictChoice) -> Unit = {},
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         Wave2BackBar(onBack)
@@ -1757,11 +1760,11 @@ internal fun AccountRoute(
                 gateOpen = auth.gateOpen,
                 // Live sync (gates removed 2026-12-27): open for
                 // signed-in users on a configured build. Conflict
-                // choices appear only if the data layer reports a
-                // pending CAS conflict.
+                // choices appear when the sync coordinator reports
+                // a pending conflict (nothing overwritten yet).
                 syncGateOpen = auth.gateOpen &&
                     auth.signedInEmail != null,
-                syncConflictPending = false,
+                syncConflictPending = auth.syncConflictPending,
                 syncBusy = auth.syncBusy,
                 syncStatusMessage = auth.syncStatusMessage,
                 signedInEmail = auth.signedInEmail,
@@ -1781,6 +1784,7 @@ internal fun AccountRoute(
                 onSignOut = onSignOut,
                 onSignOutEverywhere = onSignOut,
                 onSyncNow = onSyncNow,
+                onSyncChoice = onSyncChoice,
             ),
         )
         }

@@ -163,6 +163,7 @@ import io.github.frxdwashere.knowly.feature.home.library.bulkSetFavorite
 import io.github.frxdwashere.knowly.feature.home.library.collectBulkExport
 import io.github.frxdwashere.knowly.feature.home.resolveLanguageTag
 import io.github.frxdwashere.knowly.feature.home.study.StudySessionScreen
+import io.github.frxdwashere.knowly.feature.studysystems.ui.StudySurface
 import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -828,6 +829,11 @@ private fun KnowlyShellContent(
     var liveProofBusy by remember { mutableStateOf(false) }
     var syncBusy by remember { mutableStateOf(false) }
     var syncStatusMessage by remember { mutableStateOf<String?>(null) }
+    // Remote revision the pending conflict choice is bound to;
+    // resolution refuses if the cloud moved since it was shown.
+    var syncConflictRevision by remember {
+        mutableStateOf<io.github.frxdwashere.knowly.core.sync.Revision?>(null)
+    }
     val authErrorText = authError?.let { failure ->
         stringResource(
             when (failure) {
@@ -861,6 +867,7 @@ private fun KnowlyShellContent(
         liveProofBusy = liveProofBusy,
         syncBusy = syncBusy,
         syncStatusMessage = syncStatusMessage,
+        syncConflictPending = syncConflictRevision != null,
     )
 
     fun beginAuthFlow(): Boolean {
@@ -1003,38 +1010,81 @@ private fun KnowlyShellContent(
         }
     }
 
-    // Live sync check (gates removed 2026-12-27): read-only fetch +
-    // validate of the cloud snapshot. Push/pull of the whole-library
-    // JSON is owned by the data layer (snapshot format must match
-    // web exactly — pushing an Android backup blob would corrupt the
-    // web library), so Sync now proves reachability and reports
-    // cloud presence honestly instead of faking a transfer.
-    val syncCheckingText = stringResource(io.github.frxdwashere.knowly.feature.social.R.string.sync_status_checking)
-    val syncPresentText = stringResource(io.github.frxdwashere.knowly.feature.social.R.string.sync_status_cloud_present)
-    val syncEmptyText = stringResource(io.github.frxdwashere.knowly.feature.social.R.string.sync_status_cloud_empty)
-    val syncFailedText = stringResource(io.github.frxdwashere.knowly.feature.social.R.string.sync_status_failed)
-    fun syncNow() {
+    // Whole-library sync (explicit user action only; gates removed
+    // 2026-12-27). The coordinator converts the local backup export
+    // to the web cloud snapshot format (never pushes the Android
+    // backup blob), persists a recovery copy before any transfer,
+    // and decides push/pull/conflict from the last-synced baseline.
+    // Pull/keep-both apply through the repository's staged backup
+    // import (preview must be a valid whole-library replace).
+    val syncSyncingText = stringResource(R.string.sync_status_syncing)
+    val syncPushedText = stringResource(R.string.sync_status_pushed)
+    val syncPulledText = stringResource(R.string.sync_status_pulled)
+    val syncCurrentText = stringResource(R.string.sync_status_current)
+    val syncConflictText = stringResource(R.string.sync_status_conflict)
+    val syncAmbiguousText = stringResource(R.string.sync_status_ambiguous)
+    val syncRefusedTemplate = stringResource(R.string.sync_status_refused)
+    val syncFailedText = stringResource(
+        io.github.frxdwashere.knowly.feature.social.R.string.sync_status_failed,
+    )
+    fun runSync(
+        block: suspend (
+            io.github.frxdwashere.knowly.core.sync.SyncCoordinator,
+        ) -> io.github.frxdwashere.knowly.core.sync.SyncCoordinator.Outcome,
+    ) {
         if (syncBusy) return
-        if (!authGateway.activateAccountProfile(ProfileKind.LOCAL)) {
+        // Demo never syncs; the account library is the LOCAL
+        // profile generation. Refuse from any other profile.
+        if (profile != AppProfile.LOCAL ||
+            !authGateway.activateAccountProfile(ProfileKind.LOCAL)
+        ) {
             syncStatusMessage = syncFailedText
             return
         }
-        val engine = authGateway.syncEngine()
-        if (engine == null) {
+        val coordinator = authGateway.syncCoordinator(
+            appVersion = BuildConfig.VERSION_NAME,
+        )
+        if (coordinator == null) {
             syncStatusMessage = syncFailedText
             return
         }
         syncBusy = true
-        syncStatusMessage = syncCheckingText
+        syncStatusMessage = syncSyncingText
         scope.launch {
             try {
-                syncStatusMessage = when (engine.probeRemote()) {
-                    io.github.frxdwashere.knowly.core.sync.SyncEngine
-                        .RemoteProbe.PRESENT -> syncPresentText
-                    io.github.frxdwashere.knowly.core.sync.SyncEngine
-                        .RemoteProbe.EMPTY -> syncEmptyText
-                    io.github.frxdwashere.knowly.core.sync.SyncEngine
-                        .RemoteProbe.UNREADABLE -> syncFailedText
+                val outcome = withContext(Dispatchers.IO) { block(coordinator) }
+                when (outcome) {
+                    is io.github.frxdwashere.knowly.core.sync
+                        .SyncCoordinator.Outcome.Pushed -> {
+                        syncConflictRevision = null
+                        syncStatusMessage = syncPushedText
+                    }
+                    is io.github.frxdwashere.knowly.core.sync
+                        .SyncCoordinator.Outcome.Pulled -> {
+                        syncConflictRevision = null
+                        syncStatusMessage = syncPulledText
+                    }
+                    io.github.frxdwashere.knowly.core.sync
+                        .SyncCoordinator.Outcome.AlreadyCurrent -> {
+                        syncConflictRevision = null
+                        syncStatusMessage = syncCurrentText
+                    }
+                    is io.github.frxdwashere.knowly.core.sync
+                        .SyncCoordinator.Outcome.Conflict -> {
+                        syncConflictRevision = outcome.remoteRevision
+                        syncStatusMessage = syncConflictText
+                    }
+                    is io.github.frxdwashere.knowly.core.sync
+                        .SyncCoordinator.Outcome.Ambiguous -> {
+                        syncStatusMessage = syncAmbiguousText
+                    }
+                    is io.github.frxdwashere.knowly.core.sync
+                        .SyncCoordinator.Outcome.Refused -> {
+                        syncStatusMessage = String.format(
+                            syncRefusedTemplate,
+                            outcome.reason,
+                        )
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -1043,6 +1093,50 @@ private fun KnowlyShellContent(
             } finally {
                 syncBusy = false
             }
+        }
+    }
+
+    // Local library seam for the coordinator, over the repository.
+    suspend fun exportLocalBackupForSync(): String? =
+        repository.exportBackup(AppProfile.LOCAL)?.jsonText
+
+    suspend fun applyBackupForSync(backupText: String): Boolean {
+        val preview = repository.previewImport(
+            AppProfile.LOCAL,
+            "knowly-cloud-sync.json",
+            backupText,
+        )
+        if (preview.kind !=
+            io.github.frxdwashere.knowly.data.library.ImportSourceKind.BACKUP_V2 ||
+            !preview.replacesLibrary ||
+            preview.report.errors.isNotEmpty()
+        ) {
+            repository.cancelImport(preview.id)
+            return false
+        }
+        return repository.confirmImport(preview.id).success
+    }
+
+    fun syncNow() {
+        runSync { coordinator ->
+            coordinator.syncNow(
+                exportLocalBackup = { exportLocalBackupForSync() },
+                applyBackup = { applyBackupForSync(it) },
+            )
+        }
+    }
+
+    fun resolveSyncConflict(
+        choice: io.github.frxdwashere.knowly.core.sync.ConflictChoice,
+    ) {
+        val revision = syncConflictRevision ?: return
+        runSync { coordinator ->
+            coordinator.resolveConflict(
+                choice = choice,
+                remoteRevision = revision,
+                exportLocalBackup = { exportLocalBackupForSync() },
+                applyBackup = { applyBackupForSync(it) },
+            )
         }
     }
 
@@ -2261,6 +2355,7 @@ private fun KnowlyShellContent(
                                     onForgotPassword = ::forgotPassword,
                                     onSignOut = { signOutAccount(false) },
                                     onSyncNow = { syncNow() },
+                                    onSyncChoice = { resolveSyncConflict(it) },
                                     onRunLiveProof = {
                                         if (!liveProofBusy) {
                                             liveProofBusy = true

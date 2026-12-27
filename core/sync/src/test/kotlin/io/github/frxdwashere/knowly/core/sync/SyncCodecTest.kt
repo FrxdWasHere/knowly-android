@@ -102,15 +102,36 @@ class SyncCodecTest {
     }
 
     @Test
-    fun `device-local fields are stripped recursively`() {
-        val json = """{"decks":[{"title":"Bio","potatoMode":true}],""" +
-            """"settings":{"deviceId":"abc","theme":"dark","isDemo":false}}"""
+    fun `only settings potatoMode is stripped, matching web`() {
+        // Web strips settings.potatoMode (and restore points' copy)
+        // only; user content keys deeper in the tree are library
+        // data and must survive byte-for-byte.
+        val json = """{"decks":[{"title":"Bio","potatoMode":true,"deviceId":"keep"}],""" +
+            """"settings":{"potatoMode":true,"theme":"dark"},""" +
+            """"restorePoints":[{"id":"r1","data":{"settings":{"potatoMode":true,"theme":"light"}}}]}"""
         val stripped = SyncGuards.stripDeviceLocal(json)
-        assertFalse(stripped.contains("potatoMode"))
-        assertFalse(stripped.contains("deviceId"))
-        assertFalse(stripped.contains("isDemo"))
-        assertTrue(stripped.contains("Biology".substring(0, 3)))
-        assertTrue(stripped.contains("dark"))
+        assertTrue(stripped.contains("\"deviceId\":\"keep\""))
+        assertTrue(stripped.contains("\"title\":\"Bio\""))
+        assertTrue(stripped.contains("\"potatoMode\":true,\"deviceId\""))
+        assertFalse(stripped.contains("\"settings\":{\"potatoMode\""))
+        assertTrue(stripped.contains("\"theme\":\"dark\""))
+        assertTrue(stripped.contains("\"theme\":\"light\""))
+    }
+
+    @Test
+    fun `guards refuse backup envelope and future version`() {
+        assertTrue(
+            GuardViolation.BACKUP_ENVELOPE in SyncGuards.checkPush(
+                """{"kind":"knowly-backup","version":2,"state":{"decks":[]}}""",
+                null, "acct-1", remoteRawBytes = null,
+            ),
+        )
+        assertTrue(
+            GuardViolation.FUTURE_VERSION in SyncGuards.checkPush(
+                """{"version":11,"decks":[]}""",
+                null, "acct-1", remoteRawBytes = null,
+            ),
+        )
     }
 
     @Test

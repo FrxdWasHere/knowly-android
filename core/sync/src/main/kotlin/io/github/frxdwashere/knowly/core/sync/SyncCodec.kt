@@ -231,32 +231,27 @@ object SyncCodec {
  */
 object SyncGuards {
 
-    /** Keys that must never leave the device (Potato/device-local). */
-    val DEVICE_LOCAL_KEYS: Set<String> = setOf(
-        "potatoMode",
-        "potato",
-        "deviceId",
-        "deviceName",
-        "localOnly",
-        "demoProfile",
-        "isDemo",
-    )
-
-    /** Recursively strips device-local fields before encoding. */
+    /**
+     * Strips device-local settings exactly as web does
+     * (`withoutDeviceLocalSettings` + restore-point stripping):
+     * only `settings.potatoMode` at the snapshot top level and
+     * inside each restore point's `data.settings`. The previous
+     * recursive key strip also deleted user content that happened
+     * to contain e.g. a `deviceId`/`potatoMode` key deep in a deck
+     * or question, and made the pushed bytes differ from the local
+     * snapshot the baseline hash was computed over.
+     */
     fun stripDeviceLocal(json: String): String {
         val root = runCatching { Json.parseToJsonElement(json) }.getOrNull()
-            ?: return json
-        return stripElement(root).toString()
-    }
-
-    private fun stripElement(element: JsonElement): JsonElement = when (element) {
-        is JsonObject -> JsonObject(
-            element
-                .filterKeys { it !in DEVICE_LOCAL_KEYS }
-                .mapValues { (_, value) -> stripElement(value) },
-        )
-        is JsonArray -> JsonArray(element.map { stripElement(it) })
-        else -> element
+            as? JsonObject ?: return json
+        val fields = LinkedHashMap<String, JsonElement>(root)
+        fields["settings"]?.let {
+            fields["settings"] = CloudSnapshotCodec.stripPotatoSettings(it)
+        }
+        (fields["restorePoints"] as? JsonArray)?.let {
+            fields["restorePoints"] = CloudSnapshotCodec.stripRestorePointPotato(it)
+        }
+        return JsonObject(fields).toString()
     }
 
     /**
@@ -291,6 +286,22 @@ object SyncGuards {
             localBytes < remoteRawBytes / 4
         ) {
             violations += GuardViolation.SUSPICIOUS_SHRINK
+        }
+        // Shape guards: a backup envelope pushed as the snapshot
+        // reads as an empty library on web and corrupts the cloud
+        // copy; a future state version must never be downgraded by
+        // overwriting it. Both are hard refusals, not warnings.
+        val root = runCatching { Json.parseToJsonElement(localJson) }.getOrNull()
+            as? JsonObject
+        if (root != null) {
+            if (root.stringOrNull("kind") == "knowly-backup") {
+                violations += GuardViolation.BACKUP_ENVELOPE
+            }
+            val version = (root["version"] as? JsonPrimitive)
+                ?.content?.toDoubleOrNull()
+            if (version != null && version > CloudSnapshotCodec.STATE_VERSION) {
+                violations += GuardViolation.FUTURE_VERSION
+            }
         }
         return violations
     }

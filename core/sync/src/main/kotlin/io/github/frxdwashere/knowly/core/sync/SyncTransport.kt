@@ -334,7 +334,30 @@ class SupabaseSyncTransport(
             ?: throw SyncTransportException("fetch snapshot: payload missing")
         val updatedAt = row["updated_at"]?.jsonPrimitive?.content
             ?: throw SyncTransportException("fetch snapshot: updated_at missing")
-        return SyncCodec.parsePayload(payload, Revision(parseTimestamp(updatedAt)))
+        val revision = Revision(parseTimestamp(updatedAt))
+        val parsed = SyncCodec.parsePayload(payload, revision)
+        // format_version column guard (web migration 20261217110000):
+        // 1 plain, 2 chunk manifest, 3 inline envelope. Anything
+        // else — or a column that disagrees with the payload shape —
+        // is a newer/partially-migrated writer: refuse, never guess.
+        // A missing column value (pre-migration row) reads as plain.
+        val formatVersion = row["format_version"]?.jsonPrimitive?.content
+            ?.toIntOrNull()
+        if (formatVersion != null) {
+            val consistent = when (formatVersion) {
+                1 -> parsed is RemoteSnapshot.Plain
+                2 -> parsed is RemoteSnapshot.Chunked
+                3 -> parsed is RemoteSnapshot.Inline
+                else -> false
+            }
+            if (!consistent) {
+                return RemoteSnapshot.Unknown(
+                    "format_version $formatVersion does not match payload",
+                    revision,
+                )
+            }
+        }
+        return parsed
     }
 
     override suspend fun stagedChunkIndexes(
@@ -542,20 +565,41 @@ class SupabaseSyncTransport(
     }
 
     override suspend fun prune(accountId: AccountId, accessToken: String) {
-        val response = http.execute(
-            HttpRequest(
-                method = "POST",
-                url = "$base/rest/v1/rpc/prune_user_app_state_chunks",
-                headers = supabaseHeaders(config, accessToken),
-                body = buildJsonObject {
-                    put("p_grace_seconds", SyncLimits.PRUNE_GRACE_SECONDS)
-                    put("p_expected_user", accountId.value)
-                }.toString(),
-            ),
-        )
-        // Routine reclaim failure is deferred silently (web contract).
-        if (!response.isSuccess && response.status != 404) {
-            throw SyncTransportException("prune failed: HTTP ${response.status}")
+        // True signature, verified against web main 1f31f7c
+        // (src/lib/cloud-app-state.ts reclaimObsoleteChunks +
+        // supabase/migrations/20261217110000_unlimited_sync_chunks.sql):
+        //   prune_user_app_state_chunks(
+        //     p_grace_seconds integer,
+        //     p_expected_user uuid,
+        //     p_expected_updated_at timestamptz default null)
+        //   returns integer; EXECUTE revoked from public/anon,
+        //   granted to authenticated only.
+        // The parameter names Android sends were already exact — the
+        // live 404 PGRST202 from the gate-removal probes is what an
+        // ANON caller gets for a function it has no EXECUTE on
+        // (PostgREST hides it from that role's schema cache), not a
+        // signature mismatch. An AUTHENTICATED 404 would instead mean
+        // migration 20261217110000 is not applied live / the schema
+        // cache is stale; renaming parameters would not fix either.
+        // Routine reclaim failure of ANY kind is deferred silently
+        // (web contract: `if (!options.force) return;` — the next
+        // sync retries). Only cancellation propagates.
+        try {
+            http.execute(
+                HttpRequest(
+                    method = "POST",
+                    url = "$base/rest/v1/rpc/prune_user_app_state_chunks",
+                    headers = supabaseHeaders(config, accessToken),
+                    body = buildJsonObject {
+                        put("p_grace_seconds", SyncLimits.PRUNE_GRACE_SECONDS)
+                        put("p_expected_user", accountId.value)
+                    }.toString(),
+                ),
+            )
+        } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Deferred; the next sync retries the reclaim.
         }
     }
 
@@ -565,8 +609,12 @@ class SupabaseSyncTransport(
         accessToken: String,
     ): Boolean {
         // Forced erase: prune with zero grace bound to the exact
-        // revision the user confirmed, then prove absence by re-read.
-        // A schema-cache miss (PGRST205) does NOT confirm erase.
+        // revision the user confirmed (p_expected_updated_at, the
+        // third parameter of the verified signature above), then
+        // prove absence by re-read. A schema-cache miss (404
+        // PGRST202 / PGRST205) does NOT confirm erase: any non-2xx
+        // prune returns false below and the row DELETE never runs,
+        // so an unapplied migration can never read as "erased".
         val pruneResponse = http.execute(
             HttpRequest(
                 method = "POST",
