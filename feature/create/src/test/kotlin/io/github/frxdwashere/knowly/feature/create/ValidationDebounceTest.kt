@@ -112,10 +112,17 @@ class ValidationDebounceTest {
                     }
                     listOf(draft)
                 }
-                // Initial validation is synchronous on the caller.
+                // Initial validation is synchronous on the caller,
+                // not the worker. (Exact caller thread name is not
+                // asserted: runBlocking renames its thread with the
+                // coroutine id under debug probes in Gradle tests.)
                 assertEquals(
-                    listOf(Thread.currentThread().name),
-                    synchronized(threads) { threads.toList() },
+                    1,
+                    synchronized(threads) { threads.size },
+                )
+                assertTrue(
+                    synchronized(threads) { threads.single() } !=
+                        "validation-worker",
                 )
                 val result =
                     debouncer.validateAfterQuietPeriod("ab", delayMs = 1)
