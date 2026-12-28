@@ -7,6 +7,47 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Private-channel realtime client (2026-12-28): `RealtimeClient`
+  speaks Phoenix vsn 1.0.0 over a hand-rolled RFC 6455 wss socket
+  (`RealtimeSocket`/`TlsWebSocket`, no new dependency), private
+  channels only — `"private": true` is hard-coded, descriptors ban
+  `chat-presence:*`/global topics by type, and there is never a
+  public-channel downgrade. `SocialRealtime` wires chat
+  presence/typing + message changes, room updates, notifications,
+  and incoming-friendship events into `SocialRoute`, with
+  present/typing lines (`chat_present`/`chat_typing`, EN/FIL).
+  Join rejection/timeout/disconnect — the expected state until
+  Fred runs the `realtime.messages` policy migration in the
+  Supabase dashboard — falls back to REST refresh (immediate +
+  30s poll) with presence/typing cleared and hidden, never faked;
+  retries back off 5s→60s. Implemented and unit-tested (11 JVM
+  tests), NOT live: live join still needs Fred's SQL diagnostics
+  → migration, the web `private: true` PR + `chat-presence` topic
+  alignment, and a signed-in device run. Counts: JVM tests 1,509;
+  272 instrumentation tests; 584 shipped-UI control call sites;
+  147 testTag call sites; the ratchet names the 0 unreferenced
+  static testTags; 2,305 string entries per locale.
+- Preserved-blob runtime drop behind its gate (2026-12-28):
+  `PreservedBlobDropGate` + DAO support can drop preserved blobs
+  at runtime once the gate opens; the fallback/dual-write path is
+  kept and startup is not wired to the drop yet, so shipped
+  behaviour is unchanged until the gate is deliberately opened.
+  `PreservedBlobDropTest` (5 JVM tests).
+- Sync conflict per-side counts (2026-12-28): the conflict
+  surface now shows this-device vs cloud library counts (decks,
+  cards, courses, modules, exams, sessions, notebooks, notebook
+  pages) above Keep mine / Use cloud / Keep both, EN + FIL
+  (`sync_conflict_counts_mine`/`sync_conflict_counts_theirs`),
+  threaded from `SyncCoordinator`'s conflict outcome through the
+  shell; counts clear with the conflict. Instrumentation-covered
+  (`syncConflictRendersPerSideCounts`).
+- Accessibility instrumentation (2026-12-28): 12 new
+  instrumentation tests — Focus skip/chime TalkBack semantics
+  EN/FIL at 200% (`FocusControlsA11yTest`; the chime toggle now
+  announces `toggleableState`), home hero, study Check, social,
+  and bottom-bar semantics audits (labelled ≥48dp targets,
+  Filipino at 200%). Physical TalkBack traversal on a device
+  remains Fred/device proof.
 - Sync push/pull wired (2026-12-28): explicit "Sync now"
   now runs the real snapshot transfer (`SyncCoordinator`
   over `CloudSnapshotCodec`/`SyncMerge`/

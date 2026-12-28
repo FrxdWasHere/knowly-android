@@ -39,7 +39,7 @@ keep the two in sync when status changes.
   not-shipped Gallery component sheet; counting them would
   double-count the same controls). Cross-checks (overlapping,
   never added): 524 `onClick =`, 204 `onValueChange =`,
-  25 `onCheckedChange =`, 154 `.semantics` blocks, 13 `Role.*`
+  25 `onCheckedChange =`, 155 `.semantics` blocks, 13 `Role.*`
   in shipped modules. Method limits, honestly: this counts call
   sites in `src/main`, not rendered controls and not UI-tested
   controls — one site in a loop/list renders many controls (chip
@@ -58,7 +58,7 @@ keep the two in sync when status changes.
   the code), which says nothing about whether each one works —
   that proof is the UI-tested count below and the CI crawl.
 - UI-tested (tapped/typed in a Compose or instrumentation test):
-  **258** androidTest `@Test`s in 24 files across 8 modules
+  **272** androidTest `@Test`s in 25 files across 8 modules
   (`:app` + home/reader/create/study-systems/notebooks/print/
   social), counted by
   `scripts/qa/check_instrumentation_coverage.py`, which also
@@ -76,26 +76,26 @@ keep the two in sync when status changes.
   nine-type Check matrix. Plus the CI real-app QA crawl with
   dark/Potato/Filipino/200% screenshots. Live social/sync went live 2026-12-27 (gates removed;
   authenticated device proof pending — see Wave 3 doc).
-- JVM unit tests: 1,493 `@Test`s across 175 files under
+- JVM unit tests: 1,509 `@Test`s across 178 files under
   `src/test`, spanning all 16 modules (recounted 2026-12-25;
   per-module table in `docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`).
-  Instrumentation by module: `:app` 31, `:feature:home` 82,
+  Instrumentation by module: `:app` 32, `:feature:home` 87,
   `:feature:reader` 26, `:feature:create` 15,
-  `:feature:study-systems` 47, `:feature:social` 38
-  `:feature:notebooks` 11, `:feature:print` 8 (sum 258).
+  `:feature:study-systems` 51, `:feature:social` 42
+  `:feature:notebooks` 11, `:feature:print` 8 (sum 272).
   These are source counts; a green CI run for the commit in
   question is the tested proof, and device proof stays
   separate (see blockers below).
-- testTags: 143 `.testTag(` call sites across 6 modules
+- testTags: 147 `.testTag(` call sites across 6 modules
   (recounted 2026-12-25 by `scripts/qa/control_inventory.py`:
   `:app` 13, `:core:designsystem` 8, `:feature:home` 47,
-  `:feature:reader` 1, `:feature:social` 73, `:feature:print` 1;
-  113 static literals, 25 string templates, 5 non-literal
+  `:feature:reader` 1, `:feature:social` 77, `:feature:print` 1;
+  117 static literals, 25 string templates, 5 non-literal
   expressions), plus 22 `fieldTestTag` literals (21 static + 1
-  template). 130 distinct static definition literals (109
+  template). 134 distinct static definition literals (113
   `.testTag` + 21 `fieldTestTag`, no overlap). androidTest
-  references tags by literal at 348 sites / 166 distinct values,
-  130 of which match a definition literal; the other 36 are
+  references tags by literal at 354 sites / 170 distinct values,
+  134 of which match a definition literal; the other 36 are
   template-expanded instance tags (e.g. `chat_message_m1` from a
   `"chat_message_$id"` site) or non-literal definition sites.
   (Reference counting covers every selector form — `onNodeWithTag`,
