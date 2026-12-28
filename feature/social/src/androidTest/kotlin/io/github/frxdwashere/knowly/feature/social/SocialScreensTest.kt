@@ -481,12 +481,15 @@ class SocialScreensTest {
             ).joinToString(" ").trim()
             val widthDp = node.boundsInRoot.width / density
             val heightDp = node.boundsInRoot.height / density
-            // A node touching the root's bottom edge may be
-            // fold-clipped by its scroll viewport (reported
-            // height < real target); label still audited, size
-            // re-audited after the caller scrolls it into view.
+            // A node touching the root's top or bottom edge may
+            // be fold-clipped by its scroll viewport (reported
+            // height < real target; the friend row clipped at
+            // the top after scrolling to privacy measured
+            // 29.7dp of a 52dp button); label still audited,
+            // size audited when fully in view (first audit).
             val foldClipped =
-                node.boundsInRoot.bottom >= root.bottom - 2f
+                node.boundsInRoot.bottom >= root.bottom - 2f ||
+                    node.boundsInRoot.top <= root.top + 2f
             when {
                 label.isBlank() ->
                     "unlabelled clickable at ${node.boundsInRoot}"
