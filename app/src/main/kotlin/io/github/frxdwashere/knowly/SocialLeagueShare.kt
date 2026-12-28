@@ -6,6 +6,8 @@ import io.github.frxdwashere.knowly.core.domain.SessionSummary
 import io.github.frxdwashere.knowly.core.identity.AccountId
 import io.github.frxdwashere.knowly.data.library.AppProfile
 import io.github.frxdwashere.knowly.data.library.KnowlyRepository
+import io.github.frxdwashere.knowly.data.library.XpGrantResult
+import io.github.frxdwashere.knowly.feature.social.DuelWinBonusAward
 import io.github.frxdwashere.knowly.feature.social.LeagueHistoryEntry
 import io.github.frxdwashere.knowly.feature.social.LeagueHistorySnapshot
 import io.github.frxdwashere.knowly.feature.social.LiveRoomXpAward
@@ -17,10 +19,11 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * App-layer hooks for Track Y (league sync, finished-room XP,
- * share-create). The social feature owns the rules; this file
- * owns the device-local pieces only the shell can provide:
- * per-account privacy preferences, the once-only award guard,
- * local session history, and session recording into the library.
+ * share-create) and Track AA (lifetime XP grants, duel win
+ * bonus). The social feature owns the rules; this file owns the
+ * device-local pieces only the shell can provide: per-account
+ * privacy preferences, local session history, and session
+ * recording + XP granting into the library.
  *
  * Privacy: web stores these toggles per-device in localStorage
  * (`knowly.privacy.v1`) — there are no server privacy columns
@@ -79,56 +82,29 @@ internal class SocialPrivacyStore(context: Context) {
 }
 
 /**
- * Once-only guard for finished-room XP (web localStorage key
- * `knowly:live-room-xp:<room>:<user>`). [claim] is check-and-set
- * with a synchronous commit: if the guard cannot be stored the
- * award is refused — never pay twice (web parity).
- */
-internal interface LiveRoomAwardGuard {
-    /** True only for the first claim of [awardKey]. */
-    fun claim(awardKey: String): Boolean
-}
-
-internal class LiveRoomAwardGuardStore(
-    context: Context,
-) : LiveRoomAwardGuard {
-    private val prefs = context.getSharedPreferences(
-        PREFS_NAME, Context.MODE_PRIVATE,
-    )
-
-    override fun claim(awardKey: String): Boolean {
-        if (prefs.contains(awardKey)) return false
-        return prefs.edit().putString(awardKey, "awarded").commit()
-    }
-
-    private companion object {
-        const val PREFS_NAME = "live_room_xp_awards"
-    }
-}
-
-/**
- * Record a finished live room as a local quiz session (web
- * `recordSession`): deterministic session id, so the data
- * layer's replay guard also refuses a second fold. Returns true
- * only when this call claimed the award and recorded it.
+ * Record a finished live room (web `recordSession`): the local
+ * quiz session (history + quiz counters + league XP, replay-
+ * guarded by the deterministic session id) and the lifetime XP
+ * fold through the data layer's once-only grant API (Track AA).
+ * Returns true only when this call granted the XP, which gates
+ * the one `live_room` activity event.
  *
- * Honest limit: [KnowlyRepository.finishSession] writes the
- * session summary (history + quiz counters, XP included for
- * league aggregation); per-answer commits are what fold XP into
- * lifetime progress, and they are orphan-guarded to local
- * deck/question ids a room snapshot may not have. A data-layer
- * XP-grant API is still needed for lifetime-progress parity —
- * this hook does not fake it.
+ * Order matters: session first, grant second. Either step
+ * failing leaves the other safely replayable — a retry re-runs
+ * both, the session replay is a no-op, and the grant ledger
+ * pays exactly once. (The old SharedPreferences claim-first
+ * guard is gone: it could claim-then-fail and lose the award,
+ * and rooms awarded before lifetime grants existed now collect
+ * their missing lifetime XP on next open instead of being
+ * guard-blocked forever.)
  */
 internal suspend fun recordLiveRoomSession(
     repository: KnowlyRepository,
     profile: AppProfile,
-    guard: LiveRoomAwardGuard,
     award: LiveRoomXpAward,
     nowEpochMs: Long = System.currentTimeMillis(),
 ): Boolean {
     if (profile == AppProfile.DEMO) return false
-    if (!guard.claim(award.awardKey)) return false
     val total = award.answeredCount + award.skippedCount
     repository.finishSession(
         profile = profile,
@@ -154,7 +130,56 @@ internal suspend fun recordLiveRoomSession(
         startedAtMs = (nowEpochMs - award.totalTimeMs).coerceAtLeast(0L),
         endedAtMs = nowEpochMs,
     )
-    return true
+    return repository.grantXp(
+        profile = profile,
+        amount = award.xpEarned,
+        source = award.grantSource,
+        idempotencyKey = award.grantKey,
+        nowMs = nowEpochMs,
+    ) is XpGrantResult.Granted
+}
+
+/**
+ * Record a duel win bonus (web `maybeAwardDuelWinBonus`, Track
+ * AA): a real local session (mode quiz, 0 answered, +25 XP —
+ * history/league, no quiz counters) plus the lifetime XP fold
+ * through the once-only grant API. Returns true only when this
+ * call granted it. Session-first ordering keeps every failure
+ * replayable, as in [recordLiveRoomSession].
+ */
+internal suspend fun recordDuelWinBonus(
+    repository: KnowlyRepository,
+    profile: AppProfile,
+    award: DuelWinBonusAward,
+    nowEpochMs: Long = System.currentTimeMillis(),
+): Boolean {
+    if (profile == AppProfile.DEMO) return false
+    repository.finishSession(
+        profile = profile,
+        sessionId = award.sessionId,
+        mode = SessionMode.QUIZ,
+        deckId = null,
+        summary = SessionSummary(
+            total = 0,
+            answered = 0,
+            correct = 0,
+            incorrect = 0,
+            skipped = 0,
+            xpEarned = award.xpEarned,
+            bestCombo = 0,
+            accuracyPercent = 0.0,
+            durationMs = 0L,
+        ),
+        startedAtMs = nowEpochMs,
+        endedAtMs = nowEpochMs,
+    )
+    return repository.grantXp(
+        profile = profile,
+        amount = award.xpEarned,
+        source = award.grantSource,
+        idempotencyKey = award.grantKey,
+        nowMs = nowEpochMs,
+    ) is XpGrantResult.Granted
 }
 
 /**

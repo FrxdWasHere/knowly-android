@@ -100,9 +100,11 @@ import io.github.frxdwashere.knowly.feature.social.SocialNotificationCounts
 import io.github.frxdwashere.knowly.feature.social.SocialRealtime
 import io.github.frxdwashere.knowly.feature.social.SocialRepository
 import io.github.frxdwashere.knowly.feature.social.SocialScreen
+import io.github.frxdwashere.knowly.feature.social.StudyRoomRoute
 import io.github.frxdwashere.knowly.feature.social.SocialUiState
 import io.github.frxdwashere.knowly.feature.social.LeagueHistorySnapshot
 import io.github.frxdwashere.knowly.feature.social.LeagueSyncResult
+import io.github.frxdwashere.knowly.feature.social.DuelWinBonusRecorder
 import io.github.frxdwashere.knowly.feature.social.LiveRoomSessionRecorder
 import io.github.frxdwashere.knowly.feature.social.ShareCreateCard
 import io.github.frxdwashere.knowly.feature.social.PublicProfileError
@@ -1903,6 +1905,12 @@ internal fun SocialRoute(
      */
     onRecordLiveRoomSession: LiveRoomSessionRecorder? = null,
     /**
+     * Duel win-bonus recording (Track AA): shell records the
+     * +25 award as a local session + lifetime XP grant
+     * once-only. Null = no award attempted.
+     */
+    onRecordDuelWinBonus: DuelWinBonusRecorder? = null,
+    /**
      * Local session history for league XP sync (Track Y), read
      * only when league privacy is opted in. Null = sync reads
      * back the stored row without writing a local total.
@@ -2137,14 +2145,20 @@ internal fun SocialRoute(
             fun refreshMessages() {
                 scope.launch {
                     val repo = repository() ?: return@launch
-                    runCatching { repo.messages(openThreadId) }
-                        .onSuccess { messages ->
-                            if (state.openThread?.id == openThreadId) {
-                                state = state.copy(
-                                    openThreadMessages = messages,
-                                )
-                            }
+                    runCatching {
+                        val messages = repo.messages(openThreadId)
+                        val reactions = runCatching {
+                            repo.reactions(messages.map { it.id })
+                        }.getOrDefault(emptyList())
+                        messages to reactions
+                    }.onSuccess { (messages, reactions) ->
+                        if (state.openThread?.id == openThreadId) {
+                            state = state.copy(
+                                openThreadMessages = messages,
+                                openThreadReactions = reactions,
+                            )
                         }
+                    }
                 }
             }
             val handle = rt.chatThread(
@@ -2206,6 +2220,39 @@ internal fun SocialRoute(
             } catch (e: Exception) {
                 state = state.copy(actionError = true, loading = false)
             }
+        }
+    }
+
+    // Track AC: refresh the open thread's messages + reactions
+    // from REST after a chat-depth mutation (and on open). A
+    // reactions failure (e.g. chat RPC migration not live yet)
+    // must not blank messages that loaded fine, so it degrades
+    // to an empty reaction list; the mutation itself still
+    // surfaces through act()'s actionError banner.
+    suspend fun refreshOpenThread(
+        repo: SocialRepository,
+        threadId: String,
+    ) {
+        val messages = repo.messages(threadId)
+        val reactions = try {
+            repo.reactions(messages.map { it.id })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        }
+        if (state.openThread?.id == threadId) {
+            state = state.copy(
+                openThreadMessages = messages,
+                openThreadReactions = reactions,
+            )
+        }
+    }
+
+    fun chatAct(block: suspend (SocialRepository) -> Unit) {
+        act { repo ->
+            block(repo)
+            state.openThread?.id?.let { refreshOpenThread(repo, it) }
         }
     }
 
@@ -2502,31 +2549,28 @@ internal fun SocialRoute(
                         it.id == threadId
                     }
                     act { repo ->
-                        val messages = repo.messages(threadId)
                         state = state.copy(
                             openThread = thread,
-                            openThreadMessages = messages,
                             authorNames = state.friends.associate {
                                 it.profile.accountId to
                                     it.profile.displayName
                             },
                         )
+                        refreshOpenThread(repo, threadId)
                     }
                 },
                 onCloseThread = {
                     state = state.copy(
                         openThread = null,
                         openThreadMessages = emptyList(),
+                        openThreadReactions = emptyList(),
                     )
                 },
                 onSendMessage = { threadId, body ->
                     if (body.isNotBlank()) {
                         act { repo ->
                             repo.sendMessage(threadId, body)
-                            state = state.copy(
-                                openThreadMessages =
-                                    repo.messages(threadId),
-                            )
+                            refreshOpenThread(repo, threadId)
                         }
                     }
                 },
@@ -2602,7 +2646,150 @@ internal fun SocialRoute(
                 } else {
                     null
                 },
+                // Track AC chat depth: wired only when live, so
+                // demo/signed-out never render controls that
+                // cannot work (null hides them in SocialScreens).
+                // Every mutation refreshes messages + reactions
+                // from REST; failures surface via actionError.
+                onSendReply = if (live) {
+                    { threadId: String, body: String, replyToId: String ->
+                        if (body.isNotBlank()) {
+                            chatAct { repo ->
+                                repo.sendMessage(
+                                    threadId, body,
+                                    replyToMessageId = replyToId,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    null
+                },
+                onToggleReaction = if (live) {
+                    { messageId: String, emoji: String ->
+                        chatAct { it.toggleReaction(messageId, emoji) }
+                    }
+                } else {
+                    null
+                },
+                onEditMessage = if (live) {
+                    { messageId: String, body: String ->
+                        if (body.isNotBlank()) {
+                            chatAct { it.editMessage(messageId, body) }
+                        }
+                    }
+                } else {
+                    null
+                },
+                onDeleteMessageForMe = if (live) {
+                    { messageId: String ->
+                        chatAct { it.deleteMessageForMe(messageId) }
+                    }
+                } else {
+                    null
+                },
+                onUnsendMessage = if (live) {
+                    { message ->
+                        chatAct { it.unsendMessage(message) }
+                    }
+                } else {
+                    null
+                },
+                onSetMessagePin = if (live) {
+                    { messageId: String, pinned: Boolean ->
+                        chatAct { it.setMessagePin(messageId, pinned) }
+                    }
+                } else {
+                    null
+                },
+                onSearchChat = if (live) {
+                    { query: String ->
+                        act { repo ->
+                            state = state.copy(
+                                chatSearchResults =
+                                    repo.searchMessages(query),
+                            )
+                        }
+                    }
+                } else {
+                    null
+                },
+                onCreateGroup = if (live) {
+                    { title: String, memberIds: List<AccountId> ->
+                        act { repo ->
+                            val thread =
+                                repo.createGroup(title, memberIds)
+                            state = state.copy(
+                                openThread = thread,
+                                authorNames =
+                                    state.friends.associate {
+                                        it.profile.accountId to
+                                            it.profile.displayName
+                                    },
+                            )
+                            refreshOpenThread(repo, thread.id)
+                        }
+                    }
+                } else {
+                    null
+                },
+                onAddGroupMember = if (live) {
+                    { threadId: String, userId: AccountId ->
+                        chatAct { repo ->
+                            repo.addGroupMember(threadId, userId)
+                            // Participant list drives the addable
+                            // chips; refresh it from REST so the
+                            // added friend drops off at once.
+                            repo.threads().firstOrNull {
+                                it.id == threadId
+                            }?.let { fresh ->
+                                if (state.openThread?.id ==
+                                    threadId
+                                ) {
+                                    state = state.copy(
+                                        openThread = fresh,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    null
+                },
+                onSetThreadMuted = if (live) {
+                    { threadId: String, muted: Boolean ->
+                        act { repo ->
+                            repo.setThreadMuted(threadId, muted)
+                            // act()'s load() refreshes the thread
+                            // list (mute chip); mirror it on the
+                            // open thread too.
+                            state.openThread?.takeIf {
+                                it.id == threadId
+                            }?.let { open ->
+                                state = state.copy(
+                                    openThread =
+                                        open.copy(muted = muted),
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    null
+                },
             ),
+            // Track AB study rooms hub+detail under the Rooms
+            // tab, above live rooms. Repository is null for
+            // demo/signed-out/unconfigured (route renders its
+            // honest gated state, zero network).
+            studyRoomsContent = {
+                StudyRoomRoute(
+                    repository = liveRoomRepository,
+                    realtime = realtime,
+                    myAccountId = myId,
+                    displayName = myDisplayName,
+                    privacy = state.privacy,
+                )
+            },
             // Track R live rooms under the Rooms tab. Repository
             // is null for demo/signed-out/unconfigured (route
             // renders its honest unavailable state, zero network).
@@ -2631,6 +2818,9 @@ internal fun SocialRoute(
                     repository = liveRoomRepository,
                     myAccountId = myId,
                     decks = decks,
+                    onRecordDuelWinBonus =
+                        if (live) onRecordDuelWinBonus else null,
+                    privacy = state.privacy,
                 )
             },
             // Track Y share-create: only when live (signed-in

@@ -2648,18 +2648,27 @@ private fun KnowlyShellContent(
                                     onImportSharedDeck = { resource ->
                                         importSharedDeck(resource)
                                     },
-                                    // Track Y: finished-room XP
+                                    // Track Y/AA: finished-room XP
                                     // recorded as a local quiz
-                                    // session, once per room+player
-                                    // (guard store + deterministic
-                                    // session id).
+                                    // session + lifetime XP grant,
+                                    // once per room+player
+                                    // (deterministic session id +
+                                    // grant ledger).
                                     onRecordLiveRoomSession = { award ->
                                         recordLiveRoomSession(
                                             repository = repository,
                                             profile = profile,
-                                            guard = LiveRoomAwardGuardStore(
-                                                context,
-                                            ),
+                                            award = award,
+                                        )
+                                    },
+                                    // Track AA: duel win bonus
+                                    // recorded as a local session
+                                    // + lifetime XP grant, once
+                                    // per duel+winner.
+                                    onRecordDuelWinBonus = { award ->
+                                        recordDuelWinBonus(
+                                            repository = repository,
+                                            profile = profile,
                                             award = award,
                                         )
                                     },
