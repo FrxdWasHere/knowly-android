@@ -107,7 +107,7 @@ excluded by the tool.
 
 ## Gating readiness (when may `--fail-on-diff` turn on?)
 
-Not yet — **0 of the required ≥5 candidate reports collected
+Not yet — **1 of the required ≥5 candidate reports collected
 against the current baseline** (refreshed 2026-12-28 from
 `7e67140`, run `52153654222`; its report against the previous
 baseline is `reports/7e67140-52153654222.*`: 78 ok /
@@ -139,6 +139,7 @@ count toward the 5; the comparison stays report-only until
 | `d4ebca8-51945530366` | crawl job failure (named-deck row not tappable, frame missing + renumbered); other 10 jobs success | 24 | 2 | 67 | 66 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
 | `356ff65-52139996791` | success (11/11 jobs) | 81 | 12 | 0 | 0 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
 | `7e67140-52153654222` | success (11/11 jobs, attempt 2; attempt 1 crawl pin miss) | 78 | 15 | 0 | 0 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
+| `2734dbd-52176008387` | crawl failure attempt 1 (unpinned Filipino More-tiles), cancelled at 90m timeout attempt 2; other 10 jobs success | 92 | 1 | 0 | 0 | `ok`, 93 images, provenance `7e67140` / `52153654222` | threshold 0.002, tolerance 8, ignore-top 80 |
 
 Report 1/5 against the refreshed baseline is
 `b510435-51893210646` (collected verbatim): 81 ok /
