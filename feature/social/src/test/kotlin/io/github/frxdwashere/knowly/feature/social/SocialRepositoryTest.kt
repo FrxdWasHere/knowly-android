@@ -52,7 +52,7 @@ class SocialRepositoryTest {
         )
         transport.seedRoom(
             StudyRoom("room-1", "Bio review", RoomKind.STUDY, friend, listOf(friend, me)),
-            inviteCode = "BIO123",
+            inviteCode = "BYK234",
         )
         transport.seedDuel(
             Duel("duel-1", SocialProfile(friend, "Friend", "friend"), DuelState.ACTIVE),
@@ -184,7 +184,7 @@ class SocialRepositoryTest {
         } catch (e: SocialException) {
             assertEquals(SocialFailure.INVALID_INVITE, e.failure)
         }
-        val joined = repo.joinRoomByCode("bio123")
+        val joined = repo.joinRoomByCode("byk-234")
         assertTrue(me in joined.memberIds)
         assertTrue(joined.inviteOnly)
     }
@@ -316,6 +316,7 @@ class SocialRepositoryTest {
                     body: String,
                     clientMutationId: String,
                     accessToken: String,
+                    replyToMessageId: String?,
                 ): ChatMessage {
                     calls++
                     delay(50)

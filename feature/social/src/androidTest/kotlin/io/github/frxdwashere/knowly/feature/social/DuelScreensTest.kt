@@ -289,6 +289,28 @@ class DuelScreensTest {
     }
 
     @Test
+    fun winBonusNoticeRendersOnFinishedDetail() {
+        // Track AA: +25 bonus banner shows on the finished
+        // duel's detail, where the award is paid (web toast).
+        setContent(
+            openState().copy(
+                openDuel = duel.copy(
+                    state = DuelState.FINISHED,
+                    winnerId = me,
+                ),
+                notice = DuelNotice.WIN_BONUS,
+            ),
+        )
+        rule.onNodeWithTag("duel_notice_banner")
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("You won the duel!")
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(
+            "+25 XP bonus added to your lifetime XP.",
+        ).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun createPickFirstHintRenders() {
         setContent(openState().copy(selectedFriendId = null))
         rule.onNodeWithTag("duel_create_pick_first")

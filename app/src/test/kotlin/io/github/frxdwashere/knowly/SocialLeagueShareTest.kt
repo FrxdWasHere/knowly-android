@@ -4,7 +4,10 @@ import io.github.frxdwashere.knowly.core.domain.SessionMode
 import io.github.frxdwashere.knowly.core.domain.SessionSummary
 import io.github.frxdwashere.knowly.core.identity.AccountId
 import io.github.frxdwashere.knowly.data.library.AppProfile
+import io.github.frxdwashere.knowly.core.model.Progress
 import io.github.frxdwashere.knowly.data.library.KnowlyRepository
+import io.github.frxdwashere.knowly.data.library.XpGrantResult
+import io.github.frxdwashere.knowly.feature.social.DuelWinBonusAward
 import io.github.frxdwashere.knowly.feature.social.LiveRoomXpAward
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.runBlocking
@@ -14,8 +17,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Track Y app hooks: league history parsing from a backup
- * export and once-only finished-room session recording.
+ * Track Y/AA app hooks: league history parsing from a backup
+ * export and once-only finished-room / duel-bonus recording
+ * (session + lifetime XP grant).
  */
 class SocialLeagueShareTest {
 
@@ -44,24 +48,43 @@ class SocialLeagueShareTest {
         assertTrue(parseLeagueHistorySnapshot("{}").history.isEmpty())
     }
 
-    @Test
-    fun `record live room session once only with quiz summary`() =
-        runBlocking {
-            val finished = mutableListOf<Array<Any?>>()
-            val repository = Proxy.newProxyInstance(
-                KnowlyRepository::class.java.classLoader,
-                arrayOf(KnowlyRepository::class.java),
-            ) { _, method, args ->
-                if (method.name == "finishSession") {
+    /**
+     * Repository proxy recording finishSession + grantXp, with
+     * the grant ledger modelled faithfully: first source+key
+     * grants, replays report AlreadyGranted.
+     */
+    private class RecordingRepository {
+        val finished = mutableListOf<Array<Any?>>()
+        val grants = mutableListOf<Array<Any?>>()
+        private val grantedKeys = mutableSetOf<String>()
+        val repository: KnowlyRepository = Proxy.newProxyInstance(
+            KnowlyRepository::class.java.classLoader,
+            arrayOf(KnowlyRepository::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "finishSession" -> {
                     finished += args ?: emptyArray()
+                    null
                 }
-                null
-            } as KnowlyRepository
-            val claimed = mutableSetOf<String>()
-            val guard = object : LiveRoomAwardGuard {
-                override fun claim(awardKey: String): Boolean =
-                    claimed.add(awardKey)
+                "grantXp" -> {
+                    val call = args ?: emptyArray()
+                    grants += call
+                    val key = "${call[2]}:${call[3]}"
+                    if (grantedKeys.add(key)) {
+                        XpGrantResult.Granted(Progress(), call[1] as Int)
+                    } else {
+                        XpGrantResult.AlreadyGranted(Progress())
+                    }
+                }
+                else -> null
             }
+        } as KnowlyRepository
+    }
+
+    @Test
+    fun `record live room session and lifetime grant once only`() =
+        runBlocking {
+            val recording = RecordingRepository()
             val award = LiveRoomXpAward(
                 roomId = "room-1",
                 userId = AccountId("acct-me"),
@@ -73,28 +96,28 @@ class SocialLeagueShareTest {
                 totalTimeMs = 6_000L,
                 xpEarned = 20,
             )
-            // Demo never records.
+            // Demo never records or grants.
             assertFalse(
                 recordLiveRoomSession(
-                    repository, AppProfile.DEMO, guard, award, 100_000L,
+                    recording.repository, AppProfile.DEMO, award, 100_000L,
                 ),
             )
-            assertTrue(finished.isEmpty())
-            assertTrue(claimed.isEmpty())
+            assertTrue(recording.finished.isEmpty())
+            assertTrue(recording.grants.isEmpty())
 
             assertTrue(
                 recordLiveRoomSession(
-                    repository, AppProfile.LOCAL, guard, award, 100_000L,
+                    recording.repository, AppProfile.LOCAL, award, 100_000L,
                 ),
             )
-            // Once-only: a revisit/replay records nothing again.
+            // Once-only: a revisit grants nothing again (the
+            // session replay is the data layer's no-op).
             assertFalse(
                 recordLiveRoomSession(
-                    repository, AppProfile.LOCAL, guard, award, 101_000L,
+                    recording.repository, AppProfile.LOCAL, award, 101_000L,
                 ),
             )
-            assertEquals(1, finished.size)
-            val args = finished.single()
+            val args = recording.finished.first()
             assertEquals(AppProfile.LOCAL, args[0])
             assertEquals("live-room:room-1:acct-me", args[1])
             assertEquals(SessionMode.QUIZ, args[2])
@@ -110,5 +133,54 @@ class SocialLeagueShareTest {
             assertEquals(6_000L, summary.durationMs)
             assertEquals(94_000L, args[5])
             assertEquals(100_000L, args[6])
+            // Lifetime XP grant: amount/source/key/now.
+            val grant = recording.grants.first()
+            assertEquals(AppProfile.LOCAL, grant[0])
+            assertEquals(20, grant[1])
+            assertEquals("live_room", grant[2])
+            assertEquals("live-room:room-1:acct-me", grant[3])
+            assertEquals(100_000L, grant[4])
+        }
+
+    @Test
+    fun `record duel win bonus session and lifetime grant once only`() =
+        runBlocking {
+            val recording = RecordingRepository()
+            val award = DuelWinBonusAward(
+                duelId = "duel-1",
+                userId = AccountId("acct-me"),
+                deckTitle = "Biology",
+            )
+            assertFalse(
+                recordDuelWinBonus(
+                    recording.repository, AppProfile.DEMO, award, 50_000L,
+                ),
+            )
+            assertTrue(recording.finished.isEmpty())
+            assertTrue(recording.grants.isEmpty())
+
+            assertTrue(
+                recordDuelWinBonus(
+                    recording.repository, AppProfile.LOCAL, award, 50_000L,
+                ),
+            )
+            // Second moment (submit + open-later) never re-pays.
+            assertFalse(
+                recordDuelWinBonus(
+                    recording.repository, AppProfile.LOCAL, award, 51_000L,
+                ),
+            )
+            val args = recording.finished.first()
+            assertEquals("duel-win-bonus:duel-1:acct-me", args[1])
+            assertEquals(SessionMode.QUIZ, args[2])
+            val summary = args[4] as SessionSummary
+            assertEquals(0, summary.total)
+            assertEquals(0, summary.answered)
+            assertEquals(25, summary.xpEarned)
+            assertEquals(0L, summary.durationMs)
+            val grant = recording.grants.first()
+            assertEquals(25, grant[1])
+            assertEquals("duel_win_bonus", grant[2])
+            assertEquals("duel-win-bonus:duel-1:acct-me", grant[3])
         }
 }

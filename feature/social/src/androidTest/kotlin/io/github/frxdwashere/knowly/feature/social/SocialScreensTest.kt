@@ -676,4 +676,86 @@ class SocialScreensTest {
         }
         rule.onNodeWithTag("share_open_card").assertDoesNotExist()
     }
+
+    @Test
+    fun chatSearchAndGroupCreateFireWhenWired() {
+        var searched: String? = null
+        var created: Pair<String, List<AccountId>>? = null
+        val ana = Friend(
+            profile = SocialProfile(AccountId("f1"), "Ana", "ana"),
+            state = FriendshipState.ACCEPTED,
+        )
+        rule.setContent {
+            KnowlyTheme {
+                SocialScreen(
+                    state = SocialUiState(
+                        gateOpen = true,
+                        friends = listOf(ana),
+                        chatSearchResults = emptyList(),
+                    ),
+                    callbacks = SocialCallbacks(
+                        onSearchChat = { searched = it },
+                        onCreateGroup = { title, members ->
+                            created = title to members
+                        },
+                    ),
+                )
+            }
+        }
+        clickNode(rule.onNodeWithText("Chat"))
+        rule.onNodeWithTag("chat_search")
+            .performScrollTo().performTextInput("bio")
+        clickNode(rule.onNodeWithTag("chat_search_button"))
+        assertEquals("bio", searched)
+        rule.onNodeWithTag("chat_search_empty")
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("chat_group_title")
+            .performScrollTo().performTextInput("Bio crew")
+        clickNode(rule.onNodeWithTag("chat_group_pick_f1"))
+        clickNode(rule.onNodeWithTag("chat_create_group"))
+        assertEquals(
+            "Bio crew" to listOf(AccountId("f1")),
+            created,
+        )
+    }
+
+    @Test
+    fun chatReplyBannerAndCancelFireWhenWired() {
+        val message = ChatMessage(
+            id = "m1",
+            threadId = "t1",
+            authorId = AccountId("f1"),
+            body = "review ch 7?",
+            sentAtEpochMs = 1_700_000_000_000L,
+        )
+        rule.setContent {
+            KnowlyTheme {
+                SocialScreen(
+                    state = SocialUiState(
+                        gateOpen = true,
+                        myAccountId = AccountId("me"),
+                        openThread = ChatThread(
+                            id = "t1",
+                            title = "Ana",
+                            participantIds = listOf(AccountId("f1")),
+                            isGroup = false,
+                        ),
+                        openThreadMessages = listOf(message),
+                        authorNames = mapOf(
+                            AccountId("f1") to "Ana",
+                        ),
+                    ),
+                    callbacks = SocialCallbacks(
+                        onSendReply = { _, _, _ -> },
+                    ),
+                )
+            }
+        }
+        clickNode(rule.onNodeWithText("Chat"))
+        clickNode(rule.onNodeWithTag("chat_reply_m1"))
+        rule.onNodeWithTag("chat_replying")
+            .performScrollTo().assertIsDisplayed()
+        clickNode(rule.onNodeWithTag("chat_cancel_reply"))
+        rule.onNodeWithTag("chat_replying").assertDoesNotExist()
+    }
 }

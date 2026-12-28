@@ -322,6 +322,9 @@ class LeagueShareTest {
             "knowly:live-room-xp:room-1:acct-me",
             award.awardKey,
         )
+        // Track AA lifetime grant: once per room+player.
+        assertEquals("live_room", award.grantSource)
+        assertEquals("live-room:room-1:acct-me", award.grantKey)
         val event = award.activityEvent()
         assertEquals("live_room", event.actionType)
         assertEquals("Biology", event.deckTitle)
