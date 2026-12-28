@@ -228,10 +228,14 @@ class StudyRoomScreensTest {
 
         rule.onNodeWithText("In this room (2/30)").performScrollTo()
             .assertIsDisplayed()
-        rule.onNodeWithText("Me (you) · host").assertIsDisplayed()
-        rule.onNodeWithText("Online now").assertIsDisplayed()
-        rule.onNodeWithText("Away").assertIsDisplayed()
-        rule.onNodeWithText("Just studying").assertIsDisplayed()
+        rule.onNodeWithText("Me (you) · host").performScrollTo()
+            .assertIsDisplayed()
+        rule.onNodeWithText("Online now").performScrollTo()
+            .assertIsDisplayed()
+        rule.onNodeWithText("Away").performScrollTo()
+            .assertIsDisplayed()
+        rule.onNodeWithText("Just studying").performScrollTo()
+            .assertIsDisplayed()
 
         clickNode(rule.onNodeWithTag("study_room_close_button"))
         assertTrue(closed)
@@ -312,8 +316,11 @@ class StudyRoomScreensTest {
             locale = Locale.forLanguageTag("fil"),
         )
         rule.onNodeWithText("Mga study room").assertIsDisplayed()
-        rule.onNodeWithText("Gumawa ng room").performScrollTo()
-            .assertIsDisplayed()
+        // Title and button share the FIL text; assert by tag.
+        rule.onNodeWithTag("study_room_create_card")
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("study_room_create_button")
+            .performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Sumali sa room").performScrollTo()
             .assertIsDisplayed()
         rule.onNodeWithText("Mga bukas na room (1)").performScrollTo()

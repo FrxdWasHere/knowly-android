@@ -757,7 +757,7 @@ private fun ChatTab(
                         onClick = {
                             picked = if (id in picked) picked - id else picked + id
                         },
-                        modifier = Modifier.testTag("chat_group_pick_$id"),
+                        modifier = Modifier.testTag("chat_group_pick_${id.value}"),
                     )
                 }
             }
@@ -894,7 +894,7 @@ private fun ChatThreadView(
                                 )
                             },
                             modifier = Modifier.testTag(
-                                "chat_add_member_${friend.profile.accountId}",
+                                "chat_add_member_${friend.profile.accountId.value}",
                             ),
                         )
                     }
