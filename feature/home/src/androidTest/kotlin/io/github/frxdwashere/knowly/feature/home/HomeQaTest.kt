@@ -1288,6 +1288,13 @@ class HomeQaTest {
                 .fetchSemanticsNodes().isEmpty(),
         )
         rule.scrollToText("Simulan ang Daily Review")
+        // At 200% the hero primary sits below the fold: composed
+        // but reporting 0 bounds until scrolled into the viewport.
+        runCatching {
+            rule.onNode(
+                hasText("Simulan ang Daily Review") and hasClickAction(),
+            ).performScrollTo()
+        }
         rule.waitForIdle()
         val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
         // Measure the clickable (merged) node, not the inner
