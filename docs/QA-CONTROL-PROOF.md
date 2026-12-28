@@ -18,18 +18,18 @@ keep the two in sync when status changes.
   table for the rows it covers.
 - Static control recount (2026-12-28,
   `scripts/qa/control_inventory.py`, planted-fixture tests in
-  `scripts/qa/test_control_inventory.py`): **604 interactive-control
+  `scripts/qa/test_control_inventory.py`): **628 interactive-control
   call sites** in shipped UI modules (`:app` + the seven
-  `:feature:*`) = 576 design-system primitives (KnowlyChip 212,
-  KnowlyButton 113, KnowlySecondaryButton 72,
-  KnowlyPrimaryButton 58, KnowlyTextField 49, KnowlyOptionRow 29,
+  `:feature:*`) = 599 design-system primitives (KnowlyChip 217,
+  KnowlyButton 129, KnowlySecondaryButton 72,
+  KnowlyPrimaryButton 58, KnowlyTextField 51, KnowlyOptionRow 29,
   KnowlyIconButton 22, KnowlySwitch 6, KnowlySearchField 6,
   KnowlySlider 5, KnowlySegmented 4) + 0 direct Material controls
   + 13 modifier clickables (`.clickable` 7, `.selectable` 4,
-  `.toggleable` 2) + 15 `KnowlyCard(onClick = …)` of 114 cards.
+  `.toggleable` 2) + 16 `KnowlyCard(onClick = …)` of 118 cards.
   Per module: `:feature:home` 160, `:feature:study-systems` 122,
   `:feature:reader` 64, `:feature:print` 61, `:feature:create` 57,
-  `:feature:social` 68, `:feature:notebooks` 46, `:app` 26.
+  `:feature:social` 92, `:feature:notebooks` 46, `:app` 26.
   Excluded from the headline: 47 composite containers
   (KnowlyConfirmDialog 18, KnowlyDialog 13, LabelChipsRow 6,
   LabelPickerDialog 4, LabelFilterRow 3, KnowlySheet 2,
@@ -38,8 +38,8 @@ keep the two in sync when status changes.
   `:core:designsystem` sites (implementation/delegation plus the
   not-shipped Gallery component sheet; counting them would
   double-count the same controls). Cross-checks (overlapping,
-  never added): 530 `onClick =`, 204 `onValueChange =`,
-  25 `onCheckedChange =`, 161 `.semantics` blocks, 13 `Role.*`
+  never added): 547 `onClick =`, 206 `onValueChange =`,
+  25 `onCheckedChange =`, 165 `.semantics` blocks, 13 `Role.*`
   in shipped modules. Method limits, honestly: this counts call
   sites in `src/main`, not rendered controls and not UI-tested
   controls — one site in a loop/list renders many controls (chip
@@ -53,12 +53,12 @@ keep the two in sync when status changes.
   input controls through the sites above.
 - Implemented in code: **92** of the tracked rows. Placeholder
   effect: **0** (More → Potato mode feeds KnowlyTheme's
-  motion/flattening path, with system reduced-motion). The 604
+  motion/flattening path, with system reduced-motion). The 628
   static sites above are implemented-by-construction (they are
   the code), which says nothing about whether each one works —
   that proof is the UI-tested count below and the CI crawl.
 - UI-tested (tapped/typed in a Compose or instrumentation test):
-  **283** androidTest `@Test`s in 26 files across 8 modules
+  **299** androidTest `@Test`s in 27 files across 8 modules
   (`:app` + home/reader/create/study-systems/notebooks/print/
   social), counted by
   `scripts/qa/check_instrumentation_coverage.py`, which also
@@ -76,26 +76,26 @@ keep the two in sync when status changes.
   nine-type Check matrix. Plus the CI real-app QA crawl with
   dark/Potato/Filipino/200% screenshots. Live social/sync went live 2026-12-27 (gates removed;
   authenticated device proof pending — see Wave 3 doc).
-- JVM unit tests: 1,544 `@Test`s across 184 files under
+- JVM unit tests: 1,576 `@Test`s across 187 files under
   `src/test`, spanning all 16 modules (recounted 2026-12-28;
   per-module table in `docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`).
   Instrumentation by module: `:app` 32, `:feature:home` 87,
   `:feature:reader` 26, `:feature:create` 15,
-  `:feature:study-systems` 51, `:feature:social` 53
-  `:feature:notebooks` 11, `:feature:print` 8 (sum 283).
+  `:feature:study-systems` 51, `:feature:social` 69,
+  `:feature:notebooks` 11, `:feature:print` 8 (sum 299).
   These are source counts; a green CI run for the commit in
   question is the tested proof, and device proof stays
   separate (see blockers below).
-- testTags: 177 `.testTag(` call sites across 6 modules
+- testTags: 219 `.testTag(` call sites across 6 modules
   (recounted 2026-12-28 by `scripts/qa/control_inventory.py`:
   `:app` 13, `:core:designsystem` 8, `:feature:home` 47,
-  `:feature:reader` 1, `:feature:social` 107, `:feature:print` 1;
-  145 static literals, 27 string templates, 5 non-literal
-  expressions), plus 22 `fieldTestTag` literals (21 static + 1
-  template). 162 distinct static definition literals (141
-  `.testTag` + 21 `fieldTestTag`, no overlap). androidTest
-  references tags by literal at 386 sites / 200 distinct values,
-  162 of which match a definition literal; the other 38 are
+  `:feature:reader` 1, `:feature:social` 149, `:feature:print` 1;
+  181 static literals, 33 string templates, 5 non-literal
+  expressions), plus 23 `fieldTestTag` literals (22 static + 1
+  template). 196 distinct static definition literals (174
+  `.testTag` + 22 `fieldTestTag`, no overlap). androidTest
+  references tags by literal at 433 sites / 240 distinct values,
+  196 of which match a definition literal; the other 44 are
   template-expanded instance tags (e.g. `chat_message_m1` from a
   `"chat_message_$id"` site) or non-literal definition sites.
   (Reference counting covers every selector form — `onNodeWithTag`,

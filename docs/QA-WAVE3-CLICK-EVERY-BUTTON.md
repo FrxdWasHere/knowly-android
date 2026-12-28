@@ -6,7 +6,7 @@ The suites and crawl below were authored 2026-12-20; since then
 the CI API 26 emulator job runs all eight modules'
 `connectedDebugAndroidTest` tasks (`:app` plus the seven
 features) plus the crawl, behind an instrumentation-coverage
-gate (`scripts/qa/check_instrumentation_coverage.py`: 283
+gate (`scripts/qa/check_instrumentation_coverage.py`: 299
 `@Test`s at the 2026-12-28 recount, every androidTest module
 compiled and run). The matrix below is the Wave 3 record with
 per-suite counts updated at that recount; newer coverage
@@ -50,7 +50,7 @@ Two layers, kept honest about what each proves:
 | Study Systems | `StudySystemsQaTest` (43): all 13 hub surfaces, empty state, leeches/weak-spots/tags/question-bank search+chips/card-browser chips/repair/learning-path/achievements/stats, sitting Check all 9 types, exam draft/flag/jump/submit/results/review, focus break, arena | hub + every surface, Stats + Question bank light |
 | Notebooks | `NotebooksQaTest` (11): library search, create dialog all 8 templates + colour, row favourite/rename/duplicate/export/delete, editor all tools/eraser modes/shape kinds/colours/slider/undo-redo/pages/sections/element dialogs, back | library + create dialog light |
 | Print | `PrintQaTest` (7): every paper size incl. CUSTOM, orientation/columns/font/typeface/margins, spacing slider, style/footer/numbering/option-case, answer lines, all 5 switches both ways, preview paging/back; Print/Save/Share gated (share failure path exercised) | print light + dark (paper-light proof) |
-| Social/Account (gated) | `SocialQaTest` (13) + `SocialScreensTest` (15) + `LoginScreensTest` (15, login-first entry): gated/demo honesty, open-gate fixture only — every tab, friend accept/decline/block dialog/report dialog (8 reasons + details), chat row, room join form, duels/leagues/activity, all 7 privacy switches, sign-out ×2, sync-conflict all 3 choices. **No live backend proof; gate stays closed in app.** | account + social gated light/dark |
+| Social/Account (gated) | `SocialQaTest` (13) + `SocialScreensTest` (17) + `LoginScreensTest` (15, login-first entry): gated/demo honesty, open-gate fixture only — every tab, friend accept/decline/block dialog/report dialog (8 reasons + details), chat row, room join form, duels/leagues/activity, all 7 privacy switches, sign-out ×2, sync-conflict all 3 choices. **No live backend proof; gate stays closed in app.** | account + social gated light/dark |
 
 New tests in Wave 3: **89** (StudySystems 31, Reader 18, Home 13,
 Create 8, Notebooks 8, Social 7, Print 4), for 137 across 7
@@ -64,7 +64,7 @@ recount below.
 Method: count `@Test\b` occurrences in `*.kt` under each module's
 `src/test` (JVM) and `src/androidTest` (instrumentation) — the
 same count `scripts/qa/check_instrumentation_coverage.py`
-reports for instrumentation (283). No `.java` test sources exist.
+reports for instrumentation (299). No `.java` test sources exist.
 Counts are of test methods declared, not of tests passed: proof
 for a commit still comes from CI running them (see status line).
 
@@ -83,12 +83,12 @@ for a commit still comes from CI running them (see status line).
 | `:feature:reader` | 51 | 26 |
 | `:feature:create` | 140 | 15 |
 | `:feature:study-systems` | 97 | 51 |
-| `:feature:social` | 50 | 53 |
+| `:feature:social` | 82 | 69 |
 | `:feature:notebooks` | 59 | 11 |
 | `:feature:print` | 236 | 8 |
-| **Total** | **1,544** | **283** |
+| **Total** | **1,576** | **299** |
 
-Instrumentation lives in 26 files across 8 modules. `:app`'s 32
+Instrumentation lives in 27 files across 8 modules. `:app`'s 32
 are `ShellNavigationTest` 8, `KnowlyShellComposeTest` 10 (the real
 shell composed end to end: five tabs, login-first, signed-out,
 upgrade/existing-account entry, demo strip + import gate, load
@@ -101,18 +101,18 @@ ui-test dependencies in Wave 3; later waves added testTags where
 semantics were ambiguous (bottom bar, login, onboarding).
 
 Same recount, strings and test tags (final, after all wave
-slices landed): Android resources hold 2,289 `<string>` + 75
-`<plurals>` = 2,364 entries per locale across 8 modules
+slices landed): Android resources hold 2,352 `<string>` + 77
+`<plurals>` = 2,429 entries per locale across 8 modules
 (`:app` 157, `:core:designsystem` 7, `:feature:home` 766,
 `:feature:reader` 224, `:feature:create` 731,
-`:feature:social` 215, `:feature:notebooks` 126,
+`:feature:social` 280, `:feature:notebooks` 126,
 `:feature:print` 138), with EN/FIL key+type parity exact in
 every module and no duplicate keys. That excludes
 `:feature:study-systems`' hardcoded EN/FIL catalogue
 (`StudyStrings` and friends, compile-checked parity by
-construction). `testTag(` call sites in `src/main`: 177
+construction). `testTag(` call sites in `src/main`: 219
 (`:app` 13, `:core:designsystem` 8, `:feature:home` 47,
-`:feature:reader` 1, `:feature:social` 107, `:feature:print` 1).
+`:feature:reader` 1, `:feature:social` 149, `:feature:print` 1).
 
 ## Question Check matrix (nine deck types × three surfaces)
 

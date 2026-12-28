@@ -493,24 +493,24 @@ percent would hide exactly the split that matters
 not been recounted feature by feature. What can be stated
 exactly, recounted 2026-12-28 by counting `@Test` declarations
 per module (method and table in
-`docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`): 1,544 JVM `@Test`s and
-283 instrumentation `@Test`s across 8 androidTest modules
+`docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`): 1,576 JVM `@Test`s and
+299 instrumentation `@Test`s across 8 androidTest modules
 (the instrumentation total is the one
 `scripts/qa/check_instrumentation_coverage.py` verifies).
 Those counts say how much is test-covered, not how close to
 web parity the app is. The unproven remainder is still mostly
 live backend proof, physical-device proof, and final polish.
 
-Recount 2026-12-28 (wave 4; weighting local 40 / UI 20 /
+Recount 2026-12-28 (wave 5; weighting local 40 / UI 20 /
 performance 15 / account-sync-social 15 / release 10, proven
 discounted below implemented): **~86% to true full parity**
 (weighted ~86) — local ~96, UI ~90, performance ~76 proven,
-account/sync/social ~75 (74 after sync push/pull and the
-private-channel realtime client landed 2026-12-28; +1 at most
-for live-room surfaces and notification counts/badge, which are
-implemented and unit/instrumentation-tested but NOT live —
-join-by-code and create stay honestly unavailable, and no
-authenticated device run has proven any of it), release ~74.
+account/sync/social ~76 (75 at wave 4; +1 at most for wave 5 —
+live-room create end-to-end, full gameplay, and share-token
+open/preview/import are implemented and
+unit/instrumentation-tested but NOT live: join-by-code stays
+honestly unavailable, finished-room XP award is not wired, and
+no authenticated device run has proven any of it), release ~74.
 Earlier ~89–90 claims were generous; this recount supersedes
 them. 90 still needs Fred's Infinix sign-in/perf verdicts, his
 Supabase SQL diagnostics → migration, and a signing keystore.

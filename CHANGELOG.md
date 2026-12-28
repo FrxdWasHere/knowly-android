@@ -7,6 +7,29 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Live-room create + gameplay, share-token open (2026-12-28,
+  Tracks U/V/W): hosting picks a local deck, saves its
+  share-link snapshot (eligible questions only, scoped
+  `live-room:<random>` resource, 7-day expiry; the
+  `createShareLink` payload bug is fixed — `share_links.payload`
+  is NOT NULL) and creates the room with its token. Gameplay is
+  full: snapshot questions in room order, host start (≥2
+  players)/advance/finish, leave with host migration, heartbeat,
+  answer-once grading for all eight raceable types with the 30s
+  window — table writes via guarded PATCH, no gameplay RPC.
+  Finished-room XP award is NOT wired yet. Share links open from
+  a pasted link/token or `knowly://share/<id>` deep link
+  (manifest intent-filter, routed to Social, kept across login),
+  preview via `read_shared_resource`, and import a shared deck
+  through the staged deck importer over its payloadJson on the
+  user's explicit tap; league standings are week-scoped with
+  competition ranking. EN/FIL. Implemented and tested, NOT live:
+  no authenticated device run has proven create, gameplay, or
+  share opening yet, and join-by-code remains unwired. Counts:
+  JVM tests 1,576; 299 instrumentation tests; 628 shipped-UI
+  control call sites; 219 testTag call sites; the ratchet names
+  the 0 unreferenced static testTags; 2,429 string entries per
+  locale.
 - Live-room surfaces (2026-12-28, Track R): list/detail under
   Social's Rooms tab (`LiveRoomRoute` wired from `SocialRoute`
   with the signed-in repository + realtime client; demo/
