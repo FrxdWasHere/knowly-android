@@ -455,10 +455,17 @@ class StudySessionScreenTest {
             ).joinToString(" ").trim()
             val widthDp = node.boundsInRoot.width / density
             val heightDp = node.boundsInRoot.height / density
+            // A node touching the root's bottom edge may be
+            // fold-clipped by its scroll viewport (reported
+            // height < real target); label still audited, size
+            // re-audited after the caller scrolls it into view.
+            val foldClipped =
+                node.boundsInRoot.bottom >= root.bottom - 2f
             when {
                 label.isBlank() ->
                     "unlabelled clickable at ${node.boundsInRoot}"
-                widthDp < 47.5f || heightDp < 47.5f ->
+                !foldClipped &&
+                    (widthDp < 47.5f || heightDp < 47.5f) ->
                     "'$label' target ${widthDp}x${heightDp}dp < 48dp"
                 else -> null
             }

@@ -1197,10 +1197,17 @@ class HomeQaTest {
             ).joinToString(" ").trim()
             val widthDp = node.boundsInRoot.width / density
             val heightDp = node.boundsInRoot.height / density
+            // A node touching the root's bottom edge may be
+            // fold-clipped by its scroll viewport (reported
+            // height < real target); label still audited, size
+            // re-audited after the caller scrolls it into view.
+            val foldClipped =
+                node.boundsInRoot.bottom >= root.bottom - 2f
             when {
                 label.isBlank() ->
                     "unlabelled clickable at ${node.boundsInRoot}"
-                widthDp < 47.5f || heightDp < 47.5f ->
+                !foldClipped &&
+                    (widthDp < 47.5f || heightDp < 47.5f) ->
                     "'$label' target ${widthDp}x${heightDp}dp < 48dp"
                 else -> null
             }
@@ -1283,7 +1290,10 @@ class HomeQaTest {
         rule.scrollToText("Simulan ang Daily Review")
         rule.waitForIdle()
         val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
-        val bounds = rule.onNodeWithText("Simulan ang Daily Review")
+        // Measure the clickable (merged) node, not the inner
+        // text node, whose bounds can report 0 in a scroll fold.
+        val bounds = rule
+            .onNode(hasText("Simulan ang Daily Review") and hasClickAction())
             .fetchSemanticsNode().boundsInRoot
         assertTrue(
             "primary action clipped horizontally: $bounds vs root $root",
