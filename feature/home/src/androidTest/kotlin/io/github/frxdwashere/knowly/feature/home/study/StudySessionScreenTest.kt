@@ -1,8 +1,6 @@
 package io.github.frxdwashere.knowly.feature.home.study
 
 import android.content.res.Configuration
-import androidx.activity.compose.LocalActivityResultRegistryOwner
-import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -11,9 +9,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.unit.Density
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
-import androidx.savedstate.compose.LocalSavedStateRegistryOwner
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -437,7 +432,20 @@ class StudySessionScreenTest {
         val nodes = rule.onAllNodes(hasClickAction())
             .fetchSemanticsNodes()
         assertTrue("$surface: no clickable nodes composed", nodes.isNotEmpty())
-        val failures = nodes.mapNotNull { node ->
+        // Only fully-visible nodes carry true target bounds:
+        // off-screen scroll children report 0dp and fold-clipped
+        // rows report their clipped height, neither is the real
+        // touch target. Callers scroll + re-audit to cover the rest.
+        val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
+        val visible = nodes.filter { node ->
+            val b = node.boundsInRoot
+            b.width > 0f && b.height > 0f &&
+                b.left >= root.left - 1f && b.top >= root.top - 1f &&
+                b.right <= root.right + 1f &&
+                b.bottom <= root.bottom + 1f
+        }
+        assertTrue("$surface: no visible clickable nodes", visible.isNotEmpty())
+        val failures = visible.mapNotNull { node ->
             val label = listOfNotNull(
                 node.config.getOrNull(SemanticsProperties.Text)
                     ?.joinToString(" ") { it.text },
@@ -472,8 +480,7 @@ class StudySessionScreenTest {
             val current = LocalDensity.current
             onDensity(current.density)
             // Shell locale seam (MainActivity): fil configuration
-            // context + the activity owners carried across, or
-            // viewModel()/BackHandler below the provider crash.
+            // context; activity owners inherit unchanged.
             val configuration = if (filipino) {
                 Configuration(baseConfiguration).apply {
                     setLocale(Locale.forLanguageTag("fil"))
@@ -488,15 +495,8 @@ class StudySessionScreenTest {
                     context
                 },
                 LocalConfiguration provides configuration,
-                LocalActivityResultRegistryOwner provides
-                    LocalActivityResultRegistryOwner.current,
-                LocalOnBackPressedDispatcherOwner provides
-                    LocalOnBackPressedDispatcherOwner.current,
-                LocalSavedStateRegistryOwner provides
-                    LocalSavedStateRegistryOwner.current,
-                LocalLifecycleOwner provides LocalLifecycleOwner.current,
-                LocalViewModelStoreOwner provides
-                    LocalViewModelStoreOwner.current,
+                // Activity owners (viewModel/BackHandler) inherit
+                // from the parent composition unchanged.
                 LocalDensity provides Density(
                     density = current.density,
                     fontScale = fontScale,

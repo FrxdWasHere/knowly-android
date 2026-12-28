@@ -431,7 +431,20 @@ class SocialScreensTest {
         val nodes = rule.onAllNodes(hasClickAction())
             .fetchSemanticsNodes()
         assertTrue("$surface: no clickable nodes composed", nodes.isNotEmpty())
-        val failures = nodes.mapNotNull { node ->
+        // Only fully-visible nodes carry true target bounds:
+        // off-screen scroll children report 0dp and fold-clipped
+        // rows report their clipped height, neither is the real
+        // touch target. Callers scroll + re-audit to cover the rest.
+        val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
+        val visible = nodes.filter { node ->
+            val b = node.boundsInRoot
+            b.width > 0f && b.height > 0f &&
+                b.left >= root.left - 1f && b.top >= root.top - 1f &&
+                b.right <= root.right + 1f &&
+                b.bottom <= root.bottom + 1f
+        }
+        assertTrue("$surface: no visible clickable nodes", visible.isNotEmpty())
+        val failures = visible.mapNotNull { node ->
             val label = listOfNotNull(
                 node.config.getOrNull(SemanticsProperties.Text)
                     ?.joinToString(" ") { it.text },
