@@ -201,7 +201,7 @@ class FriendsActivityScreensTest {
             ),
         )
         clickNode(
-            rule.onNodeWithText("Activity", useUnmergedTree = true),
+            rule.onNodeWithText("Activity"),
         )
         rule.onNodeWithText("You").performScrollTo()
             .assertIsDisplayed()
@@ -288,7 +288,7 @@ class FriendsActivityScreensTest {
             SocialUiState(gateOpen = true, myAccountId = me),
         )
         clickNode(
-            rule.onNodeWithText("Activity", useUnmergedTree = true),
+            rule.onNodeWithText("Activity"),
         )
         rule.onNodeWithTag("activity_empty")
             .performScrollTo().assertIsDisplayed()
@@ -311,7 +311,7 @@ class FriendsActivityScreensTest {
             ),
         )
         clickNode(
-            rule.onNodeWithText("Activity", useUnmergedTree = true),
+            rule.onNodeWithText("Activity"),
         )
         clickNode(rule.onNodeWithTag("activity_filter_STUDY"))
         rule.onNodeWithTag("activity_filter_empty")

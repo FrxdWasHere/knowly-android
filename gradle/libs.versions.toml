@@ -35,6 +35,10 @@ androidxTestRunner = "1.7.0"
 # a no-op below). Device generation/run stays Fred-gated
 # (docs/PERFORMANCE.md); CI only compiles the :benchmark module.
 benchmark = "1.5.0"
+# Pinned explicitly in :benchmark: benchmark-macro's transitive
+# uiautomator resolves 2.3.0 in some configurations, which is
+# not in gradle/verification-metadata.xml (2.4.0 is).
+uiautomator = "2.4.0"
 profileInstaller = "1.4.0"
 
 [libraries]
@@ -70,6 +74,7 @@ androidx-compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-mani
 androidx-test-ext-junit = { module = "androidx.test.ext:junit", version.ref = "androidxTestExtJunit" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
 androidx-benchmark-macro-junit4 = { module = "androidx.benchmark:benchmark-macro-junit4", version.ref = "benchmark" }
+androidx-test-uiautomator = { module = "androidx.test.uiautomator:uiautomator", version.ref = "uiautomator" }
 androidx-profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileInstaller" }
 
 [plugins]

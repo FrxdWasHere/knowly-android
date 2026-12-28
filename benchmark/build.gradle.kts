@@ -79,6 +79,10 @@ baselineProfile {
 
 dependencies {
     implementation(libs.androidx.benchmark.macro.junit4)
+    // Explicit pin (see gradle/libs.versions.toml): forces the
+    // verification-metadata-covered 2.4.0 over the transitive
+    // 2.3.0 some configurations resolve.
+    implementation(libs.androidx.test.uiautomator)
     implementation(libs.androidx.test.ext.junit)
     implementation(libs.androidx.test.runner)
 }
