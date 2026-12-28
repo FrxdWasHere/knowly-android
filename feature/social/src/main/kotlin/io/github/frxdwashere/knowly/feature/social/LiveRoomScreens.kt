@@ -820,6 +820,16 @@ fun LiveRoomRoute(
     displayName: String,
     decks: List<Deck> = emptyList(),
     modifier: Modifier = Modifier,
+    /**
+     * Finished-room XP award (Track Y): app-layer session
+     * recording callback, web `recordSession` parity. Called
+     * once per finished room+player; true means this call
+     * recorded it, and only then is the `live_room` activity
+     * event logged (subject to [privacy]). Null = no local
+     * library to record into, no award attempted.
+     */
+    onRecordLiveRoomSession: LiveRoomSessionRecorder? = null,
+    privacy: PrivacySettings = PrivacySettings.PrivateByDefault,
 ) {
     val scope = rememberCoroutineScope()
     val deckOptions = remember(decks) {
@@ -1106,6 +1116,52 @@ fun LiveRoomRoute(
             // Web heartbeats fire-and-forget; a missed beat only
             // ages last_seen_at, it never blocks gameplay.
             runCatching { repo.heartbeatLiveRoom(room.id) }
+        }
+    }
+
+    // Finished-room XP award (Track Y, web Item 65): when the
+    // open room is finished and I answered something, record my
+    // session through the app callback exactly once per
+    // room+player (in-memory attempt guard here, persistent
+    // guard + deterministic session id in the app layer), then
+    // log the one `live_room` activity event. Feed failure never
+    // un-records the XP; a recorder failure leaves the attempt
+    // unmarked so a later refresh can retry.
+    val awardAttempts = remember { mutableSetOf<String>() }
+    val openDetail = state.openRoom
+    LaunchedEffect(
+        openDetail?.room?.id,
+        openDetail?.room?.status,
+        openDetail?.players,
+        myAccountId,
+        onRecordLiveRoomSession,
+    ) {
+        val repo = repository ?: return@LaunchedEffect
+        val recorder = onRecordLiveRoomSession ?: return@LaunchedEffect
+        val detail = openDetail ?: return@LaunchedEffect
+        val award = liveRoomXpAward(detail.room, detail.players, myAccountId)
+            ?: return@LaunchedEffect
+        if (!awardAttempts.add(award.awardKey)) return@LaunchedEffect
+        val recorded = try {
+            recorder(award)
+        } catch (e: CancellationException) {
+            awardAttempts.remove(award.awardKey)
+            throw e
+        } catch (e: Exception) {
+            awardAttempts.remove(award.awardKey)
+            false
+        }
+        if (recorded) {
+            // Exactly one feed event, only for a fresh recording;
+            // privacy opt-out inside logActivityEvent writes
+            // nothing. Failure is non-fatal (web parity).
+            try {
+                repo.logActivityEvent(award.activityEvent(), privacy)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // XP is already recorded; the feed is best-effort.
+            }
         }
     }
 

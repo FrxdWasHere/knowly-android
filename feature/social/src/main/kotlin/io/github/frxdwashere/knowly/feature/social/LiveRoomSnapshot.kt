@@ -105,8 +105,10 @@ private val HEX_COLOR = Regex("^#[0-9a-fA-F]{6}$")
  * shipped for the reader to drop (web `parseShareSnapshot`
  * SEC-35). No learning path / stages, ever.
  */
-fun buildLiveRoomDeckSnapshot(deck: Deck): JsonObject {
-    val eligible = liveRoomEligibleQuestions(deck)
+fun buildLiveRoomDeckSnapshot(
+    deck: Deck,
+    eligible: List<Question> = liveRoomEligibleQuestions(deck),
+): JsonObject {
     return buildJsonObject {
         put("version", 1)
         put("resourceType", "deck")
@@ -127,7 +129,7 @@ fun buildLiveRoomDeckSnapshot(deck: Deck): JsonObject {
 private fun stringArray(values: List<String>): JsonArray =
     buildJsonArray { values.forEach { add(JsonPrimitive(it)) } }
 
-private fun publicQuestion(question: Question): JsonObject =
+internal fun publicQuestion(question: Question): JsonObject =
     buildJsonObject {
         put("id", question.id.value)
         put("type", question.type.wireName)
@@ -217,3 +219,31 @@ object ShareTokens {
 
     fun isValid(token: String): Boolean = pattern.matches(token)
 }
+
+/**
+ * `buildDeckShareSnapshot` for an ordinary deck share link (web
+ * share-content.ts): the WHOLE deck — every question, flashcards
+ * included — frozen into `share_links.payload`. Unlike the
+ * live-room snapshot nothing is stripped to a raceable pool; the
+ * reader/importer validates the snapshot on open. Learning-path
+ * data is not modelled on Android [Deck] (backup preservation
+ * only), so it is omitted rather than invented.
+ */
+fun buildDeckShareSnapshot(deck: Deck): JsonObject = buildJsonObject {
+    put("version", 1)
+    put("resourceType", "deck")
+    put("title", deck.title)
+    put("subject", deck.subject)
+    deck.description?.let { put("description", it) }
+    if (HEX_COLOR.matches(deck.color)) put("color", deck.color)
+    putJsonArray("tags") { deck.tags.forEach { add(JsonPrimitive(it)) } }
+    deck.isSTEM?.let { put("isSTEM", it) }
+    deck.needsEquations?.let { put("needsEquations", it) }
+    deck.needsGraphs?.let { put("needsGraphs", it) }
+    putJsonArray("questions") {
+        deck.questions.forEach { add(publicQuestion(it)) }
+    }
+}
+
+/** Copyable app link for a share token: `knowly://share/<token>`. */
+fun shareDeepLink(token: String): String = "knowly://share/$token"

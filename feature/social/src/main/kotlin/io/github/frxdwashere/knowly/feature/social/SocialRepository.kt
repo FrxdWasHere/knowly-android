@@ -382,14 +382,272 @@ class SocialRepository(
         )
     }
 
+    // -- Duels (Track X): async 1v1 deck challenges. Create is
+    // friend-checked in the transport (web Item 78); play reads
+    // the frozen snapshot; submit decides score → time → hints
+    // with the re-read race fix. Scores stay casual/unverified. --
+
+    private fun duelTransport(): DuelTransport =
+        transport as? DuelTransport
+            ?: throw SocialException(SocialFailure.UNKNOWN)
+
+    /**
+     * My duels, newest first. Stale open duels are marked expired
+     * and race-wedged rows (both scores, still active) repaired,
+     * then the list is refetched — web Duels route load. Sweep
+     * failures never fail the list; the raw rows still show.
+     */
     suspend fun duels(): List<Duel> {
         val session = requireAccess(CloudFeature.COMPETITION)
-        return transport.duels(session.accountId, session.accessToken)
+        val listed = transport.duels(session.accountId, session.accessToken)
+        val now = System.currentTimeMillis()
+        val stale = listed.filter {
+            (it.state == DuelState.INVITED ||
+                it.state == DuelState.ACTIVE) &&
+                isDuelExpired(it.expiresAtEpochMs, now)
+        }
+        val stuck = listed.filter { it.isStuck() }
+        if (stale.isEmpty() && stuck.isEmpty()) return listed
+        for (duel in stale) {
+            runCatching {
+                duelTransport().markDuelExpired(
+                    session.accountId, duel.id, session.accessToken,
+                )
+            }
+        }
+        for (duel in stuck) {
+            // duel() repairs stuck rows on read (web getDuel).
+            runCatching {
+                duelTransport().duel(
+                    session.accountId, duel.id, session.accessToken,
+                )
+            }
+        }
+        return runCatching {
+            transport.duels(session.accountId, session.accessToken)
+        }.getOrDefault(listed)
+    }
+
+    /** One duel; stale open rows are expired on the way in (web). */
+    suspend fun duel(duelId: String): Duel {
+        val session = requireAccess(CloudFeature.COMPETITION)
+        val duel = duelTransport().duel(
+            session.accountId, duelId, session.accessToken,
+        )
+        if ((duel.state == DuelState.INVITED ||
+                duel.state == DuelState.ACTIVE) &&
+            isDuelExpired(duel.expiresAtEpochMs)
+        ) {
+            return runCatching {
+                duelTransport().markDuelExpired(
+                    session.accountId, duel.id, session.accessToken,
+                )
+            }.getOrDefault(duel)
+        }
+        return duel
+    }
+
+    /** Outcome of [createDuel]: the duel + whether the snapshot published. */
+    data class DuelCreated(
+        val duel: Duel,
+        /**
+         * False when publishing the share snapshot failed and the
+         * duel fell back to `local:<deckId>` — the opponent then
+         * needs the same deck locally (web warning toast).
+         */
+        val publishedSnapshot: Boolean,
+    )
+
+    /**
+     * Challenge [challengedId] to [deck] (web CreateDuelForm):
+     * publish the frozen deck snapshot as a scoped share link
+     * (`duel:<random>` resource id, never the deck's own link —
+     * SEC-13; anyone-with-token; 14-day expiry) and store
+     * `share:<token>` on the duel, falling back to
+     * `local:<deckId>` when publishing fails. The count clamps
+     * to the playable pool; a deck with no playable questions and
+     * a self-challenge are refused before any network call.
+     * Friendship is enforced by the transport, not the picker.
+     */
+    suspend fun createDuel(
+        challengedId: AccountId,
+        deck: Deck,
+        questionCount: Int,
+        seed: String = createDuelSeed(),
+    ): DuelCreated {
+        val session = requireAccess(CloudFeature.COMPETITION)
+        if (challengedId == session.accountId) {
+            throw SocialException(SocialFailure.SELF_ACTION)
+        }
+        val playable = duelPlayableQuestions(deck)
+        require(playable.isNotEmpty()) {
+            "deck has no questions that can be dueled"
+        }
+        require(questionCount > 0) { "a duel needs at least one question" }
+        val count = minOf(questionCount, playable.size)
+        var snapshotId = encodeLocalSnapshotId(deck.id.value)
+        var published = false
+        try {
+            val link = createShareLink(
+                resourceType = "deck",
+                resourceId = "duel:${UUID.randomUUID()}",
+                title = deck.title,
+                payloadJson = buildDuelDeckSnapshot(deck).toString(),
+                visibility = "anyone",
+                expiresAtEpochMs = System.currentTimeMillis() +
+                    DUEL_SNAPSHOT_TTL_MS,
+            )
+            snapshotId = encodeShareSnapshotId(link.token)
+            published = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Web parity: fall back to the local deck id and say
+            // so (publishedSnapshot=false), never fail the duel
+            // for a snapshot-publish error alone.
+        }
+        val duel = duelTransport().createDuel(
+            me = session.accountId,
+            challengedId = challengedId,
+            deckSnapshotId = snapshotId,
+            deckTitle = deck.title,
+            questionCount = count,
+            seed = seed,
+            accessToken = session.accessToken,
+        )
+        return DuelCreated(duel, published)
+    }
+
+    /** Post my result; second submit completes + sets winner. */
+    suspend fun submitDuelResult(
+        duelId: String,
+        result: DuelResult,
+    ): Duel {
+        val session = requireAccess(CloudFeature.COMPETITION)
+        return duelTransport().submitDuelResult(
+            session.accountId, duelId, result, session.accessToken,
+        )
+    }
+
+    /** Decline a pending challenge sent to me. */
+    suspend fun declineDuel(duelId: String): Duel {
+        val session = requireAccess(CloudFeature.COMPETITION)
+        return duelTransport().declineDuel(
+            session.accountId, duelId, session.accessToken,
+        )
+    }
+
+    /** Withdraw a pending challenge I sent (lands as declined). */
+    suspend fun cancelDuel(duelId: String): Duel {
+        val session = requireAccess(CloudFeature.COMPETITION)
+        return duelTransport().cancelDuel(
+            session.accountId, duelId, session.accessToken,
+        )
+    }
+
+    /** Rematch a finished duel: same deck + players, fresh seed. */
+    suspend fun createRematch(finished: Duel): Duel {
+        val session = requireAccess(CloudFeature.COMPETITION)
+        val otherId = when (finished.sideOf(session.accountId)) {
+            DuelSide.CHALLENGER -> finished.challengedId
+            DuelSide.CHALLENGED -> finished.challengerId
+            null -> null
+        } ?: throw SocialException(SocialFailure.NOT_MEMBER)
+        return duelTransport().createDuel(
+            me = session.accountId,
+            challengedId = otherId,
+            deckSnapshotId = finished.deckSnapshotId,
+            deckTitle = finished.deckTitle,
+            questionCount = finished.questionCount,
+            seed = rematchSeed(finished.seed),
+            accessToken = session.accessToken,
+        )
+    }
+
+    /** Server head-to-head count against one friend. */
+    suspend fun headToHead(friendId: AccountId): HeadToHeadStats {
+        val session = requireAccess(CloudFeature.COMPETITION)
+        return duelTransport().headToHead(
+            session.accountId, friendId, session.accessToken,
+        )
+    }
+
+    /**
+     * Questions for my turn, resolved from the duel snapshot
+     * (share token or local deck) with the duel seed. Expired /
+     * already-played / terminal duels are refused here too, so a
+     * stale UI can never start a wasted attempt (web Item 63).
+     */
+    suspend fun duelQuestions(
+        duel: Duel,
+        localDecks: List<Deck>,
+    ): List<io.github.frxdwashere.knowly.core.model.Question> {
+        val session = requireAccess(CloudFeature.COMPETITION)
+        if (!duel.isMyTurn(session.accountId)) {
+            throw SocialException(SocialFailure.CONFLICT)
+        }
+        return duelTransport().duelQuestions(
+            session.accountId, duel, localDecks, session.accessToken,
+        )
     }
 
     suspend fun league(): List<LeagueEntry> {
         val session = requireAccess(CloudFeature.COMPETITION)
         return transport.league(session.accountId, session.accessToken)
+    }
+
+    /**
+     * Sync my weekly league XP (web `syncWeeklyXp`, Track Y):
+     * compute this Monday week's total from local [history]
+     * (preferring the [accumulator] entry when present), read
+     * the stored row, and upsert the max — a device with a
+     * smaller local total never lowers the stored row.
+     *
+     * Privacy opt-in is structural: without
+     * [PrivacySettings.leagueVisible] nothing is written and the
+     * existing row (if any) comes back as
+     * [LeagueSyncResult.OptedOut], so standings render without
+     * XP leaving the device. Demo/local/signed-out throw before
+     * any transport request, like every social call.
+     */
+    suspend fun syncWeeklyXp(
+        history: List<LeagueHistoryEntry>,
+        weekStart: String = leagueWeekStartKey(),
+        accumulator: Map<String, Int>? = null,
+        privacy: PrivacySettings = PrivacySettings.PrivateByDefault,
+    ): LeagueSyncResult {
+        val session = requireAccess(CloudFeature.COMPETITION)
+        val existing = transport.myLeagueEntry(
+            session.accountId, weekStart, session.accessToken,
+        )
+        if (!privacy.leagueVisible) {
+            return LeagueSyncResult.OptedOut(existing)
+        }
+        val localXp = resolveWeeklyXp(accumulator, history, weekStart)
+        val best = maxOf(existing?.xp ?: 0, localXp)
+        val entry = transport.upsertLeagueEntry(
+            session.accountId, weekStart, best, session.accessToken,
+        )
+        return LeagueSyncResult.Synced(entry)
+    }
+
+    /**
+     * Log one activity-feed event (web `logActivityEvent`).
+     * Returns false without any transport request when activity
+     * sharing is opted out ([PrivacySettings
+     * .activityVisibleToFriends] off — the private default);
+     * callers treat feed logging as non-fatal either way.
+     */
+    suspend fun logActivityEvent(
+        event: NewActivityEvent,
+        privacy: PrivacySettings = PrivacySettings.PrivateByDefault,
+    ): Boolean {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        if (!privacy.activityVisibleToFriends) return false
+        transport.logActivityEvent(
+            session.accountId, event, session.accessToken,
+        )
+        return true
     }
 
     suspend fun activity(): List<ActivityItem> {
@@ -441,6 +699,125 @@ class SocialRepository(
         return transport.myProfile(session.accountId, session.accessToken)
     }
 
+    // -- Public profile + library (Track Z) --
+
+    /**
+     * Another user's profile card data. Throws
+     * [SocialFailure.PROFILE_NOT_AVAILABLE] when the server will
+     * not show it (private/stranger/blocked/no row — RLS makes
+     * these indistinguishable, and the UI copy says exactly
+     * that). Never returns a placeholder.
+     */
+    suspend fun publicProfile(target: AccountId): SocialProfile {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        return transport.profileById(
+            session.accountId, target, session.accessToken,
+        ) ?: throw SocialException(
+            SocialFailure.PROFILE_NOT_AVAILABLE,
+        )
+    }
+
+    /** A user's published decks (metadata only, newest first). */
+    suspend fun profileDecks(owner: AccountId): List<PublishedDeck> {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        return transport.publishedDecks(
+            session.accountId, owner, session.accessToken,
+        )
+    }
+
+    /**
+     * Everything the profile panel needs in one load: fresh
+     * profile row, published decks, and the latest genuinely
+     * known activity event for this user (from the friends feed;
+     * null when none is visible — activity is never invented).
+     * A deck-list or feed failure degrades that section only;
+     * a hidden profile fails the whole load honestly.
+     */
+    suspend fun loadPublicProfile(
+        target: AccountId,
+    ): PublicProfileBundle {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        val profile = transport.profileById(
+            session.accountId, target, session.accessToken,
+        ) ?: throw SocialException(
+            SocialFailure.PROFILE_NOT_AVAILABLE,
+        )
+        val decks = try {
+            transport.publishedDecks(
+                session.accountId, target, session.accessToken,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        val recent = try {
+            transport.activity(session.accountId, session.accessToken)
+                .filter { it.actor.accountId == target }
+                .maxByOrNull { it.atEpochMs }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        return PublicProfileBundle(
+            profile = profile,
+            decks = decks,
+            decksFailed = decks == null,
+            recentActivity = recent,
+        )
+    }
+
+    /**
+     * Remix a published deck into an importable copy (web
+     * `remixDeck`): fetch the payload row, build the attribution
+     * copy with fresh question ids, and return it as a
+     * [SharedResource] for the shell's existing shared-deck
+     * importer — nothing is added to the library until that
+     * importer confirms. The remix-count bump is best-effort and
+     * never fails the copy. Unknown/unpublished =
+     * [SocialFailure.PUBLISHED_DECK_NOT_FOUND]; unparseable
+     * payload = [SocialFailure.DECK_DAMAGED].
+     */
+    suspend fun remixPublishedDeck(
+        publishedId: String,
+        owner: SocialProfile? = null,
+    ): SharedResource {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        val deck = transport.publishedDeck(
+            session.accountId, publishedId, session.accessToken,
+        ) ?: throw SocialException(
+            SocialFailure.PUBLISHED_DECK_NOT_FOUND,
+        )
+        // Owner label: caller's known profile first, else a
+        // best-effort row read (strangers are RLS-hidden, so a
+        // missing label is normal — web falls back to "(remix)").
+        val ownerProfile = owner?.takeIf {
+            it.accountId == deck.ownerId
+        } ?: try {
+            transport.profileById(
+                session.accountId, deck.ownerId, session.accessToken,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        val resource = buildRemixResource(
+            deck, remixOwnerLabel(ownerProfile),
+        ) ?: throw SocialException(SocialFailure.DECK_DAMAGED)
+        try {
+            transport.incrementRemixCount(
+                deck.id, session.accessToken,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Best-effort only: the copy already exists.
+        }
+        return resource
+    }
+
     /**
      * Upsert a share link with its snapshot [payloadJson] (web
      * `saveShareLink`). The payload is required: `share_links
@@ -454,6 +831,7 @@ class SocialRepository(
         payloadJson: String? = null,
         visibility: String = "anyone",
         expiresAtEpochMs: Long? = null,
+        allowedEmails: List<String> = emptyList(),
     ): ShareLink {
         val session = requireAccess(CloudFeature.SHARE_WRITE)
         return transport.createShareLink(
@@ -462,8 +840,37 @@ class SocialRepository(
             payloadJson = payloadJson,
             visibility = visibility,
             expiresAtEpochMs = expiresAtEpochMs,
+            allowedEmails = allowedEmails,
         )
     }
+
+    /**
+     * Create (or rotate) the share link for a local [deck]
+     * (Track Y share-create): the full deck snapshot
+     * ([buildDeckShareSnapshot] — every question, flashcards
+     * included) is frozen into the payload, upserting on the
+     * deck's own resource id like web `saveShareLink`, so
+     * re-sharing updates the same link row with a fresh token.
+     * [visibility] `restricted` requires 1–50 [allowedEmails];
+     * `anyone` clears them. [expiresAtEpochMs] null never
+     * expires (web ordinary links); the UI offers 7/30 days.
+     * The copyable link is `knowly://share/<token>`
+     * ([shareDeepLink]).
+     */
+    suspend fun createDeckShareLink(
+        deck: Deck,
+        visibility: String = "anyone",
+        allowedEmails: List<String> = emptyList(),
+        expiresAtEpochMs: Long? = null,
+    ): ShareLink = createShareLink(
+        resourceType = "deck",
+        resourceId = deck.id.value,
+        title = deck.title,
+        payloadJson = buildDeckShareSnapshot(deck).toString(),
+        visibility = visibility,
+        expiresAtEpochMs = expiresAtEpochMs,
+        allowedEmails = allowedEmails,
+    )
 
     suspend fun shareLink(token: String): ShareLink? {
         val session = requireAccess(CloudFeature.SHARE_READ)

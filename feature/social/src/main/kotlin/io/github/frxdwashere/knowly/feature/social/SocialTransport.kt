@@ -76,7 +76,38 @@ interface SocialTransport {
 
     suspend fun duels(me: AccountId, accessToken: String): List<Duel>
     suspend fun league(me: AccountId, accessToken: String): List<LeagueEntry>
+
+    /** My league row for one Monday week; null when never synced. */
+    suspend fun myLeagueEntry(
+        me: AccountId,
+        weekStart: String,
+        accessToken: String,
+    ): LeagueEntry?
+
+    /**
+     * Upsert my league row on (user_id, week_start) — web
+     * `syncWeeklyXp` write. Callers apply the max-wins guard
+     * ([SocialRepository.syncWeeklyXp]); this writes [xp] as given.
+     */
+    suspend fun upsertLeagueEntry(
+        me: AccountId,
+        weekStart: String,
+        xp: Int,
+        accessToken: String,
+    ): LeagueEntry
+
     suspend fun activity(me: AccountId, accessToken: String): List<ActivityItem>
+
+    /**
+     * Append one activity-feed event for me (web
+     * `logActivityEvent`). Privacy opt-in is the repository's
+     * call; this always writes when reached.
+     */
+    suspend fun logActivityEvent(
+        me: AccountId,
+        event: NewActivityEvent,
+        accessToken: String,
+    )
 
     suspend fun report(
         me: AccountId,
@@ -100,6 +131,46 @@ interface SocialTransport {
     suspend fun myProfile(me: AccountId, accessToken: String): SocialProfile?
 
     /**
+     * Another user's profile row, or null when the server will not
+     * show it (RLS: self + friends + pending counterparts + group
+     * co-members only; blocked either way = hidden). Null is the
+     * honest private/not-found answer — never a placeholder card.
+     */
+    suspend fun profileById(
+        me: AccountId,
+        target: AccountId,
+        accessToken: String,
+    ): SocialProfile?
+
+    /**
+     * A user's published decks, newest first, metadata only (web
+     * listPublishedDecks parity: payloads are not shipped in
+     * lists). Published decks are public to signed-in users by
+     * design; a blocked owner's decks stay hidden.
+     */
+    suspend fun publishedDecks(
+        me: AccountId,
+        owner: AccountId,
+        accessToken: String,
+    ): List<PublishedDeck>
+
+    /** One published deck with payload; null when unpublished/gone. */
+    suspend fun publishedDeck(
+        me: AccountId,
+        publishedId: String,
+        accessToken: String,
+    ): PublishedDeck?
+
+    /**
+     * Best-effort remix counter bump (web `increment_remix_count`
+     * RPC). Callers must not fail a landed remix on this.
+     */
+    suspend fun incrementRemixCount(
+        publishedId: String,
+        accessToken: String,
+    )
+
+    /**
      * Create (upsert) a share-token link, web `saveShareLink`
      * shape: [payloadJson] is the snapshot JSON object stored in
      * `share_links.payload` (NOT NULL — a payload-less link cannot
@@ -119,6 +190,7 @@ interface SocialTransport {
         payloadJson: String? = null,
         visibility: String = "anyone",
         expiresAtEpochMs: Long? = null,
+        allowedEmails: List<String> = emptyList(),
     ): ShareLink
 
     /**
@@ -150,7 +222,7 @@ class FakeSocialTransport(
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val liveRoomsFake: FakeLiveRoomTransport =
         FakeLiveRoomTransport(clock),
-) : SocialTransport, LiveRoomTransport by liveRoomsFake {
+) : SocialTransport, LiveRoomTransport by liveRoomsFake, DuelTransport {
 
     var requestCount: Int = 0
         private set
@@ -162,9 +234,22 @@ class FakeSocialTransport(
     private val messageMap = mutableMapOf<String, MutableList<ChatMessage>>()
     private val roomMap = mutableMapOf<String, StudyRoom>()
     private val roomCodes = mutableMapOf<String, String>() // code -> roomId
-    private val duelList = mutableListOf<Duel>()
+    // Duels (Track X) share this fake graph: friendship/block/
+    // profile lookups read the same maps every other surface uses.
+    private val duelsFake = FakeDuelTransport(
+        clock = clock,
+        areFriends = { a, b ->
+            friendships[a to b] == FriendshipState.ACCEPTED
+        },
+        isBlocked = { a, b -> isBlockedEitherWay(a, b) },
+        profileOf = { id -> profileOf(id) },
+    )
     private val leagueList = mutableListOf<LeagueEntry>()
+    /** Synced rows keyed by (user, weekStart) — the upsert table. */
+    private val leagueRows = mutableMapOf<Pair<AccountId, String>, Int>()
     private val activityList = mutableListOf<ActivityItem>()
+    /** Events logged through [logActivityEvent], in order (tests). */
+    val loggedActivityEvents = mutableListOf<Pair<AccountId, NewActivityEvent>>()
     private val reports = mutableListOf<Pair<AccountId, Report>>()
     private val privacy = mutableMapOf<AccountId, PrivacySettings>()
     private var sequence = 0
@@ -211,7 +296,15 @@ class FakeSocialTransport(
     }
 
     fun seedDuel(duel: Duel) {
-        duelList += duel
+        duelsFake.seedDuel(duel)
+    }
+
+    /** Seed a duel snapshot question pool (Track X). */
+    fun seedDuelQuestions(
+        snapshotId: String,
+        questions: List<io.github.frxdwashere.knowly.core.model.Question>,
+    ) {
+        duelsFake.seedDuelQuestions(snapshotId, questions)
     }
 
     fun seedLeague(entries: List<LeagueEntry>) {
@@ -405,14 +498,169 @@ class FakeSocialTransport(
 
     override suspend fun duels(me: AccountId, accessToken: String): List<Duel> {
         gate()
-        return duelList.filter { !isBlockedEitherWay(me, it.opponent.accountId) }
+        return duelsFake.list(me)
+    }
+
+    // -- Duels (Track X): delegate to the shared fake graph. --
+    override suspend fun createDuel(
+        me: AccountId,
+        challengedId: AccountId,
+        deckSnapshotId: String,
+        deckTitle: String,
+        questionCount: Int,
+        seed: String,
+        accessToken: String,
+    ): Duel {
+        gate()
+        return duelsFake.createDuel(
+            me, challengedId, deckSnapshotId, deckTitle,
+            questionCount, seed, accessToken,
+        )
+    }
+
+    override suspend fun duel(
+        me: AccountId,
+        duelId: String,
+        accessToken: String,
+    ): Duel {
+        gate()
+        return duelsFake.duel(me, duelId, accessToken)
+    }
+
+    override suspend fun submitDuelResult(
+        me: AccountId,
+        duelId: String,
+        result: DuelResult,
+        accessToken: String,
+    ): Duel {
+        gate()
+        return duelsFake.submitDuelResult(me, duelId, result, accessToken)
+    }
+
+    override suspend fun declineDuel(
+        me: AccountId,
+        duelId: String,
+        accessToken: String,
+    ): Duel {
+        gate()
+        return duelsFake.declineDuel(me, duelId, accessToken)
+    }
+
+    override suspend fun cancelDuel(
+        me: AccountId,
+        duelId: String,
+        accessToken: String,
+    ): Duel {
+        gate()
+        return duelsFake.cancelDuel(me, duelId, accessToken)
+    }
+
+    override suspend fun markDuelExpired(
+        me: AccountId,
+        duelId: String,
+        accessToken: String,
+    ): Duel {
+        gate()
+        return duelsFake.markDuelExpired(me, duelId, accessToken)
+    }
+
+    override suspend fun headToHead(
+        me: AccountId,
+        friendId: AccountId,
+        accessToken: String,
+    ): HeadToHeadStats {
+        gate()
+        return duelsFake.headToHead(me, friendId, accessToken)
+    }
+
+    override suspend fun duelQuestions(
+        me: AccountId,
+        duel: Duel,
+        localDecks: List<io.github.frxdwashere.knowly.core.model.Deck>,
+        accessToken: String,
+    ): List<io.github.frxdwashere.knowly.core.model.Question> {
+        gate()
+        return duelsFake.duelQuestions(me, duel, localDecks, accessToken)
     }
 
     override suspend fun league(me: AccountId, accessToken: String): List<LeagueEntry> {
         gate()
-        return leagueList
+        val seeded = leagueList
             .filter { it.isMe || !isBlockedEitherWay(me, it.profile.accountId) }
-            .sortedBy { it.rank }
+        // Synced rows for the current week join the board (a seeded
+        // row for the same user wins, as test fixtures intend).
+        val weekStart = leagueWeekStartKey()
+        val seededIds = seeded.map { it.profile.accountId }.toSet()
+        val synced = leagueRows.entries
+            .filter { (key, _) -> key.second == weekStart }
+            .filter { (key, _) -> key.first !in seededIds }
+            .filter { (key, _) ->
+                key.first == me || !isBlockedEitherWay(me, key.first)
+            }
+            .map { (key, xp) ->
+                LeagueEntry(
+                    profile = profileOf(key.first),
+                    xp = xp,
+                    rank = 0,
+                    isMe = key.first == me,
+                    weekStart = weekStart,
+                )
+            }
+        return rankLeagueEntries(seeded + synced)
+    }
+
+    override suspend fun myLeagueEntry(
+        me: AccountId,
+        weekStart: String,
+        accessToken: String,
+    ): LeagueEntry? {
+        gate()
+        val xp = leagueRows[me to weekStart] ?: return null
+        return LeagueEntry(
+            profile = profileOf(me),
+            xp = xp,
+            rank = 0,
+            isMe = true,
+            weekStart = weekStart,
+        )
+    }
+
+    override suspend fun upsertLeagueEntry(
+        me: AccountId,
+        weekStart: String,
+        xp: Int,
+        accessToken: String,
+    ): LeagueEntry {
+        gate()
+        leagueRows[me to weekStart] = xp.coerceAtLeast(0)
+        return LeagueEntry(
+            profile = profileOf(me),
+            xp = leagueRows.getValue(me to weekStart),
+            rank = 0,
+            isMe = true,
+            weekStart = weekStart,
+        )
+    }
+
+    override suspend fun logActivityEvent(
+        me: AccountId,
+        event: NewActivityEvent,
+        accessToken: String,
+    ) {
+        gate()
+        loggedActivityEvents += me to event
+        sequence++
+        activityList += ActivityItem(
+            id = "fake-activity-$sequence",
+            actor = profileOf(me),
+            kind = ActivityKind.STUDIED,
+            summary = listOfNotNull(
+                event.actionType.replace('_', ' '),
+                event.deckTitle?.takeIf { it.isNotBlank() },
+                event.xpEarned?.takeIf { it > 0 }?.let { "+$it XP" },
+            ).joinToString(" · "),
+            atEpochMs = clock(),
+        )
     }
 
     override suspend fun activity(me: AccountId, accessToken: String): List<ActivityItem> {
@@ -466,6 +714,62 @@ class FakeSocialTransport(
         return profiles[me]
     }
 
+    private val publishedDeckMap = mutableMapOf<String, PublishedDeck>()
+
+    fun seedPublishedDeck(deck: PublishedDeck) {
+        publishedDeckMap[deck.id] = deck
+    }
+
+    override suspend fun profileById(
+        me: AccountId,
+        target: AccountId,
+        accessToken: String,
+    ): SocialProfile? {
+        gate()
+        if (isBlockedEitherWay(me, target)) return null
+        val profile = profiles[target] ?: return null
+        // RLS mirror: self, any non-blocked friendship row
+        // (accepted or pending either way), or explicitly public.
+        val related = me == target ||
+            friendships[me to target] != null || profile.isPublic
+        return if (related) profile else null
+    }
+
+    override suspend fun publishedDecks(
+        me: AccountId,
+        owner: AccountId,
+        accessToken: String,
+    ): List<PublishedDeck> {
+        gate()
+        if (isBlockedEitherWay(me, owner)) return emptyList()
+        return publishedDeckMap.values
+            .filter { it.ownerId == owner }
+            .sortedByDescending { it.createdAtEpochMs ?: 0L }
+            .map { it.copy(payloadJson = null) }
+    }
+
+    override suspend fun publishedDeck(
+        me: AccountId,
+        publishedId: String,
+        accessToken: String,
+    ): PublishedDeck? {
+        gate()
+        val deck = publishedDeckMap[publishedId] ?: return null
+        if (isBlockedEitherWay(me, deck.ownerId)) return null
+        return deck
+    }
+
+    override suspend fun incrementRemixCount(
+        publishedId: String,
+        accessToken: String,
+    ) {
+        gate()
+        publishedDeckMap[publishedId]?.let { deck ->
+            publishedDeckMap[publishedId] =
+                deck.copy(remixCount = deck.remixCount + 1)
+        }
+    }
+
     private val shareLinks = mutableMapOf<String, ShareLink>()
 
     override suspend fun createShareLink(
@@ -477,6 +781,7 @@ class FakeSocialTransport(
         payloadJson: String?,
         visibility: String,
         expiresAtEpochMs: Long?,
+        allowedEmails: List<String>,
     ): ShareLink {
         gate()
         // Mirror the schema: payload/title NOT NULL, visibility
@@ -485,6 +790,7 @@ class FakeSocialTransport(
         requireSharePayload(payloadJson)
         val cleanTitle = requireShareTitle(title)
         requireShareVisibility(visibility)
+        val cleanEmails = requireShareEmails(visibility, allowedEmails)
         shareLinks.values.removeAll {
             it.ownerId == me && it.resourceType == resourceType &&
                 it.resourceId == resourceId
@@ -496,6 +802,7 @@ class FakeSocialTransport(
             resourceId = resourceId,
             title = cleanTitle,
             visibility = visibility,
+            allowedEmails = cleanEmails,
             expiresAtEpochMs = expiresAtEpochMs,
             payloadJson = payloadJson,
         )
@@ -564,8 +871,10 @@ class SupabaseSocialTransport(
     private val config: CloudConfig,
     gates: FeatureGates,
     private val http: HttpExecutor = UrlConnectionHttpExecutor(),
-) : SocialTransport,
+) : SocialTransport, DuelTransport,
     LiveRoomTransport by SupabaseLiveRoomTransport(config, gates, http) {
+
+    private val duelsImpl = SupabaseDuelTransport(config, gates, http)
 
     init {
         NetworkPolicy.requireConstructable(CloudFeature.SOCIAL, gates, config)
@@ -639,7 +948,9 @@ class SupabaseSocialTransport(
     private fun str(
         row: kotlinx.serialization.json.JsonObject,
         key: String,
-    ): String? = row[key]?.jsonPrimitive?.content
+    ): String? = (row[key] as? kotlinx.serialization.json.JsonPrimitive)
+        ?.takeIf { it !is kotlinx.serialization.json.JsonNull }
+        ?.content
 
     private fun epochMs(value: String?): Long = value?.let {
         runCatching {
@@ -656,8 +967,51 @@ class SupabaseSocialTransport(
         ),
         displayName = str(row, "display_name").orEmpty(),
         username = str(row, "username").orEmpty(),
-        school = str(row, "school"),
-        gradeLevel = str(row, "grade_level"),
+        school = str(row, "school")?.takeIf { it.isNotBlank() },
+        gradeLevel = str(row, "grade_level")
+            ?.takeIf { it.isNotBlank() },
+        // Web ProfileCard showcase columns. Absent/null stays
+        // null (unknown), never a fabricated zero.
+        avatarEmoji = str(row, "avatar_emoji")
+            ?.takeIf { it.isNotBlank() },
+        bio = str(row, "bio")?.takeIf { it.isNotBlank() },
+        isVerified = str(row, "is_verified") == "true",
+        totalXp = str(row, "total_xp")?.toIntOrNull(),
+        currentStreak = str(row, "current_streak")?.toIntOrNull(),
+        longestStreak = str(row, "longest_streak")?.toIntOrNull(),
+        memberSinceEpochMs = epochMs(str(row, "created_at"))
+            .takeIf { it > 0 },
+    )
+
+    private fun publishedDeckFromRow(
+        row: kotlinx.serialization.json.JsonObject,
+        withPayload: Boolean,
+    ): PublishedDeck = PublishedDeck(
+        id = str(row, "id")
+            ?: throw SocialException(SocialFailure.UNKNOWN),
+        ownerId = AccountId(
+            str(row, "owner_id")
+                ?: throw SocialException(SocialFailure.UNKNOWN),
+        ),
+        title = str(row, "title").orEmpty(),
+        subject = str(row, "subject")?.takeIf { it.isNotBlank() },
+        description = str(row, "description")
+            ?.takeIf { it.isNotBlank() },
+        tags = (row["tags"] as? JsonArray)?.mapNotNull {
+            (it as? kotlinx.serialization.json.JsonPrimitive)?.content
+        } ?: emptyList(),
+        questionCount = str(row, "question_count")?.toIntOrNull() ?: 0,
+        remixCount = str(row, "remix_count")?.toIntOrNull() ?: 0,
+        remixedFromId = str(row, "remixed_from"),
+        createdAtEpochMs = epochMs(str(row, "created_at"))
+            .takeIf { it > 0 },
+        payloadJson = if (withPayload) {
+            row["payload"]?.takeIf {
+                it !is kotlinx.serialization.json.JsonNull
+            }?.toString()
+        } else {
+            null
+        },
     )
 
     /** Profile lookup for display names; missing rows stay absent. */
@@ -1079,53 +1433,67 @@ class SupabaseSocialTransport(
         )
     }
 
-    override suspend fun duels(me: AccountId, accessToken: String): List<Duel> {
-        val rows = get(
-            "/rest/v1/duels?select=*&or=(challenger_id.eq.${enc(me.value)}," +
-                "challenged_id.eq.${enc(me.value)})&order=created_at.desc",
-            accessToken,
-        )
-        val parsed = rows.map { element ->
-            val row = element.jsonObject
-            val challenger = str(row, "challenger_id")
-            val opponentId = if (challenger == me.value) {
-                str(row, "challenged_id")
-            } else {
-                challenger
-            } ?: throw SocialException(SocialFailure.UNKNOWN)
-            val iAmChallenger = challenger == me.value
-            Triple(
-                row,
-                AccountId(opponentId),
-                iAmChallenger,
-            )
-        }
-        val profiles = profilesById(parsed.map { it.second }, accessToken)
-        return parsed.map { (row, opponentId, iAmChallenger) ->
-            Duel(
-                id = str(row, "id")
-                    ?: throw SocialException(SocialFailure.UNKNOWN),
-                opponent = profiles[opponentId]
-                    ?: placeholderProfile(opponentId),
-                state = when (str(row, "status")) {
-                    "finished", "completed" -> DuelState.FINISHED
-                    "declined" -> DuelState.DECLINED
-                    "pending", "invited" -> DuelState.INVITED
-                    else -> DuelState.ACTIVE
-                },
-                myScore = str(
-                    row,
-                    if (iAmChallenger) "challenger_score" else "challenged_score",
-                )?.toIntOrNull(),
-                opponentScore = str(
-                    row,
-                    if (iAmChallenger) "challenged_score" else "challenger_score",
-                )?.toIntOrNull(),
-                casual = true,
-                serverVerified = false,
-            )
-        }
-    }
+    override suspend fun duels(me: AccountId, accessToken: String): List<Duel> =
+        duelsImpl.list(me, accessToken)
+
+    // -- Duels (Track X): delegate to SupabaseDuelTransport. --
+    override suspend fun createDuel(
+        me: AccountId,
+        challengedId: AccountId,
+        deckSnapshotId: String,
+        deckTitle: String,
+        questionCount: Int,
+        seed: String,
+        accessToken: String,
+    ): Duel = duelsImpl.createDuel(
+        me, challengedId, deckSnapshotId, deckTitle,
+        questionCount, seed, accessToken,
+    )
+
+    override suspend fun duel(
+        me: AccountId,
+        duelId: String,
+        accessToken: String,
+    ): Duel = duelsImpl.duel(me, duelId, accessToken)
+
+    override suspend fun submitDuelResult(
+        me: AccountId,
+        duelId: String,
+        result: DuelResult,
+        accessToken: String,
+    ): Duel = duelsImpl.submitDuelResult(me, duelId, result, accessToken)
+
+    override suspend fun declineDuel(
+        me: AccountId,
+        duelId: String,
+        accessToken: String,
+    ): Duel = duelsImpl.declineDuel(me, duelId, accessToken)
+
+    override suspend fun cancelDuel(
+        me: AccountId,
+        duelId: String,
+        accessToken: String,
+    ): Duel = duelsImpl.cancelDuel(me, duelId, accessToken)
+
+    override suspend fun markDuelExpired(
+        me: AccountId,
+        duelId: String,
+        accessToken: String,
+    ): Duel = duelsImpl.markDuelExpired(me, duelId, accessToken)
+
+    override suspend fun headToHead(
+        me: AccountId,
+        friendId: AccountId,
+        accessToken: String,
+    ): HeadToHeadStats = duelsImpl.headToHead(me, friendId, accessToken)
+
+    override suspend fun duelQuestions(
+        me: AccountId,
+        duel: Duel,
+        localDecks: List<io.github.frxdwashere.knowly.core.model.Deck>,
+        accessToken: String,
+    ): List<io.github.frxdwashere.knowly.core.model.Question> =
+        duelsImpl.duelQuestions(me, duel, localDecks, accessToken)
 
     override suspend fun league(me: AccountId, accessToken: String): List<LeagueEntry> {
         // Web leagues.ts: friends-only standings for the current
@@ -1162,6 +1530,79 @@ class SupabaseSocialTransport(
                     weekStart = weekStart,
                 )
             },
+        )
+    }
+
+    override suspend fun myLeagueEntry(
+        me: AccountId,
+        weekStart: String,
+        accessToken: String,
+    ): LeagueEntry? {
+        // Web getMyWeeklyEntry: own row for the week, maybeSingle.
+        val rows = get(
+            "/rest/v1/league_entries?select=user_id,xp,week_start" +
+                "&user_id=eq.${enc(me.value)}" +
+                "&week_start=eq.${enc(weekStart)}",
+            accessToken,
+        )
+        val row = rows.firstOrNull()?.jsonObject ?: return null
+        return LeagueEntry(
+            profile = placeholderProfile(me),
+            xp = str(row, "xp")?.toIntOrNull() ?: 0,
+            rank = 0,
+            isMe = true,
+            weekStart = str(row, "week_start") ?: weekStart,
+        )
+    }
+
+    override suspend fun upsertLeagueEntry(
+        me: AccountId,
+        weekStart: String,
+        xp: Int,
+        accessToken: String,
+    ): LeagueEntry {
+        // Web syncWeeklyXp write: upsert on (user_id, week_start).
+        val body = post(
+            "/rest/v1/league_entries?on_conflict=user_id,week_start",
+            buildJsonObject {
+                put("user_id", me.value)
+                put("week_start", weekStart)
+                put("xp", xp.coerceAtLeast(0))
+            }.toString(),
+            accessToken,
+            prefer = "resolution=merge-duplicates,return=representation",
+        )
+        val row = (Json.parseToJsonElement(body) as? JsonArray)
+            ?.firstOrNull()?.jsonObject
+        return LeagueEntry(
+            profile = placeholderProfile(me),
+            xp = row?.let { str(it, "xp")?.toIntOrNull() }
+                ?: xp.coerceAtLeast(0),
+            rank = 0,
+            isMe = true,
+            weekStart = row?.let { str(it, "week_start") } ?: weekStart,
+        )
+    }
+
+    override suspend fun logActivityEvent(
+        me: AccountId,
+        event: NewActivityEvent,
+        accessToken: String,
+    ) {
+        // Web logActivityEvent: insert {user_id, ...event}; null
+        // fields are omitted, never sent as explicit nulls.
+        post(
+            "/rest/v1/activity_events",
+            buildJsonObject {
+                put("user_id", me.value)
+                put("action_type", event.actionType)
+                event.deckTitle?.let { put("deck_title", it) }
+                event.score?.let { put("score", it) }
+                event.percentage?.let { put("percentage", it) }
+                event.xpEarned?.let { put("xp_earned", it) }
+            }.toString(),
+            accessToken,
+            prefer = "return=minimal",
         )
     }
 
@@ -1303,6 +1744,83 @@ class SupabaseSocialTransport(
         return rows.firstOrNull()?.let { profileFromRow(it.jsonObject) }
     }
 
+    override suspend fun profileById(
+        me: AccountId,
+        target: AccountId,
+        accessToken: String,
+    ): SocialProfile? {
+        // Direct row read; RLS decides visibility (self/friends/
+        // pending/group). Empty = private, blocked, or no such
+        // profile — indistinguishable, reported as such. No
+        // lookup-RPC browsing: strangers are not enumerable.
+        if (me != target && target in blockedIds(me, accessToken)) {
+            return null
+        }
+        val rows = get(
+            "/rest/v1/profiles?select=*&id=eq.${enc(target.value)}",
+            accessToken,
+        )
+        return rows.firstOrNull()?.let { profileFromRow(it.jsonObject) }
+    }
+
+    override suspend fun publishedDecks(
+        me: AccountId,
+        owner: AccountId,
+        accessToken: String,
+    ): List<PublishedDeck> {
+        if (me != owner && owner in blockedIds(me, accessToken)) {
+            return emptyList()
+        }
+        // Web list parity: metadata columns only, newest first,
+        // one page of 20. Payloads ship only on remix/preview.
+        val rows = get(
+            "/rest/v1/published_decks?select=id,owner_id,title," +
+                "subject,description,tags,question_count," +
+                "remixed_from,remix_count,created_at,updated_at" +
+                "&owner_id=eq.${enc(owner.value)}" +
+                "&order=created_at.desc&limit=20",
+            accessToken,
+        )
+        return rows.map {
+            publishedDeckFromRow(it.jsonObject, withPayload = false)
+        }
+    }
+
+    override suspend fun publishedDeck(
+        me: AccountId,
+        publishedId: String,
+        accessToken: String,
+    ): PublishedDeck? {
+        val rows = get(
+            "/rest/v1/published_decks?select=*" +
+                "&id=eq.${enc(publishedId)}",
+            accessToken,
+        )
+        val deck = rows.firstOrNull()?.let {
+            publishedDeckFromRow(it.jsonObject, withPayload = true)
+        } ?: return null
+        if (me != deck.ownerId &&
+            deck.ownerId in blockedIds(me, accessToken)
+        ) {
+            return null
+        }
+        return deck
+    }
+
+    override suspend fun incrementRemixCount(
+        publishedId: String,
+        accessToken: String,
+    ) {
+        post(
+            "/rest/v1/rpc/increment_remix_count",
+            buildJsonObject {
+                put("p_published_id", publishedId)
+            }.toString(),
+            accessToken,
+            prefer = "return=minimal",
+        )
+    }
+
     override suspend fun createShareLink(
         me: AccountId,
         resourceType: String,
@@ -1312,6 +1830,7 @@ class SupabaseSocialTransport(
         payloadJson: String?,
         visibility: String,
         expiresAtEpochMs: Long?,
+        allowedEmails: List<String>,
     ): ShareLink {
         // Web saveShareLink wire shape. The previous body omitted
         // payload/share_token/visibility — all NOT NULL or
@@ -1319,6 +1838,7 @@ class SupabaseSocialTransport(
         val payload = requireSharePayload(payloadJson)
         val cleanTitle = requireShareTitle(title)
         requireShareVisibility(visibility)
+        val cleanEmails = requireShareEmails(visibility, allowedEmails)
         val body = post(
             "/rest/v1/share_links" +
                 "?on_conflict=owner_id,resource_type,resource_id",
@@ -1331,7 +1851,11 @@ class SupabaseSocialTransport(
                 put("visibility", visibility)
                 put(
                     "allowed_emails",
-                    kotlinx.serialization.json.JsonArray(emptyList()),
+                    kotlinx.serialization.json.JsonArray(
+                        cleanEmails.map {
+                            kotlinx.serialization.json.JsonPrimitive(it)
+                        },
+                    ),
                 )
                 put(
                     "custom_slug",
@@ -1471,4 +1995,35 @@ internal fun requireShareVisibility(visibility: String) {
     require(visibility == "anyone" || visibility == "restricted") {
         "unsupported share visibility"
     }
+}
+
+/**
+ * Invite-email guards mirroring web `saveShareLink` +
+ * `normalizeInviteEmails`: restricted links need 1–50 valid
+ * addresses (lowercased, deduped); anyone links carry none —
+ * stale invites must not silently re-restrict a public link.
+ */
+internal fun normalizeShareEmails(emails: List<String>): List<String> =
+    emails.map { it.trim().lowercase() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+
+private val SHARE_EMAIL = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
+
+internal fun requireShareEmails(
+    visibility: String,
+    allowedEmails: List<String>,
+): List<String> {
+    if (visibility != "restricted") return emptyList()
+    val clean = normalizeShareEmails(allowedEmails)
+    require(clean.isNotEmpty()) {
+        "restricted share link needs at least one invited email"
+    }
+    require(clean.size <= 50) {
+        "a share link can be restricted to at most 50 people"
+    }
+    require(clean.all { SHARE_EMAIL.matches(it) }) {
+        "one or more invited email addresses are invalid"
+    }
+    return clean
 }

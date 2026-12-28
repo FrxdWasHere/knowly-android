@@ -139,13 +139,16 @@ private fun JsonObject.strList(key: String): List<String> =
  * validation in `createViewerDeckCopy`; order is preserved so the
  * seeded selection matches every other client.
  */
-fun parseLiveSnapshotQuestions(payload: JsonObject): List<Question> {
+fun parseLiveSnapshotQuestions(
+    payload: JsonObject,
+    types: Set<QuestionType> = LIVE_ROOM_QUESTION_TYPES,
+): List<Question> {
     val rows = payload["questions"] as? JsonArray ?: return emptyList()
     return rows.mapNotNull { element ->
         val row = element as? JsonObject ?: return@mapNotNull null
         val type = row.str("type")?.let { QuestionType.fromWireName(it) }
             ?: return@mapNotNull null
-        if (type !in LIVE_ROOM_QUESTION_TYPES) return@mapNotNull null
+        if (type !in types) return@mapNotNull null
         val prompt = row.str("question") ?: return@mapNotNull null
         val pairs = (row["pairs"] as? JsonArray).orEmpty().mapNotNull { p ->
             val pair = p as? JsonObject ?: return@mapNotNull null
@@ -194,7 +197,10 @@ private fun isGradeableLiveQuestion(q: Question): Boolean = when (q.type) {
     QuestionType.ORDERING -> q.items.size >= 2
     QuestionType.MATCHING -> q.pairs.size >= 2
     QuestionType.WORD_BANK -> q.blanks.isNotEmpty() && q.wordBank.isNotEmpty()
-    QuestionType.FLASHCARD -> false
+    // Live rooms exclude flashcards via LIVE_ROOM_QUESTION_TYPES
+    // before this check; duels include them (self-graded), so a
+    // flashcard is gradeable when it carries an answer to reveal.
+    QuestionType.FLASHCARD -> q.answer.isNotBlank()
 }
 
 /** Parse a stored `answers` JSONB array; malformed entries are skipped. */

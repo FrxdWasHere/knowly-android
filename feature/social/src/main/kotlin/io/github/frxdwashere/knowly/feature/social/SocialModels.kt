@@ -21,6 +21,17 @@ data class SocialProfile(
     val school: String? = null,
     val gradeLevel: String? = null,
     val isPublic: Boolean = false,
+    // Web ProfileCard showcase (profiles row). Nullable on purpose:
+    // a placeholder/missing row must render "unknown", never fake
+    // zeroes (web PublicProfileSummary.statsUnknown, item 80).
+    val avatarEmoji: String? = null,
+    val bio: String? = null,
+    val isVerified: Boolean = false,
+    val totalXp: Int? = null,
+    val currentStreak: Int? = null,
+    val longestStreak: Int? = null,
+    /** profiles.created_at; null when the row did not carry it. */
+    val memberSinceEpochMs: Long? = null,
 )
 
 data class PrivacySettings(
@@ -100,8 +111,23 @@ data class StudyRoom(
     val locked: Boolean = false,
 )
 
-enum class DuelState { INVITED, ACTIVE, FINISHED, DECLINED }
+/**
+ * Web `DuelStatus`: pending/active/completed/declined/expired.
+ * [INVITED] is the pending state (challenge sent, nobody has
+ * necessarily played); [FINISHED] is completed.
+ */
+enum class DuelState { INVITED, ACTIVE, FINISHED, DECLINED, EXPIRED }
 
+/**
+ * One `duels` row as seen by the signed-in player (Track X).
+ * [opponent]/[myScore]/[opponentScore] are the viewer-relative
+ * summary the list has always rendered; the full row fields below
+ * (ids, snapshot, seed, per-side results, winner, expiry) drive
+ * create/play/submit. They default so summary-only constructions
+ * (tests, previews) stay valid — a duel with blank [seed] /
+ * [deckSnapshotId] is not playable and the play path says so
+ * instead of inventing questions.
+ */
 data class Duel(
     val id: String,
     val opponent: SocialProfile,
@@ -114,6 +140,23 @@ data class Duel(
      */
     val casual: Boolean = true,
     val serverVerified: Boolean = false,
+    val challengerId: AccountId? = null,
+    val challengedId: AccountId? = null,
+    /** `share:<token>` primary, `local:<deckId>` fallback (web). */
+    val deckSnapshotId: String = "",
+    val deckTitle: String = "",
+    val questionCount: Int = 0,
+    /** Seed both sides shuffle the snapshot pool with. */
+    val seed: String = "",
+    /** Raw server status (`pending`, `completed`, …); "" if unknown. */
+    val statusWire: String = "",
+    val challengerResult: DuelResult? = null,
+    val challengedResult: DuelResult? = null,
+    /** Null while undecided and on a dead tie (web). */
+    val winnerId: AccountId? = null,
+    /** Duels expire 7 days after creation (DB default). */
+    val expiresAtEpochMs: Long = 0L,
+    val createdAtEpochMs: Long = 0L,
 )
 
 data class LeagueEntry(
@@ -191,6 +234,11 @@ enum class SocialFailure {
     INVALID_INVITE,
     INVALID_SHARE_LINK,
     SHARE_NOT_FOUND,
+    /** Duel already terminal/expired, or result already posted. */
+    CONFLICT,
+    PROFILE_NOT_AVAILABLE,
+    PUBLISHED_DECK_NOT_FOUND,
+    DECK_DAMAGED,
     RATE_LIMITED,
     GATE_CLOSED,
     UNKNOWN,

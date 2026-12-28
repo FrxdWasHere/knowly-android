@@ -261,6 +261,19 @@ internal fun LiveRoomGameplaySection(
                         color = palette.mutedForeground,
                         modifier = Modifier.testTag("live_game_final_you"),
                     )
+                    if (myRow.player.answers.isNotEmpty()) {
+                        Text(
+                            text = stringResource(
+                                R.string.live_room_xp_awarded,
+                                liveRoomXp(myRow.player.correctCount),
+                            ),
+                            style = KnowlyTextStyles.Description,
+                            color = palette.mutedForeground,
+                            modifier = Modifier.testTag(
+                                "live_game_final_xp",
+                            ),
+                        )
+                    }
                 }
             }
         }

@@ -113,6 +113,19 @@ data class SocialUiState(
     val shareImporting: Boolean = false,
     val shareImported: Boolean = false,
     val shareImportError: Boolean = false,
+    /**
+     * League privacy is off: weekly XP was not synced and stays
+     * on-device. The Leagues tab says so instead of implying an
+     * empty board means nobody studied.
+     */
+    val leagueOptedOut: Boolean = false,
+    /**
+     * Viewed other-user profile (Track Z), loaded by the shell
+     * via SocialRepository.loadPublicProfile. Null = panel
+     * closed; a tap still opens the panel locally from the
+     * known row data until/unless the shell supplies this.
+     */
+    val viewedProfile: PublicProfileUiState? = null,
 )
 
 data class SocialCallbacks(
@@ -140,6 +153,22 @@ data class SocialCallbacks(
      * hides the import button; preview still works.
      */
     val onImportSharedResource: ((SharedResource) -> Unit)? = null,
+    /**
+     * A friend/league/activity row was tapped: load that user's
+     * profile + published decks into
+     * [SocialUiState.viewedProfile]. Null still opens the local
+     * card from known row data (decks honestly unavailable).
+     */
+    val onOpenProfile: ((AccountId) -> Unit)? = null,
+    val onCloseProfile: () -> Unit = {},
+    val onRetryProfile: (() -> Unit)? = null,
+    /**
+     * Remix a published deck: shell runs
+     * SocialRepository.remixPublishedDeck + the shared-deck
+     * importer, then reflects remixing/remixed/error in
+     * [SocialUiState.viewedProfile]. Null hides remix buttons.
+     */
+    val onRemixDeck: ((PublishedDeck) -> Unit)? = null,
 )
 
 @Composable
@@ -153,12 +182,42 @@ fun SocialScreen(
      * the study-room list above is unchanged either way.
      */
     liveRoomsContent: (@Composable () -> Unit)? = null,
+    /**
+     * Deck share-link creation (Track Y [ShareCreateCard]),
+     * hosted above the tabs next to the open-a-link card when
+     * the caller wires it (signed-in account with local decks).
+     * Null renders nothing.
+     */
+    shareCreateContent: (@Composable () -> Unit)? = null,
+    /**
+     * Duel surface (Track X [DuelRoute]), hosted under the Duels
+     * tab when the caller wires it. Null keeps the summary list.
+     */
+    duelsContent: (@Composable () -> Unit)? = null,
 ) {
     val palette = LocalKnowlyPalette.current
     var tab by remember { mutableIntStateOf(0) }
     var blockTarget by remember { mutableStateOf<Friend?>(null) }
     var reportTarget by remember { mutableStateOf<Friend?>(null) }
     var roomCode by remember { mutableStateOf("") }
+    // Track Z: tapping a person opens their profile panel from
+    // the row data already on screen; the shell's loaded
+    // viewedProfile (fresh row + decks) replaces it when wired.
+    var localViewed by remember {
+        mutableStateOf<PublicProfileUiState?>(null)
+    }
+    fun openProfile(profile: SocialProfile) {
+        localViewed = PublicProfileUiState(
+            profile = profile,
+            loading = callbacks.onOpenProfile != null,
+            decksUnavailable = callbacks.onOpenProfile == null,
+            recentActivity = state.activity
+                .filter { it.actor.accountId == profile.accountId }
+                .maxByOrNull { it.atEpochMs },
+        )
+        callbacks.onOpenProfile?.invoke(profile.accountId)
+    }
+    val viewedProfile = state.viewedProfile ?: localViewed
 
     Column(
         modifier = modifier
@@ -235,30 +294,30 @@ fun SocialScreen(
         }
 
         state.myProfile?.let { profile ->
-            KnowlyCard(
+            Column(
+                verticalArrangement =
+                    Arrangement.spacedBy(KnowlySpacing.Xs),
                 modifier = Modifier.testTag("social_my_profile"),
-                variant = KnowlyCardVariant.Flat,
             ) {
                 Text(
                     text = stringResource(R.string.social_profile_you),
                     style = KnowlyTextStyles.Meta,
                     color = palette.mutedForeground,
                 )
-                if (profile.displayName.isNotBlank()) {
-                    Text(
-                        text = profile.displayName,
-                        style = KnowlyTextStyles.CardTitle,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                }
-                if (profile.username.isNotBlank()) {
-                    Text(
-                        text = "@${profile.username}",
-                        style = KnowlyTextStyles.Meta,
-                        color = palette.mutedForeground,
-                    )
-                }
+                ProfileCardContent(profile = profile)
             }
+        }
+
+        viewedProfile?.let { viewed ->
+            PublicProfilePanel(
+                state = viewed,
+                onClose = {
+                    localViewed = null
+                    callbacks.onCloseProfile()
+                },
+                onRetry = callbacks.onRetryProfile,
+                onRemixDeck = callbacks.onRemixDeck,
+            )
         }
 
         if (state.notifications.total > 0) {
@@ -277,6 +336,8 @@ fun SocialScreen(
                 onImport = callbacks.onImportSharedResource,
             )
         }
+
+        shareCreateContent?.invoke()
 
         val tabs = listOf(
             tabLabel(
@@ -307,6 +368,7 @@ fun SocialScreen(
                 onBlock = { blockTarget = it },
                 onUnblock = callbacks.onUnblock,
                 onReport = { reportTarget = it },
+                onOpenProfile = ::openProfile,
             )
             1 -> ChatTab(
                 threads = state.threads,
@@ -337,9 +399,9 @@ fun SocialScreen(
                 )
                 liveRoomsContent?.invoke()
             }
-            3 -> DuelsTab(state.duels)
-            4 -> LeagueTab(state.league)
-            else -> ActivityTab(state.activity)
+            3 -> duelsContent?.invoke() ?: DuelsTab(state.duels)
+            4 -> LeagueTab(state.league, state.leagueOptedOut, ::openProfile)
+            else -> ActivityTab(state.activity, ::openProfile)
         }
 
         Spacer(Modifier.height(KnowlySpacing.Sm))
@@ -444,6 +506,7 @@ private fun FriendsTab(
     onBlock: (Friend) -> Unit,
     onUnblock: (AccountId) -> Unit,
     onReport: (Friend) -> Unit,
+    onOpenProfile: (SocialProfile) -> Unit = {},
 ) {
     if (friends.isEmpty()) {
         KnowlyEmptyState(
@@ -479,6 +542,20 @@ private fun FriendsTab(
                     verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (friend.state != FriendshipState.BLOCKED) {
+                        KnowlyButton(
+                            text = stringResource(
+                                R.string.social_profile_view,
+                            ),
+                            onClick = {
+                                onOpenProfile(friend.profile)
+                            },
+                            variant = KnowlyButtonVariant.Outline,
+                            modifier = Modifier.testTag(
+                                "view_profile_${friend.profile.accountId.value}",
+                            ),
+                        )
+                    }
                     when (friend.state) {
                         FriendshipState.PENDING_INCOMING -> {
                             KnowlyChip(
@@ -814,7 +891,30 @@ private fun DuelsTab(duels: List<Duel>) {
 }
 
 @Composable
-private fun LeagueTab(league: List<LeagueEntry>) {
+private fun LeagueTab(
+    league: List<LeagueEntry>,
+    optedOut: Boolean = false,
+    onOpenProfile: (SocialProfile) -> Unit = {},
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+        if (optedOut) {
+            KnowlyBanner(
+                title = stringResource(R.string.social_league_opted_out_title),
+                body = stringResource(R.string.social_league_opted_out_body),
+                status = KnowlyStatus.Info,
+                icon = KnowlyIcons.ShieldCheck,
+                modifier = Modifier.testTag("league_opted_out_banner"),
+            )
+        }
+        LeagueStandings(league, onOpenProfile)
+    }
+}
+
+@Composable
+private fun LeagueStandings(
+    league: List<LeagueEntry>,
+    onOpenProfile: (SocialProfile) -> Unit = {},
+) {
     if (league.isEmpty()) {
         KnowlyEmptyState(
             title = stringResource(R.string.social_leagues_empty_title),
@@ -827,6 +927,10 @@ private fun LeagueTab(league: List<LeagueEntry>) {
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
         for (entry in league) {
             KnowlyCard(
+                onClick = { onOpenProfile(entry.profile) },
+                contentDescription = stringResource(
+                    R.string.social_profile_view,
+                ) + ": " + entry.profile.displayName,
                 modifier = Modifier.testTag("league_${entry.rank}"),
                 variant = KnowlyCardVariant.Flat,
             ) {
@@ -856,7 +960,10 @@ private fun LeagueTab(league: List<LeagueEntry>) {
 }
 
 @Composable
-private fun ActivityTab(activity: List<ActivityItem>) {
+private fun ActivityTab(
+    activity: List<ActivityItem>,
+    onOpenProfile: (SocialProfile) -> Unit = {},
+) {
     if (activity.isEmpty()) {
         KnowlyEmptyState(
             title = stringResource(R.string.social_activity_empty_title),
@@ -869,6 +976,10 @@ private fun ActivityTab(activity: List<ActivityItem>) {
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
         for (item in activity) {
             KnowlyCard(
+                onClick = { onOpenProfile(item.actor) },
+                contentDescription = stringResource(
+                    R.string.social_profile_view,
+                ) + ": " + item.actor.displayName,
                 modifier = Modifier.testTag("activity_${item.id}"),
                 variant = KnowlyCardVariant.Flat,
             ) {
