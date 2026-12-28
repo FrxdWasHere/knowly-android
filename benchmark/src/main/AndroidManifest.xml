@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Test-only harness APK (Track AF). No activities of its own: the
+  Macrobenchmark/Baseline Profile journeys launch the target app
+  (io.github.frxdwashere.knowly) from outside its process.
+  Never shipped to users; CI only compiles/packages it.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:label="Knowly Benchmark"
+        android:supportsRtl="true" />
+
+</manifest>

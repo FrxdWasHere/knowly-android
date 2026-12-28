@@ -6,6 +6,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+    alias(libs.plugins.baseline.profile)
 }
 
 // Release signing without secrets in the repo (docs/RELEASING.md).
@@ -120,6 +121,17 @@ android {
             .get().toInt()
         versionName = providers.gradleProperty("knowly.versionName").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // APK size (Track AF): the app ships exactly two locales
+        // (default English + values-fil; every module follows the
+        // same pair). Without this, AAPT packages every locale the
+        // library dependencies carry (Compose/Material ship dozens)
+        // into resources.arsc even though no Knowly string exists
+        // for them and the shell resolves language to en/fil only.
+        // A device set to any other locale already fell back to the
+        // default resources, so stripping the rest changes size,
+        // not behaviour. Adding a locale means adding it here and
+        // in every module's values-<locale> in the same change.
+        resourceConfigurations += listOf("en", "fil")
         buildConfigField("String", "SUPABASE_URL", javaStringLiteral(supabaseUrl))
         buildConfigField(
             "String",
@@ -202,7 +214,35 @@ android {
 
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        // Native libs (Track AF size audit): the only .so files are
+        // androidx.graphics.path + datastore_shared_counter, ~66 KB
+        // across all four ABIs combined. The APK is sideloaded
+        // directly (no Play split delivery), so ABI splits would
+        // save ~45 KB at the cost of a wrong-APK install failure
+        // mode; the universal APK stays. useLegacyPackaging=false
+        // keeps the libs stored uncompressed and page-aligned in
+        // the APK (no extraction copy on install, direct mmap).
+        jniLibs {
+            useLegacyPackaging = false
+        }
     }
+}
+
+// Baseline Profile consumer config (Track AF). Generation is an
+// explicit, Fred-gated device session, never part of a normal build:
+// automaticGenerationDuringBuild stays off so assembleRelease in CI
+// cannot try to generate a profile on an emulator (fake evidence)
+// or fail for lack of a device. When Fred runs
+//   ./gradlew :app:generateBaselineProfile
+// with the Infinix connected, the profile is written to
+// app/src/main/generated/baselineProfiles/ and committed like any
+// other source; profileinstaller (below) installs it at runtime on
+// API 28+ and is a no-op on API 26-27. Until that session there is
+// deliberately no committed profile. See docs/PERFORMANCE.md.
+baselineProfile {
+    automaticGenerationDuringBuild = false
+    saveInSrc = true
+    mergeIntoMain = true
 }
 
 kotlin {
@@ -248,6 +288,13 @@ dependencies {
     ksp(libs.hilt.compiler)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+    // Baseline Profile runtime installer (Track AF): installs the
+    // generated profile (once Fred's device session produces one)
+    // on API 28+; no-op below and while no profile is committed.
+    implementation(libs.androidx.profileinstaller)
+    // Producer module for generate*BaselineProfile tasks. Test-only
+    // harness; contributes nothing to the app APK.
+    baselineProfile(project(":benchmark"))
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

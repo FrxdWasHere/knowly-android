@@ -1,0 +1,96 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<issues format="6" by="lint 9.5.3" type="baseline" client="gradle" dependencies="false" name="AGP (9.5.3)" variant="all" version="9.5.3">
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;percent&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_achievement_progress&quot;&gt;%1$s progress: %2$d percent&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="31" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;detail&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_loc_branch_detail&quot;&gt;Branch %1$d detail %2$d&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="191" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;label&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_loc_branch_label&quot;&gt;Branch %1$d label&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="192" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;marks&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_loc_checklist_marks&quot;&gt;Checklist %1$d marks&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="201" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;step&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_loc_checklist_step&quot;&gt;Checklist %1$d step&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="202" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;label&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_loc_choice_label&quot;&gt;Choice %1$d label&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="204" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;outcome&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_loc_choice_outcome&quot;&gt;Choice %1$d outcome&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="205" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;definition&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_loc_entry_definition&quot;&gt;Entry %1$d definition&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="213" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;word&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_loc_entry_word&quot;&gt;Entry %1$d word&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="214" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;date&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_loc_event_date&quot;&gt;Event %1$d date&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="216" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;label&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_loc_event_label&quot;&gt;Event %1$d label&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="217" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;left&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_loc_pair_left&quot;&gt;Pair %1$d left&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="246" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;right&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_loc_pair_right&quot;&gt;Pair %1$d right&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="247" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;blanks&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_loc_placeholder_counts&quot;&gt;%1$d ___ / %2$d blanks&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="258" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;label&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_loc_point_label&quot;&gt;Point %1$d label&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="259" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;cells&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_loc_row_cells&quot;&gt;Row %1$d cells&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="267" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;label&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_loc_row_label&quot;&gt;Row %1$d label&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="268" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;criterion&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_loc_rubric_criterion&quot;&gt;Rubric %1$d criterion&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="271" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;marks&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_loc_rubric_marks&quot;&gt;Rubric %1$d marks&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="272" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;label&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_loc_step_label&quot;&gt;Step %1$d label&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="277" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;cells&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_loc_table_row_cells&quot;&gt;Table row %1$d (%2$d/%3$d cells)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="282" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;meaning&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_loc_variable_meaning&quot;&gt;Variable %1$d meaning&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="291" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;symbol&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_loc_variable_symbol&quot;&gt;Variable %1$d symbol&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="292" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;characters&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_forge_prompt_preview_truncated&quot;&gt;Preview truncated — Copy and Share send the full prompt (%1$d characters).&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="363" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;sources&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_forge_source_max&quot;&gt;Up to %1$d sources&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="385" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;today&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_goal_progress_description&quot;&gt;Answered %1$d of %2$d today&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="412" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;more&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_goal_remaining&quot;&gt;%1$d more to reach today\'s goal.&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="414" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;left&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_pair_left&quot;&gt;Pair %1$d left&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="564" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;right&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_pair_right&quot;&gt;Pair %1$d right&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="565" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;answer&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_wordbank_blank&quot;&gt;Blank %1$d answer&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="668" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;cells&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;cr_exam_table_row&quot;&gt;Table row %1$d cells (one per line)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_create.xml" line="717" column="5" />
+    </issue>
+</issues>

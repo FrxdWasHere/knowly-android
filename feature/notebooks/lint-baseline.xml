@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<issues format="6" by="lint 9.5.3" type="baseline" client="gradle" dependencies="false" name="AGP (9.5.3)" variant="all" version="9.5.3">
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;pages&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;nb_pdf_truncated&quot;&gt;Only the first %1$d pages were imported.&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="97" column="5" />
+    </issue>
+</issues>

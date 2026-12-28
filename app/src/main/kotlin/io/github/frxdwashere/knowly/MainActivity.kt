@@ -211,18 +211,27 @@ class MainActivity : ComponentActivity() {
     private val pendingDeepLink = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        pendingDeepLink.value = intent?.dataString
-        setContent {
-            KnowlyShell(
-                repository = repository,
-                settingsStore = settingsStore,
-                database = database,
-                authGateway = authGateway,
-                deepLink = pendingDeepLink.value,
-                onDeepLinkConsumed = { pendingDeepLink.value = null },
-            )
+        // Trace sections (Track AF, see StartupTrace): outer section
+        // covers Hilt member injection in super.onCreate() plus
+        // edge-to-edge setup; inner section isolates setContent /
+        // first composition scheduling from it in Perfetto and
+        // Macrobenchmark traces.
+        StartupTrace.section(StartupTrace.MAIN_ACTIVITY_ON_CREATE) {
+            super.onCreate(savedInstanceState)
+            enableEdgeToEdge()
+            pendingDeepLink.value = intent?.dataString
+            StartupTrace.section(StartupTrace.MAIN_ACTIVITY_SET_CONTENT) {
+                setContent {
+                    KnowlyShell(
+                        repository = repository,
+                        settingsStore = settingsStore,
+                        database = database,
+                        authGateway = authGateway,
+                        deepLink = pendingDeepLink.value,
+                        onDeepLinkConsumed = { pendingDeepLink.value = null },
+                    )
+                }
+            }
         }
     }
 

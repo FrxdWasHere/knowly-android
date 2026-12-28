@@ -146,6 +146,19 @@ jobs:
             grep -A12 -E "What went wrong" /tmp/androidtest.log | head -80 | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           }
+      - name: Compile benchmark harness (no device run)
+        # Macrobenchmark/Baseline Profile journeys (Track AF) are
+        # device evidence only: generation and startup runs need
+        # Fred's physical Infinix, never this emulator-less job or
+        # the API 26 emulator (docs/PERFORMANCE.md). CI compiles and
+        # packages the harness against the releaseProfile variant so
+        # the journeys cannot rot between profiling sessions.
+        run: |
+          set -o pipefail
+          ./gradlew :benchmark:assembleBenchmarkReleaseProfile --stacktrace 2>&1 | tee /tmp/benchmark.log || {
+            grep -A12 -E "What went wrong" /tmp/benchmark.log | head -80 | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
       - name: Unit tests
         run: |
           set -o pipefail

@@ -2,6 +2,8 @@
 plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.library) apply false
+    alias(libs.plugins.android.test) apply false
+    alias(libs.plugins.baseline.profile) apply false
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.kotlin.serialization) apply false
@@ -49,6 +51,59 @@ subprojects {
                             "compose 1.13.1 requires; see root build file",
                     )
                 }
+            }
+        }
+    }
+}
+
+// Lint baseline ratchet (Track AF, 2026-12-28).
+//
+// Fresh lintDebug across the Android library modules (app/social
+// excluded while that track's WIP string broke resource merging)
+// reported 84 warnings; the top category by far was
+// PluralsCandidate (48 of 84, in :feature:home/:feature:create/
+// :feature:notebooks/:feature:print). Most are false positives or
+// invariant forms lint cannot tell apart from real plural bugs:
+// ordinal locator labels ("Branch %1$d label"), "%1$d due/new"
+// adjective counts, "%1$d of %2$d correct", percent/per-page. A
+// minority are real ("In %1$d days", "%1$d pages", "%1$d sources")
+// and need <plurals> + pluralStringResource conversions in their
+// owning feature modules, with Filipino quantity forms.
+//
+// Until those conversions land, the existing PluralsCandidate
+// warnings are recorded in each affected module's
+// lint-baseline.xml (pruned to that one check; every other warning
+// category stays visible and unbaselined). The baseline is a
+// ratchet, not a mute: a NEW PluralsCandidate warning is not in
+// the baseline and reports normally, and converting a baselined
+// string to <plurals> should delete its baseline entry in the
+// same change. Do not regenerate baselines wholesale
+// (updateLintBaseline) without re-pruning to PluralsCandidate and
+// reviewing the diff; that would silently baseline every other
+// category too.
+subprojects {
+    val baselineFile = file("lint-baseline.xml")
+    if (!baselineFile.exists()) {
+        return@subprojects
+    }
+    pluginManager.withPlugin("com.android.application") {
+        extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
+            lint {
+                baseline = baselineFile
+            }
+        }
+    }
+    pluginManager.withPlugin("com.android.library") {
+        extensions.configure<com.android.build.api.dsl.LibraryExtension> {
+            lint {
+                baseline = baselineFile
+            }
+        }
+    }
+    pluginManager.withPlugin("com.android.test") {
+        extensions.configure<com.android.build.api.dsl.TestExtension> {
+            lint {
+                baseline = baselineFile
             }
         }
     }

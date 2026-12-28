@@ -1,0 +1,42 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<issues format="6" by="lint 9.5.3" type="baseline" client="gradle" dependencies="false" name="AGP (9.5.3)" variant="all" version="9.5.3">
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;correctly&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;study_score&quot;&gt;You answered %1$d of %2$d correctly.&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="45" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;due&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;w5_deck_meta_favorite&quot;&gt;%1$s · %2$s · %3$d due · %4$d new · Favorite&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_bound.xml" line="21" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;due&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;w6_plan_body&quot;&gt;%1$d due · %2$d new · %3$s&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_bound.xml" line="34" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;answered&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;w6_library_counts&quot;&gt;%1$s · %2$s · %3$d answered · %4$s&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_bound.xml" line="48" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;correct&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;w6_accuracy_of&quot;&gt;%1$d of %2$d correct&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_bound.xml" line="49" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;starred&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;hub_bookmarks_counts&quot;&gt;%1$d starred · %2$d noted&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_hub.xml" line="6" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;due&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;qa_due_badge&quot;&gt;%1$d due&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_quick.xml" line="59" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;more&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;w3i_duplicates_more&quot;&gt;…and %1$d more&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_wave3_import.xml" line="37" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;due&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;w3l_due_new_body&quot;&gt;%1$d due · %2$d new&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_wave3_library.xml" line="10" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;due&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;w3l_deck_meta&quot;&gt;%1$s · %2$s · %3$d due · %4$d new&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_wave3_library.xml" line="20" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;bookmarked&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;w3l_detail_counts&quot;&gt;%1$s · %2$d bookmarked · %3$d suspended · %4$d mastered&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_wave3_library.xml" line="34" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;shown&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;w4_detail_show_more&quot;&gt;Show more cards (%1$d of %2$d shown)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_wave4.xml" line="105" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;days&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;w6_readiness_in_days&quot;&gt;In %1$d days&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings_wave6.xml" line="9" column="5" />
+    </issue>
+</issues>

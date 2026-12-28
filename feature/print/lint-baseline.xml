@@ -1,0 +1,12 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<issues format="6" by="lint 9.5.3" type="baseline" client="gradle" dependencies="false" name="AGP (9.5.3)" variant="all" version="9.5.3">
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;percent&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;pr_spacing_desc&quot;&gt;Spacing %1$d percent&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="56" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;pages&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;pr_pdf_large_hint&quot;&gt;%1$d pages: if your printer crashes printing this, use Flattened — one picture per page, like converting pages to images.&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="126" column="5" />
+    </issue>
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;per&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;pr_answer_only_backs&quot;&gt;At %1$d per page, card backs print the answer only — explanations are omitted so the answer keeps the room.&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="129" column="5" />
+    </issue>
+</issues>

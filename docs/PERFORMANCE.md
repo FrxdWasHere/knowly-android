@@ -178,11 +178,14 @@ exists, and what still needs the physical device.
   minified-build framestats. Until its first green run this is
   implemented, not yet CI-proven; even green, it proves R8
   runtime correctness on an emulator, not Infinix frame feel.
-- No Macrobenchmark/Baseline Profile module yet: generating a real
-  baseline profile needs a physical device (or a managed device with
-  profile generation), which CI's API 26 emulator is not. Adding an
-  empty/hand-written profile would be fake evidence, so it is
-  deliberately not shipped.
+- Macrobenchmark/Baseline Profile scaffold landed 2026-12-28
+  (Track AF, see below): the `:benchmark` harness compiles in CI,
+  but no profile has been generated and no startup numbers exist
+  yet. Generating a real baseline profile needs a physical device,
+  which CI's API 26 emulator is not. Adding an empty/hand-written
+  profile would be fake evidence, so none is shipped; the only
+  profile in the APK today is the merged library profile
+  (Compose/AndroidX, `assets/dexopt/baseline.prof`, ~11 KB).
 
 ## Still unverified (needs Fred's Infinix, no factory reset)
 
@@ -192,4 +195,152 @@ exists, and what still needs the physical device.
   changes above target the first; `am start -W` in CI covers cold
   start on emulator only.
 - Baseline Profile generation + Macrobenchmark startup/scroll runs
-  once the device is available for a profiling session.
+  once the device is available for a profiling session (runbook
+  below). Until then startup is unmeasured on device and the
+  profileinstaller dependency installs only the library profile.
+
+## Track AF: perf/release proof, code side (2026-12-28)
+
+Everything in this section is code-side proof only. No device was
+run, no profile was generated, and no signing keystore was touched.
+
+### Baseline Profile + Macrobenchmark scaffold
+
+- New `:benchmark` test-only module (benchmark 1.5.0,
+  `com.android.test` + `androidx.baselineprofile` plugins):
+  `BaselineProfileGenerator` (startup journey: launch, settle past
+  loading, one content-agnostic scroll) and `StartupBenchmark`
+  (cold/warm startup, `CompilationMode.None` vs
+  `Partial(BaselineProfileMode.UseIfAvailable)` A/B, startup +
+  frame timing metrics). Journeys need no account, no network, and
+  no user data, so generation works on a fresh install.
+- The target variant is the existing `releaseProfile` build
+  (release-identical, debug-signed, profileable). The harness
+  module's matching variant is `benchmarkReleaseProfile`; CI
+  compiles/packages it (`:benchmark:assembleBenchmarkReleaseProfile`)
+  and never runs it. `skipBenchmarksOnEmulator` is on so an
+  accidental emulator run skips instead of recording fake numbers.
+- App side: `androidx.profileinstaller` 1.4.0 (already the
+  transitive version; installs the merged library profile today and
+  a generated app profile later, API 28+, no-op on 26–27),
+  `baselineProfile(project(":benchmark"))`, and consumer config
+  with `automaticGenerationDuringBuild = false` (CI release builds
+  must never try to generate on an emulator), `saveInSrc = true`,
+  `mergeIntoMain = true`.
+- Startup trace sections (`StartupTrace.kt`, platform
+  `android.os.Trace`, zero dependency, no-op when not tracing):
+  `knowly:Application.onCreate` (wraps Hilt graph creation),
+  `knowly:MainActivity.onCreate`, `knowly:MainActivity.setContent`.
+  Rename them only together with this doc. There is deliberately
+  no `reportFullyDrawn()` yet: the shell owns "past loading"
+  knowledge, and calling it after `setContent` would lie to
+  Macrobenchmark's time-to-full-display.
+
+Gated device session runbook (Fred's Infinix, no factory reset):
+
+1. Install the `releaseProfile` APK and the benchmark harness:
+   `./gradlew :app:installReleaseProfile :benchmark:installBenchmarkReleaseProfile`
+2. Generate the profile:
+   `./gradlew :app:generateBaselineProfile`
+   This writes `app/src/main/generated/baselineProfiles/`; review
+   and commit it like source, then rebuild release and confirm
+   `assets/dexopt/baseline.prof` grew.
+3. A/B the startup benchmark (`StartupBenchmark` cold tests,
+   None vs BaselineProfile) on the same device/build and record
+   median time-to-initial-display here. Only that delta proves
+   the profile helps; generation alone proves nothing.
+
+### R8 full-mode audit
+
+AGP 9.5.3 defaults to R8 full mode; nothing opts out (no
+`android.enableR8.fullMode=false`, no `-dontoptimize` /
+`-dontshrink` / `-dontobfuscate` in any rules file). Clean
+`assembleRelease` (unsigned, no keystore): single `classes.dex`,
+6,386 mapped classes, no `missing_rules.txt`, and
+`configuration.txt` contains only AGP's default optimize rules
+plus library consumer rules (the six bare `-keep` rules are AGP's
+licensing-service keeps). Full-mode assumptions were re-verified
+by grep: no `Class.forName` / `kotlin.reflect`, no
+`ServiceLoader`, no JNI-by-name in app code. Audit note lives in
+`app/proguard-rules.pro`; add keep rules only with release-build
+evidence, never broad keeps to silence a warning.
+
+### APK size analysis + shrink
+
+Unsigned release APK after this track: **4,090,956 bytes**
+(single universal APK, sideloaded; no Play splits).
+
+| Part | Compressed | Notes |
+| --- | ---: | --- |
+| `classes.dex` | 3,184,880 | 78% of the APK; R8-minified, one dex |
+| `resources.arsc` | 372,236 | stored uncompressed by design |
+| `res/` (fonts, logo) | 276,117 | 12 bundled TTF weights + logo |
+| `lib/` (4 ABIs) | 65,680 | graphics-path + datastore counter only |
+| `assets/` | 37,866 | demo decks 16,858 + licences + library profile |
+| `META-INF/` + `kotlin/` | 42,983 | licence texts, kotlin builtins |
+
+Shrink applied: `resourceConfigurations += ["en", "fil"]` in
+`app/build.gradle.kts`. The app ships exactly English + Filipino;
+without this AAPT packaged every locale the library dependencies
+carry into `resources.arsc`. Verified in the built APK:
+`aapt2 dump configurations` lists only default, `fil`, `night`,
+`v27`, `anydpi`, `nodpi`. A device in any other locale already
+fell back to default resources, so this is size-only. Adding a
+locale means adding it there and in every module in one change.
+
+Deliberately not shrunk:
+
+- **Native libs**: 65,680 bytes across all four ABIs. ABI splits
+  would save ~45 KB and add a wrong-APK install failure mode to a
+  sideloaded app. `useLegacyPackaging = false` is now explicit
+  (stored, page-aligned, mmap'd; no extraction copy).
+- **Demo asset** (`assets/demo-decks.json`, 94,042 raw /
+  16,858 compressed): minifying or gzipping it would save ~2 KB
+  compressed at the cost of a reviewable source file and a
+  decompression path. Not worth it; revisit only if the demo set
+  grows by an order of magnitude.
+- **Fonts** (~276 KB compressed, the largest non-dex item):
+  4 weights × 3 families are all referenced by the design system.
+  Dropping weights is a visual-design decision, not a perf one;
+  variable-font conversion is a design-system change with
+  rendering risk on the Infinix. Flagged, not done.
+- `DebugProbesKt.bin` (774 bytes, coroutines) and
+  `kotlin/kotlin.kotlin_builtins` (5,610) ride along via library
+  consumer rules; excluding them by packaging rules risks runtime
+  behaviour for ~6 KB. Left alone.
+
+### Lint warnings: top-category burn-down
+
+Fresh `lintDebug` over the 11 Android library modules: 84
+warnings, 0 errors. (`:app:lintDebug` separately: 16 warnings,
+8 hints, 0 errors, zero PluralsCandidate — the app module already
+uses `<plurals>` where counts are shown. Social was excluded from
+the first pass while that track's WIP broke resource merging.) Top category:
+**PluralsCandidate, 48 of 84** (`:feature:create` 31,
+`:feature:home` 13, `:feature:print` 3, `:feature:notebooks` 1).
+Next were UseKtx (11) and ModifierParameter (10).
+
+Classification of the 48: most are false positives or invariant
+forms lint cannot distinguish — ordinal locator labels
+("Branch %1$d label", "Choice %1$d outcome"), adjective counts
+("%1$d due · %2$d new"), "%1$d of %2$d correct", percent/per-page.
+A minority are real plural bugs ("In %1$d days", "%1$d pages",
+"%1$d sources", "%1$d characters", blanks/cells counts) that need
+`<plurals>` + `pluralStringResource` conversions with Filipino
+quantity forms in their owning feature modules.
+
+Burn-down mechanism (gradle-side, this track's ownership): each
+affected module now has a `lint-baseline.xml` pruned to
+PluralsCandidate only (48 entries total), wired from the root
+build file for any module that has one. Every other warning
+category stays visible and unbaselined. The baseline is a ratchet:
+a new PluralsCandidate warning is not in it and reports normally;
+converting a baselined string to `<plurals>` deletes its entry in
+the same change. Do not regenerate baselines wholesale without
+re-pruning and reviewing the diff. The real conversions remain
+feature-owner follow-up; the baseline makes the debt explicit and
+stops it growing silently. Verified by re-running `lintDebug` on
+the four modules: home 18→5 warnings (13 filtered), create 37→6
+(31 filtered), notebooks 7→6 (1 filtered), print 13→10
+(3 filtered); all 48 PluralsCandidate warnings filtered, every
+other category still reported.
