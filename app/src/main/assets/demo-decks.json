@@ -1327,6 +1327,1390 @@
       "notes": {},
       "srs": {},
       "suspended": []
+    },
+    {
+      "id": "demo-ap-10",
+      "title": "Demo: Araling Panlipunan 10",
+      "subject": "Araling Panlipunan",
+      "description": "A small original starter deck covering inflation, work, migration, globalization, and disaster preparedness.",
+      "color": "var(--deck-4)",
+      "tags": [
+        "demo",
+        "araling-panlipunan",
+        "grade-10"
+      ],
+      "createdAt": 1766188800000,
+      "favorite": false,
+      "questions": [
+        {
+          "id": "demo-ap-10-q01",
+          "type": "multiple-choice",
+          "question": "What does inflation mean?",
+          "answer": "A general rise in the prices of goods and services",
+          "difficulty": "easy",
+          "options": [
+            "A general rise in the prices of goods and services",
+            "A fall in the value of exports only",
+            "An increase in the number of jobs",
+            "A rise in government tax rates"
+          ],
+          "concept": "Inflation",
+          "tutor": {
+            "whyCorrect": "Inflation is the general increase in prices over time, which lowers what each peso can buy.",
+            "whyWrong": [
+              {
+                "option": "A fall in the value of exports only",
+                "why": "That describes a trade change, not the general price level."
+              },
+              {
+                "option": "An increase in the number of jobs",
+                "why": "More jobs means employment is rising, not that prices are."
+              },
+              {
+                "option": "A rise in government tax rates",
+                "why": "Taxes can affect prices, but inflation itself is the rise in prices."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-ap-10-q02",
+          "type": "multiple-choice",
+          "question": "Which agency mainly measures inflation in the Philippines?",
+          "answer": "Philippine Statistics Authority (PSA)",
+          "difficulty": "medium",
+          "options": [
+            "Department of Tourism (DOT)",
+            "Philippine Statistics Authority (PSA)",
+            "Commission on Elections (COMELEC)",
+            "Department of Public Works and Highways (DPWH)"
+          ],
+          "concept": "Inflation",
+          "tutor": {
+            "whyCorrect": "The PSA computes the Consumer Price Index, from which the inflation rate is derived.",
+            "whyWrong": [
+              {
+                "option": "Department of Tourism (DOT)",
+                "why": "The DOT promotes tourism; it does not compute the CPI."
+              },
+              {
+                "option": "Commission on Elections (COMELEC)",
+                "why": "COMELEC runs elections, not price statistics."
+              },
+              {
+                "option": "Department of Public Works and Highways (DPWH)",
+                "why": "DPWH builds infrastructure; it does not measure inflation."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-ap-10-q03",
+          "type": "multiple-choice",
+          "question": "Gross Domestic Product (GDP) measures the total value of what?",
+          "answer": "Goods and services produced within a country in a period",
+          "difficulty": "easy",
+          "options": [
+            "Goods a country imports in a year",
+            "Money held by all banks",
+            "Goods and services produced within a country in a period",
+            "Taxes collected by the government"
+          ],
+          "concept": "National income",
+          "tutor": {
+            "whyCorrect": "GDP is the market value of final goods and services produced inside the country's borders in a given period.",
+            "whyWrong": [
+              {
+                "option": "Goods a country imports in a year",
+                "why": "Imports are produced abroad, so they are not part of domestic product."
+              },
+              {
+                "option": "Money held by all banks",
+                "why": "Bank deposits are a stock of money, not production."
+              },
+              {
+                "option": "Taxes collected by the government",
+                "why": "Tax revenue is government income, not the value of production."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-ap-10-q04",
+          "type": "multiple-choice",
+          "question": "A worker who lost a job because a factory replaced manual tasks with robots is an example of which type of unemployment?",
+          "answer": "Structural unemployment",
+          "difficulty": "medium",
+          "options": [
+            "Frictional unemployment",
+            "Seasonal unemployment",
+            "Cyclical unemployment",
+            "Structural unemployment"
+          ],
+          "concept": "Unemployment",
+          "tutor": {
+            "whyCorrect": "Structural unemployment happens when workers' skills no longer match what employers need, such as after automation.",
+            "whyWrong": [
+              {
+                "option": "Frictional unemployment",
+                "why": "Frictional unemployment is the short gap while moving between jobs."
+              },
+              {
+                "option": "Seasonal unemployment",
+                "why": "Seasonal unemployment follows the season, like farm work after harvest."
+              },
+              {
+                "option": "Cyclical unemployment",
+                "why": "Cyclical unemployment rises and falls with the business cycle."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-ap-10-q05",
+          "type": "multiple-choice",
+          "question": "Which of these is a pull factor for migration?",
+          "answer": "Better job opportunities in the destination",
+          "difficulty": "easy",
+          "options": [
+            "Better job opportunities in the destination",
+            "War in the home country",
+            "A drought destroying farms at home",
+            "Persecution in the home country"
+          ],
+          "concept": "Migration",
+          "tutor": {
+            "whyCorrect": "Pull factors attract people to a destination, such as jobs, education, and safety.",
+            "whyWrong": [
+              {
+                "option": "War in the home country",
+                "why": "War pushes people away from home; it is a push factor."
+              },
+              {
+                "option": "A drought destroying farms at home",
+                "why": "Losing livelihood at home is a push factor."
+              },
+              {
+                "option": "Persecution in the home country",
+                "why": "Persecution pushes people to leave; it is a push factor."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-ap-10-q06",
+          "type": "multiple-choice",
+          "question": "What is the main goal of disaster risk reduction?",
+          "answer": "To lessen the harm disasters cause to people and property",
+          "difficulty": "easy",
+          "options": [
+            "To stop typhoons from forming",
+            "To lessen the harm disasters cause to people and property",
+            "To move all coastal communities inland",
+            "To predict the exact day of every earthquake"
+          ],
+          "concept": "Disaster risk reduction",
+          "tutor": {
+            "whyCorrect": "Disaster risk reduction prepares communities and reduces vulnerability so hazards cause less damage.",
+            "whyWrong": [
+              {
+                "option": "To stop typhoons from forming",
+                "why": "We cannot stop typhoons; we can only prepare for them."
+              },
+              {
+                "option": "To move all coastal communities inland",
+                "why": "Relocation is only one possible measure, not the main goal."
+              },
+              {
+                "option": "To predict the exact day of every earthquake",
+                "why": "Earthquakes cannot yet be predicted to the exact day."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-ap-10-q07",
+          "type": "multiple-select",
+          "question": "Which of the following are effects of high inflation on ordinary families?",
+          "answer": "[\"Savings lose purchasing power\", \"Daily goods become more expensive\", \"Fixed incomes buy less\"]",
+          "difficulty": "medium",
+          "options": [
+            "Savings lose purchasing power",
+            "Daily goods become more expensive",
+            "Fixed incomes buy less",
+            "Prices of all goods fall",
+            "Money becomes more valuable over time"
+          ],
+          "correctOptions": [
+            "Savings lose purchasing power",
+            "Daily goods become more expensive",
+            "Fixed incomes buy less"
+          ],
+          "concept": "Inflation",
+          "tutor": {
+            "whyCorrect": "When prices rise faster than income, savings and fixed pay buy less, and everyday goods cost more.",
+            "whyWrong": [
+              {
+                "option": "Prices of all goods fall",
+                "why": "Falling prices describe deflation, the opposite of inflation."
+              },
+              {
+                "option": "Money becomes more valuable over time",
+                "why": "Inflation makes each peso buy less, so money loses value."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-ap-10-q08",
+          "type": "multiple-select",
+          "question": "Which practices help a community prepare for a typhoon?",
+          "answer": "[\"Monitoring official weather advisories\", \"Preparing an emergency go-bag\", \"Knowing the nearest evacuation center\"]",
+          "difficulty": "medium",
+          "options": [
+            "Monitoring official weather advisories",
+            "Preparing an emergency go-bag",
+            "Knowing the nearest evacuation center",
+            "Waiting for floodwater before leaving home",
+            "Ignoring storm signal warnings"
+          ],
+          "correctOptions": [
+            "Monitoring official weather advisories",
+            "Preparing an emergency go-bag",
+            "Knowing the nearest evacuation center"
+          ],
+          "concept": "Disaster risk reduction",
+          "tutor": {
+            "whyCorrect": "Early warning, supplies, and a known evacuation route all reduce harm when a typhoon arrives.",
+            "whyWrong": [
+              {
+                "option": "Waiting for floodwater before leaving home",
+                "why": "Late evacuation is dangerous; leaving early is safer."
+              },
+              {
+                "option": "Ignoring storm signal warnings",
+                "why": "Storm signals warn of expected wind strength and should be heeded."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-ap-10-q09",
+          "type": "true-false",
+          "question": "Globalization means countries become more connected through trade, technology, and culture.",
+          "answer": "true",
+          "difficulty": "easy",
+          "options": [
+            "true",
+            "false"
+          ],
+          "concept": "Globalization",
+          "tutor": {
+            "whyCorrect": "Globalization is the growing interconnection of economies and societies worldwide.",
+            "whyWrong": [
+              {
+                "option": "false",
+                "why": "That connection across borders is exactly what globalization describes."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-ap-10-q10",
+          "type": "true-false",
+          "question": "A trade deficit occurs when a country's exports are worth more than its imports.",
+          "answer": "false",
+          "difficulty": "medium",
+          "options": [
+            "true",
+            "false"
+          ],
+          "concept": "Trade",
+          "tutor": {
+            "whyCorrect": "A trade deficit is when imports exceed exports; exports exceeding imports is a trade surplus.",
+            "whyWrong": [
+              {
+                "option": "true",
+                "why": "Exports greater than imports is a surplus, not a deficit."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-ap-10-q11",
+          "type": "true-false",
+          "question": "Climate change can make extreme weather events, such as stronger typhoons and heavier rainfall, more likely.",
+          "answer": "true",
+          "difficulty": "medium",
+          "options": [
+            "true",
+            "false"
+          ],
+          "concept": "Climate change",
+          "tutor": {
+            "whyCorrect": "A warming climate loads the atmosphere with more energy and moisture, intensifying extreme weather.",
+            "whyWrong": [
+              {
+                "option": "false",
+                "why": "Scientific assessments link warming to more intense extreme weather."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-ap-10-q12",
+          "type": "flashcard",
+          "question": "What do we call Filipinos who work abroad and send money home to their families?",
+          "answer": "Overseas Filipino Workers (OFWs)",
+          "difficulty": "easy",
+          "concept": "Migration"
+        },
+        {
+          "id": "demo-ap-10-q13",
+          "type": "flashcard",
+          "question": "What is the term for money sent home by workers abroad?",
+          "answer": "Remittance",
+          "difficulty": "easy",
+          "concept": "Migration"
+        },
+        {
+          "id": "demo-ap-10-q14",
+          "type": "fill-blank",
+          "question": "The ___ is the basket of goods and services used to track changes in consumer prices.",
+          "answer": "Consumer Price Index (CPI)",
+          "difficulty": "medium",
+          "concept": "Inflation"
+        },
+        {
+          "id": "demo-ap-10-q15",
+          "type": "fill-blank",
+          "question": "A person who is able and willing to work but cannot find a job is considered ___.",
+          "answer": "unemployed",
+          "difficulty": "easy",
+          "concept": "Unemployment"
+        },
+        {
+          "id": "demo-ap-10-q16",
+          "type": "short-answer",
+          "question": "Give one reason why the Philippines is vulnerable to typhoons.",
+          "answer": "The Philippines lies along the Pacific typhoon belt and is surrounded by warm ocean water, so many tropical cyclones form nearby and make landfall.",
+          "difficulty": "medium",
+          "concept": "Disaster risk reduction"
+        },
+        {
+          "id": "demo-ap-10-q17",
+          "type": "ordering",
+          "question": "Arrange these steps of disaster preparedness in a sensible order.",
+          "answer": "Monitor official advisories | Prepare emergency supplies | Secure loose objects at home | Evacuate to a safe center if ordered | Wait for the all-clear before returning",
+          "difficulty": "medium",
+          "items": [
+            "Monitor official advisories",
+            "Prepare emergency supplies",
+            "Secure loose objects at home",
+            "Evacuate to a safe center if ordered",
+            "Wait for the all-clear before returning"
+          ],
+          "concept": "Disaster risk reduction"
+        },
+        {
+          "id": "demo-ap-10-q18",
+          "type": "matching",
+          "question": "Match each term to its meaning.",
+          "answer": "Inflation => General rise in prices | GDP => Value of production within a country | Remittance => Money sent home from abroad | Globalization => Growing connection among countries",
+          "difficulty": "medium",
+          "pairs": [
+            {
+              "left": "Inflation",
+              "right": "General rise in prices"
+            },
+            {
+              "left": "GDP",
+              "right": "Value of production within a country"
+            },
+            {
+              "left": "Remittance",
+              "right": "Money sent home from abroad"
+            },
+            {
+              "left": "Globalization",
+              "right": "Growing connection among countries"
+            }
+          ],
+          "concept": "Contemporary issues"
+        },
+        {
+          "id": "demo-ap-10-q19",
+          "type": "matching",
+          "question": "Match each agency or term to its role.",
+          "answer": "PSA => Computes the Consumer Price Index | PAGASA => Issues weather and typhoon advisories | BSP => Central bank that helps manage inflation | OFW => Filipino working abroad",
+          "difficulty": "medium",
+          "pairs": [
+            {
+              "left": "PSA",
+              "right": "Computes the Consumer Price Index"
+            },
+            {
+              "left": "PAGASA",
+              "right": "Issues weather and typhoon advisories"
+            },
+            {
+              "left": "BSP",
+              "right": "Central bank that helps manage inflation"
+            },
+            {
+              "left": "OFW",
+              "right": "Filipino working abroad"
+            }
+          ],
+          "concept": "Contemporary issues"
+        },
+        {
+          "id": "demo-ap-10-q20",
+          "type": "word-bank",
+          "question": "When prices rise, the purchasing power of the peso ___, so families can buy ___ with the same income.",
+          "answer": "falls | less",
+          "difficulty": "easy",
+          "blanks": [
+            "falls",
+            "less"
+          ],
+          "wordBank": [
+            "falls",
+            "less",
+            "rises",
+            "more"
+          ],
+          "concept": "Inflation"
+        }
+      ],
+      "masteredIds": [],
+      "bookmarks": [],
+      "notes": {},
+      "srs": {},
+      "suspended": []
+    },
+    {
+      "id": "demo-valed-10",
+      "title": "Demo: Values Education 10",
+      "subject": "Values Education",
+      "description": "A small original starter deck covering dignity, freedom, conscience, virtues, and stewardship.",
+      "color": "var(--deck-5)",
+      "tags": [
+        "demo",
+        "values-education",
+        "grade-10"
+      ],
+      "createdAt": 1766188800000,
+      "favorite": false,
+      "questions": [
+        {
+          "id": "demo-valed-10-q01",
+          "type": "multiple-choice",
+          "question": "What does human dignity mean?",
+          "answer": "Every person has inherent worth that must be respected",
+          "difficulty": "easy",
+          "options": [
+            "Every person has inherent worth that must be respected",
+            "A person is valuable only when productive",
+            "Respect is earned only by the wealthy",
+            "Worth depends on one's social status"
+          ],
+          "concept": "Human dignity",
+          "tutor": {
+            "whyCorrect": "Dignity is inherent in being human; it is not earned, bought, or lost.",
+            "whyWrong": [
+              {
+                "option": "A person is valuable only when productive",
+                "why": "Worth does not depend on output or usefulness."
+              },
+              {
+                "option": "Respect is earned only by the wealthy",
+                "why": "Wealth does not create human worth."
+              },
+              {
+                "option": "Worth depends on one's social status",
+                "why": "Status changes, but dignity belongs to every person equally."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-valed-10-q02",
+          "type": "multiple-choice",
+          "question": "Freedom comes with which necessary partner?",
+          "answer": "Responsibility for the consequences of our choices",
+          "difficulty": "easy",
+          "options": [
+            "Freedom from all rules",
+            "Responsibility for the consequences of our choices",
+            "The right to harm others",
+            "Doing whatever feels good"
+          ],
+          "concept": "Freedom and responsibility",
+          "tutor": {
+            "whyCorrect": "Real freedom is choosing what is good and answering for the results of our choices.",
+            "whyWrong": [
+              {
+                "option": "Freedom from all rules",
+                "why": "License without limits is not the same as true freedom."
+              },
+              {
+                "option": "The right to harm others",
+                "why": "One person's freedom ends where another's rights begin."
+              },
+              {
+                "option": "Doing whatever feels good",
+                "why": "Feelings alone do not make a choice free or good."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-valed-10-q03",
+          "type": "multiple-choice",
+          "question": "What is conscience?",
+          "answer": "The inner judgment that helps us recognize right from wrong",
+          "difficulty": "easy",
+          "options": [
+            "A feeling of guilt after any mistake",
+            "The opinion of the majority",
+            "The inner judgment that helps us recognize right from wrong",
+            "A rule written in a handbook"
+          ],
+          "concept": "Conscience",
+          "tutor": {
+            "whyCorrect": "Conscience is our inner voice of moral judgment, guiding us to do good and avoid evil.",
+            "whyWrong": [
+              {
+                "option": "A feeling of guilt after any mistake",
+                "why": "Guilt can follow conscience, but conscience itself is the judgment before and after acting."
+              },
+              {
+                "option": "The opinion of the majority",
+                "why": "Conscience is personal judgment, not a popularity vote."
+              },
+              {
+                "option": "A rule written in a handbook",
+                "why": "Rules can inform conscience, but conscience is within the person."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-valed-10-q04",
+          "type": "multiple-choice",
+          "question": "Which action best shows solidarity?",
+          "answer": "Classmates pooling help for a schoolmate whose house burned down",
+          "difficulty": "medium",
+          "options": [
+            "Ignoring a neighbor's problem because it is not yours",
+            "Competing to be first at all costs",
+            "Keeping extra supplies unused while others lack basics",
+            "Classmates pooling help for a schoolmate whose house burned down"
+          ],
+          "concept": "Solidarity",
+          "tutor": {
+            "whyCorrect": "Solidarity means standing with others and sharing their burdens as one community.",
+            "whyWrong": [
+              {
+                "option": "Ignoring a neighbor's problem because it is not yours",
+                "why": "Indifference is the opposite of solidarity."
+              },
+              {
+                "option": "Competing to be first at all costs",
+                "why": "Winning at others' expense breaks community."
+              },
+              {
+                "option": "Keeping extra supplies unused while others lack basics",
+                "why": "Hoarding while others lack needs contradicts solidarity."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-valed-10-q05",
+          "type": "multiple-choice",
+          "question": "The common good refers to what?",
+          "answer": "Conditions that allow everyone in society to flourish",
+          "difficulty": "medium",
+          "options": [
+            "Conditions that allow everyone in society to flourish",
+            "Whatever benefits the richest group",
+            "The total wealth of a country",
+            "Benefits reserved for government officials"
+          ],
+          "concept": "Common good",
+          "tutor": {
+            "whyCorrect": "The common good is the set of social conditions that let all persons and groups reach their fulfillment.",
+            "whyWrong": [
+              {
+                "option": "Whatever benefits the richest group",
+                "why": "The common good is for all, not only the wealthy."
+              },
+              {
+                "option": "The total wealth of a country",
+                "why": "Wealth alone does not guarantee that everyone can flourish."
+              },
+              {
+                "option": "Benefits reserved for government officials",
+                "why": "Public benefits must serve the whole community."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-valed-10-q06",
+          "type": "multiple-choice",
+          "question": "Which habit best shows stewardship of creation?",
+          "answer": "Segregating waste and conserving water at home",
+          "difficulty": "easy",
+          "options": [
+            "Throwing trash into the river",
+            "Segregating waste and conserving water at home",
+            "Leaving lights and faucets running",
+            "Burning plastic in the backyard"
+          ],
+          "concept": "Stewardship",
+          "tutor": {
+            "whyCorrect": "Stewards care for creation responsibly, using resources wisely and keeping the environment clean.",
+            "whyWrong": [
+              {
+                "option": "Throwing trash into the river",
+                "why": "Polluting waterways harms creation and neighbors."
+              },
+              {
+                "option": "Leaving lights and faucets running",
+                "why": "Wasting resources is poor stewardship."
+              },
+              {
+                "option": "Burning plastic in the backyard",
+                "why": "Burning plastic releases harmful smoke into the air."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-valed-10-q07",
+          "type": "multiple-select",
+          "question": "Which of the following are virtues a student can practice daily?",
+          "answer": "[\"Honesty in exams\", \"Patience with classmates\", \"Diligence in studying\"]",
+          "difficulty": "medium",
+          "options": [
+            "Honesty in exams",
+            "Patience with classmates",
+            "Diligence in studying",
+            "Cheating to get high grades",
+            "Spreading gossip about others"
+          ],
+          "correctOptions": [
+            "Honesty in exams",
+            "Patience with classmates",
+            "Diligence in studying"
+          ],
+          "concept": "Virtues",
+          "tutor": {
+            "whyCorrect": "Honesty, patience, and diligence are good habits that build character day by day.",
+            "whyWrong": [
+              {
+                "option": "Cheating to get high grades",
+                "why": "Cheating is dishonest and harms learning."
+              },
+              {
+                "option": "Spreading gossip about others",
+                "why": "Gossip damages reputations and relationships."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-valed-10-q08",
+          "type": "multiple-select",
+          "question": "Which actions respect the dignity of others?",
+          "answer": "[\"Listening without interrupting\", \"Speaking kindly to service workers\", \"Including a shy classmate in group work\"]",
+          "difficulty": "medium",
+          "options": [
+            "Listening without interrupting",
+            "Speaking kindly to service workers",
+            "Including a shy classmate in group work",
+            "Mocking someone's accent",
+            "Excluding others because of their background"
+          ],
+          "correctOptions": [
+            "Listening without interrupting",
+            "Speaking kindly to service workers",
+            "Including a shy classmate in group work"
+          ],
+          "concept": "Human dignity",
+          "tutor": {
+            "whyCorrect": "Listening, kindness, and inclusion recognize the worth of every person.",
+            "whyWrong": [
+              {
+                "option": "Mocking someone's accent",
+                "why": "Mockery belittles a person and violates dignity."
+              },
+              {
+                "option": "Excluding others because of their background",
+                "why": "Exclusion based on background denies equal worth."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-valed-10-q09",
+          "type": "true-false",
+          "question": "A well-formed conscience needs to be educated and informed, not just followed blindly.",
+          "answer": "true",
+          "difficulty": "medium",
+          "options": [
+            "true",
+            "false"
+          ],
+          "concept": "Conscience",
+          "tutor": {
+            "whyCorrect": "We must form our conscience through learning, reflection, and guidance so its judgments are sound.",
+            "whyWrong": [
+              {
+                "option": "false",
+                "why": "Conscience can err if uninformed, so it must be formed."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-valed-10-q10",
+          "type": "true-false",
+          "question": "True freedom means doing anything we want, even if it harms others.",
+          "answer": "false",
+          "difficulty": "easy",
+          "options": [
+            "true",
+            "false"
+          ],
+          "concept": "Freedom and responsibility",
+          "tutor": {
+            "whyCorrect": "Freedom is ordered toward the good; harming others abuses freedom rather than expressing it.",
+            "whyWrong": [
+              {
+                "option": "true",
+                "why": "Freedom that harms others is license, not true freedom."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-valed-10-q11",
+          "type": "true-false",
+          "question": "Subsidiarity means larger groups should not take over what smaller groups can do well themselves.",
+          "answer": "true",
+          "difficulty": "medium",
+          "options": [
+            "true",
+            "false"
+          ],
+          "concept": "Subsidiarity",
+          "tutor": {
+            "whyCorrect": "Subsidiarity respects families and local communities by letting them handle what they can, with support when needed.",
+            "whyWrong": [
+              {
+                "option": "false",
+                "why": "That is exactly the principle: help from above, not takeover."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-valed-10-q12",
+          "type": "flashcard",
+          "question": "What do we call a good habit that helps us consistently choose what is right?",
+          "answer": "Virtue",
+          "difficulty": "easy",
+          "concept": "Virtues"
+        },
+        {
+          "id": "demo-valed-10-q13",
+          "type": "flashcard",
+          "question": "What term describes treating others as we would like to be treated?",
+          "answer": "The Golden Rule",
+          "difficulty": "easy",
+          "concept": "Human dignity"
+        },
+        {
+          "id": "demo-valed-10-q14",
+          "type": "fill-blank",
+          "question": "___ is the virtue of giving each person what is due to them.",
+          "answer": "Justice",
+          "difficulty": "easy",
+          "concept": "Virtues"
+        },
+        {
+          "id": "demo-valed-10-q15",
+          "type": "fill-blank",
+          "question": "Caring for the environment as God's gift is called ___ of creation.",
+          "answer": "stewardship",
+          "difficulty": "easy",
+          "concept": "Stewardship"
+        },
+        {
+          "id": "demo-valed-10-q16",
+          "type": "short-answer",
+          "question": "Why is honesty important even when no one is watching?",
+          "answer": "Honesty builds integrity and trust; doing right in secret forms character and keeps relationships and society trustworthy.",
+          "difficulty": "medium",
+          "concept": "Virtues"
+        },
+        {
+          "id": "demo-valed-10-q17",
+          "type": "ordering",
+          "question": "Arrange these steps in making a good moral decision.",
+          "answer": "Identify the situation and choices | Gather facts and consider values | Reflect and listen to conscience | Decide and act | Evaluate the result and learn from it",
+          "difficulty": "medium",
+          "items": [
+            "Identify the situation and choices",
+            "Gather facts and consider values",
+            "Reflect and listen to conscience",
+            "Decide and act",
+            "Evaluate the result and learn from it"
+          ],
+          "concept": "Conscience"
+        },
+        {
+          "id": "demo-valed-10-q18",
+          "type": "matching",
+          "question": "Match each value to its meaning.",
+          "answer": "Dignity => Inherent worth of every person | Solidarity => Standing with others in need | Common good => Conditions for everyone to flourish | Subsidiarity => Smaller groups handle what they can",
+          "difficulty": "medium",
+          "pairs": [
+            {
+              "left": "Dignity",
+              "right": "Inherent worth of every person"
+            },
+            {
+              "left": "Solidarity",
+              "right": "Standing with others in need"
+            },
+            {
+              "left": "Common good",
+              "right": "Conditions for everyone to flourish"
+            },
+            {
+              "left": "Subsidiarity",
+              "right": "Smaller groups handle what they can"
+            }
+          ],
+          "concept": "Social values"
+        },
+        {
+          "id": "demo-valed-10-q19",
+          "type": "matching",
+          "question": "Match each virtue to an example.",
+          "answer": "Honesty => Admitting a mistake to a teacher | Patience => Waiting calmly for your turn | Compassion => Comforting a grieving friend | Diligence => Finishing homework carefully on time",
+          "difficulty": "medium",
+          "pairs": [
+            {
+              "left": "Honesty",
+              "right": "Admitting a mistake to a teacher"
+            },
+            {
+              "left": "Patience",
+              "right": "Waiting calmly for your turn"
+            },
+            {
+              "left": "Compassion",
+              "right": "Comforting a grieving friend"
+            },
+            {
+              "left": "Diligence",
+              "right": "Finishing homework carefully on time"
+            }
+          ],
+          "concept": "Virtues"
+        },
+        {
+          "id": "demo-valed-10-q20",
+          "type": "word-bank",
+          "question": "Freedom and ___ go together: we may choose, but we must answer for the ___ of our choices.",
+          "answer": "responsibility | consequences",
+          "difficulty": "easy",
+          "blanks": [
+            "responsibility",
+            "consequences"
+          ],
+          "wordBank": [
+            "responsibility",
+            "consequences",
+            "wealth",
+            "fame"
+          ],
+          "concept": "Freedom and responsibility"
+        }
+      ],
+      "masteredIds": [],
+      "bookmarks": [],
+      "notes": {},
+      "srs": {},
+      "suspended": []
+    },
+    {
+      "id": "demo-tle-ict-10",
+      "title": "Demo: TLE ICT 10",
+      "subject": "TLE / ICT",
+      "description": "A small original starter deck covering computer hardware, software, spreadsheets, and internet safety.",
+      "color": "var(--deck-6)",
+      "tags": [
+        "demo",
+        "tle",
+        "ict",
+        "grade-10"
+      ],
+      "createdAt": 1766188800000,
+      "favorite": false,
+      "questions": [
+        {
+          "id": "demo-tle-ict-10-q01",
+          "type": "multiple-choice",
+          "question": "Which part of the computer is called its 'brain' because it processes instructions?",
+          "answer": "CPU (Central Processing Unit)",
+          "difficulty": "easy",
+          "options": [
+            "CPU (Central Processing Unit)",
+            "Monitor",
+            "Keyboard",
+            "Printer"
+          ],
+          "concept": "Computer hardware",
+          "tutor": {
+            "whyCorrect": "The CPU executes instructions and performs calculations for the whole system.",
+            "whyWrong": [
+              {
+                "option": "Monitor",
+                "why": "The monitor only displays output."
+              },
+              {
+                "option": "Keyboard",
+                "why": "The keyboard is an input device, not a processor."
+              },
+              {
+                "option": "Printer",
+                "why": "The printer produces hard copies of output."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-tle-ict-10-q02",
+          "type": "multiple-choice",
+          "question": "What does RAM do in a computer?",
+          "answer": "Temporarily stores data and programs currently in use",
+          "difficulty": "medium",
+          "options": [
+            "Permanently stores all files",
+            "Temporarily stores data and programs currently in use",
+            "Connects the computer to the internet",
+            "Supplies power to the motherboard"
+          ],
+          "concept": "Computer hardware",
+          "tutor": {
+            "whyCorrect": "RAM is volatile working memory; its contents are lost when power is off.",
+            "whyWrong": [
+              {
+                "option": "Permanently stores all files",
+                "why": "Permanent storage is the hard drive or SSD."
+              },
+              {
+                "option": "Connects the computer to the internet",
+                "why": "That is the job of a network adapter or modem."
+              },
+              {
+                "option": "Supplies power to the motherboard",
+                "why": "The power supply unit provides power."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-tle-ict-10-q03",
+          "type": "multiple-choice",
+          "question": "Which of these is an example of an operating system?",
+          "answer": "Windows",
+          "difficulty": "easy",
+          "options": [
+            "Microsoft Word",
+            "Google Chrome",
+            "Windows",
+            "Adobe Photoshop"
+          ],
+          "concept": "Software",
+          "tutor": {
+            "whyCorrect": "Windows is an operating system that manages hardware and runs other programs.",
+            "whyWrong": [
+              {
+                "option": "Microsoft Word",
+                "why": "Word is application software for documents."
+              },
+              {
+                "option": "Google Chrome",
+                "why": "Chrome is a web browser application."
+              },
+              {
+                "option": "Adobe Photoshop",
+                "why": "Photoshop is an image-editing application."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-tle-ict-10-q04",
+          "type": "multiple-choice",
+          "question": "In a spreadsheet, what does the formula =SUM(A1:A5) do?",
+          "answer": "Adds the values in cells A1 through A5",
+          "difficulty": "medium",
+          "options": [
+            "Counts the cells from A1 to A5",
+            "Finds the largest value in A1 to A5",
+            "Adds the values in cells A1 through A5",
+            "Multiplies A1 by A5"
+          ],
+          "concept": "Spreadsheets",
+          "tutor": {
+            "whyCorrect": "SUM adds all numbers in the given range, here the five cells A1 to A5.",
+            "whyWrong": [
+              {
+                "option": "Counts the cells from A1 to A5",
+                "why": "COUNT counts entries; SUM adds their values."
+              },
+              {
+                "option": "Finds the largest value in A1 to A5",
+                "why": "MAX finds the largest value."
+              },
+              {
+                "option": "Multiplies A1 by A5",
+                "why": "Multiplication would use the * operator."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-tle-ict-10-q05",
+          "type": "multiple-choice",
+          "question": "Which password is the strongest?",
+          "answer": "Tr0ub4dor&3!xample",
+          "difficulty": "easy",
+          "options": [
+            "password123",
+            "yourname2024",
+            "12345678",
+            "Tr0ub4dor&3!xample"
+          ],
+          "concept": "Internet safety",
+          "tutor": {
+            "whyCorrect": "Long passwords mixing cases, numbers, and symbols are much harder to guess or crack.",
+            "whyWrong": [
+              {
+                "option": "password123",
+                "why": "Common words with simple numbers are guessed easily."
+              },
+              {
+                "option": "yourname2024",
+                "why": "Personal details and a year are predictable."
+              },
+              {
+                "option": "12345678",
+                "why": "Sequential numbers are among the first guesses attackers try."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-tle-ict-10-q06",
+          "type": "multiple-choice",
+          "question": "What should you do before opening an email attachment from an unknown sender?",
+          "answer": "Verify the sender and scan it, or delete it if suspicious",
+          "difficulty": "easy",
+          "options": [
+            "Verify the sender and scan it, or delete it if suspicious",
+            "Open it immediately to see what it is",
+            "Forward it to all your classmates",
+            "Reply with your password to confirm identity"
+          ],
+          "concept": "Internet safety",
+          "tutor": {
+            "whyCorrect": "Unknown attachments may carry malware; verify first and never share passwords by email.",
+            "whyWrong": [
+              {
+                "option": "Open it immediately to see what it is",
+                "why": "Opening unknown attachments can infect the device."
+              },
+              {
+                "option": "Forward it to all your classmates",
+                "why": "Forwarding spreads possible malware to others."
+              },
+              {
+                "option": "Reply with your password to confirm identity",
+                "why": "Legitimate senders never need your password."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-tle-ict-10-q07",
+          "type": "multiple-select",
+          "question": "Which of the following are input devices?",
+          "answer": "[\"Keyboard\", \"Mouse\", \"Scanner\"]",
+          "difficulty": "medium",
+          "options": [
+            "Keyboard",
+            "Mouse",
+            "Scanner",
+            "Monitor",
+            "Speaker"
+          ],
+          "correctOptions": [
+            "Keyboard",
+            "Mouse",
+            "Scanner"
+          ],
+          "concept": "Computer hardware",
+          "tutor": {
+            "whyCorrect": "Keyboards, mice, and scanners send data into the computer.",
+            "whyWrong": [
+              {
+                "option": "Monitor",
+                "why": "A monitor displays output."
+              },
+              {
+                "option": "Speaker",
+                "why": "A speaker outputs sound."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-tle-ict-10-q08",
+          "type": "multiple-select",
+          "question": "Which practices keep your online accounts safe?",
+          "answer": "[\"Using two-factor authentication\", \"Using a unique password per account\", \"Logging out on shared computers\"]",
+          "difficulty": "medium",
+          "options": [
+            "Using two-factor authentication",
+            "Using a unique password per account",
+            "Logging out on shared computers",
+            "Sharing your password with friends",
+            "Using the same password everywhere"
+          ],
+          "correctOptions": [
+            "Using two-factor authentication",
+            "Using a unique password per account",
+            "Logging out on shared computers"
+          ],
+          "concept": "Internet safety",
+          "tutor": {
+            "whyCorrect": "Two-factor authentication, unique passwords, and logging out all reduce unauthorized access.",
+            "whyWrong": [
+              {
+                "option": "Sharing your password with friends",
+                "why": "Shared passwords can be leaked or misused."
+              },
+              {
+                "option": "Using the same password everywhere",
+                "why": "One leaked password would unlock every account."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-tle-ict-10-q09",
+          "type": "true-false",
+          "question": "A file with the extension .docx is a word-processing document.",
+          "answer": "true",
+          "difficulty": "easy",
+          "options": [
+            "true",
+            "false"
+          ],
+          "concept": "File management",
+          "tutor": {
+            "whyCorrect": "The .docx extension is used by Microsoft Word documents.",
+            "whyWrong": [
+              {
+                "option": "false",
+                "why": ".docx is the standard Word document format."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-tle-ict-10-q10",
+          "type": "true-false",
+          "question": "Deleting a file from the Recycle Bin still keeps it easy to restore from the same computer.",
+          "answer": "false",
+          "difficulty": "medium",
+          "options": [
+            "true",
+            "false"
+          ],
+          "concept": "File management",
+          "tutor": {
+            "whyCorrect": "Emptying the Recycle Bin removes the easy restore option; recovery then needs special tools, if possible at all.",
+            "whyWrong": [
+              {
+                "option": "true",
+                "why": "Once emptied, the file is no longer restorable through the Recycle Bin."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-tle-ict-10-q11",
+          "type": "true-false",
+          "question": "In programming, a loop repeats a block of instructions while a condition is true or for a set number of times.",
+          "answer": "true",
+          "difficulty": "medium",
+          "options": [
+            "true",
+            "false"
+          ],
+          "concept": "Programming basics",
+          "tutor": {
+            "whyCorrect": "Loops automate repetition instead of writing the same instruction many times.",
+            "whyWrong": [
+              {
+                "option": "false",
+                "why": "Repetition is exactly what loops are for."
+              }
+            ]
+          }
+        },
+        {
+          "id": "demo-tle-ict-10-q12",
+          "type": "flashcard",
+          "question": "What does 'www' stand for in a web address?",
+          "answer": "World Wide Web",
+          "difficulty": "easy",
+          "concept": "Internet basics"
+        },
+        {
+          "id": "demo-tle-ict-10-q13",
+          "type": "flashcard",
+          "question": "What do we call harmful software designed to damage or gain unauthorized access to a computer?",
+          "answer": "Malware",
+          "difficulty": "easy",
+          "concept": "Internet safety"
+        },
+        {
+          "id": "demo-tle-ict-10-q14",
+          "type": "fill-blank",
+          "question": "The ___ is the main circuit board that connects all the components of a computer.",
+          "answer": "motherboard",
+          "difficulty": "medium",
+          "concept": "Computer hardware"
+        },
+        {
+          "id": "demo-tle-ict-10-q15",
+          "type": "fill-blank",
+          "question": "In a spreadsheet, the intersection of a row and a column is called a ___.",
+          "answer": "cell",
+          "difficulty": "easy",
+          "concept": "Spreadsheets"
+        },
+        {
+          "id": "demo-tle-ict-10-q16",
+          "type": "short-answer",
+          "question": "Why should you back up important files?",
+          "answer": "Backups protect against data loss from device failure, accidental deletion, or malware, so files can be restored.",
+          "difficulty": "medium",
+          "concept": "File management"
+        },
+        {
+          "id": "demo-tle-ict-10-q17",
+          "type": "ordering",
+          "question": "Arrange these steps in creating and saving a document.",
+          "answer": "Open the word processor | Type and format the content | Proofread the document | Save it with a clear filename | Back up a copy in another location",
+          "difficulty": "medium",
+          "items": [
+            "Open the word processor",
+            "Type and format the content",
+            "Proofread the document",
+            "Save it with a clear filename",
+            "Back up a copy in another location"
+          ],
+          "concept": "File management"
+        },
+        {
+          "id": "demo-tle-ict-10-q18",
+          "type": "matching",
+          "question": "Match each device to its function.",
+          "answer": "CPU => Processes instructions | RAM => Temporary working memory | SSD => Permanent file storage | Monitor => Displays output",
+          "difficulty": "medium",
+          "pairs": [
+            {
+              "left": "CPU",
+              "right": "Processes instructions"
+            },
+            {
+              "left": "RAM",
+              "right": "Temporary working memory"
+            },
+            {
+              "left": "SSD",
+              "right": "Permanent file storage"
+            },
+            {
+              "left": "Monitor",
+              "right": "Displays output"
+            }
+          ],
+          "concept": "Computer hardware"
+        },
+        {
+          "id": "demo-tle-ict-10-q19",
+          "type": "matching",
+          "question": "Match each file extension to its type.",
+          "answer": ".jpg => Image | .mp3 => Audio | .xlsx => Spreadsheet | .pdf => Portable document",
+          "difficulty": "medium",
+          "pairs": [
+            {
+              "left": ".jpg",
+              "right": "Image"
+            },
+            {
+              "left": ".mp3",
+              "right": "Audio"
+            },
+            {
+              "left": ".xlsx",
+              "right": "Spreadsheet"
+            },
+            {
+              "left": ".pdf",
+              "right": "Portable document"
+            }
+          ],
+          "concept": "File management"
+        },
+        {
+          "id": "demo-tle-ict-10-q20",
+          "type": "word-bank",
+          "question": "Always ___ your work often, and keep a ___ copy so you do not lose it.",
+          "answer": "save | backup",
+          "difficulty": "easy",
+          "blanks": [
+            "save",
+            "backup"
+          ],
+          "wordBank": [
+            "save",
+            "backup",
+            "delete",
+            "share"
+          ],
+          "concept": "File management"
+        }
+      ],
+      "masteredIds": [],
+      "bookmarks": [],
+      "notes": {},
+      "srs": {},
+      "suspended": []
     }
   ]
 }

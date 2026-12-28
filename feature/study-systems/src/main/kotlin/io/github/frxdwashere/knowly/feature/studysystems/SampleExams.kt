@@ -21,7 +21,7 @@ import kotlin.math.round
  *
  * Web builds one 60-item paper per sample deck (25 decks → 25
  * exams) plus five completed sittings. Android's bundled demo
- * library is three 20-card decks, so the honest equivalent is one
+ * library is six 20-card decks, so the honest equivalent is one
  * practice paper per demo deck drawn from that deck's own usable
  * questions — never invented questions, never a repeated prompt
  * on the same paper — sectioned like web (A selected response,

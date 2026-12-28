@@ -336,11 +336,18 @@ class RoomKnowlyRepository(
             return
         }
         if (demoSeedJson.isNullOrBlank()) return
-        // Seed exactly once: only while the demo generation is empty.
-        if (database.deckDao().deckCount(pointer.activeGenerationId) > 0) return
         val staged = demoSeedToStagedImport(demoSeedJson)
         if (staged.decks.isEmpty()) return
-        applier.applyAsNewGeneration(staged)
+        if (database.deckDao().deckCount(pointer.activeGenerationId) == 0) {
+            // First run: seed the whole bundled set as a generation.
+            applier.applyAsNewGeneration(staged)
+        } else {
+            // Existing demo install: top up seed decks added by a
+            // later app version (demo grew 3 -> 6 decks 2026-12-28)
+            // without touching existing decks or study state.
+            // No-op once complete.
+            applier.seedMissingDemoDecks(staged)
+        }
     }
 
     private suspend fun activeGenerationId(profile: AppProfile): String? =

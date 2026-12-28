@@ -149,6 +149,55 @@ class ImportApplier(
         GenerationPointer(profileId, generationId, null)
     }
 
+    /**
+     * Demo-seed top-up (2026-12-28, demo grew 3 -> 6 decks): insert
+     * only the seed decks missing from the demo profile's active
+     * generation, so existing demo installs gain new bundled decks
+     * instead of keeping the original seed forever. One transaction:
+     * existing decks/questions/SRS/progress/settings are untouched
+     * (missing ids only; deck/question/search inserts ABORT on any
+     * conflict and roll the whole top-up back), generation counts
+     * are recomputed from the tables, and the library version bumps
+     * so staged-import bindings notice. Refuses anything that is
+     * not the demo SEED staged import; returns decks inserted
+     * (0 = already complete, the steady state every launch).
+     */
+    suspend fun seedMissingDemoDecks(staged: StagedImport): Int {
+        val problems = validateStagedImport(staged) +
+            kindGuardProblems(staged, seed = true)
+        check(problems.isEmpty()) {
+            "demo top-up refused: " + problems.joinToString("; ")
+        }
+        check(staged.source == GenerationSource.SEED) {
+            "demo top-up requires a SEED staged import"
+        }
+        return database.withTransaction {
+            val pointer = database.profileDao().pointer(staged.profileId)
+                ?: return@withTransaction 0
+            val generationId = pointer.activeGenerationId
+            val existingIds = database.deckDao()
+                .deckIds(generationId).toSet()
+            val missing = missingDemoSeed(staged, existingIds)
+            if (missing.decks.isEmpty()) return@withTransaction 0
+            val now = clock()
+            insertDecksQuestionsSearch(generationId, missing, now)
+            val generation = database.generationDao()
+                .generation(generationId)
+            database.generationDao().updateGenerationState(
+                generationId = generationId,
+                state = generation?.state
+                    ?: GenerationState.ACTIVE.name,
+                validatedAtMs = generation?.validatedAtMs ?: now,
+                deckCount = database.deckDao().deckCount(generationId),
+                questionCount = database.questionDao()
+                    .questionCount(generationId),
+            )
+            database.profileDao()
+                .bumpLibraryVersion(staged.profileId, now)
+            missing.decks.size
+        }
+    }
+
     suspend fun applyAsNewGeneration(staged: StagedImport): ImportApplyResult {
         val problems = validateStagedImport(staged) + kindGuardProblems(staged, seed = true)
         if (problems.isNotEmpty()) return failure(problems)
@@ -1643,3 +1692,40 @@ private fun StagedSessionSummary.toEntity(generationId: String): SessionSummaryE
         xpAwarded = xpAwarded,
         payloadJson = payloadJson,
     )
+
+/**
+ * The subset of a demo [staged] seed whose decks are absent from
+ * [existingDeckIds], with only those decks' questions. Everything
+ * else (SRS, progress, settings, blobs, structured content) is
+ * cleared: a top-up may add bundled decks and nothing else, so it
+ * can never reset demo study state or touch a user deck that
+ * happens to share the generation. Pure; pinned by
+ * DemoSeedTopUpTest.
+ */
+fun missingDemoSeed(
+    staged: StagedImport,
+    existingDeckIds: Set<String>,
+): StagedImport {
+    val missingDecks = staged.decks
+        .filter { it.deckId !in existingDeckIds }
+    val missingIds = missingDecks.map { it.deckId }.toSet()
+    return staged.copy(
+        decks = missingDecks,
+        questions = staged.questions.filter {
+            it.ownerKind == StructuredOwnerKind.DECK &&
+                it.deckId in missingIds
+        },
+        srsCards = emptyList(),
+        progress = null,
+        sessionSummaries = emptyList(),
+        answerHistory = emptyList(),
+        settingsJson = null,
+        opaqueBlobs = emptyList(),
+        structured = StagedStructuredContent(),
+        structuredDroppedEntries = 0,
+        backupSections = null,
+        recoveryExternalSnapshotJson = null,
+        properExams = emptyList(),
+        properExamAttempts = emptyList(),
+    )
+}
