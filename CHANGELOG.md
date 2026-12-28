@@ -7,18 +7,39 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Study rooms, chat depth, XP grants (2026-12-28, Tracks
+  AA/AB/AC, wave 7): a data-layer XP grant API records
+  finished live-room and duel-win XP as local sessions +
+  lifetime-progress grants once-only, with duel/activity
+  recording wired through the shell. Study rooms land under
+  Social's Rooms tab (`StudyRoomRoute` wired from
+  `SocialRoute`): browse-open hub, create, join-by-code,
+  room detail with the shared focus timer, members/presence,
+  host-away claim/handover, studying status, leave/close
+  recap. Chat depth is wired in the shell (no hidden
+  controls): quoted replies, reactions, edit, unsend,
+  delete-for-me, pin, cross-thread search, group create +
+  add-member, and thread mute, with reactions/search state
+  refreshed from REST. EN/FIL. Implemented and tested, NOT
+  live: chat-depth RPCs still need Fred's Supabase migration,
+  and no authenticated device run has proven study-room
+  join, chat depth, or XP recording yet. Counts: JVM tests
+  1,644; 350 instrumentation tests; 725 shipped-UI control
+  call sites; 369 testTag call sites; the ratchet names the
+  0 unreferenced static testTags; 2,678 string entries per
+  locale.
 - Duels, league sync, share-create, public profile (2026-12-28,
   Tracks X/Y/Z, wave 6): duels create from an accepted friend +
   local deck snapshot and play the seeded snapshot solo —
-  submit/decline/cancel/rematch and head-to-head stats included;
-  no duel XP/activity recording yet. League weekly XP syncs from
+  submit/decline/cancel/rematch and head-to-head stats included
+  (duel XP/activity recording landed in wave 7, above). League weekly XP syncs from
   local history on load (max-wins) only when the per-device,
   per-account league privacy toggle is opted in — opted out, no
   XP leaves the device and the tab says so; privacy toggles now
   persist on-device (web localStorage parity, no server privacy
   columns). Finished live rooms record their XP award as a local
   quiz session once-only (guard + deterministic session id;
-  lifetime-progress XP grant still needs a data-layer API).
+  the lifetime-progress XP grant API landed in wave 7, above).
   Share-create freezes a deck snapshot into a share link
   (anyone/restricted + invited emails, never/7/30-day expiry,
   copyable `knowly://share/<token>`). Tapping a friend/league/
