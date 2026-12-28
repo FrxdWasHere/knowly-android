@@ -7,6 +7,33 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Duels, league sync, share-create, public profile (2026-12-28,
+  Tracks X/Y/Z, wave 6): duels create from an accepted friend +
+  local deck snapshot and play the seeded snapshot solo —
+  submit/decline/cancel/rematch and head-to-head stats included;
+  no duel XP/activity recording yet. League weekly XP syncs from
+  local history on load (max-wins) only when the per-device,
+  per-account league privacy toggle is opted in — opted out, no
+  XP leaves the device and the tab says so; privacy toggles now
+  persist on-device (web localStorage parity, no server privacy
+  columns). Finished live rooms record their XP award as a local
+  quiz session once-only (guard + deterministic session id;
+  lifetime-progress XP grant still needs a data-layer API).
+  Share-create freezes a deck snapshot into a share link
+  (anyone/restricted + invited emails, never/7/30-day expiry,
+  copyable `knowly://share/<token>`). Tapping a friend/league/
+  activity row opens their public profile immediately in a
+  loading state, then the fresh row + published decks replace it
+  (RLS-hidden profiles render the honest not-available state,
+  other failures retry); remix copies a published deck through
+  the shared-deck importer with attribution and fresh question
+  ids. EN/FIL. Implemented and tested, NOT live: no
+  authenticated device run has proven duels, league sync,
+  share-create, profile, or remix yet, and live-room
+  join-by-code remains unwired. Counts: JVM tests 1,614; 333
+  instrumentation tests; 687 shipped-UI control call sites; 314
+  testTag call sites; the ratchet names the 0 unreferenced
+  static testTags; 2,569 string entries per locale.
 - Live-room create + gameplay, share-token open (2026-12-28,
   Tracks U/V/W): hosting picks a local deck, saves its
   share-link snapshot (eligible questions only, scoped

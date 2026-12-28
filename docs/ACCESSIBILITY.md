@@ -86,9 +86,9 @@ semantics state (`selected` / `toggleableState`) all carry it.
 
 ## Localisation (EN / FIL)
 
-- 2,352 strings + 77 plurals = 2,429 entries per locale (2,427
+- 2,488 strings + 81 plurals = 2,569 entries per locale (2,567
   unique keys; two module overrides; recounted 2026-12-28 across
-  27 `strings*.xml` files per
+  28 `strings*.xml` files per
   locale, EN and FIL in exact parity; the systematic audit
   below was 2026-12-20 at 1,318 strings, a dated record);
   key parity and format-placeholder parity are exact, and lint
