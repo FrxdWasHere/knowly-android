@@ -40,6 +40,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlySecondaryButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySpacing
 import io.github.frxdwashere.knowly.auth.AccountAuthGateway
+import io.github.frxdwashere.knowly.core.identity.AccountId
 import io.github.frxdwashere.knowly.core.identity.AuthState
 import io.github.frxdwashere.knowly.core.identity.ProfileKind
 import io.github.frxdwashere.knowly.core.model.CheatSheetId
@@ -89,6 +90,7 @@ import io.github.frxdwashere.knowly.feature.social.AccountCallbacks
 import io.github.frxdwashere.knowly.feature.social.AccountScreen
 import io.github.frxdwashere.knowly.feature.social.AccountUiState
 import io.github.frxdwashere.knowly.feature.social.ChatRealtimeHandle
+import io.github.frxdwashere.knowly.feature.social.DuelRoute
 import io.github.frxdwashere.knowly.feature.social.LiveRoomRoute
 import io.github.frxdwashere.knowly.feature.social.LoginScreen
 import io.github.frxdwashere.knowly.feature.social.PasswordResetScreen
@@ -99,7 +101,15 @@ import io.github.frxdwashere.knowly.feature.social.SocialRealtime
 import io.github.frxdwashere.knowly.feature.social.SocialRepository
 import io.github.frxdwashere.knowly.feature.social.SocialScreen
 import io.github.frxdwashere.knowly.feature.social.SocialUiState
+import io.github.frxdwashere.knowly.feature.social.LeagueHistorySnapshot
+import io.github.frxdwashere.knowly.feature.social.LeagueSyncResult
+import io.github.frxdwashere.knowly.feature.social.LiveRoomSessionRecorder
+import io.github.frxdwashere.knowly.feature.social.ShareCreateCard
+import io.github.frxdwashere.knowly.feature.social.PublicProfileError
+import io.github.frxdwashere.knowly.feature.social.PublicProfileUiState
+import io.github.frxdwashere.knowly.feature.social.PublishedDeck
 import io.github.frxdwashere.knowly.feature.social.ShareOpenError
+import io.github.frxdwashere.knowly.feature.social.SocialProfile
 import io.github.frxdwashere.knowly.feature.social.SharedResource
 import io.github.frxdwashere.knowly.feature.social.SocialException
 import io.github.frxdwashere.knowly.feature.social.SocialFailure
@@ -1886,6 +1896,18 @@ internal fun SocialRoute(
      * import error. Null hides the import button.
      */
     onImportSharedDeck: (suspend (SharedResource) -> Boolean)? = null,
+    /**
+     * Finished live-room XP recording (Track Y): shell records
+     * the award as a local quiz session once-only. Null = no
+     * award attempted.
+     */
+    onRecordLiveRoomSession: LiveRoomSessionRecorder? = null,
+    /**
+     * Local session history for league XP sync (Track Y), read
+     * only when league privacy is opted in. Null = sync reads
+     * back the stored row without writing a local total.
+     */
+    leagueHistoryProvider: (suspend () -> LeagueHistorySnapshot)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val authState by authGateway.state.collectAsStateWithLifecycle()
@@ -1906,6 +1928,12 @@ internal fun SocialRoute(
         )
     }
     var reloadTick by remember { mutableIntStateOf(0) }
+    // Track Y: privacy toggles persist per-device per account
+    // (web localStorage parity; no server privacy columns).
+    val privacyContext = LocalContext.current
+    val privacyStore = remember(privacyContext) {
+        SocialPrivacyStore(privacyContext)
+    }
 
     fun repository(): SocialRepository? {
         if (!live) return null
@@ -1951,6 +1979,35 @@ internal fun SocialRoute(
             }
             val rooms = part { repo.rooms() }
             val duels = part { repo.duels() }
+            // Track Y league sync: on a full load, sync this
+            // week's XP from local history first (max-wins,
+            // privacy opt-in respected inside syncWeeklyXp), so
+            // standings include my current total. Silent reloads
+            // only refresh standings. History is read only when
+            // opted in — opted out, no XP leaves the device and
+            // the tab shows the opt-out banner.
+            val accountId = authGateway.currentSession?.accountId
+            val privacy = accountId?.let { privacyStore.load(it) }
+                ?: state.privacy
+            var leagueOptedOut = !privacy.leagueVisible
+            if (!silent) {
+                val sync = part {
+                    val snapshot = if (privacy.leagueVisible) {
+                        leagueHistoryProvider?.invoke()
+                            ?: LeagueHistorySnapshot()
+                    } else {
+                        LeagueHistorySnapshot()
+                    }
+                    repo.syncWeeklyXp(
+                        history = snapshot.history,
+                        accumulator = snapshot.leagueXpByWeek,
+                        privacy = privacy,
+                    )
+                }
+                if (sync != null) {
+                    leagueOptedOut = sync is LeagueSyncResult.OptedOut
+                }
+            }
             val league = part { repo.league() }
             val activity = part { repo.activity() }
             val myProfile = part { repo.myProfile() }
@@ -1978,6 +2035,8 @@ internal fun SocialRoute(
                 rooms = rooms ?: state.rooms,
                 duels = duels ?: state.duels,
                 league = league ?: state.league,
+                leagueOptedOut = leagueOptedOut,
+                privacy = privacy,
                 activity = activity ?: state.activity,
                 myProfile = myProfile ?: state.myProfile,
                 loading = false,
@@ -2221,6 +2280,181 @@ internal fun SocialRoute(
         }
     }
 
+    // Track Z public profile: tapping a person shows the known
+    // row card immediately in a loading state, then the fresh
+    // profile + published decks replace it. A generation counter
+    // drops stale responses (close / open another person while a
+    // load is in flight never resurrects the old panel).
+    var profileLoadGeneration by remember { mutableIntStateOf(0) }
+
+    fun knownProfile(accountId: AccountId): SocialProfile? =
+        state.friends.firstOrNull {
+            it.profile.accountId == accountId
+        }?.profile
+            ?: state.league.firstOrNull {
+                it.profile.accountId == accountId
+            }?.profile
+            ?: state.activity.firstOrNull {
+                it.actor.accountId == accountId
+            }?.actor
+            ?: state.duels.firstOrNull {
+                it.opponent.accountId == accountId
+            }?.opponent
+            ?: state.myProfile?.takeIf { it.accountId == accountId }
+            ?: state.viewedProfile?.profile?.takeIf {
+                it.accountId == accountId
+            }
+
+    fun openProfile(accountId: AccountId) {
+        val repo = repository()
+        val previous = state.viewedProfile?.takeIf {
+            it.profile.accountId == accountId
+        }
+        val known = knownProfile(accountId)
+            ?: SocialProfile(accountId, "", "")
+        val generation = ++profileLoadGeneration
+        // Loading state is immediate and synchronous with the tap:
+        // the panel never waits on the network to appear, and a
+        // retry keeps already-loaded decks/remix marks on screen.
+        state = state.copy(
+            viewedProfile = PublicProfileUiState(
+                profile = known,
+                decks = previous?.decks,
+                loading = repo != null,
+                error = if (repo == null) {
+                    PublicProfileError.FAILED
+                } else {
+                    null
+                },
+                decksError = previous?.decksError ?: false,
+                recentActivity = previous?.recentActivity
+                    ?: state.activity
+                        .filter { it.actor.accountId == accountId }
+                        .maxByOrNull { it.atEpochMs },
+                remixedDeckIds = previous?.remixedDeckIds
+                    ?: emptySet(),
+            ),
+        )
+        if (repo == null) return
+        scope.launch {
+            try {
+                val bundle = repo.loadPublicProfile(accountId)
+                if (generation != profileLoadGeneration) {
+                    return@launch
+                }
+                val current = state.viewedProfile?.takeIf {
+                    it.profile.accountId == accountId
+                } ?: return@launch
+                state = state.copy(
+                    viewedProfile = current.copy(
+                        profile = bundle.profile,
+                        decks = bundle.decks,
+                        loading = false,
+                        error = null,
+                        decksError = bundle.decksFailed,
+                        decksUnavailable = false,
+                        recentActivity = bundle.recentActivity
+                            ?: current.recentActivity,
+                    ),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SocialException) {
+                if (generation != profileLoadGeneration) {
+                    return@launch
+                }
+                val current = state.viewedProfile?.takeIf {
+                    it.profile.accountId == accountId
+                } ?: return@launch
+                state = state.copy(
+                    viewedProfile = current.copy(
+                        loading = false,
+                        // RLS-hidden / blocked / no such profile
+                        // are indistinguishable by design; every
+                        // other failure is retryable, never
+                        // dressed up as "private".
+                        error = if (
+                            e.failure ==
+                            SocialFailure.PROFILE_NOT_AVAILABLE
+                        ) {
+                            PublicProfileError.NOT_AVAILABLE
+                        } else {
+                            PublicProfileError.FAILED
+                        },
+                    ),
+                )
+            } catch (e: Exception) {
+                if (generation != profileLoadGeneration) {
+                    return@launch
+                }
+                val current = state.viewedProfile?.takeIf {
+                    it.profile.accountId == accountId
+                } ?: return@launch
+                state = state.copy(
+                    viewedProfile = current.copy(
+                        loading = false,
+                        error = PublicProfileError.FAILED,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun closeProfile() {
+        profileLoadGeneration++
+        state = state.copy(viewedProfile = null)
+    }
+
+    fun remixDeck(deck: PublishedDeck) {
+        val repo = repository() ?: return
+        val importer = onImportSharedDeck ?: return
+        val viewed = state.viewedProfile ?: return
+        if (viewed.remixingDeckId != null ||
+            deck.id in viewed.remixedDeckIds
+        ) {
+            return
+        }
+        state = state.copy(
+            viewedProfile = viewed.copy(
+                remixingDeckId = deck.id,
+                remixErrorDeckId = null,
+            ),
+        )
+        scope.launch {
+            // Remix goes through the same shared-deck importer as
+            // a share link: fetch the payload copy (fresh question
+            // ids + attribution in remixPublishedDeck), then the
+            // staged importer validates and confirms. Nothing
+            // lands in the library on a damaged/unpublished deck
+            // or a failed import — the panel says so per deck.
+            val ok = try {
+                val resource = repo.remixPublishedDeck(
+                    deck.id,
+                    owner = viewed.profile,
+                )
+                importer(resource)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                false
+            }
+            val current = state.viewedProfile?.takeIf {
+                it.profile.accountId == viewed.profile.accountId
+            } ?: return@launch
+            state = state.copy(
+                viewedProfile = current.copy(
+                    remixingDeckId = null,
+                    remixedDeckIds = if (ok) {
+                        current.remixedDeckIds + deck.id
+                    } else {
+                        current.remixedDeckIds
+                    },
+                    remixErrorDeckId = if (ok) null else deck.id,
+                ),
+            )
+        }
+    }
+
     // Deep-linked share: open once live (signed in). Signed out,
     // the shell keeps the link across login (login-first owns the
     // window) and this opens it when the repository goes live.
@@ -2305,10 +2539,24 @@ internal fun SocialRoute(
                     }
                 },
                 onPrivacyChange = { settings ->
-                    // Live profiles has no privacy columns yet: the
-                    // repository throws, we surface the failure and
-                    // keep the private defaults shown.
-                    act { it.updatePrivacy(settings) }
+                    // Track Y: toggles persist per-device per
+                    // account (web localStorage parity — live
+                    // profiles has no privacy columns, so the old
+                    // server save could only throw and the opt-in
+                    // was unreachable). They gate what this client
+                    // sends: league XP, activity events,
+                    // presence/typing. Reload so a league opt-in
+                    // syncs (or opt-out banner shows) at once.
+                    val accountId =
+                        authGateway.currentSession?.accountId
+                    if (accountId != null) {
+                        privacyStore.save(accountId, settings)
+                    }
+                    state = state.copy(
+                        privacy = settings,
+                        leagueOptedOut = !settings.leagueVisible,
+                    )
+                    reloadTick++
                 },
                 onRetry = { reloadTick++ },
                 // Track W share open/import: wired only when live
@@ -2328,6 +2576,32 @@ internal fun SocialRoute(
                 } else {
                     null
                 },
+                // Track Z profile/remix: wired only when live, so
+                // demo/signed-out keep the local known-row card
+                // with decks honestly unavailable (zero network).
+                onOpenProfile = if (live) {
+                    { accountId: AccountId ->
+                        openProfile(accountId)
+                    }
+                } else {
+                    null
+                },
+                onCloseProfile = { closeProfile() },
+                onRetryProfile = if (live) {
+                    {
+                        state.viewedProfile?.profile?.accountId
+                            ?.let { openProfile(it) }
+                    }
+                } else {
+                    null
+                },
+                onRemixDeck = if (
+                    live && onImportSharedDeck != null
+                ) {
+                    { deck: PublishedDeck -> remixDeck(deck) }
+                } else {
+                    null
+                },
             ),
             // Track R live rooms under the Rooms tab. Repository
             // is null for demo/signed-out/unconfigured (route
@@ -2342,7 +2616,45 @@ internal fun SocialRoute(
                     myAccountId = myId,
                     displayName = myDisplayName,
                     decks = decks,
+                    onRecordLiveRoomSession =
+                        if (live) onRecordLiveRoomSession else null,
+                    privacy = state.privacy,
                 )
+            },
+            // Track X duels under the Duels tab. Repository is
+            // null for demo/signed-out/unconfigured (route renders
+            // its honest gated state, zero network). Create picks
+            // an accepted friend + local deck and publishes the
+            // share snapshot (see DuelRoute).
+            duelsContent = {
+                DuelRoute(
+                    repository = liveRoomRepository,
+                    myAccountId = myId,
+                    decks = decks,
+                )
+            },
+            // Track Y share-create: only when live (signed-in
+            // account), so demo/signed-out never render a card
+            // that cannot create a link.
+            shareCreateContent = {
+                if (live) {
+                    ShareCreateCard(
+                        decks = decks,
+                        onCreate = { request ->
+                            val repo = repository()
+                                ?: throw IllegalStateException(
+                                    "share-create requires sign-in",
+                                )
+                            repo.createDeckShareLink(
+                                deck = request.deck,
+                                visibility = request.visibility,
+                                allowedEmails = request.allowedEmails,
+                                expiresAtEpochMs =
+                                    request.expiresAtEpochMs,
+                            )
+                        },
+                    )
+                }
             },
         )
     }

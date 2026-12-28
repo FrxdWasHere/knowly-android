@@ -2648,6 +2648,31 @@ private fun KnowlyShellContent(
                                     onImportSharedDeck = { resource ->
                                         importSharedDeck(resource)
                                     },
+                                    // Track Y: finished-room XP
+                                    // recorded as a local quiz
+                                    // session, once per room+player
+                                    // (guard store + deterministic
+                                    // session id).
+                                    onRecordLiveRoomSession = { award ->
+                                        recordLiveRoomSession(
+                                            repository = repository,
+                                            profile = profile,
+                                            guard = LiveRoomAwardGuardStore(
+                                                context,
+                                            ),
+                                            award = award,
+                                        )
+                                    },
+                                    // Track Y: local history for
+                                    // league XP sync, read only on
+                                    // league opt-in.
+                                    leagueHistoryProvider = {
+                                        parseLeagueHistorySnapshot(
+                                            repository.exportBackup(
+                                                AppProfile.LOCAL,
+                                            )?.jsonText,
+                                        )
+                                    },
                                 )
                             }
                             entry<BookmarksKey> {
