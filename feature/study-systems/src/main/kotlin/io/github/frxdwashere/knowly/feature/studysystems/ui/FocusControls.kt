@@ -20,6 +20,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
@@ -136,6 +138,19 @@ fun FocusPhaseControls(
                 KnowlyButtonVariant.Outline
             },
             onClick = onToggleChime,
+            // A toggle, not a plain button: TalkBack must announce
+            // on/off state, not just the changing label. This rides
+            // the button wrapper's own semantics node (which carries
+            // the explicit OnClick), so the merged-node click the
+            // chip defect broke still fires — proven in
+            // FocusControlsA11yTest.
+            modifier = Modifier.semantics {
+                toggleableState = if (chimeOn) {
+                    ToggleableState.On
+                } else {
+                    ToggleableState.Off
+                }
+            },
         )
     }
 }

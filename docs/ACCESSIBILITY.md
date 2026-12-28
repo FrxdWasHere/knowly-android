@@ -71,10 +71,22 @@ semantics state (`selected` / `toggleableState`) all carry it.
   on a real device. QA instrumentation covers selected surfaces
   (e.g. notebooks dark/Potato/200% compose test); that is not a
   whole-app visual proof.
+- Track Q (2026-12-28) added merged-semantics audits (every
+  composed clickable node labelled + 48dp on both axes) and
+  Filipino/200% primary-action smokes (unclipped, still fires) for
+  the bottom bar (`BottomBarTest`), Home hero (`HomeQaTest`), Study
+  Check (`StudySessionScreenTest`), social tabs/privacy switches
+  (`SocialScreensTest`), and Focus skip/chime/length steppers
+  (`FocusControlsA11yTest`, EN + FIL merged-semantics clicks; the
+  chime toggle now announces `toggleableState`, previously
+  label-only). Implemented; CI instrumentation proof pending its
+  first green run, and physical TalkBack traversal on a device
+  remains Fred/device proof — semantics assertions are the contract
+  TalkBack reads, not a substitute for hearing it.
 
 ## Localisation (EN / FIL)
 
-- 2,230 strings + 71 plurals = 2,301 entries per locale (2,299
+- 2,234 strings + 71 plurals = 2,305 entries per locale (2,303
   unique keys; two module overrides; recounted 2026-12-25 across
   25 `strings*.xml` files per
   locale, EN and FIL in exact parity; the systematic audit

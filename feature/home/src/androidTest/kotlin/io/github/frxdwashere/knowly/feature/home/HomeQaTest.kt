@@ -5,7 +5,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import android.content.res.Configuration
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
@@ -63,6 +68,7 @@ import io.github.frxdwashere.knowly.feature.home.study.StudySessionScreen
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
+import java.util.Locale
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -1154,6 +1160,129 @@ class HomeQaTest {
         assertShown("Leave this session?")
         click("Leave session")
         assertEquals(1, backs)
+    }
+
+
+    // -- Track Q: semantics audit + Filipino/200% hero smoke --------
+    // Every composed clickable node on the surface must carry a
+    // spoken label (text or content description) and a 48dp target
+    // on both axes — the TalkBack contract, asserted on the merged
+    // tree TalkBack reads. Physical TalkBack traversal stays
+    // Fred/device proof.
+
+    private fun auditClickableSemantics(surface: String, density: Float) {
+        val nodes = rule.onAllNodes(hasClickAction())
+            .fetchSemanticsNodes()
+        assertTrue("$surface: no clickable nodes composed", nodes.isNotEmpty())
+        val failures = nodes.mapNotNull { node ->
+            val label = listOfNotNull(
+                node.config.getOrNull(SemanticsProperties.Text)
+                    ?.joinToString(" ") { it.text },
+                node.config
+                    .getOrNull(SemanticsProperties.ContentDescription)
+                    ?.joinToString(" "),
+            ).joinToString(" ").trim()
+            val widthDp = node.boundsInRoot.width / density
+            val heightDp = node.boundsInRoot.height / density
+            when {
+                label.isBlank() ->
+                    "unlabelled clickable at ${node.boundsInRoot}"
+                widthDp < 47.5f || heightDp < 47.5f ->
+                    "'$label' target ${widthDp}x${heightDp}dp < 48dp"
+                else -> null
+            }
+        }
+        assertTrue(
+            "$surface semantics audit:\n" + failures.joinToString("\n"),
+            failures.isEmpty(),
+        )
+    }
+
+    @Test
+    fun homeHero_semanticsAudit_labelled48dpTargets_startFires() {
+        var reviews = 0
+        var density = 1f
+        rule.setContent {
+            density = LocalDensity.current.density
+            KnowlyTheme {
+                HomeScreen(
+                    state = populated(),
+                    onStartReview = { reviews++ },
+                    onOpenDeck = {},
+                    onImportExport = {},
+                    onExitDemo = {},
+                    onReenterDemo = {},
+                    onOpenFeature = {},
+                )
+            }
+        }
+        rule.waitForIdle()
+        assertShown("Start Daily Review")
+        auditClickableSemantics("Home hero EN", density)
+        semanticsClick("Start Daily Review")
+        assertEquals(1, reviews)
+    }
+
+    @Test
+    fun homeHero_filipinoAt200Percent_primaryActionUnclippedAndFires() {
+        var reviews = 0
+        var density = 1f
+        rule.setContent {
+            val context = LocalContext.current
+            val baseConfiguration = LocalConfiguration.current
+            val current = LocalDensity.current
+            density = current.density
+            // Same locale seam as the shell (MainActivity): swap in
+            // a fil configuration context so stringResource reads
+            // values-fil, exactly as the in-app language setting.
+            val filConfiguration = Configuration(baseConfiguration).apply {
+                setLocale(Locale.forLanguageTag("fil"))
+            }
+            CompositionLocalProvider(
+                LocalContext provides
+                    context.createConfigurationContext(filConfiguration),
+                LocalConfiguration provides filConfiguration,
+                LocalDensity provides Density(
+                    density = current.density,
+                    fontScale = 2f,
+                ),
+            ) {
+                KnowlyTheme {
+                    HomeScreen(
+                        state = populated(),
+                        onStartReview = { reviews++ },
+                        onOpenDeck = {},
+                        onImportExport = {},
+                        onExitDemo = {},
+                        onReenterDemo = {},
+                        onOpenFeature = {},
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+        // Filipino hero copy, no English fallback for the primary.
+        assertShown("Simulan ang Daily Review")
+        assertTrue(
+            rule.onAllNodesWithText("Start Daily Review")
+                .fetchSemanticsNodes().isEmpty(),
+        )
+        rule.scrollToText("Simulan ang Daily Review")
+        rule.waitForIdle()
+        val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
+        val bounds = rule.onNodeWithText("Simulan ang Daily Review")
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "primary action clipped horizontally: $bounds vs root $root",
+            bounds.left >= root.left - 1f && bounds.right <= root.right + 1f,
+        )
+        assertTrue(
+            "primary action height ${bounds.height / density}dp < 48dp",
+            bounds.height / density >= 47.5f,
+        )
+        auditClickableSemantics("Home hero FIL 200%", density)
+        semanticsClick("Simulan ang Daily Review")
+        assertEquals(1, reviews)
     }
 
     @Test

@@ -1,6 +1,22 @@
 package io.github.frxdwashere.knowly.feature.social
 
+import android.content.res.Configuration
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsToggleable
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -16,7 +32,9 @@ import androidx.compose.ui.test.performTextInput
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTheme
 import io.github.frxdwashere.knowly.core.identity.AccountId
 import io.github.frxdwashere.knowly.core.identity.ProfileKind
+import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -141,24 +159,6 @@ class SocialScreensTest {
     }
 
     @Test
-    fun demoSocialShowsDemoBanner() {
-        rule.setContent {
-            KnowlyTheme {
-                SocialScreen(
-                    SocialUiState(profileKind = ProfileKind.DEMO, gateOpen = false),
-                )
-            }
-        }
-        rule.onNodeWithTag("social_demo_banner").assertIsDisplayed()
-    }
-
-    @Test
-    fun openSocialShowsFriendsAndPrivacy() {
-        val friend = Friend(
-            profile = SocialProfile(AccountId("f1"), "Ana", "ana"),
-            state = FriendshipState.ACCEPTED,
-        )
-    @Test
     fun chatPresenceAndTypingRenderWhenRealtimePopulatesThem() {
         rule.setContent {
             KnowlyTheme {
@@ -184,6 +184,24 @@ class SocialScreensTest {
             .performScrollTo().assertIsDisplayed()
     }
 
+    @Test
+    fun demoSocialShowsDemoBanner() {
+        rule.setContent {
+            KnowlyTheme {
+                SocialScreen(
+                    SocialUiState(profileKind = ProfileKind.DEMO, gateOpen = false),
+                )
+            }
+        }
+        rule.onNodeWithTag("social_demo_banner").assertIsDisplayed()
+    }
+
+    @Test
+    fun openSocialShowsFriendsAndPrivacy() {
+        val friend = Friend(
+            profile = SocialProfile(AccountId("f1"), "Ana", "ana"),
+            state = FriendshipState.ACCEPTED,
+        )
         rule.setContent {
             KnowlyTheme {
                 SocialScreen(
@@ -356,23 +374,6 @@ class SocialScreensTest {
     }
 
     @Test
-    fun conflictScreenOffersAllThreeChoices() {
-        val choices = mutableListOf<io.github.frxdwashere.knowly.core.sync.ConflictChoice>()
-        rule.setContent {
-            KnowlyTheme {
-                SyncConflictScreen(onChoice = { choices += it })
-            }
-        }
-        rule.onNodeWithTag("conflict_keep_both").assertIsDisplayed()
-        rule.onNodeWithTag("conflict_take_cloud").assertIsDisplayed()
-        clickNode(rule.onNodeWithTag("conflict_keep_mine"))
-        assertEquals(
-            listOf(io.github.frxdwashere.knowly.core.sync.ConflictChoice.KEEP_LOCAL_FORCE),
-            choices,
-        )
-    }
-}
-    @Test
     fun syncConflictRendersPerSideCounts() {
         fun counts(decks: Int) =
             io.github.frxdwashere.knowly.core.sync
@@ -402,3 +403,167 @@ class SocialScreensTest {
             .performScrollTo().assertIsDisplayed()
     }
 
+    @Test
+    fun conflictScreenOffersAllThreeChoices() {
+        val choices = mutableListOf<io.github.frxdwashere.knowly.core.sync.ConflictChoice>()
+        rule.setContent {
+            KnowlyTheme {
+                SyncConflictScreen(onChoice = { choices += it })
+            }
+        }
+        rule.onNodeWithTag("conflict_keep_both").assertIsDisplayed()
+        rule.onNodeWithTag("conflict_take_cloud").assertIsDisplayed()
+        clickNode(rule.onNodeWithTag("conflict_keep_mine"))
+        assertEquals(
+            listOf(io.github.frxdwashere.knowly.core.sync.ConflictChoice.KEEP_LOCAL_FORCE),
+            choices,
+        )
+    }
+
+    // -- Track Q: social semantics audit + Filipino/200% smoke -----
+    // Tabs, friend rows and privacy switches must carry spoken
+    // labels and 48dp targets on the merged tree TalkBack reads,
+    // in English and Filipino at 200% text. Physical TalkBack
+    // traversal stays Fred/device proof. (UI semantics only; no
+    // social transport is touched.)
+
+    private fun auditClickableSemantics(surface: String, density: Float) {
+        val nodes = rule.onAllNodes(hasClickAction())
+            .fetchSemanticsNodes()
+        assertTrue("$surface: no clickable nodes composed", nodes.isNotEmpty())
+        val failures = nodes.mapNotNull { node ->
+            val label = listOfNotNull(
+                node.config.getOrNull(SemanticsProperties.Text)
+                    ?.joinToString(" ") { it.text },
+                node.config
+                    .getOrNull(SemanticsProperties.ContentDescription)
+                    ?.joinToString(" "),
+            ).joinToString(" ").trim()
+            val widthDp = node.boundsInRoot.width / density
+            val heightDp = node.boundsInRoot.height / density
+            when {
+                label.isBlank() ->
+                    "unlabelled clickable at ${node.boundsInRoot}"
+                widthDp < 47.5f || heightDp < 47.5f ->
+                    "'$label' target ${widthDp}x${heightDp}dp < 48dp"
+                else -> null
+            }
+        }
+        assertTrue(
+            "$surface semantics audit:\n" + failures.joinToString("\n"),
+            failures.isEmpty(),
+        )
+    }
+
+    private fun openSocialState() = SocialUiState(
+        gateOpen = true,
+        friends = listOf(
+            Friend(
+                profile = SocialProfile(AccountId("f1"), "Ana", "ana"),
+                state = FriendshipState.ACCEPTED,
+            ),
+        ),
+    )
+
+    @Test
+    fun socialOpen_semanticsAudit_tabsAndPrivacySwitchesLabelled48dp() {
+        var density = 1f
+        var privacyChanges = 0
+        rule.setContent {
+            density = LocalDensity.current.density
+            KnowlyTheme {
+                SocialScreen(
+                    state = openSocialState(),
+                    callbacks = SocialCallbacks(
+                        onPrivacyChange = { privacyChanges++ },
+                    ),
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("Friends").assertIsSelected()
+        auditClickableSemantics("Social EN", density)
+        // Privacy switches announce label + off state (private by
+        // default) and flip through merged semantics.
+        rule.onNodeWithTag("privacy_section")
+            .performScrollTo().assertIsDisplayed()
+        val profileSwitch =
+            rule.onNodeWithContentDescription("Public profile")
+        profileSwitch.assertIsToggleable()
+        profileSwitch.assertIsOff()
+        profileSwitch.performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertEquals(1, privacyChanges)
+        auditClickableSemantics("Social EN privacy", density)
+    }
+
+    @Test
+    fun socialOpen_filipinoAt200Percent_tabsUnclipped_switchFires() {
+        var density = 1f
+        var privacyChanges = 0
+        rule.setContent {
+            val context = LocalContext.current
+            val baseConfiguration = LocalConfiguration.current
+            val current = LocalDensity.current
+            density = current.density
+            // Shell locale seam (MainActivity): fil configuration
+            // context so stringResource reads values-fil.
+            val filConfiguration = Configuration(baseConfiguration).apply {
+                setLocale(Locale.forLanguageTag("fil"))
+            }
+            CompositionLocalProvider(
+                LocalContext provides
+                    context.createConfigurationContext(filConfiguration),
+                LocalConfiguration provides filConfiguration,
+                LocalDensity provides Density(
+                    density = current.density,
+                    fontScale = 2f,
+                ),
+            ) {
+                KnowlyTheme {
+                    SocialScreen(
+                        state = openSocialState(),
+                        callbacks = SocialCallbacks(
+                            onPrivacyChange = { privacyChanges++ },
+                        ),
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+        // Filipino tabs, no English fallback; selected tab inside
+        // the window at 200% (labels ellipsize, targets do not
+        // clip off-screen).
+        rule.onNodeWithText("Mga kaibigan").assertIsSelected()
+        rule.onNodeWithText("Friends").assertDoesNotExist()
+        val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
+        val tabBounds = rule.onNodeWithText("Mga kaibigan")
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Filipino tab clipped: $tabBounds vs root $root",
+            tabBounds.left >= root.left - 1f &&
+                tabBounds.right <= root.right + 1f,
+        )
+        assertTrue(
+            "tab height ${tabBounds.height / density}dp < 48dp",
+            tabBounds.height / density >= 47.5f,
+        )
+        auditClickableSemantics("Social FIL 200%", density)
+        // Switch tabs through merged semantics at 200%.
+        rule.onNodeWithText("Chat")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        rule.onNodeWithText("Chat").assertIsSelected()
+        // Privacy switch in Filipino: labelled, off, fires.
+        rule.onNodeWithTag("privacy_section")
+            .performScrollTo().assertIsDisplayed()
+        val profileSwitch =
+            rule.onNodeWithContentDescription("Public na profile")
+        profileSwitch.assertIsToggleable()
+        profileSwitch.assertIsOff()
+        profileSwitch.performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertEquals(1, privacyChanges)
+        auditClickableSemantics("Social FIL 200% privacy", density)
+    }
+}

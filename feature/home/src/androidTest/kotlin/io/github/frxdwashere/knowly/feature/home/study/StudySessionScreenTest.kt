@@ -1,6 +1,19 @@
 package io.github.frxdwashere.knowly.feature.home.study
 
+import android.content.res.Configuration
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.unit.Density
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.savedstate.compose.LocalSavedStateRegistryOwner
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -41,6 +54,7 @@ import io.github.frxdwashere.knowly.data.library.SearchResult
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
+import java.util.Locale
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -410,6 +424,161 @@ class StudySessionScreenTest {
         assertFeedback(correct = true)
         finishToSummary()
         assertEquals(2, repo.commits.size)
+    }
+
+
+    // -- Track Q: Check semantics audit + Filipino/200% smoke -------
+    // The pinned Check action is the study surface's primary: it
+    // must stay labelled, 48dp, unclipped and activatable through
+    // merged semantics at 200% text and in Filipino. Physical
+    // TalkBack traversal stays Fred/device proof.
+
+    private fun auditClickableSemantics(surface: String, density: Float) {
+        val nodes = rule.onAllNodes(hasClickAction())
+            .fetchSemanticsNodes()
+        assertTrue("$surface: no clickable nodes composed", nodes.isNotEmpty())
+        val failures = nodes.mapNotNull { node ->
+            val label = listOfNotNull(
+                node.config.getOrNull(SemanticsProperties.Text)
+                    ?.joinToString(" ") { it.text },
+                node.config
+                    .getOrNull(SemanticsProperties.ContentDescription)
+                    ?.joinToString(" "),
+            ).joinToString(" ").trim()
+            val widthDp = node.boundsInRoot.width / density
+            val heightDp = node.boundsInRoot.height / density
+            when {
+                label.isBlank() ->
+                    "unlabelled clickable at ${node.boundsInRoot}"
+                widthDp < 47.5f || heightDp < 47.5f ->
+                    "'$label' target ${widthDp}x${heightDp}dp < 48dp"
+                else -> null
+            }
+        }
+        assertTrue(
+            "$surface semantics audit:\n" + failures.joinToString("\n"),
+            failures.isEmpty(),
+        )
+    }
+
+    private fun setStudyA11y(
+        fontScale: Float = 1f,
+        filipino: Boolean = false,
+        onDensity: (Float) -> Unit = {},
+    ) {
+        rule.setContent {
+            val context = LocalContext.current
+            val baseConfiguration = LocalConfiguration.current
+            val current = LocalDensity.current
+            onDensity(current.density)
+            // Shell locale seam (MainActivity): fil configuration
+            // context + the activity owners carried across, or
+            // viewModel()/BackHandler below the provider crash.
+            val configuration = if (filipino) {
+                Configuration(baseConfiguration).apply {
+                    setLocale(Locale.forLanguageTag("fil"))
+                }
+            } else {
+                baseConfiguration
+            }
+            CompositionLocalProvider(
+                LocalContext provides if (filipino) {
+                    context.createConfigurationContext(configuration)
+                } else {
+                    context
+                },
+                LocalConfiguration provides configuration,
+                LocalActivityResultRegistryOwner provides
+                    LocalActivityResultRegistryOwner.current,
+                LocalOnBackPressedDispatcherOwner provides
+                    LocalOnBackPressedDispatcherOwner.current,
+                LocalSavedStateRegistryOwner provides
+                    LocalSavedStateRegistryOwner.current,
+                LocalLifecycleOwner provides LocalLifecycleOwner.current,
+                LocalViewModelStoreOwner provides
+                    LocalViewModelStoreOwner.current,
+                LocalDensity provides Density(
+                    density = current.density,
+                    fontScale = fontScale,
+                ),
+            ) {
+                KnowlyTheme {
+                    StudySessionScreen(
+                        repository = repo,
+                        profile = AppProfile.LOCAL,
+                        title = "Test deck",
+                        deckId = "test-deck",
+                        mode = SessionMode.STUDY,
+                        questions = listOf(mcQuestion()),
+                        initialSrs = emptyMap(),
+                        seed = 42,
+                        onBack = {},
+                        onFinished = {},
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+    }
+
+    private fun assertPrimaryUnclipped(label: String, density: Float) {
+        val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
+        val bounds = rule.onNodeWithText(label)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "$label clipped: $bounds vs root $root",
+            bounds.left >= root.left - 1f &&
+                bounds.right <= root.right + 1f &&
+                bounds.top >= root.top - 1f &&
+                bounds.bottom <= root.bottom + 1f,
+        )
+        assertTrue(
+            "$label height ${bounds.height / density}dp < 48dp",
+            bounds.height / density >= 47.5f,
+        )
+    }
+
+    @Test
+    fun studyCheck_semanticsAudit_labelled48dpTargets() {
+        var density = 1f
+        setStudyA11y(onDensity = { density = it })
+        checkButton().assertIsNotEnabled()
+        auditClickableSemantics("Study Check EN", density)
+        clickText("Beta")
+        checkButton().assertIsEnabled()
+        auditClickableSemantics("Study Check EN selected", density)
+    }
+
+    @Test
+    fun studyCheck_at200Percent_pinnedPrimaryUnclippedAndGrades() {
+        var density = 1f
+        setStudyA11y(fontScale = 2f, onDensity = { density = it })
+        // Check is pinned, never scrolled away: at 200% it must
+        // still sit fully inside the window, 48dp tall.
+        assertPrimaryUnclipped(CHECK, density)
+        auditClickableSemantics("Study Check 200%", density)
+        clickText("Beta")
+        checkButton().assertIsEnabled()
+        assertPrimaryUnclipped(CHECK, density)
+        clickText(CHECK)
+        assertFeedback(correct = true)
+        assertEquals(1, repo.commits.size)
+    }
+
+    @Test
+    fun studyCheck_filipino_primaryLabelledAndGrades() {
+        var density = 1f
+        setStudyA11y(filipino = true, onDensity = { density = it })
+        // values-fil w3s_check; no English fallback on the primary.
+        rule.onNodeWithText("Suriin ang sagot").assertIsDisplayed()
+        rule.onNodeWithText(CHECK).assertDoesNotExist()
+        assertPrimaryUnclipped("Suriin ang sagot", density)
+        auditClickableSemantics("Study Check FIL", density)
+        clickText("Beta")
+        clickText("Suriin ang sagot")
+        // Feedback copy is Filipino too (study_correct).
+        rule.waitUntil(timeoutMillis = 5_000) { repo.commits.size == 1 }
+        assertTrue(repo.commits.single().correct)
     }
 
     // -- Helpers ----------------------------------------------------------

@@ -375,4 +375,99 @@ class BottomBarTest {
         rule.onNodeWithTag(KnowlyBottomBarTags.item(2))
             .assertIsSelected()
     }
+
+    /**
+     * Track Q: Filipino bottom bar at 200% text. Labels are the
+     * shipped values-fil tab strings the shell passes in
+     * (tab_home/tab_review/tab_library/tab_import/tab_more,
+     * bottom_navigation); every item must stay labelled on the
+     * merged tree, keep a 48dp target on both axes, sit inside
+     * the window, and still select. Physical TalkBack traversal
+     * stays Fred/device proof.
+     */
+    @Test
+    fun filipinoAt200Percent_semanticsAudit_itemsLabelled48dp_stillSelects() {
+        val filItems = listOf(
+            KnowlyNavItem(label = "Panimula", icon = KnowlyIcons.Home),
+            KnowlyNavItem(
+                label = "Balik-aral",
+                icon = KnowlyIcons.RotateCcw,
+                badgeCount = 3,
+                badgeContentDescription = "3 card ang due",
+            ),
+            KnowlyNavItem(label = "Aklatan", icon = KnowlyIcons.Library),
+            KnowlyNavItem(label = "Mag-import", icon = KnowlyIcons.Download),
+            KnowlyNavItem(label = "Higit pa", icon = KnowlyIcons.Ellipsis),
+        )
+        val selected = mutableListOf<Int>()
+        var density = 1f
+        rule.setContent {
+            KnowlyTheme {
+                val current = LocalDensity.current
+                density = current.density
+                CompositionLocalProvider(
+                    LocalDensity provides Density(
+                        density = current.density,
+                        fontScale = 2f,
+                    ),
+                ) {
+                    var selectedIndex by remember {
+                        mutableIntStateOf(0)
+                    }
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Box(modifier = Modifier.weight(1f))
+                        KnowlyBottomBar(
+                            items = filItems,
+                            selectedIndex = selectedIndex,
+                            onSelect = {
+                                selectedIndex = it
+                                selected += it
+                            },
+                            navigationLabel = "Nabigasyon",
+                        )
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        val paneTitle = rule.onNodeWithTag(KnowlyBottomBarTags.ROOT)
+            .fetchSemanticsNode().config
+            .getOrNull(SemanticsProperties.PaneTitle)
+        assertEquals("Nabigasyon", paneTitle)
+        rule.onNodeWithContentDescription("Balik-aral. 3 card ang due")
+            .assertExists()
+        val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
+        val nodes = rule.onAllNodes(hasClickAction())
+            .fetchSemanticsNodes()
+        assertEquals(filItems.size, nodes.size)
+        val failures = nodes.mapNotNull { node ->
+            val label = listOfNotNull(
+                node.config.getOrNull(SemanticsProperties.Text)
+                    ?.joinToString(" ") { it.text },
+                node.config
+                    .getOrNull(SemanticsProperties.ContentDescription)
+                    ?.joinToString(" "),
+            ).joinToString(" ").trim()
+            val widthDp = node.boundsInRoot.width / density
+            val heightDp = node.boundsInRoot.height / density
+            when {
+                label.isBlank() ->
+                    "unlabelled tab at ${node.boundsInRoot}"
+                widthDp < 47.5f || heightDp < 47.5f ->
+                    "'$label' target ${widthDp}x${heightDp}dp < 48dp"
+                node.boundsInRoot.left < root.left - 1f ||
+                    node.boundsInRoot.right > root.right + 1f ->
+                    "'$label' clipped: ${node.boundsInRoot} vs $root"
+                else -> null
+            }
+        }
+        assertTrue(
+            "Bottom bar FIL 200% audit:\n" + failures.joinToString("\n"),
+            failures.isEmpty(),
+        )
+        clickTag(KnowlyBottomBarTags.item(4))
+        assertEquals(listOf(4), selected)
+        rule.onNodeWithTag(KnowlyBottomBarTags.item(4))
+            .assertIsSelected()
+    }
 }
