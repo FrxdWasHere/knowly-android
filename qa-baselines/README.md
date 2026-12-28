@@ -105,7 +105,7 @@ excluded by the tool.
 
 ## Gating readiness (when may `--fail-on-diff` turn on?)
 
-Not yet — **0 of the required ≥5 candidate reports collected
+Not yet — **1 of the required ≥5 candidate reports collected
 against the current baseline** (refreshed 2026-12-28 from
 `1c60e11`, run `52235835435`; its report against the previous
 baseline is `reports/1c60e11-52235835435.*`: 69 ok /
@@ -142,8 +142,17 @@ count toward the 5; the comparison stays report-only until
 | `7e67140-52153654222` | success (11/11 jobs, attempt 2; attempt 1 crawl pin miss) | 78 | 15 | 0 | 0 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
 | `2734dbd-52176008387` | crawl failure attempt 1 (unpinned Filipino More-tiles), cancelled at 90m timeout attempt 2; other 10 jobs success | 92 | 1 | 0 | 0 | `ok`, 93 images, provenance `7e67140` / `52153654222` | threshold 0.002, tolerance 8, ignore-top 80 |
 | `1c60e11-52235835435` | success (11/11 jobs) | 69 | 24 | 0 | 0 | `ok`, 93 images, provenance `7e67140` / `52153654222` | threshold 0.002, tolerance 8, ignore-top 80 |
+| `347b0a3-52286662970` | success (11/11 jobs, notebooks rerun after plugin-resolve flake) | 93 | 0 | 0 | 0 | `ok`, 93 images, provenance `1c60e11` / `52235835435` | threshold 0.002, tolerance 8, ignore-top 80 |
 
-Report 1/5 against the refreshed baseline is
+Report 1/5 against the current (`1c60e11`) baseline is
+`347b0a3-52286662970` (collected verbatim; wave 6 social —
+duels/league/share-create/profile are signed-in surfaces the
+demo crawl does not render): 93 ok / 0 changed / 0 missing /
+0 new. Every frame identical or within threshold, so no
+baseline refresh is needed or justified; collect 4 more
+reports before any `--fail-on-diff` verdict.
+
+Report 1/5 against the previous refreshed baseline was
 `b510435-51893210646` (collected verbatim): 81 ok /
 12 changed / 0 missing / 0 new. The changed set is the
 More/More-tiles scroll-offset class (2.3-12.3%, worst
