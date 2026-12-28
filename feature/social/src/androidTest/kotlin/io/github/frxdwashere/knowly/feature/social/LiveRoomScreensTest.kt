@@ -3,6 +3,7 @@ package io.github.frxdwashere.knowly.feature.social
 import android.content.res.Configuration
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -68,11 +69,17 @@ class LiveRoomScreensTest {
         fontScale: Float = 1f,
     ) {
         rule.setContent {
+            val context = LocalContext.current
             val configuration = Configuration().apply {
                 setLocale(locale)
                 this.fontScale = fontScale
             }
             CompositionLocalProvider(
+                // Shell locale seam: stringResource reads the
+                // configuration context, not LocalConfiguration
+                // alone (values-fil would never load otherwise).
+                LocalContext provides
+                    context.createConfigurationContext(configuration),
                 LocalConfiguration provides configuration,
                 LocalDensity provides Density(2f, fontScale),
             ) {
@@ -232,7 +239,7 @@ class LiveRoomScreensTest {
                 rooms = listOf(room),
                 myAccountId = me,
             ),
-            locale = Locale("fil"),
+            locale = Locale.forLanguageTag("fil"),
             fontScale = 2f,
         )
         // 200% FIL: scroll the title into the viewport before
