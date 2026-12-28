@@ -25,8 +25,15 @@
     (demo variant included) instead of a bare zero plan line
     under a missing Start button (`homeTodayPlan`, JVM +
     instrumentation tested); seeded sample exams — one
-    practice paper per demo deck (Android demo is 3 decks × 20,
-    not web's 25 × 60; sections/points/themes/favourites per web,
+    practice paper per demo deck (Android demo is 6 decks × 20
+    since 2026-12-28 — Science/Math/English-Filipino plus AP,
+    ValEd, and TLE ICT, all nine native types per deck, original
+    content pinned by `DemoDecksAssetTest`; still not web's
+    25 × 60; existing demo installs are topped up with the
+    missing seed decks on launch (`seedMissingDemoDecks`,
+    missing ids only, study state untouched), so they reach
+    6 × 20 without a reset;
+    sections/points/themes/favourites per web,
     flashcards out, duplicate prompts deduped) plus completed
     sittings graded with the real grader; import-issues Copy-all
     (web ERRORS/WARNINGS block, every issue, no truncation —
@@ -237,10 +244,13 @@
   symbols, `EmbeddedMathFont`) embeds as CIDFontType2 with
   ToUnicode only when a document prints those glyphs, so
   Greek/math lines are selectable vector text (LaTeX read as
-  glyph text first) and plain decks embed no font. One weight
-  only: bold/italic math prints in the regular face. The #112
-  embedded-font gap is closed; glyph shapes differ from KaTeX
-  by design (Noto, matching Android device fonts).
+  glyph text first) and plain decks embed no font. The subset is
+  one weight, so bold/italic math is synthesized in the PDF
+  (fill+stroke `Tr 2` at ~1/30em, oblique shear in the text
+  matrix; `PrintMathFontTest`) rather than dropping to the
+  regular face. The #112 embedded-font gap is closed; glyph
+  shapes differ from KaTeX by design (Noto, matching Android
+  device fonts).
 - #113 `7c39406` — flashcard selection: random N or cards N..N.
   **Backported:** deck print gains a Flashcards subdivision
   (picker entry + studio mode chips); subset (all/due/missed/
@@ -481,23 +491,26 @@ landed. No replacement percentage is claimed here: a single
 percent would hide exactly the split that matters
 (implemented / tested / device-verified), and that split has
 not been recounted feature by feature. What can be stated
-exactly, recounted 2026-12-25 by counting `@Test` declarations
+exactly, recounted 2026-12-28 by counting `@Test` declarations
 per module (method and table in
-`docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`): 1,509 JVM `@Test`s and
-272 instrumentation `@Test`s across 8 androidTest modules
+`docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`): 1,544 JVM `@Test`s and
+283 instrumentation `@Test`s across 8 androidTest modules
 (the instrumentation total is the one
 `scripts/qa/check_instrumentation_coverage.py` verifies).
 Those counts say how much is test-covered, not how close to
 web parity the app is. The unproven remainder is still mostly
 live backend proof, physical-device proof, and final polish.
 
-Recount 2026-12-27 (weighting local 40 / UI 20 / performance
-15 / account-sync-social 15 / release 10, proven discounted
-below implemented): **~85% to true full parity** (weighted
-~85.4) — local ~96, UI ~90, performance ~76 proven,
-account/sync/social ~68 (gates removed and live paths wired
-2026-12-27, up from ~60; authenticated proof and sync
-push/pull still outstanding), release ~74. Earlier ~89–90
-claims were generous; this recount supersedes them. 90 still
-needs Fred's Infinix sign-in/perf verdicts and a signing
-keystore.
+Recount 2026-12-28 (wave 4; weighting local 40 / UI 20 /
+performance 15 / account-sync-social 15 / release 10, proven
+discounted below implemented): **~86% to true full parity**
+(weighted ~86) — local ~96, UI ~90, performance ~76 proven,
+account/sync/social ~75 (74 after sync push/pull and the
+private-channel realtime client landed 2026-12-28; +1 at most
+for live-room surfaces and notification counts/badge, which are
+implemented and unit/instrumentation-tested but NOT live —
+join-by-code and create stay honestly unavailable, and no
+authenticated device run has proven any of it), release ~74.
+Earlier ~89–90 claims were generous; this recount supersedes
+them. 90 still needs Fred's Infinix sign-in/perf verdicts, his
+Supabase SQL diagnostics → migration, and a signing keystore.

@@ -7,6 +7,40 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Live-room surfaces (2026-12-28, Track R): list/detail under
+  Social's Rooms tab (`LiveRoomRoute` wired from `SocialRoute`
+  with the signed-in repository + realtime client; demo/
+  signed-out render the honest unavailable state, zero network).
+  REST list/detail/players, `room:<id>` private-channel presence
+  + question broadcast with REST fallback, lobby code, leaderboard.
+  Join-by-code is NOT called (`join_live_room_by_code`
+  identity-check ordering unverified) and create stays honestly
+  unavailable until a deck-snapshot path exists — both say so in
+  the UI instead of rendering dead forms. EN/FIL (55 strings).
+  Implemented and tested (14 JVM + 10 instrumentation), NOT live:
+  no authenticated device run yet.
+- Social notifications + badge (2026-12-28, Track S): REST
+  unread-message / incoming-friend-request counts with a device
+  last-seen watermark, summary card + tab suffixes + per-thread
+  unread chips in Social, badge on the More tab and Social tile,
+  refreshed by the shell chat-notifications/friendships realtime
+  channels with REST fallback. EN/FIL. Implemented and tested,
+  NOT live-proven. The preserved-blob drop is now also wired at
+  startup (`StartupBlobDrop`: once per process, async on IO,
+  refusal logged and retried next launch, never user-blocking);
+  fallback/dual-write removal still waits for field runs.
+- Demo library 6 × 20 (2026-12-28, Track T): AP, ValEd, and
+  TLE ICT decks join Science/Math/English-Filipino, all nine
+  native question types per deck, original content pinned by
+  `DemoDecksAssetTest`; one sample-exam paper per demo deck as
+  before. Existing demo installs are topped up with the missing
+  seed decks on launch (missing ids only, one transaction,
+  study state and existing decks untouched; `DemoSeedTopUpTest`)
+  instead of keeping the original 3 until reset. Still not
+  web's 25 × 60. Counts: JVM tests 1,544; 283 instrumentation
+  tests; 604 shipped-UI control call sites; 177 testTag call
+  sites; the ratchet names the 0 unreferenced static testTags;
+  2,364 string entries per locale.
 - Private-channel realtime client (2026-12-28): `RealtimeClient`
   speaks Phoenix vsn 1.0.0 over a hand-rolled RFC 6455 wss socket
   (`RealtimeSocket`/`TlsWebSocket`, no new dependency), private

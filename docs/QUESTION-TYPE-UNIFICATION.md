@@ -752,3 +752,42 @@ that re-verifies in its transaction (never a migration;
 deleting blob rows only, never quarantine/presence/rows),
 then remove the blob fallback reads (flipped-read pre-read,
 export present-blob branch) and the gate's blob snapshot.
+
+Runtime drop step 2026-12-28: the blob-row delete landed
+behind the gate; fallback/dual-write removal deliberately
+deferred one slice. Landed: pure `preservedBlobDropPlan`
+(all generations or none — one inconsistent generation
+refuses the drop for every generation) +
+`PreservedBlobDropResult`, and DAO
+`dropPreservedBlobsIfGatePasses` — one transaction that
+sweeps, verifies, re-reads and re-verifies immediately
+before deleting, deletes preserved blob rows ONLY (never
+shadow/quarantine/presence rows), then re-verifies the
+absent-blob state before commit (post-drop failure or a
+deleted-count mismatch throws and rolls everything back).
+No preserved blob rows = cheap no-op, so a wiring slice
+can call it every launch. No schema change or version
+bump (still v9): the drop deletes data rows from
+`opaque_blobs`, which other keys still use, and a Room
+migration could not run the gate anyway. Why fallback
+removal waits: removing the fallback reads, the gate's
+blob snapshot, and the `replacePreservedPool` dual-write
+in the same release as the first drop would leave a
+gate-refused database (absent-blob row/quarantine/marker
+conflicts the sweep cannot repair) with no fallback in
+the very build that discovered the refusal; keeping the
+dual-write meanwhile makes the drop re-runnable and
+reversible by ordinary writes, and dropped generations
+already read/export from their proven copies. Pinned by
+`PreservedBlobDropTest` (blob-rows-only delete with
+post-drop shadow-only/quarantined/empty surfacing,
+never-read sweep-then-drop, whole-drop refusal on one
+inconsistent generation and on a presence conflict,
+idempotent second drop); DAO/Room wiring is CI
+compile/instrumentation, not host tests. Startup wiring
+landed the same day (Track S): `StartupBlobDrop` launches
+the gated drop once per process from `Application.onCreate`,
+async on IO, refusal/failure logged (counts/kinds only) and
+never user-blocking, retrying next launch; fallback +
+dual-write removal after the drop has run in the field is
+the remaining slice.
