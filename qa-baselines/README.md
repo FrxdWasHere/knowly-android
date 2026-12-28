@@ -105,7 +105,7 @@ excluded by the tool.
 
 ## Gating readiness (when may `--fail-on-diff` turn on?)
 
-Not yet — **1 of the required ≥5 candidate reports collected
+Not yet — **2 of the required ≥5 candidate reports collected
 against the current baseline** (refreshed 2026-12-28 from
 `1c60e11`, run `52235835435`; its report against the previous
 baseline is `reports/1c60e11-52235835435.*`: 69 ok /
@@ -143,14 +143,30 @@ count toward the 5; the comparison stays report-only until
 | `2734dbd-52176008387` | crawl failure attempt 1 (unpinned Filipino More-tiles), cancelled at 90m timeout attempt 2; other 10 jobs success | 92 | 1 | 0 | 0 | `ok`, 93 images, provenance `7e67140` / `52153654222` | threshold 0.002, tolerance 8, ignore-top 80 |
 | `1c60e11-52235835435` | success (11/11 jobs) | 69 | 24 | 0 | 0 | `ok`, 93 images, provenance `7e67140` / `52153654222` | threshold 0.002, tolerance 8, ignore-top 80 |
 | `347b0a3-52286662970` | success (11/11 jobs, notebooks rerun after plugin-resolve flake) | 93 | 0 | 0 | 0 | `ok`, 93 images, provenance `1c60e11` / `52235835435` | threshold 0.002, tolerance 8, ignore-top 80 |
+| `9150137-52328965778` | crawl failure (3 unpinned more-tiles pins); other 10 jobs success | 89 | 4 | 0 | 0 | `ok`, 93 images, provenance `1c60e11` / `52235835435` | threshold 0.002, tolerance 8, ignore-top 80 |
+
+Report 2/5 against the current (`1c60e11`) baseline is
+`9150137-52328965778` (collected verbatim; wave 7 social —
+study rooms/chat depth/XP are signed-in surfaces the demo
+crawl does not render): 89 ok / 4 changed / 0 missing /
+0 new. Every changed frame reviewed: the three more-tiles
+frames (68.6-81.4%) are the unpinned scroll-offset class the
+crawl itself flagged (`more-tiles-study/tools/account`
+captured without an exact pin — that pin miss is also why
+the crawl job failed; the other 10 jobs passed), and
+`120-notebooks-light.png` (1.5%) is search-field focus
+ring/cursor present in the baseline frame, absent in the
+candidate. No wave-7 surface moved, so no baseline refresh
+is needed or justified — refreshing would bake unpinned
+offsets; collect 3 more reports before any
+`--fail-on-diff` verdict.
 
 Report 1/5 against the current (`1c60e11`) baseline is
 `347b0a3-52286662970` (collected verbatim; wave 6 social —
 duels/league/share-create/profile are signed-in surfaces the
 demo crawl does not render): 93 ok / 0 changed / 0 missing /
 0 new. Every frame identical or within threshold, so no
-baseline refresh is needed or justified; collect 4 more
-reports before any `--fail-on-diff` verdict.
+baseline refresh is needed or justified.
 
 Report 1/5 against the previous refreshed baseline was
 `b510435-51893210646` (collected verbatim): 81 ok /
