@@ -35,6 +35,9 @@ dependencies {
     implementation(project(":core:designsystem"))
     implementation(project(":core:navigation"))
     implementation(project(":core:identity"))
+    // Deck/Question model for live-room snapshot prep (Track U).
+    implementation(project(":core:model"))
+    implementation(project(":core:domain"))
     implementation(project(":core:sync"))
     // Align activity/core with every other feature module; without it
     // this module resolves ancient transitive AARs (activity 1.2.1,

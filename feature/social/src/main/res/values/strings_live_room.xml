@@ -19,8 +19,23 @@
     <string name="live_room_create_questions">How many questions?</string>
     <string name="live_room_create_button">Create room</string>
     <string name="live_room_creating">Creating room…</string>
-    <string name="live_room_create_unavailable_title">Creating a room is not available here yet</string>
-    <string name="live_room_create_unavailable_body">Android cannot prepare a deck for a live room yet, so no room is created from here. Rooms you host or play in on the web still appear below.</string>
+    <string name="live_room_create_unavailable_title">No deck to host yet</string>
+    <string name="live_room_create_unavailable_body">Add or import a deck first, then pick it here to host a room. Rooms you already host or play in still appear below.</string>
+    <string name="live_room_create_pick_body">You are the host: you start the quiz and move the questions along. Everyone races the same questions from the deck you pick.</string>
+    <string name="live_room_create_pick_deck">Pick a deck</string>
+    <string name="live_room_create_select_deck">Host with deck %1$s</string>
+    <string name="live_room_create_selected">Selected</string>
+    <string name="live_room_create_cannot_race">Cannot be raced</string>
+    <plurals name="live_room_raceable_count">
+        <item quantity="one">%1$d raceable question</item>
+        <item quantity="other">%1$d raceable questions</item>
+    </plurals>
+    <string name="live_room_create_pick_first">Pick a deck first.</string>
+    <string name="live_room_create_no_eligible">“%1$s” has no questions that can be raced (flashcards and exam-only types cannot be raced). Pick another deck.</string>
+    <string name="live_room_create_no_eligible_generic">That deck has no questions that can be raced (flashcards and exam-only types cannot be raced). Pick another deck.</string>
+    <string name="live_room_create_clamped">This deck has fewer raceable questions than you picked, so the room will use %1$d.</string>
+    <string name="live_room_create_snapshot_failed">The deck could not be prepared for a live room, so no room was created. Check your connection and try again.</string>
+    <string name="live_room_create_room_failed">The deck was prepared, but the room could not be created. Check your connection and try again.</string>
     <string name="live_room_status_lobby">In lobby</string>
     <string name="live_room_status_active">Quiz running</string>
     <string name="live_room_status_finished">Finished</string>

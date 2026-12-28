@@ -211,24 +211,80 @@ class LiveRoomScreensTest {
     }
 
     @Test
-    fun createFormSendsChosenQuestionCount() {
+    fun createFormPicksDeckAndSendsChosenQuestionCount() {
         var createdCount: Int? = null
+        var selectedDeck: String? = null
         setContent(
             LiveRoomsUiState(
                 gateOpen = true,
                 myAccountId = me,
-                createDeckTitle = "Biology",
+                deckOptions = listOf(
+                    LiveRoomDeckOption("deck-1", "Biology", 12, 14),
+                    LiveRoomDeckOption("deck-2", "Flashcards", 0, 9),
+                ),
+                selectedDeckId = "deck-1",
             ),
-            LiveRoomsCallbacks(onCreateRoom = { createdCount = it }),
+            LiveRoomsCallbacks(
+                onSelectDeck = { selectedDeck = it },
+                onCreateRoom = { createdCount = it },
+            ),
         )
         rule.onNodeWithTag("live_room_create_card")
             .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("live_room_deck_deck-1")
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("12 raceable questions", substring = true)
+            .assertIsDisplayed()
         rule.onNodeWithTag("live_room_create_count")
             .performScrollTo().assertIsDisplayed()
-        rule.onNodeWithTag("live_rooms_empty")
-            .performScrollTo().assertIsDisplayed()
+        clickNode(rule.onNodeWithTag("live_room_deck_deck-2"))
+        assertEquals("deck-2", selectedDeck)
         clickNode(rule.onNodeWithTag("live_room_create_button"))
         assertEquals(10, createdCount) // web default
+    }
+
+    @Test
+    fun createFormShowsNoEligibleAndSnapshotErrors() {
+        setContent(
+            LiveRoomsUiState(
+                gateOpen = true,
+                myAccountId = me,
+                deckOptions = listOf(
+                    LiveRoomDeckOption("deck-2", "Flashcards", 0, 9),
+                ),
+                selectedDeckId = "deck-2",
+                createError = LiveRoomCreateError.SNAPSHOT_FAILED,
+            ),
+        )
+        rule.onNodeWithTag("live_room_create_no_eligible")
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("live_room_create_error_banner")
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(
+            "The deck could not be prepared",
+            substring = true,
+        ).assertIsDisplayed()
+    }
+
+    @Test
+    fun createFormFilipinoPickerRenders() {
+        setContent(
+            LiveRoomsUiState(
+                gateOpen = true,
+                myAccountId = me,
+                deckOptions = listOf(
+                    LiveRoomDeckOption("deck-1", "Biology", 12, 14),
+                ),
+                selectedDeckId = "deck-1",
+            ),
+            locale = Locale.forLanguageTag("fil"),
+        )
+        rule.onNodeWithText("Pumili ng deck")
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("12 tanong na maiuunahan", substring = true)
+            .assertIsDisplayed()
+        rule.onNodeWithText("Gumawa ng room")
+            .performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -316,6 +372,44 @@ class LiveRoomScreensTest {
             ),
         )
         rule.onNodeWithTag("live_room_detail_loading")
+            .performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun createPickFirstClampedAndEmptyStatesRender() {
+        val option = LiveRoomDeckOption(
+            deckId = "deck-1", title = "Biology",
+            eligibleCount = 3, totalCount = 5,
+        )
+        setContent(
+            LiveRoomsUiState(
+                gateOpen = true,
+                myAccountId = me,
+                deckOptions = listOf(option),
+            ),
+        )
+        rule.onNodeWithTag("live_rooms_empty")
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("live_room_create_pick_first")
+            .performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun createClampedPoolIsDisclosed() {
+        val option = LiveRoomDeckOption(
+            deckId = "deck-1", title = "Biology",
+            eligibleCount = 3, totalCount = 5,
+        )
+        setContent(
+            LiveRoomsUiState(
+                gateOpen = true,
+                myAccountId = me,
+                deckOptions = listOf(option),
+                selectedDeckId = "deck-1",
+            ),
+        )
+        // Default count is 10, pool is 3: clamp is disclosed.
+        rule.onNodeWithTag("live_room_create_clamped")
             .performScrollTo().assertIsDisplayed()
     }
 }

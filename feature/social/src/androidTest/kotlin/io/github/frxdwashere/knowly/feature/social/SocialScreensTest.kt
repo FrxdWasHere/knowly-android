@@ -613,4 +613,64 @@ class SocialScreensTest {
         assertEquals(1, privacyChanges)
         auditClickableSemantics("Social FIL 200% privacy", density)
     }
+
+    @Test
+    fun shareOpenCardPreviewsImportsAndErrorsHonestly() {
+        var opened: String? = null
+        var imported: SharedResource? = null
+        val resource = SharedResource(
+            identifier = "bio-review-10",
+            title = "Biology 10",
+            resourceType = "deck",
+            payloadJson = "{}",
+            subject = "Biology",
+            questionCount = 3,
+        )
+        rule.setContent {
+            KnowlyTheme {
+                SocialScreen(
+                    state = SocialUiState(
+                        gateOpen = true,
+                        sharedResource = resource,
+                        shareOpenError = ShareOpenError.NOT_FOUND,
+                        shareImported = true,
+                        shareImportError = true,
+                    ),
+                    callbacks = SocialCallbacks(
+                        onOpenSharedLink = { opened = it },
+                        onImportSharedResource = { imported = it },
+                    ),
+                )
+            }
+        }
+        rule.onNodeWithTag("share_open_card")
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("share_link_field")
+            .performScrollTo().performTextInput("bio-review-10")
+        clickNode(rule.onNodeWithTag("share_open_button"))
+        assertEquals("bio-review-10", opened)
+        rule.onNodeWithTag("share_open_error")
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("share_preview")
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Biology 10").assertIsDisplayed()
+        // Imported state disables re-import; both outcome lines show.
+        rule.onNodeWithTag("share_import_button")
+            .performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithTag("share_imported")
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("share_import_error")
+            .performScrollTo().assertIsDisplayed()
+        assertEquals(null, imported)
+    }
+
+    @Test
+    fun shareCardHiddenWithoutWiring() {
+        rule.setContent {
+            KnowlyTheme {
+                SocialScreen(SocialUiState(gateOpen = true))
+            }
+        }
+        rule.onNodeWithTag("share_open_card").assertDoesNotExist()
+    }
 }

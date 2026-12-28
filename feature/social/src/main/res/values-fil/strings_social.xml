@@ -169,4 +169,21 @@
     <string name="sync_status_cloud_present">May nakitang cloud library. Live ang sync para sa account na ito.</string>
     <string name="sync_status_cloud_empty">Wala pang cloud library para sa account na ito. Live ang sync; ang unang upload ay manggagaling sa aklatan mo.</string>
     <string name="sync_status_failed">Hindi maabot ng sync ang server. Walang nabago. Suriin ang koneksyon mo at subukan ulit.</string>
+    <string name="social_share_open_title">Buksan ang shared link</string>
+    <string name="social_share_open_body">I-paste ang share link o token na ipinadala sa iyo para ma-preview ito dito. Walang madadagdag sa library mo hangga't hindi mo pinipiling i-import ito.</string>
+    <string name="social_share_open_label">Share link o token</string>
+    <string name="social_share_open_button">Buksan ang link</string>
+    <string name="social_share_opening">Binubuksan…</string>
+    <string name="social_share_import_button">I-import sa library ko</string>
+    <string name="social_share_not_deck">Hindi deck ang link na ito, kaya hindi ito mai-import sa library mo dito.</string>
+    <string name="social_share_error_invalid">Hindi ito mukhang share link o token. Suriin ang na-paste mo at subukan ulit.</string>
+    <string name="social_share_error_not_found">Hindi na available ang link na ito. Maaaring expired na ito, tinanggal, o limitado lang sa ilang tao.</string>
+    <string name="social_share_error_failed">Hindi mabuksan ang shared link. Suriin ang koneksyon mo at subukan ulit.</string>
+    <string name="social_share_importing">Ini-import…</string>
+    <string name="social_share_imported">Na-import na sa library mo.</string>
+    <string name="social_share_import_error">Hindi ma-import ang deck na ito. Maaaring kulang ito o gumagamit ng format na hindi mabasa ng bersyong ito.</string>
+    <plurals name="social_share_questions">
+        <item quantity="one">%1$d tanong</item>
+        <item quantity="other">%1$d tanong</item>
+    </plurals>
 </resources>

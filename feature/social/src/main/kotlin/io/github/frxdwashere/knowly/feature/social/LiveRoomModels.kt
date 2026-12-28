@@ -46,6 +46,10 @@ data class LiveRoom(
     val statusWire: String = "",
     val createdAtEpochMs: Long = 0L,
     val finishedAtEpochMs: Long? = null,
+    /** Share-link token holding the deck snapshot (web live-snapshot.ts). */
+    val deckSnapshotId: String = "",
+    /** Seed deriving the shared question order on every client. */
+    val seed: String = "",
 ) {
     fun isHost(me: AccountId?): Boolean = me != null && hostId == me
 }
@@ -61,8 +65,16 @@ data class LiveRoomPlayer(
     val answeredCount: Int = 0,
     val joinedAtEpochMs: Long = 0L,
     val leftAtEpochMs: Long? = null,
+    /** Stored answers (server JSONB array); the answer-once record. */
+    val answers: List<LiveRoomAnswer> = emptyList(),
 ) {
     val hasLeft: Boolean get() = leftAtEpochMs != null
+
+    fun hasAnswered(questionIndex: Int): Boolean =
+        answers.any { it.questionIndex == questionIndex }
+
+    fun answerFor(questionIndex: Int): LiveRoomAnswer? =
+        answers.firstOrNull { it.questionIndex == questionIndex }
 }
 
 /**

@@ -99,17 +99,46 @@ interface SocialTransport {
     /** Own social profile row; null when the account has none yet. */
     suspend fun myProfile(me: AccountId, accessToken: String): SocialProfile?
 
-    /** Create a share-token link; returns the token (row id). */
+    /**
+     * Create (upsert) a share-token link, web `saveShareLink`
+     * shape: [payloadJson] is the snapshot JSON object stored in
+     * `share_links.payload` (NOT NULL — a payload-less link cannot
+     * exist, so blank/non-object payloads are refused), the token
+     * is client-generated into `share_token`, and the row upserts
+     * on (owner, resource_type, resource_id). [visibility] is
+     * `anyone` or `restricted`; scoped snapshot links (live
+     * rooms) pass [expiresAtEpochMs] so they stop working after
+     * the event.
+     */
     suspend fun createShareLink(
         me: AccountId,
         resourceType: String,
         resourceId: String,
         title: String?,
         accessToken: String,
+        payloadJson: String? = null,
+        visibility: String = "anyone",
+        expiresAtEpochMs: Long? = null,
     ): ShareLink
 
-    /** Resolve a share token; null when unknown/expired/revoked. */
+    /**
+     * Resolve one of my own share tokens; null when
+     * unknown/expired. Direct table reads are owner-only (RLS);
+     * resolving someone else's token goes through the
+     * `read_shared_resource` RPC ([sharedResource]).
+     */
     suspend fun shareLink(token: String, accessToken: String): ShareLink?
+
+    /**
+     * Open someone's shared resource by token/slug via the
+     * `read_shared_resource` RPC (web share-links.ts). Null when the
+     * link is unknown, expired, revoked, or restricted to other
+     * people — the RPC decides; errors throw, never fake a deck.
+     */
+    suspend fun sharedResource(
+        identifier: String,
+        accessToken: String,
+    ): SharedResource?
 }
 
 /**
@@ -171,6 +200,14 @@ class FakeSocialTransport(
     /** Seed a live room on the delegated fake (tests/previews). */
     fun seedLiveRoom(room: LiveRoom, players: List<LiveRoomPlayer>) {
         liveRoomsFake.seedLiveRoom(room, players)
+    }
+
+    /** Seed a live room's snapshot question pool (Track V). */
+    fun seedLiveRoomQuestions(
+        snapshotId: String,
+        questions: List<io.github.frxdwashere.knowly.core.model.Question>,
+    ) {
+        liveRoomsFake.seedLiveRoomQuestions(snapshotId, questions)
     }
 
     fun seedDuel(duel: Duel) {
@@ -437,15 +474,30 @@ class FakeSocialTransport(
         resourceId: String,
         title: String?,
         accessToken: String,
+        payloadJson: String?,
+        visibility: String,
+        expiresAtEpochMs: Long?,
     ): ShareLink {
         gate()
-        sequence++
+        // Mirror the schema: payload/title NOT NULL, visibility
+        // checked, upsert on (owner, resource_type, resource_id)
+        // rotates the token (web saveShareLink default).
+        requireSharePayload(payloadJson)
+        val cleanTitle = requireShareTitle(title)
+        requireShareVisibility(visibility)
+        shareLinks.values.removeAll {
+            it.ownerId == me && it.resourceType == resourceType &&
+                it.resourceId == resourceId
+        }
         val link = ShareLink(
-            token = "fake-share-$sequence",
+            token = ShareTokens.generate(),
             ownerId = me,
             resourceType = resourceType,
             resourceId = resourceId,
-            title = title,
+            title = cleanTitle,
+            visibility = visibility,
+            expiresAtEpochMs = expiresAtEpochMs,
+            payloadJson = payloadJson,
         )
         shareLinks[link.token] = link
         return link
@@ -456,7 +508,24 @@ class FakeSocialTransport(
         accessToken: String,
     ): ShareLink? {
         gate()
-        return shareLinks[token]
+        val link = shareLinks[token] ?: return null
+        val expires = link.expiresAtEpochMs
+        if (expires != null && expires <= clock()) return null
+        return link
+    }
+
+    private val sharedResources = mutableMapOf<String, SharedResource>()
+
+    fun seedSharedResource(resource: SharedResource) {
+        sharedResources[resource.identifier] = resource
+    }
+
+    override suspend fun sharedResource(
+        identifier: String,
+        accessToken: String,
+    ): SharedResource? {
+        gate()
+        return sharedResources[identifier]
     }
 }
 
@@ -482,7 +551,7 @@ class FakeSocialTransport(
  * league_entries (user_id/xp/week_start), activity_events
  * (user_id/action_type/deck_title/xp_earned), chat_reports
  * (reporter_id/reported_user_id/message_id/thread_id/reason),
- * share_links (id=token/owner_id/resource_type/resource_id/title/
+ * share_links (share_token/custom_slug/owner_id/resource_type/resource_id/title/
  * visibility/expires_at/payload; anon has no grant — token reads
  * need a session). Anon writes are RLS-denied on every table probed.
  * Errors throw [SocialException]; nothing is faked or swallowed.
@@ -1059,8 +1128,19 @@ class SupabaseSocialTransport(
     }
 
     override suspend fun league(me: AccountId, accessToken: String): List<LeagueEntry> {
+        // Web leagues.ts: friends-only standings for the current
+        // Monday week. The previous query took the top 100 rows
+        // across all users and all weeks, which mixed strangers and
+        // stale weeks into the board.
+        val weekStart = leagueWeekStartKey()
+        val friendIds = friends(me, accessToken)
+            .filter { it.state == FriendshipState.ACCEPTED }
+            .map { it.profile.accountId }
+        val userIds = (listOf(me) + friendIds).distinct()
         val rows = get(
-            "/rest/v1/league_entries?select=*&order=xp.desc&limit=100",
+            "/rest/v1/league_entries?select=user_id,xp,week_start" +
+                "&week_start=eq.${enc(weekStart)}" +
+                "&user_id=in.(${userIds.joinToString(",") { enc(it.value) }})",
             accessToken,
         )
         val parsed = rows.map { element ->
@@ -1072,14 +1152,17 @@ class SupabaseSocialTransport(
             userId to (str(row, "xp")?.toIntOrNull() ?: 0)
         }
         val profiles = profilesById(parsed.map { it.first }, accessToken)
-        return parsed.mapIndexed { index, (userId, xp) ->
-            LeagueEntry(
-                profile = profiles[userId] ?: placeholderProfile(userId),
-                xp = xp,
-                rank = index + 1,
-                isMe = userId == me,
-            )
-        }
+        return rankLeagueEntries(
+            parsed.map { (userId, xp) ->
+                LeagueEntry(
+                    profile = profiles[userId] ?: placeholderProfile(userId),
+                    xp = xp,
+                    rank = 0,
+                    isMe = userId == me,
+                    weekStart = weekStart,
+                )
+            },
+        )
     }
 
     override suspend fun activity(me: AccountId, accessToken: String): List<ActivityItem> {
@@ -1226,16 +1309,46 @@ class SupabaseSocialTransport(
         resourceId: String,
         title: String?,
         accessToken: String,
+        payloadJson: String?,
+        visibility: String,
+        expiresAtEpochMs: Long?,
     ): ShareLink {
+        // Web saveShareLink wire shape. The previous body omitted
+        // payload/share_token/visibility — all NOT NULL or
+        // pattern-checked — so every live insert was rejected.
+        val payload = requireSharePayload(payloadJson)
+        val cleanTitle = requireShareTitle(title)
+        requireShareVisibility(visibility)
         val body = post(
-            "/rest/v1/share_links",
+            "/rest/v1/share_links" +
+                "?on_conflict=owner_id,resource_type,resource_id",
             buildJsonObject {
                 put("owner_id", me.value)
                 put("resource_type", resourceType)
                 put("resource_id", resourceId)
-                if (title != null) put("title", title)
+                put("title", cleanTitle)
+                put("payload", payload)
+                put("visibility", visibility)
+                put(
+                    "allowed_emails",
+                    kotlinx.serialization.json.JsonArray(emptyList()),
+                )
+                put(
+                    "custom_slug",
+                    kotlinx.serialization.json.JsonNull,
+                )
+                if (expiresAtEpochMs != null) {
+                    put(
+                        "expires_at",
+                        java.time.Instant.ofEpochMilli(expiresAtEpochMs)
+                            .toString(),
+                    )
+                }
+                put("share_token", ShareTokens.generate())
+                put("updated_at", java.time.Instant.now().toString())
             }.toString(),
             accessToken,
+            prefer = "resolution=merge-duplicates,return=representation",
         )
         val row = (Json.parseToJsonElement(body) as? JsonArray)
             ?.firstOrNull()?.jsonObject
@@ -1248,7 +1361,7 @@ class SupabaseSocialTransport(
         accessToken: String,
     ): ShareLink? {
         val rows = get(
-            "/rest/v1/share_links?select=*&id=eq.${enc(token.trim())}",
+            "/rest/v1/share_links?select=*&share_token=eq.${enc(token.trim())}",
             accessToken,
         )
         val row = rows.firstOrNull()?.jsonObject ?: return null
@@ -1262,10 +1375,29 @@ class SupabaseSocialTransport(
         return link
     }
 
+    override suspend fun sharedResource(
+        identifier: String,
+        accessToken: String,
+    ): SharedResource? {
+        // Canonical web read path (share-links.ts readSharedResource):
+        // the RPC enforces visibility/allowed-emails/expiry and
+        // resolves both share_token and custom_slug. Querying
+        // share_links by id=eq.<token> never matched — id is the row
+        // uuid, the token lives in share_token.
+        val body = post(
+            "/rest/v1/rpc/read_shared_resource",
+            buildJsonObject { put("p_token", identifier) }.toString(),
+            accessToken,
+            prefer = "return=representation",
+        )
+        if (body.isBlank() || body.trim() == "null") return null
+        return SharedResource.fromRpcJson(identifier, body)
+    }
+
     private fun shareLinkFromRow(
         row: kotlinx.serialization.json.JsonObject,
     ): ShareLink = ShareLink(
-        token = str(row, "id")
+        token = str(row, "share_token")
             ?: throw SocialException(SocialFailure.UNKNOWN),
         ownerId = AccountId(
             str(row, "owner_id")
@@ -1275,6 +1407,11 @@ class SupabaseSocialTransport(
         resourceId = str(row, "resource_id").orEmpty(),
         title = str(row, "title"),
         visibility = str(row, "visibility"),
+        allowedEmails = (row["allowed_emails"] as? JsonArray)
+            ?.mapNotNull {
+                (it as? kotlinx.serialization.json.JsonPrimitive)?.content
+            }
+            ?: emptyList(),
         expiresAtEpochMs = epochMs(str(row, "expires_at")).takeIf { it > 0 },
         payloadJson = row["payload"]?.toString(),
     )
@@ -1296,5 +1433,42 @@ class SupabaseSocialTransport(
                 SupabaseSocialTransport(config, gates, http)
             }.getOrNull()
         }
+    }
+}
+
+/**
+ * Share-link write guards mirroring the schema + web
+ * `saveShareLink`: payload is a NOT NULL JSON object capped at
+ * 10 MB (SEC-32), title is 1–200 chars, visibility is checked.
+ * Refusing locally keeps a doomed insert off the wire and the
+ * error honest instead of a bare constraint violation.
+ */
+internal fun requireSharePayload(
+    payloadJson: String?,
+): kotlinx.serialization.json.JsonObject {
+    require(!payloadJson.isNullOrBlank()) {
+        "share payload required"
+    }
+    require(payloadJson.length <= SHARE_SNAPSHOT_MAX_CHARS) {
+        "share payload too large (10 MB max)"
+    }
+    val parsed = runCatching {
+        Json.parseToJsonElement(payloadJson)
+    }.getOrNull()
+    require(parsed is kotlinx.serialization.json.JsonObject) {
+        "share payload must be a JSON object"
+    }
+    return parsed
+}
+
+internal fun requireShareTitle(title: String?): String {
+    val clean = title?.trim()?.take(200).orEmpty()
+    require(clean.isNotEmpty()) { "share title required" }
+    return clean
+}
+
+internal fun requireShareVisibility(visibility: String) {
+    require(visibility == "anyone" || visibility == "restricted") {
+        "unsupported share visibility"
     }
 }

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_game_start">Start quiz</string>
+    <string name="live_game_starting">Starting…</string>
+    <string name="live_game_need_players">Need at least 2 players to start. Share the room code above.</string>
+    <string name="live_game_questions_loading">Loading this room\'s questions…</string>
+    <string name="live_game_questions_error_title">Questions could not be loaded</string>
+    <string name="live_game_questions_error_body">This room\'s deck snapshot could not be read, so its questions cannot be shown or answered here. The room itself is unchanged.</string>
+    <string name="live_game_questions_short">This room\'s deck has fewer raceable questions than the room asks for, so the quiz cannot run fairly here.</string>
+    <string name="live_game_waiting_host">Waiting for the host to start the quiz…</string>
+    <string name="live_game_next">Next question</string>
+    <string name="live_game_see_results">See results</string>
+    <string name="live_game_advancing">Moving on…</string>
+    <string name="live_game_end">End room</string>
+    <string name="live_game_leave">Leave room</string>
+    <string name="live_game_leaving">Leaving…</string>
+    <string name="live_game_answered_count">%1$d of %2$d answered</string>
+    <string name="live_game_waiting_advance">Waiting for the host to move on…</string>
+    <string name="live_game_answer_before_timer">Answer before the timer runs out.</string>
+    <string name="live_game_time_left">%1$ds left</string>
+    <string name="live_game_submit">Submit answer</string>
+    <string name="live_game_submitting">Submitting…</string>
+    <string name="live_game_type_answer">Your answer</string>
+    <string name="live_game_correct">Correct!</string>
+    <string name="live_game_wrong">Not quite. Correct answer: %1$s</string>
+    <string name="live_game_timed_out">Time ran out. Correct answer: %1$s</string>
+    <string name="live_game_already_answered">You already answered this question.</string>
+    <string name="live_game_action_error_title">That did not go through</string>
+    <string name="live_game_action_error_body">The room may have moved on, or the connection dropped. Nothing was scored twice; refresh to see the current room.</string>
+    <string name="live_game_pick_order">Tap the items in the correct order.</string>
+    <string name="live_game_pick_words">Tap words to fill the blanks in order.</string>
+    <string name="live_game_pick_pairs">Tap a left item, then its match.</string>
+    <string name="live_game_pick_many">Choose every correct option, then submit.</string>
+    <string name="live_game_undo">Undo last</string>
+    <string name="live_game_clear">Clear</string>
+    <string name="live_game_your_order">Your order: %1$s</string>
+    <string name="live_game_final_title">Final standings</string>
+    <string name="live_game_final_you">You placed #%1$d with %2$d points · %3$d correct · answered %4$d of %5$d in %6$s.</string>
+    <string name="live_game_player_answered">Answered %1$d of %2$d</string>
+    <string name="live_game_true">True</string>
+    <string name="live_game_false">False</string>
+</resources>

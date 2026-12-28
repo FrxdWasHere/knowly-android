@@ -9,10 +9,13 @@ import io.github.frxdwashere.knowly.core.identity.HttpRequest
 import io.github.frxdwashere.knowly.core.identity.NetworkPolicy
 import io.github.frxdwashere.knowly.core.identity.UrlConnectionHttpExecutor
 import io.github.frxdwashere.knowly.core.identity.supabaseHeaders
+import io.github.frxdwashere.knowly.core.model.Question
 import java.net.URLEncoder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -64,6 +67,60 @@ interface LiveRoomTransport {
         displayName: String,
         accessToken: String,
     ): LiveRoom
+
+    // -- Gameplay (Track V). No RPC: plain table writes exactly
+    // like web rooms.ts, guarded client-side by the room-logic
+    // state machine and server-side by RLS + guarded PATCH
+    // filters. Conflicts throw ROOM_LOCKED, non-participants
+    // NOT_MEMBER; nothing is faked. --
+
+    /** Host starts lobby -> active (needs >= 2 active players). */
+    suspend fun startLiveRoom(
+        me: AccountId, roomId: String, accessToken: String,
+    ): LiveRoom
+
+    /** Host advances; past the last question finishes the room. */
+    suspend fun advanceLiveRoom(
+        me: AccountId, roomId: String, accessToken: String,
+    ): LiveRoom
+
+    /** Host finishes an active room early. */
+    suspend fun finishLiveRoom(
+        me: AccountId, roomId: String, accessToken: String,
+    ): LiveRoom
+
+    /** Leave; host migrates / room finishes per room-logic. */
+    suspend fun leaveLiveRoom(
+        me: AccountId, roomId: String, accessToken: String,
+    ): LiveRoom
+
+    /** Refresh my last_seen_at while inside the room. */
+    suspend fun heartbeatLiveRoom(
+        me: AccountId, roomId: String, accessToken: String,
+    )
+
+    /**
+     * Submit my answer for the current question, once. Appends to
+     * my answers array and updates score/correct_count with
+     * [liveScoreAnswer]; a second answer for the same index is a
+     * conflict, never a double score.
+     */
+    suspend fun submitLiveRoomAnswer(
+        me: AccountId,
+        roomId: String,
+        answer: LiveRoomAnswer,
+        questionTimeLimitMs: Int,
+        accessToken: String,
+    ): LiveRoomPlayer
+
+    /**
+     * The room's questions from its deck snapshot
+     * (`read_shared_resource` on the participant-visible token),
+     * selected with the room seed — identical on every client.
+     */
+    suspend fun liveRoomQuestions(
+        me: AccountId, room: LiveRoom, accessToken: String,
+    ): List<Question>
 }
 
 /** In-memory live rooms for tests/previews; mirrors RLS scoping. */
@@ -77,11 +134,17 @@ class FakeLiveRoomTransport(
 
     private val roomMap = linkedMapOf<String, LiveRoom>()
     private val playerMap = linkedMapOf<String, MutableList<LiveRoomPlayer>>()
+    private val snapshotQuestions = linkedMapOf<String, List<Question>>()
     private var sequence = 0
 
     fun seedLiveRoom(room: LiveRoom, players: List<LiveRoomPlayer>) {
         roomMap[room.id] = room
         playerMap[room.id] = players.toMutableList()
+    }
+
+    /** Seed the snapshot pool a room's questions derive from. */
+    fun seedLiveRoomQuestions(snapshotId: String, questions: List<Question>) {
+        snapshotQuestions[snapshotId] = questions
     }
 
     private fun isParticipant(me: AccountId, room: LiveRoom): Boolean =
@@ -149,6 +212,8 @@ class FakeLiveRoomTransport(
                 status = LiveRoomStatus.LOBBY,
                 statusWire = "lobby",
                 createdAtEpochMs = clock(),
+                deckSnapshotId = deckSnapshotId,
+                seed = seed,
             )
             roomMap[room.id] = room
             playerMap[room.id] = mutableListOf(
@@ -163,6 +228,120 @@ class FakeLiveRoomTransport(
             return room
         }
         throw SocialException(SocialFailure.UNKNOWN)
+    }
+
+    override suspend fun startLiveRoom(
+        me: AccountId, roomId: String, accessToken: String,
+    ): LiveRoom {
+        requestCount++
+        val room = liveRoom(me, roomId, accessToken)
+        requireLiveStart(room, playerMap[roomId].orEmpty(), me)
+        val started = room.copy(
+            status = LiveRoomStatus.ACTIVE, statusWire = "active",
+            currentQuestionIndex = 0,
+        )
+        roomMap[roomId] = started
+        return started
+    }
+
+    override suspend fun advanceLiveRoom(
+        me: AccountId, roomId: String, accessToken: String,
+    ): LiveRoom {
+        requestCount++
+        val room = liveRoom(me, roomId, accessToken)
+        var target = liveAdvanceTarget(room, me)
+        if (target.status == LiveRoomStatus.FINISHED) {
+            target = target.copy(finishedAtEpochMs = clock())
+        }
+        roomMap[roomId] = target
+        return target
+    }
+
+    override suspend fun finishLiveRoom(
+        me: AccountId, roomId: String, accessToken: String,
+    ): LiveRoom {
+        requestCount++
+        val room = liveRoom(me, roomId, accessToken)
+        requireLiveFinish(room, me)
+        val finished = room.copy(
+            status = LiveRoomStatus.FINISHED, statusWire = "finished",
+            finishedAtEpochMs = clock(),
+        )
+        roomMap[roomId] = finished
+        return finished
+    }
+
+    override suspend fun leaveLiveRoom(
+        me: AccountId, roomId: String, accessToken: String,
+    ): LiveRoom {
+        requestCount++
+        val room = liveRoom(me, roomId, accessToken)
+        val players = playerMap[roomId].orEmpty()
+        var target = liveLeaveTarget(room, players, me)
+        playerMap[roomId] = players.map {
+            if (it.userId == me) it.copy(leftAtEpochMs = clock()) else it
+        }.toMutableList()
+        if (target.status == LiveRoomStatus.FINISHED &&
+            room.status != LiveRoomStatus.FINISHED
+        ) {
+            target = target.copy(finishedAtEpochMs = clock())
+        }
+        roomMap[roomId] = target
+        return target
+    }
+
+    override suspend fun heartbeatLiveRoom(
+        me: AccountId, roomId: String, accessToken: String,
+    ) {
+        requestCount++
+        liveRoom(me, roomId, accessToken)
+        if (playerMap[roomId].orEmpty().none { it.userId == me }) {
+            throw SocialException(SocialFailure.NOT_MEMBER)
+        }
+    }
+
+    override suspend fun submitLiveRoomAnswer(
+        me: AccountId,
+        roomId: String,
+        answer: LiveRoomAnswer,
+        questionTimeLimitMs: Int,
+        accessToken: String,
+    ): LiveRoomPlayer {
+        requestCount++
+        val room = liveRoom(me, roomId, accessToken)
+        val players = playerMap[roomId].orEmpty()
+        val mine = players.firstOrNull { it.userId == me }
+        requireLiveAnswer(room, mine, answer)
+        val points = liveScoreAnswer(
+            answer.correct, answer.timeMs, questionTimeLimitMs,
+        )
+        val updated = mine!!.copy(
+            score = mine.score + points,
+            correctCount = mine.correctCount +
+                if (answer.correct) 1 else 0,
+            answeredCount = mine.answers.size + 1,
+            answers = mine.answers + answer,
+        )
+        playerMap[roomId] = players.map {
+            if (it.userId == me) updated else it
+        }.toMutableList()
+        return updated
+    }
+
+    override suspend fun liveRoomQuestions(
+        me: AccountId, room: LiveRoom, accessToken: String,
+    ): List<Question> {
+        requestCount++
+        liveRoom(me, room.id, accessToken)
+        val pool = snapshotQuestions[room.deckSnapshotId]
+            ?: throw SocialException(SocialFailure.UNKNOWN)
+        val selected = selectLiveRoomQuestions(
+            pool, room.seed, room.questionCount,
+        )
+        if (selected.isEmpty()) {
+            throw SocialException(SocialFailure.UNKNOWN)
+        }
+        return selected
     }
 
     companion object {
@@ -244,6 +423,30 @@ class SupabaseLiveRoomTransport(
         return response.body
     }
 
+    private suspend fun patch(
+        path: String,
+        body: String,
+        accessToken: String,
+    ): JsonArray {
+        val response = http.execute(
+            HttpRequest(
+                method = "PATCH",
+                url = "$base$path",
+                headers = supabaseHeaders(
+                    config, accessToken,
+                    mapOf("Prefer" to "return=representation"),
+                ),
+                body = body,
+            ),
+        )
+        if (!response.isSuccess) fail(response.status, response.body)
+        return Json.parseToJsonElement(response.body) as? JsonArray
+            ?: JsonArray(emptyList())
+    }
+
+    private fun nowIso(): String =
+        java.time.Instant.now().toString()
+
     private fun str(row: JsonObject, key: String): String? =
         row[key]?.jsonPrimitive?.content
 
@@ -269,6 +472,8 @@ class SupabaseLiveRoomTransport(
         createdAtEpochMs = epochMs(str(row, "created_at")),
         finishedAtEpochMs = epochMs(str(row, "finished_at"))
             .takeIf { it > 0 },
+        deckSnapshotId = str(row, "deck_snapshot_id").orEmpty(),
+        seed = str(row, "seed").orEmpty(),
     )
 
     private fun playerFromRow(row: JsonObject): LiveRoomPlayer =
@@ -282,9 +487,13 @@ class SupabaseLiveRoomTransport(
             displayName = str(row, "display_name").orEmpty(),
             score = str(row, "score")?.toIntOrNull() ?: 0,
             correctCount = str(row, "correct_count")?.toIntOrNull() ?: 0,
-            answeredCount = runCatching {
-                row["answers"]?.jsonArray?.size ?: 0
-            }.getOrDefault(0),
+            // Count every recorded answer entry, including a bare
+            // {questionIndex} with no correctness yet: it was
+            // answered, but parseLiveAnswers drops it from the
+            // graded list rather than fabricating correct=false.
+            answeredCount = (row["answers"] as? JsonArray)?.size
+                ?: parseLiveAnswers(row["answers"]).size,
+            answers = parseLiveAnswers(row["answers"]),
             joinedAtEpochMs = epochMs(str(row, "joined_at")),
             leftAtEpochMs = epochMs(str(row, "left_at")).takeIf { it > 0 },
         )
@@ -378,5 +587,229 @@ class SupabaseLiveRoomTransport(
             return room
         }
         throw lastCollision ?: SocialException(SocialFailure.UNKNOWN)
+    }
+
+    // -- Gameplay writes (Track V): guarded PATCHes mirroring web
+    // rooms.ts. Filters pin host/status/index so a stale client
+    // cannot double-advance or start twice; an empty
+    // representation means the guard failed (conflict or RLS) and
+    // is surfaced, never reported as success. --
+
+    private suspend fun patchRoom(
+        roomId: String,
+        guard: String,
+        body: JsonObject,
+        accessToken: String,
+    ): LiveRoom {
+        val rows = patch(
+            "/rest/v1/live_rooms?id=eq.${enc(roomId)}$guard",
+            body.toString(),
+            accessToken,
+        )
+        val row = rows.firstOrNull()?.jsonObject
+            ?: throw SocialException(SocialFailure.ROOM_LOCKED)
+        return roomFromRow(row)
+    }
+
+    override suspend fun startLiveRoom(
+        me: AccountId, roomId: String, accessToken: String,
+    ): LiveRoom {
+        val room = liveRoom(me, roomId, accessToken)
+        val players = liveRoomPlayers(me, roomId, accessToken)
+        requireLiveStart(room, players, me)
+        return patchRoom(
+            roomId,
+            "&host_id=eq.${enc(me.value)}&status=eq.lobby",
+            buildJsonObject {
+                put("status", "active")
+                put("current_question_index", 0)
+            },
+            accessToken,
+        )
+    }
+
+    override suspend fun advanceLiveRoom(
+        me: AccountId, roomId: String, accessToken: String,
+    ): LiveRoom {
+        val room = liveRoom(me, roomId, accessToken)
+        val target = liveAdvanceTarget(room, me)
+        val body = if (target.status == LiveRoomStatus.FINISHED) {
+            buildJsonObject {
+                put("status", "finished")
+                put("finished_at", nowIso())
+            }
+        } else {
+            buildJsonObject {
+                put("current_question_index", target.currentQuestionIndex)
+            }
+        }
+        return patchRoom(
+            roomId,
+            "&host_id=eq.${enc(me.value)}&status=eq.active" +
+                "&current_question_index=eq.${room.currentQuestionIndex}",
+            body,
+            accessToken,
+        )
+    }
+
+    override suspend fun finishLiveRoom(
+        me: AccountId, roomId: String, accessToken: String,
+    ): LiveRoom {
+        val room = liveRoom(me, roomId, accessToken)
+        requireLiveFinish(room, me)
+        return patchRoom(
+            roomId,
+            "&host_id=eq.${enc(me.value)}&status=eq.active",
+            buildJsonObject {
+                put("status", "finished")
+                put("finished_at", nowIso())
+            },
+            accessToken,
+        )
+    }
+
+    override suspend fun leaveLiveRoom(
+        me: AccountId, roomId: String, accessToken: String,
+    ): LiveRoom {
+        val room = liveRoom(me, roomId, accessToken)
+        val players = liveRoomPlayers(me, roomId, accessToken)
+        val target = liveLeaveTarget(room, players, me)
+        val marked = patch(
+            "/rest/v1/live_room_players?room_id=eq.${enc(roomId)}" +
+                "&user_id=eq.${enc(me.value)}&left_at=is.null",
+            buildJsonObject { put("left_at", nowIso()) }.toString(),
+            accessToken,
+        )
+        if (marked.isEmpty()) {
+            throw SocialException(SocialFailure.NOT_MEMBER)
+        }
+        if (target.hostId == room.hostId && target.status == room.status) {
+            return room
+        }
+        // I have left; if this patch fails the room keeps the old
+        // host/status and the error surfaces honestly (web parity:
+        // two writes, no transaction available client-side).
+        return patchRoom(
+            roomId,
+            "&host_id=eq.${enc(room.hostId.value)}",
+            buildJsonObject {
+                if (target.hostId != room.hostId) {
+                    put("host_id", target.hostId.value)
+                }
+                if (target.status != room.status) {
+                    put("status", target.statusWire)
+                    if (target.status == LiveRoomStatus.FINISHED) {
+                        put("finished_at", nowIso())
+                    }
+                }
+            },
+            accessToken,
+        )
+    }
+
+    override suspend fun heartbeatLiveRoom(
+        me: AccountId, roomId: String, accessToken: String,
+    ) {
+        val rows = patch(
+            "/rest/v1/live_room_players?room_id=eq.${enc(roomId)}" +
+                "&user_id=eq.${enc(me.value)}",
+            buildJsonObject { put("last_seen_at", nowIso()) }.toString(),
+            accessToken,
+        )
+        if (rows.isEmpty()) {
+            throw SocialException(SocialFailure.NOT_MEMBER)
+        }
+    }
+
+    override suspend fun submitLiveRoomAnswer(
+        me: AccountId,
+        roomId: String,
+        answer: LiveRoomAnswer,
+        questionTimeLimitMs: Int,
+        accessToken: String,
+    ): LiveRoomPlayer {
+        val room = liveRoom(me, roomId, accessToken)
+        val rows = get(
+            "/rest/v1/live_room_players?select=*&room_id=eq." +
+                "${enc(roomId)}&user_id=eq.${enc(me.value)}",
+            accessToken,
+        )
+        val row = rows.firstOrNull()?.jsonObject
+            ?: throw SocialException(SocialFailure.NOT_MEMBER)
+        val mine = playerFromRow(row)
+        requireLiveAnswer(room, mine, answer)
+        val points = liveScoreAnswer(
+            answer.correct, answer.timeMs, questionTimeLimitMs,
+        )
+        // Preserve the stored answers verbatim (unknown fields
+        // included) and append; score guard makes a concurrent
+        // double-submit lose instead of double-scoring.
+        val stored = (row["answers"] as? JsonArray).orEmpty()
+        val answersJson = buildJsonArray {
+            stored.forEach { add(it) }
+            add(
+                buildJsonObject {
+                    put("questionIndex", answer.questionIndex)
+                    put("correct", JsonPrimitive(answer.correct))
+                    put("timeMs", answer.timeMs)
+                },
+            )
+        }
+        val updated = patch(
+            "/rest/v1/live_room_players?id=eq.${enc(mine.id)}" +
+                "&user_id=eq.${enc(me.value)}&score=eq.${mine.score}" +
+                "&correct_count=eq.${mine.correctCount}",
+            buildJsonObject {
+                put("answers", answersJson)
+                put("score", mine.score + points)
+                put(
+                    "correct_count",
+                    mine.correctCount + if (answer.correct) 1 else 0,
+                )
+                put("last_seen_at", nowIso())
+            }.toString(),
+            accessToken,
+        )
+        val updatedRow = updated.firstOrNull()?.jsonObject
+            ?: throw SocialException(SocialFailure.ROOM_LOCKED)
+        return playerFromRow(updatedRow)
+    }
+
+    override suspend fun liveRoomQuestions(
+        me: AccountId, room: LiveRoom, accessToken: String,
+    ): List<Question> {
+        // Re-read the room so the snapshot token/seed/count are
+        // the server's, and RLS proves participation first.
+        val fresh = liveRoom(me, room.id, accessToken)
+        if (fresh.deckSnapshotId.isBlank()) {
+            throw SocialException(SocialFailure.UNKNOWN)
+        }
+        val body = post(
+            "/rest/v1/rpc/read_shared_resource",
+            buildJsonObject {
+                put("p_token", fresh.deckSnapshotId)
+            }.toString(),
+            accessToken,
+        )
+        val result = runCatching {
+            Json.parseToJsonElement(body).jsonObject
+        }.getOrNull() ?: throw SocialException(SocialFailure.UNKNOWN)
+        val payload = result["payload"] as? JsonObject
+            ?: throw SocialException(SocialFailure.UNKNOWN)
+        // Web rejects a snapshot whose type disagrees with the row.
+        if (str(result, "resourceType") != "deck" ||
+            str(payload, "resourceType") != "deck"
+        ) {
+            throw SocialException(SocialFailure.UNKNOWN)
+        }
+        val selected = selectLiveRoomQuestions(
+            parseLiveSnapshotQuestions(payload),
+            fresh.seed,
+            fresh.questionCount,
+        )
+        if (selected.isEmpty()) {
+            throw SocialException(SocialFailure.UNKNOWN)
+        }
+        return selected
     }
 }

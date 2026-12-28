@@ -169,4 +169,21 @@
     <string name="sync_status_cloud_present">Cloud library found. Sync is live for this account.</string>
     <string name="sync_status_cloud_empty">No cloud library yet for this account. Sync is live; the first upload happens from your library.</string>
     <string name="sync_status_failed">Sync could not reach the server. Nothing was changed. Check your connection and try again.</string>
+    <string name="social_share_open_title">Open a shared link</string>
+    <string name="social_share_open_body">Paste a share link or token someone sent you to preview it here. Nothing is added to your library until you choose to import it.</string>
+    <string name="social_share_open_label">Share link or token</string>
+    <string name="social_share_open_button">Open link</string>
+    <string name="social_share_opening">Opening…</string>
+    <string name="social_share_import_button">Import into my library</string>
+    <string name="social_share_not_deck">This link is not a deck, so it cannot be imported into your library here.</string>
+    <string name="social_share_error_invalid">That does not look like a share link or token. Check what you pasted and try again.</string>
+    <string name="social_share_error_not_found">This link is no longer available. It may have expired, been removed, or be restricted to specific people.</string>
+    <string name="social_share_error_failed">The shared link could not be opened. Check your connection and try again.</string>
+    <string name="social_share_importing">Importing…</string>
+    <string name="social_share_imported">Imported into your library.</string>
+    <string name="social_share_import_error">This deck could not be imported. It may be incomplete or use a format this version cannot read.</string>
+    <plurals name="social_share_questions">
+        <item quantity="one">%1$d question</item>
+        <item quantity="other">%1$d questions</item>
+    </plurals>
 </resources>

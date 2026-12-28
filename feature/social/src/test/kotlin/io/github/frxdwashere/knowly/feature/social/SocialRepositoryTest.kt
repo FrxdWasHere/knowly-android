@@ -456,7 +456,11 @@ class SocialRepositoryTest {
     @Test
     fun `share link round-trips through repository`() = runBlocking {
         val repo = repository()
-        val link = repo.createShareLink("deck", "deck-1", "Biology")
+        val link = repo.createShareLink(
+            "deck", "deck-1", "Biology",
+            payloadJson = """{"version":1,"resourceType":"deck",""" +
+                """"title":"Biology","questions":[]}""",
+        )
         assertEquals("deck-1", link.resourceId)
         assertEquals(link, repo.shareLink(link.token))
         assertEquals(null, repo.shareLink("no-such-token"))

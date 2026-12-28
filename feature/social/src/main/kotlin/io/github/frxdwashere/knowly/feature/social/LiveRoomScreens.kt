@@ -48,7 +48,9 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyStatus
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyTextStyles
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.identity.AccountId
+import io.github.frxdwashere.knowly.core.model.Deck
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -61,10 +63,11 @@ import kotlinx.coroutines.launch
  * - No join-by-code form: `join_live_room_by_code` identity-check
  *   ordering is unverified (docs/BACKEND-CONTRACT-GAPS.md §4), so
  *   Android must not call it. The banner says so plainly.
- * - Create form only when the caller supplies a prepared deck
- *   snapshot ([LiveRoomsUiState.createDeckTitle] non-null): the
- *   transport can create, but Android cannot build the share-link
- *   deck snapshot a playable room needs yet.
+ * - Create form with a deck picker (Track U): hosting prepares
+ *   the share-link deck snapshot from the picked local deck
+ *   (web `live-snapshot.ts`) and creates the room with its
+ *   token. No decks (or none raceable) is an honest empty state,
+ *   never a room pointing at no deck.
  *
  * Presence/question broadcast display only when realtime actually
  * joins ([LiveRoomDetailState.realtimeStatus] JOINED); otherwise
@@ -83,28 +86,60 @@ data class LiveRoomDetailState(
     val broadcastQuestionIndex: Int? = null,
     val loading: Boolean = false,
     val loadError: Boolean = false,
+    // -- Gameplay (Track V) --
+    /** Snapshot questions in room order; null until loaded. */
+    val questions: List<io.github.frxdwashere.knowly.core.model.Question>? =
+        null,
+    val questionsForRoomId: String? = null,
+    val questionsLoading: Boolean = false,
+    val questionsError: Boolean = false,
+    /** In-flight gameplay action; controls disable while set. */
+    val gameAction: LiveGameAction? = null,
+    val gameError: Boolean = false,
+    /** My given label per question index (display only). */
+    val submittedGiven: Map<Int, String> = emptyMap(),
+    val timedOutIndex: Int? = null,
 )
+
+/** Which create stage failed, so the copy can say so honestly. */
+enum class LiveRoomCreateError {
+    /** Picked deck has no raceable questions; nothing was sent. */
+    NO_ELIGIBLE_QUESTIONS,
+
+    /** Deck snapshot (share link) could not be saved; no room. */
+    SNAPSHOT_FAILED,
+
+    /** Snapshot saved but the room insert failed. */
+    ROOM_FAILED,
+}
 
 data class LiveRoomsUiState(
     val gateOpen: Boolean = false,
     val rooms: List<LiveRoom> = emptyList(),
     val openRoom: LiveRoomDetailState? = null,
     val myAccountId: AccountId? = null,
-    /** Non-null only with a prepared deck snapshot ready to host. */
-    val createDeckTitle: String? = null,
+    /** Local decks the host can pick from, with raceable counts. */
+    val deckOptions: List<LiveRoomDeckOption> = emptyList(),
+    val selectedDeckId: String? = null,
     val creating: Boolean = false,
+    val createError: LiveRoomCreateError? = null,
     val loading: Boolean = false,
     val loadError: Boolean = false,
     val actionError: Boolean = false,
-)
+) {
+    val selectedDeck: LiveRoomDeckOption?
+        get() = deckOptions.firstOrNull { it.deckId == selectedDeckId }
+}
 
 data class LiveRoomsCallbacks(
     val onOpenRoom: (String) -> Unit = {},
     val onCloseRoom: () -> Unit = {},
     val onRetry: () -> Unit = {},
     val onRefreshRoom: () -> Unit = {},
+    val onSelectDeck: (String) -> Unit = {},
     /** Question count chosen in the create form (web 5/10/15/20). */
     val onCreateRoom: (Int) -> Unit = {},
+    val gameplay: LiveGameplayCallbacks = LiveGameplayCallbacks(),
 )
 
 private val LIVE_QUESTION_COUNT_OPTIONS = listOf(5, 10, 15, 20)
@@ -158,6 +193,7 @@ fun LiveRoomsScreen(
                 myAccountId = state.myAccountId,
                 onBack = callbacks.onCloseRoom,
                 onRefresh = callbacks.onRefreshRoom,
+                gameplay = callbacks.gameplay,
             )
             return@Column
         }
@@ -217,12 +253,12 @@ fun LiveRoomsScreen(
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun CreateRoomSection(
     state: LiveRoomsUiState,
     callbacks: LiveRoomsCallbacks,
 ) {
-    val deckTitle = state.createDeckTitle
-    if (deckTitle == null) {
+    if (state.deckOptions.isEmpty()) {
         KnowlyBanner(
             title = stringResource(
                 R.string.live_room_create_unavailable_title,
@@ -235,6 +271,8 @@ private fun CreateRoomSection(
         return
     }
     var countIndex by remember { mutableIntStateOf(1) } // 10, web default
+    val requestedCount = LIVE_QUESTION_COUNT_OPTIONS[countIndex]
+    val selected = state.selectedDeck
     KnowlyCard(
         modifier = Modifier.testTag("live_room_create_card"),
         variant = KnowlyCardVariant.Flat,
@@ -245,10 +283,70 @@ private fun CreateRoomSection(
             modifier = Modifier.semantics { heading() },
         )
         Text(
-            text = stringResource(R.string.live_room_create_body, deckTitle),
+            text = stringResource(R.string.live_room_create_pick_body),
             style = KnowlyTextStyles.Description,
             color = LocalKnowlyPalette.current.mutedForeground,
         )
+        Spacer(Modifier.height(KnowlySpacing.Sm))
+        Text(
+            text = stringResource(R.string.live_room_create_pick_deck),
+            style = KnowlyTextStyles.Meta,
+            color = LocalKnowlyPalette.current.mutedForeground,
+        )
+        Spacer(Modifier.height(KnowlySpacing.Xs))
+        Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+            for (option in state.deckOptions) {
+                val isSelected = option.deckId == state.selectedDeckId
+                KnowlyCard(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("live_room_deck_${option.deckId}"),
+                    onClick = { callbacks.onSelectDeck(option.deckId) },
+                    contentDescription = stringResource(
+                        R.string.live_room_create_select_deck,
+                        option.title,
+                    ),
+                    variant = KnowlyCardVariant.Flat,
+                ) {
+                    Text(
+                        text = option.title,
+                        style = KnowlyTextStyles.CardTitle,
+                    )
+                    Spacer(Modifier.height(KnowlySpacing.Xs))
+                    FlowRow(
+                        horizontalArrangement =
+                            Arrangement.spacedBy(KnowlySpacing.Xs),
+                        verticalArrangement =
+                            Arrangement.spacedBy(KnowlySpacing.Xs),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        KnowlyChip(
+                            text = pluralStringResource(
+                                R.plurals.live_room_raceable_count,
+                                option.eligibleCount,
+                                option.eligibleCount,
+                            ),
+                            selected = isSelected,
+                        )
+                        if (isSelected) {
+                            KnowlyChip(
+                                text = stringResource(
+                                    R.string.live_room_create_selected,
+                                ),
+                                selected = true,
+                            )
+                        }
+                        if (!option.canHost) {
+                            KnowlyChip(
+                                text = stringResource(
+                                    R.string.live_room_create_cannot_race,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(KnowlySpacing.Sm))
         Text(
             text = stringResource(R.string.live_room_create_questions),
@@ -261,6 +359,56 @@ private fun CreateRoomSection(
             onSelect = { countIndex = it },
             modifier = Modifier.testTag("live_room_create_count"),
         )
+        // Honest pool limits, before anything is sent: a deck
+        // with no raceable questions cannot host, and a smaller
+        // pool than the chosen count clamps the room (web
+        // selectRoomQuestions), which the host should see first.
+        when {
+            selected == null -> Text(
+                text = stringResource(R.string.live_room_create_pick_first),
+                style = KnowlyTextStyles.Description,
+                color = LocalKnowlyPalette.current.mutedForeground,
+                modifier = Modifier.testTag("live_room_create_pick_first"),
+            )
+            !selected.canHost -> Text(
+                text = stringResource(
+                    R.string.live_room_create_no_eligible,
+                    selected.title,
+                ),
+                style = KnowlyTextStyles.Description,
+                color = LocalKnowlyPalette.current.mutedForeground,
+                modifier = Modifier.testTag("live_room_create_no_eligible"),
+            )
+            selected.eligibleCount < requestedCount -> Text(
+                text = stringResource(
+                    R.string.live_room_create_clamped,
+                    selected.eligibleCount,
+                ),
+                style = KnowlyTextStyles.Description,
+                color = LocalKnowlyPalette.current.mutedForeground,
+                modifier = Modifier.testTag("live_room_create_clamped"),
+            )
+            else -> Unit
+        }
+        state.createError?.let { error ->
+            Spacer(Modifier.height(KnowlySpacing.Sm))
+            KnowlyBanner(
+                title = stringResource(R.string.live_room_error_title),
+                body = stringResource(
+                    when (error) {
+                        LiveRoomCreateError.NO_ELIGIBLE_QUESTIONS ->
+                            R.string.live_room_create_no_eligible_generic
+                        LiveRoomCreateError.SNAPSHOT_FAILED ->
+                            R.string.live_room_create_snapshot_failed
+                        LiveRoomCreateError.ROOM_FAILED ->
+                            R.string.live_room_create_room_failed
+                    },
+                ),
+                status = KnowlyStatus.Warning,
+                icon = KnowlyIcons.WifiOff,
+                modifier = Modifier.testTag("live_room_create_error_banner"),
+            )
+        }
         Spacer(Modifier.height(KnowlySpacing.Sm))
         KnowlyButton(
             text = stringResource(
@@ -270,12 +418,8 @@ private fun CreateRoomSection(
                     R.string.live_room_create_button
                 },
             ),
-            onClick = {
-                callbacks.onCreateRoom(
-                    LIVE_QUESTION_COUNT_OPTIONS[countIndex],
-                )
-            },
-            enabled = !state.creating,
+            onClick = { callbacks.onCreateRoom(requestedCount) },
+            enabled = !state.creating && selected?.canHost == true,
             loading = state.creating,
             leadingIcon = KnowlyIcons.Plus,
             modifier = Modifier.testTag("live_room_create_button"),
@@ -369,6 +513,7 @@ private fun LiveRoomDetail(
     myAccountId: AccountId?,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
+    gameplay: LiveGameplayCallbacks = LiveGameplayCallbacks(),
 ) {
     val palette = LocalKnowlyPalette.current
     val room = detail.room
@@ -540,8 +685,20 @@ private fun LiveRoomDetail(
         }
     }
 
+    LiveRoomGameplaySection(
+        detail = detail,
+        myAccountId = myAccountId,
+        callbacks = gameplay,
+    )
+
     KnowlySectionHeader(
-        text = stringResource(R.string.live_room_players_title),
+        text = stringResource(
+            if (room.status == LiveRoomStatus.FINISHED) {
+                R.string.live_game_final_title
+            } else {
+                R.string.live_room_players_title
+            },
+        ),
     )
     if (detail.players.isEmpty() && !detail.loading) {
         KnowlyEmptyState(
@@ -610,6 +767,15 @@ private fun LiveRoomDetail(
                             selected = true,
                         )
                     }
+                    if (room.status != LiveRoomStatus.LOBBY) {
+                        KnowlyChip(
+                            text = stringResource(
+                                R.string.live_game_player_answered,
+                                player.answers.size,
+                                room.questionCount,
+                            ),
+                        )
+                    }
                     when (row.presence) {
                         LivePlayerPresence.ONLINE -> KnowlyChip(
                             text = stringResource(
@@ -641,9 +807,10 @@ private fun LiveRoomDetail(
  * signals) via [realtime] when available. Realtime is an
  * enhancement only — join failure clears presence and the
  * [SocialRealtime] fallback refreshes over REST (immediate + poll).
- * [createDeckSnapshotId]/[createDeckTitle] are supplied by the
- * caller only when a real deck snapshot exists; null keeps the
- * honest create-unavailable state. Never calls join-by-code.
+ * [decks] are the host's local decks for the create picker;
+ * hosting prepares the share-link snapshot from the picked deck
+ * ([SocialRepository.hostLiveRoom]). Empty keeps the honest
+ * create-unavailable state. Never calls join-by-code.
  */
 @Composable
 fun LiveRoomRoute(
@@ -651,20 +818,43 @@ fun LiveRoomRoute(
     realtime: SocialRealtime?,
     myAccountId: AccountId?,
     displayName: String,
-    createDeckSnapshotId: String? = null,
-    createDeckTitle: String? = null,
+    decks: List<Deck> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
+    val deckOptions = remember(decks) {
+        decks.map { it.toLiveRoomDeckOption() }
+    }
     var state by remember {
         mutableStateOf(
             LiveRoomsUiState(
                 gateOpen = repository != null,
                 myAccountId = myAccountId,
-                createDeckTitle = createDeckTitle
-                    ?.takeIf { createDeckSnapshotId != null },
+                deckOptions = deckOptions,
+                // Default to the first deck that can actually
+                // host; the picker still shows the choice and
+                // every other deck stays one tap away.
+                selectedDeckId = deckOptions
+                    .firstOrNull { it.canHost }?.deckId
+                    ?: deckOptions.firstOrNull()?.deckId,
             ),
         )
+    }
+    // Library edits while the route is open: refresh the picker,
+    // keep the host's selection while that deck still exists.
+    LaunchedEffect(deckOptions) {
+        val selected = state.selectedDeckId
+            ?.takeIf { id -> deckOptions.any { it.deckId == id } }
+            ?: deckOptions.firstOrNull { it.canHost }?.deckId
+            ?: deckOptions.firstOrNull()?.deckId
+        if (state.deckOptions != deckOptions ||
+            state.selectedDeckId != selected
+        ) {
+            state = state.copy(
+                deckOptions = deckOptions,
+                selectedDeckId = selected,
+            )
+        }
     }
 
     suspend fun loadList(silent: Boolean = false) {
@@ -725,6 +915,86 @@ fun LiveRoomRoute(
                     ),
                 )
             }
+        }
+    }
+
+
+    // -- Gameplay (Track V) route wiring. REST row is truth;
+    // realtime broadcast only nudges loadDetail. --
+
+    var roomHandle by remember {
+        mutableStateOf<RoomRealtimeHandle?>(null)
+    }
+
+    fun updateDetail(transform: (LiveRoomDetailState) -> LiveRoomDetailState) {
+        state.openRoom?.let { detail ->
+            state = state.copy(openRoom = transform(detail))
+        }
+    }
+
+    suspend fun loadQuestions(room: LiveRoom, force: Boolean = false) {
+        val repo = repository ?: return
+        val detail = state.openRoom?.takeIf { it.room.id == room.id }
+            ?: return
+        if (!force && detail.questionsForRoomId == room.id &&
+            (detail.questions != null || detail.questionsError ||
+                detail.questionsLoading)
+        ) {
+            return
+        }
+        updateDetail {
+            it.copy(questionsLoading = true, questionsError = false)
+        }
+        try {
+            val questions = repo.liveRoomQuestions(room)
+            if (state.openRoom?.room?.id == room.id) {
+                updateDetail {
+                    it.copy(
+                        questions = questions,
+                        questionsForRoomId = room.id,
+                        questionsLoading = false,
+                        // Fewer than the room asks for cannot run
+                        // fairly; surface it, never pad.
+                        questionsError =
+                            questions.size < room.questionCount,
+                    )
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (state.openRoom?.room?.id == room.id) {
+                updateDetail {
+                    it.copy(
+                        questions = null,
+                        questionsForRoomId = room.id,
+                        questionsLoading = false,
+                        questionsError = true,
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun runGameAction(
+        action: LiveGameAction,
+        block: suspend (SocialRepository, LiveRoomDetailState) -> Unit,
+    ) {
+        val repo = repository ?: return
+        val detail = state.openRoom ?: return
+        if (detail.gameAction != null) return
+        updateDetail { it.copy(gameAction = action, gameError = false) }
+        try {
+            block(repo, detail)
+            updateDetail { it.copy(gameAction = null) }
+        } catch (e: CancellationException) {
+            updateDetail { it.copy(gameAction = null) }
+            throw e
+        } catch (e: Exception) {
+            // Honest failure + REST truth: the room may have moved
+            // on (host advanced, answer already stored, ...).
+            updateDetail { it.copy(gameAction = null, gameError = true) }
+            loadDetail(detail.room.id, silent = true)
         }
     }
 
@@ -811,7 +1081,31 @@ fun LiveRoomRoute(
                     }
                 },
             )
-            onDispose { handle.close() }
+            roomHandle = handle
+            onDispose {
+                if (roomHandle === handle) roomHandle = null
+                handle.close()
+            }
+        }
+    }
+
+    val openRoom = state.openRoom?.room
+    LaunchedEffect(openRoom?.id, openRoom?.deckSnapshotId) {
+        openRoom?.let { loadQuestions(it) }
+    }
+    LaunchedEffect(openRoom?.id, openRoom?.status) {
+        val repo = repository ?: return@LaunchedEffect
+        val room = openRoom ?: return@LaunchedEffect
+        if (room.status == LiveRoomStatus.FINISHED ||
+            room.status == LiveRoomStatus.UNKNOWN
+        ) {
+            return@LaunchedEffect
+        }
+        while (true) {
+            delay(LIVE_HEARTBEAT_INTERVAL_MS)
+            // Web heartbeats fire-and-forget; a missed beat only
+            // ages last_seen_at, it never blocks gameplay.
+            runCatching { repo.heartbeatLiveRoom(room.id) }
         }
     }
 
@@ -827,39 +1121,169 @@ fun LiveRoomRoute(
             },
             onRetry = { scope.launch { loadList() } },
             onRefreshRoom = {
-                openRoomId?.let { scope.launch { loadDetail(it) } }
-            },
-            onCreateRoom = { questionCount ->
-                val repo = repository
-                val snapshotId = createDeckSnapshotId
-                if (repo != null && snapshotId != null) {
-                    state = state.copy(creating = true, actionError = false)
+                openRoomId?.let { roomId ->
                     scope.launch {
-                        try {
-                            val room = repo.createLiveRoom(
-                                deckSnapshotId = snapshotId,
-                                deckTitle = createDeckTitle.orEmpty(),
-                                questionCount = questionCount,
-                                seed = java.util.UUID.randomUUID().toString(),
-                                displayName = displayName,
-                            )
-                            state = state.copy(
-                                creating = false,
-                                rooms = listOf(room) + state.rooms
-                                    .filter { it.id != room.id },
-                            )
-                            loadDetail(room.id)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            state = state.copy(
-                                creating = false,
-                                actionError = true,
-                            )
+                        loadDetail(roomId)
+                        state.openRoom?.room?.let {
+                            loadQuestions(it, force = true)
                         }
                     }
                 }
             },
+            onSelectDeck = { deckId ->
+                state = state.copy(
+                    selectedDeckId = deckId,
+                    createError = null,
+                )
+            },
+            onCreateRoom = { questionCount ->
+                val repo = repository
+                val deck = decks.firstOrNull {
+                    it.id.value == state.selectedDeckId
+                }
+                when {
+                    repo == null -> Unit
+                    deck == null ||
+                        liveRoomEligibleQuestions(deck).isEmpty() ->
+                        state = state.copy(
+                            createError =
+                                LiveRoomCreateError.NO_ELIGIBLE_QUESTIONS,
+                        )
+                    else -> {
+                        state = state.copy(
+                            creating = true,
+                            createError = null,
+                            actionError = false,
+                        )
+                        scope.launch {
+                            try {
+                                val room = repo.hostLiveRoom(
+                                    deck = deck,
+                                    questionCount = questionCount,
+                                    seed = java.util.UUID.randomUUID()
+                                        .toString(),
+                                    displayName = displayName,
+                                )
+                                state = state.copy(
+                                    creating = false,
+                                    rooms = listOf(room) + state.rooms
+                                        .filter { it.id != room.id },
+                                )
+                                loadDetail(room.id)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: LiveRoomSnapshotException) {
+                                state = state.copy(
+                                    creating = false,
+                                    createError =
+                                        LiveRoomCreateError.SNAPSHOT_FAILED,
+                                )
+                            } catch (e: Exception) {
+                                state = state.copy(
+                                    creating = false,
+                                    createError =
+                                        LiveRoomCreateError.ROOM_FAILED,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            gameplay = LiveGameplayCallbacks(
+                onStart = {
+                    scope.launch {
+                        runGameAction(LiveGameAction.START) { repo, detail ->
+                            val room = repo.startLiveRoom(detail.room.id)
+                            updateDetail { it.copy(room = room) }
+                            loadDetail(room.id, silent = true)
+                        }
+                    }
+                },
+                onAdvance = {
+                    scope.launch {
+                        runGameAction(LiveGameAction.ADVANCE) { repo, detail ->
+                            val room = repo.advanceLiveRoom(detail.room.id)
+                            updateDetail { it.copy(room = room) }
+                            // Instant nudge; DB row stays truth.
+                            roomHandle?.broadcastQuestion(
+                                room.currentQuestionIndex,
+                            )
+                            loadDetail(room.id, silent = true)
+                        }
+                    }
+                },
+                onFinish = {
+                    scope.launch {
+                        runGameAction(LiveGameAction.FINISH) { repo, detail ->
+                            val room = repo.finishLiveRoom(detail.room.id)
+                            updateDetail { it.copy(room = room) }
+                            loadDetail(room.id, silent = true)
+                        }
+                    }
+                },
+                onLeave = {
+                    scope.launch {
+                        var left = false
+                        runGameAction(LiveGameAction.LEAVE) { repo, detail ->
+                            repo.leaveLiveRoom(detail.room.id)
+                            left = true
+                        }
+                        if (left) {
+                            state = state.copy(openRoom = null)
+                            loadList(silent = true)
+                        }
+                    }
+                },
+                onSubmitAnswer = { submission, given, elapsed, timedOut ->
+                    val detail = state.openRoom
+                    val question = detail?.questions
+                        ?.getOrNull(detail.room.currentQuestionIndex)
+                    val mine = detail?.players?.firstOrNull {
+                        it.userId == myAccountId
+                    }
+                    if (detail != null && question != null &&
+                        detail.gameAction == null &&
+                        mine?.hasAnswered(
+                            detail.room.currentQuestionIndex,
+                        ) != true
+                    ) {
+                        val index = detail.room.currentQuestionIndex
+                        val correct = !timedOut &&
+                            liveGradeAnswer(question, submission)
+                        scope.launch {
+                            runGameAction(LiveGameAction.SUBMIT) { repo, d ->
+                                val player = repo.submitLiveRoomAnswer(
+                                    roomId = d.room.id,
+                                    answer = LiveRoomAnswer(
+                                        questionIndex = index,
+                                        correct = correct,
+                                        timeMs = elapsed,
+                                    ),
+                                )
+                                updateDetail {
+                                    it.copy(
+                                        players = it.players.map { p ->
+                                            if (p.userId == player.userId) {
+                                                player
+                                            } else {
+                                                p
+                                            }
+                                        },
+                                        submittedGiven =
+                                            it.submittedGiven +
+                                                (index to given),
+                                        timedOutIndex = if (timedOut) {
+                                            index
+                                        } else {
+                                            it.timedOutIndex
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+            ),
         ),
         modifier = modifier,
     )

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_game_start">Simulan ang quiz</string>
+    <string name="live_game_starting">Sinisimulan…</string>
+    <string name="live_game_need_players">Kailangan ng hindi bababa sa 2 manlalaro para magsimula. Ibahagi ang code ng room sa itaas.</string>
+    <string name="live_game_questions_loading">Nilo-load ang mga tanong ng room na ito…</string>
+    <string name="live_game_questions_error_title">Hindi na-load ang mga tanong</string>
+    <string name="live_game_questions_error_body">Hindi mabasa ang snapshot ng deck ng room na ito, kaya hindi maipakita o masagutan dito ang mga tanong nito. Hindi nabago ang room mismo.</string>
+    <string name="live_game_questions_short">Mas kaunti ang mga tanong na maaaring pag-unahan sa deck ng room na ito kaysa hinihingi ng room, kaya hindi patas na mapapatakbo ang quiz dito.</string>
+    <string name="live_game_waiting_host">Naghihintay na simulan ng host ang quiz…</string>
+    <string name="live_game_next">Susunod na tanong</string>
+    <string name="live_game_see_results">Tingnan ang resulta</string>
+    <string name="live_game_advancing">Lumilipat…</string>
+    <string name="live_game_end">Tapusin ang room</string>
+    <string name="live_game_leave">Umalis sa room</string>
+    <string name="live_game_leaving">Umaalis…</string>
+    <string name="live_game_answered_count">%1$d sa %2$d ang sumagot na</string>
+    <string name="live_game_waiting_advance">Naghihintay na lumipat ang host…</string>
+    <string name="live_game_answer_before_timer">Sumagot bago maubos ang oras.</string>
+    <string name="live_game_time_left">%1$ds na lang</string>
+    <string name="live_game_submit">Isumite ang sagot</string>
+    <string name="live_game_submitting">Isinusumite…</string>
+    <string name="live_game_type_answer">Ang sagot mo</string>
+    <string name="live_game_correct">Tama!</string>
+    <string name="live_game_wrong">Hindi tama. Tamang sagot: %1$s</string>
+    <string name="live_game_timed_out">Naubos ang oras. Tamang sagot: %1$s</string>
+    <string name="live_game_already_answered">Nasagutan mo na ang tanong na ito.</string>
+    <string name="live_game_action_error_title">Hindi natuloy iyon</string>
+    <string name="live_game_action_error_body">Maaaring lumipat na ang room, o naputol ang koneksyon. Walang na-score nang dalawang beses; i-refresh para makita ang kasalukuyang room.</string>
+    <string name="live_game_pick_order">I-tap ang mga item sa tamang pagkakasunod-sunod.</string>
+    <string name="live_game_pick_words">I-tap ang mga salita para punan ang mga patlang nang sunod-sunod.</string>
+    <string name="live_game_pick_pairs">I-tap ang item sa kaliwa, pagkatapos ang kapares nito.</string>
+    <string name="live_game_pick_many">Piliin ang lahat ng tamang opsyon, pagkatapos ay isumite.</string>
+    <string name="live_game_undo">I-undo ang huli</string>
+    <string name="live_game_clear">I-clear</string>
+    <string name="live_game_your_order">Ang ayos mo: %1$s</string>
+    <string name="live_game_final_title">Panghuling standings</string>
+    <string name="live_game_final_you">Nasa #%1$d ka na may %2$d puntos · %3$d tama · sumagot sa %4$d sa %5$d sa loob ng %6$s.</string>
+    <string name="live_game_player_answered">Sumagot sa %1$d sa %2$d</string>
+    <string name="live_game_true">Tama</string>
+    <string name="live_game_false">Mali</string>
+</resources>

@@ -121,6 +121,8 @@ data class LeagueEntry(
     val xp: Int,
     val rank: Int,
     val isMe: Boolean = false,
+    /** Monday week key (YYYY-MM-DD) this entry belongs to. */
+    val weekStart: String? = null,
 )
 
 enum class ActivityKind { STUDIED, DECK_PUBLISHED, DUEL_FINISHED, STREAK, ACHIEVEMENT }
@@ -158,7 +160,14 @@ data class Report(
     val reporterVisibleToReported: Boolean = false,
 )
 
-/** Share-token link (`share_links` row; the row id is the token). */
+/**
+ * Share-token link (`share_links` row). The token is the
+ * client-generated `share_token` column (43-char base64url, web
+ * `share-links.ts`) — NOT the row id, which is a separate uuid.
+ * `payload` is the snapshot JSON object readers resolve through
+ * the `read_shared_resource` RPC; it is NOT NULL in the schema,
+ * so a link without a payload cannot exist.
+ */
 data class ShareLink(
     val token: String,
     val ownerId: AccountId,
@@ -166,6 +175,7 @@ data class ShareLink(
     val resourceId: String,
     val title: String? = null,
     val visibility: String? = null,
+    val allowedEmails: List<String> = emptyList(),
     val expiresAtEpochMs: Long? = null,
     val payloadJson: String? = null,
 )
@@ -179,6 +189,8 @@ enum class SocialFailure {
     NOT_MEMBER,
     ROOM_LOCKED,
     INVALID_INVITE,
+    INVALID_SHARE_LINK,
+    SHARE_NOT_FOUND,
     RATE_LIMITED,
     GATE_CLOSED,
     UNKNOWN,

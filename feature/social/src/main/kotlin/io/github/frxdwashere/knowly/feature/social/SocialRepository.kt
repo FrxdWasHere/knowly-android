@@ -9,7 +9,9 @@ import io.github.frxdwashere.knowly.core.identity.GateClosedException
 import io.github.frxdwashere.knowly.core.identity.NetworkPolicy
 import io.github.frxdwashere.knowly.core.identity.ProfileKind
 import io.github.frxdwashere.knowly.core.identity.Session
+import io.github.frxdwashere.knowly.core.model.Deck
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 
 /**
@@ -262,6 +264,124 @@ class SocialRepository(
         )
     }
 
+    /**
+     * Host a room from a local [deck] (Track U): prepare the
+     * deck snapshot exactly as web `createRoomSnapshot` does —
+     * eligible questions only, scoped `live-room:<random>`
+     * resource id (never the deck id, SEC-08), anyone-with-token
+     * visibility, 7-day expiry — then create the room with the
+     * snapshot token as `deck_snapshot_id`.
+     *
+     * The effective question count is clamped to the eligible
+     * pool (web `selectRoomQuestions(...).length`), so the room
+     * never promises more questions than any player can derive.
+     * A deck with no raceable questions is refused before any
+     * network call. Snapshot-stage failures throw
+     * [LiveRoomSnapshotException] and no room is created;
+     * room-stage failures propagate as-is (the scoped snapshot
+     * then expires unused, as on web).
+     */
+    suspend fun hostLiveRoom(
+        deck: Deck,
+        questionCount: Int,
+        seed: String,
+        displayName: String,
+    ): LiveRoom {
+        val eligible = liveRoomEligibleQuestions(deck)
+        require(eligible.isNotEmpty()) {
+            "deck has no questions that can be raced"
+        }
+        require(questionCount > 0) { "a room needs at least one question" }
+        val payloadJson = buildLiveRoomDeckSnapshot(deck).toString()
+        val link = try {
+            createShareLink(
+                resourceType = "deck",
+                resourceId = "live-room:${UUID.randomUUID()}",
+                title = deck.title,
+                payloadJson = payloadJson,
+                visibility = "anyone",
+                expiresAtEpochMs = System.currentTimeMillis() +
+                    LIVE_ROOM_SNAPSHOT_TTL_MS,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw LiveRoomSnapshotException(e)
+        }
+        return createLiveRoom(
+            deckSnapshotId = link.token,
+            deckTitle = deck.title,
+            questionCount = minOf(questionCount, eligible.size),
+            seed = seed,
+            displayName = displayName,
+        )
+    }
+
+    // -- Live-room gameplay (Track V): participants already in
+    // the room only; host drives start/advance/finish, each
+    // player answers once per question. Still no join-by-code. --
+
+    suspend fun startLiveRoom(roomId: String): LiveRoom {
+        val session = requireAccess(CloudFeature.ROOMS)
+        return liveTransport().startLiveRoom(
+            session.accountId, roomId, session.accessToken,
+        )
+    }
+
+    suspend fun advanceLiveRoom(roomId: String): LiveRoom {
+        val session = requireAccess(CloudFeature.ROOMS)
+        return liveTransport().advanceLiveRoom(
+            session.accountId, roomId, session.accessToken,
+        )
+    }
+
+    suspend fun finishLiveRoom(roomId: String): LiveRoom {
+        val session = requireAccess(CloudFeature.ROOMS)
+        return liveTransport().finishLiveRoom(
+            session.accountId, roomId, session.accessToken,
+        )
+    }
+
+    suspend fun leaveLiveRoom(roomId: String): LiveRoom {
+        val session = requireAccess(CloudFeature.ROOMS)
+        return liveTransport().leaveLiveRoom(
+            session.accountId, roomId, session.accessToken,
+        )
+    }
+
+    suspend fun heartbeatLiveRoom(roomId: String) {
+        val session = requireAccess(CloudFeature.ROOMS)
+        liveTransport().heartbeatLiveRoom(
+            session.accountId, roomId, session.accessToken,
+        )
+    }
+
+    suspend fun submitLiveRoomAnswer(
+        roomId: String,
+        answer: LiveRoomAnswer,
+        questionTimeLimitMs: Int = LIVE_QUESTION_TIME_LIMIT_MS,
+    ): LiveRoomPlayer {
+        val session = requireAccess(CloudFeature.ROOMS)
+        require(answer.questionIndex >= 0) { "question index required" }
+        return liveTransport().submitLiveRoomAnswer(
+            me = session.accountId,
+            roomId = roomId,
+            answer = answer.copy(
+                timeMs = answer.timeMs.coerceIn(0, questionTimeLimitMs),
+            ),
+            questionTimeLimitMs = questionTimeLimitMs,
+            accessToken = session.accessToken,
+        )
+    }
+
+    suspend fun liveRoomQuestions(room: LiveRoom):
+        List<io.github.frxdwashere.knowly.core.model.Question> {
+        val session = requireAccess(CloudFeature.ROOMS)
+        return liveTransport().liveRoomQuestions(
+            session.accountId, room, session.accessToken,
+        )
+    }
+
     suspend fun duels(): List<Duel> {
         val session = requireAccess(CloudFeature.COMPETITION)
         return transport.duels(session.accountId, session.accessToken)
@@ -321,21 +441,51 @@ class SocialRepository(
         return transport.myProfile(session.accountId, session.accessToken)
     }
 
+    /**
+     * Upsert a share link with its snapshot [payloadJson] (web
+     * `saveShareLink`). The payload is required: `share_links
+     * .payload` is NOT NULL, so the old payload-less call could
+     * never succeed live.
+     */
     suspend fun createShareLink(
         resourceType: String,
         resourceId: String,
         title: String? = null,
+        payloadJson: String? = null,
+        visibility: String = "anyone",
+        expiresAtEpochMs: Long? = null,
     ): ShareLink {
         val session = requireAccess(CloudFeature.SHARE_WRITE)
         return transport.createShareLink(
             session.accountId, resourceType, resourceId, title,
             session.accessToken,
+            payloadJson = payloadJson,
+            visibility = visibility,
+            expiresAtEpochMs = expiresAtEpochMs,
         )
     }
 
     suspend fun shareLink(token: String): ShareLink? {
         val session = requireAccess(CloudFeature.SHARE_READ)
         return transport.shareLink(token, session.accessToken)
+    }
+
+    /**
+     * Open a shared deck/resource from a pasted link, a bare
+     * token/slug, or a `knowly://share/<id>` deep link. A malformed
+     * link fails locally ([SocialFailure.INVALID_SHARE_LINK]) with
+     * zero transport requests; an unknown/expired/restricted link
+     * is [SocialFailure.SHARE_NOT_FOUND]; network/RLS failures
+     * propagate from the transport. Nothing is imported here — the
+     * caller previews the resource and imports its payload into the
+     * library only on the user's explicit action.
+     */
+    suspend fun openSharedLink(input: String): SharedResource {
+        val identifier = ShareTokenParser.parse(input)
+            ?: throw SocialException(SocialFailure.INVALID_SHARE_LINK)
+        val session = requireAccess(CloudFeature.SHARE_READ)
+        return transport.sharedResource(identifier, session.accessToken)
+            ?: throw SocialException(SocialFailure.SHARE_NOT_FOUND)
     }
 
     fun realtimeChannel(topic: String): RealtimeChannel {

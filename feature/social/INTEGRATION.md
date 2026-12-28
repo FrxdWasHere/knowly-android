@@ -35,7 +35,11 @@ longer held behind dashboard/moderation/schema or harness evidence.
 3. Live schema verified by anon probes 2026-12-27 (see
    `SupabaseSocialTransport` header): blocks live on
    `friendships.blocked_by`, reports are `chat_reports`, activity is
-   `activity_events`, share token is the `share_links` row id, room
+   `activity_events`, share token is the client-generated
+   `share_links.share_token` (43-char base64url; the row id is a
+   separate uuid, and `payload` is NOT NULL — corrected Track U
+   2026-12-28 against web 1f31f7c `share-links.ts`, the earlier
+   payload-less insert could never succeed live), room
    join RPC is `join_study_room_by_code(p_code, p_display_name,
    p_user_id)` and the server rejects joining as another user.
    Anon writes are RLS-denied on every table probed; anon reads
@@ -135,3 +139,19 @@ Still required before any data feature opens:
   never gate rewards/access on them.
 - Sync is not end-to-end encrypted; account UI copy says so.
 - Filipino strings are a first pass, unreviewed by a native speaker.
+
+## Live-room create (Track U, 2026-12-28)
+
+Hosting is enabled: `LiveRoomRoute` takes the host's local decks,
+the create form is a deck picker (raceable-question counts,
+5/10/15/20, count clamped to the eligible pool), and
+`SocialRepository.hostLiveRoom` prepares the snapshot exactly as
+web `live-snapshot.ts` — eligible-only ShareSnapshot v1 payload in
+`share_links.payload`, scoped `live-room:<random>` resource id
+(never the deck id), anyone-with-token visibility, 7-day expiry —
+then creates the room with the token as `deck_snapshot_id`.
+Snapshot-stage and room-stage failures surface separately; a
+flashcard-only deck is refused before any network call.
+Join-by-code remains unwired (unverified RPC ordering, §4 of
+`docs/BACKEND-CONTRACT-GAPS.md`). Live create is unverified until
+a signed-in device run against the real backend.

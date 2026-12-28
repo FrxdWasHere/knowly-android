@@ -106,6 +106,13 @@ data class SocialUiState(
      */
     val notifications: SocialNotificationCounts =
         SocialNotificationCounts.Zero,
+    /** Preview of a share link the user opened; null until opened. */
+    val sharedResource: SharedResource? = null,
+    val shareOpening: Boolean = false,
+    val shareOpenError: ShareOpenError? = null,
+    val shareImporting: Boolean = false,
+    val shareImported: Boolean = false,
+    val shareImportError: Boolean = false,
 )
 
 data class SocialCallbacks(
@@ -122,6 +129,17 @@ data class SocialCallbacks(
     val onJoinRoom: (String) -> Unit = {},
     val onPrivacyChange: (PrivacySettings) -> Unit = {},
     val onRetry: () -> Unit = {},
+    /**
+     * Open a pasted share link/token (see
+     * SocialRepository.openSharedLink). Null hides the share card
+     * entirely — no dead button until the shell wires it.
+     */
+    val onOpenSharedLink: ((String) -> Unit)? = null,
+    /**
+     * Import the previewed shared deck into the library. Null
+     * hides the import button; preview still works.
+     */
+    val onImportSharedResource: ((SharedResource) -> Unit)? = null,
 )
 
 @Composable
@@ -245,6 +263,19 @@ fun SocialScreen(
 
         if (state.notifications.total > 0) {
             NotificationsCard(state.notifications)
+        }
+
+        callbacks.onOpenSharedLink?.let { onOpen ->
+            ShareOpenCard(
+                resource = state.sharedResource,
+                opening = state.shareOpening,
+                error = state.shareOpenError,
+                importing = state.shareImporting,
+                imported = state.shareImported,
+                importError = state.shareImportError,
+                onOpen = onOpen,
+                onImport = callbacks.onImportSharedResource,
+            )
         }
 
         val tabs = listOf(
@@ -920,5 +951,150 @@ private fun PrivacyToggle(
             onCheckedChange = onCheckedChange,
             contentDescription = label,
         )
+    }
+}
+
+/**
+ * Paste-a-share-link card: accepts a web `/share/<id>` URL, a
+ * `knowly://share/<id>` deep link, or the bare token/slug. Shows an
+ * honest preview (title/subject/question count from the frozen
+ * snapshot) before any import; import is a separate explicit tap
+ * and only offered for decks the library can take.
+ */
+@Composable
+private fun ShareOpenCard(
+    resource: SharedResource?,
+    opening: Boolean,
+    error: ShareOpenError?,
+    importing: Boolean = false,
+    imported: Boolean = false,
+    importError: Boolean = false,
+    onOpen: (String) -> Unit,
+    onImport: ((SharedResource) -> Unit)?,
+) {
+    val palette = LocalKnowlyPalette.current
+    var link by remember { mutableStateOf("") }
+    KnowlyCard(
+        modifier = Modifier.fillMaxWidth().testTag("share_open_card"),
+        variant = KnowlyCardVariant.Flat,
+    ) {
+        Text(
+            text = stringResource(R.string.social_share_open_title),
+            style = KnowlyTextStyles.CardTitle,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(
+            text = stringResource(R.string.social_share_open_body),
+            style = KnowlyTextStyles.Description,
+            color = palette.mutedForeground,
+        )
+        KnowlyTextField(
+            value = link,
+            onValueChange = { link = it },
+            label = stringResource(R.string.social_share_open_label),
+            fieldTestTag = "share_link_field",
+        )
+        KnowlyButton(
+            text = stringResource(
+                if (opening) {
+                    R.string.social_share_opening
+                } else {
+                    R.string.social_share_open_button
+                },
+            ),
+            onClick = { onOpen(link.trim()) },
+            enabled = link.isNotBlank() && !opening,
+            modifier = Modifier.testTag("share_open_button"),
+        )
+        if (error != null) {
+            Text(
+                text = stringResource(
+                    when (error) {
+                        ShareOpenError.INVALID_LINK ->
+                            R.string.social_share_error_invalid
+                        ShareOpenError.NOT_FOUND ->
+                            R.string.social_share_error_not_found
+                        ShareOpenError.FAILED ->
+                            R.string.social_share_error_failed
+                    },
+                ),
+                style = KnowlyTextStyles.Description,
+                color = palette.mutedForeground,
+                modifier = Modifier.testTag("share_open_error"),
+            )
+        }
+        if (resource != null) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                modifier = Modifier.testTag("share_preview"),
+            ) {
+                Text(
+                    text = resource.title,
+                    style = KnowlyTextStyles.CardTitle,
+                    modifier = Modifier.semantics { heading() },
+                )
+                val meta = listOfNotNull(
+                    resource.subject,
+                    resource.questionCount?.let { count ->
+                        pluralStringResource(
+                            R.plurals.social_share_questions,
+                            count,
+                            count,
+                        )
+                    },
+                ).joinToString(" · ")
+                if (meta.isNotBlank()) {
+                    Text(
+                        text = meta,
+                        style = KnowlyTextStyles.Meta,
+                        color = palette.mutedForeground,
+                    )
+                }
+                if (resource.isDeck && onImport != null) {
+                    KnowlyButton(
+                        text = stringResource(
+                            if (importing) {
+                                R.string.social_share_importing
+                            } else {
+                                R.string.social_share_import_button
+                            },
+                        ),
+                        onClick = { onImport(resource) },
+                        enabled = !importing && !imported,
+                        modifier = Modifier.testTag("share_import_button"),
+                    )
+                    if (imported) {
+                        Text(
+                            text = stringResource(
+                                R.string.social_share_imported,
+                            ),
+                            style = KnowlyTextStyles.Description,
+                            color = palette.mutedForeground,
+                            modifier = Modifier.testTag("share_imported"),
+                        )
+                    }
+                    if (importError) {
+                        Text(
+                            text = stringResource(
+                                R.string.social_share_import_error,
+                            ),
+                            style = KnowlyTextStyles.Description,
+                            color = palette.mutedForeground,
+                            modifier = Modifier.testTag(
+                                "share_import_error",
+                            ),
+                        )
+                    }
+                } else if (!resource.isDeck) {
+                    Text(
+                        text = stringResource(
+                            R.string.social_share_not_deck,
+                        ),
+                        style = KnowlyTextStyles.Description,
+                        color = palette.mutedForeground,
+                    )
+                }
+            }
+        }
     }
 }

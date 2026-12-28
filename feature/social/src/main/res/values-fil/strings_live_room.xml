@@ -19,8 +19,23 @@
     <string name="live_room_create_questions">Ilang tanong?</string>
     <string name="live_room_create_button">Gumawa ng room</string>
     <string name="live_room_creating">Ginagawa ang room…</string>
-    <string name="live_room_create_unavailable_title">Hindi pa available dito ang paggawa ng room</string>
-    <string name="live_room_create_unavailable_body">Hindi pa makapaghanda ang Android ng deck para sa live room, kaya walang room na ginagawa mula rito. Lalabas pa rin sa ibaba ang mga room na ikaw ang host o kasali ka sa web.</string>
+    <string name="live_room_create_unavailable_title">Wala pang deck na mai-host</string>
+    <string name="live_room_create_unavailable_body">Magdagdag o mag-import muna ng deck, tapos piliin ito rito para mag-host ng room. Lalabas pa rin sa ibaba ang mga room na ikaw na ang host o kasali ka na.</string>
+    <string name="live_room_create_pick_body">Ikaw ang host: ikaw ang magsisimula ng quiz at magpapalipat ng mga tanong. Parehong mga tanong mula sa pipiliin mong deck ang pag-uunahan ng lahat.</string>
+    <string name="live_room_create_pick_deck">Pumili ng deck</string>
+    <string name="live_room_create_select_deck">Mag-host gamit ang deck na %1$s</string>
+    <string name="live_room_create_selected">Napili</string>
+    <string name="live_room_create_cannot_race">Hindi maiuunahan</string>
+    <plurals name="live_room_raceable_count">
+        <item quantity="one">%1$d tanong na maiuunahan</item>
+        <item quantity="other">%1$d tanong na maiuunahan</item>
+    </plurals>
+    <string name="live_room_create_pick_first">Pumili muna ng deck.</string>
+    <string name="live_room_create_no_eligible">Walang tanong na maiuunahan ang “%1$s” (hindi maiuunahan ang flashcards at exam-only na uri). Pumili ng ibang deck.</string>
+    <string name="live_room_create_no_eligible_generic">Walang tanong na maiuunahan ang deck na iyon (hindi maiuunahan ang flashcards at exam-only na uri). Pumili ng ibang deck.</string>
+    <string name="live_room_create_clamped">Mas kaunti ang tanong na maiuunahan ng deck na ito kaysa sa pinili mo, kaya %1$d ang gagamitin ng room.</string>
+    <string name="live_room_create_snapshot_failed">Hindi maihanda ang deck para sa live room, kaya walang room na ginawa. Suriin ang koneksyon mo at subukan ulit.</string>
+    <string name="live_room_create_room_failed">Naihanda ang deck, pero hindi magawa ang room. Suriin ang koneksyon mo at subukan ulit.</string>
     <string name="live_room_status_lobby">Nasa lobby</string>
     <string name="live_room_status_active">Tumatakbo ang quiz</string>
     <string name="live_room_status_finished">Tapos na</string>
