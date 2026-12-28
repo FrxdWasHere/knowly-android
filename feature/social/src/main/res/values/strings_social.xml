@@ -103,6 +103,8 @@
     <string name="sync_conflict_keep_mine">Keep this device\'s library</string>
     <string name="sync_conflict_take_cloud">Use the cloud library</string>
     <string name="sync_conflict_keep_both">Keep both libraries</string>
+    <string name="sync_conflict_counts_mine">This device: %1$d decks · %2$d cards · %3$d courses · %4$d modules · %5$d exams · %6$d sessions · %7$d notebooks · %8$d notebook pages</string>
+    <string name="sync_conflict_counts_theirs">Cloud: %1$d decks · %2$d cards · %3$d courses · %4$d modules · %5$d exams · %6$d sessions · %7$d notebooks · %8$d notebook pages</string>
     <string name="sync_status_title">Sync</string>
     <string name="sync_status_ready_body">Sync is on. Your library is shared with your other devices.</string>
     <string name="sync_status_off_body">Sign in to sync. Until then your library stays on this device.</string>

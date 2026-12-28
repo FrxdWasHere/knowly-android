@@ -9,6 +9,8 @@ import io.github.frxdwashere.knowly.data.library.backup.PRESERVED_BLOB_KEY
 import io.github.frxdwashere.knowly.data.library.backup.PreservedBlobDropBlocker
 import io.github.frxdwashere.knowly.data.library.backup.PreservedBlobDropBlockerKind
 import io.github.frxdwashere.knowly.data.library.backup.PreservedBlobDropGateRun
+import io.github.frxdwashere.knowly.data.library.backup.PreservedBlobDropResult
+import io.github.frxdwashere.knowly.data.library.backup.preservedBlobDropPlan
 import io.github.frxdwashere.knowly.data.library.backup.PreservedPoolState
 import io.github.frxdwashere.knowly.data.library.backup.PreservedShadowBackfillReport
 import io.github.frxdwashere.knowly.data.library.backup.preservedBlobJsonFromShadowRows
@@ -1191,6 +1193,151 @@ interface SettingsDao {
             )
         }
         return PreservedBlobDropGateRun(backfill, gate)
+    }
+
+    /**
+     * Delete every blob row under [blobKey], across
+     * generations; returns rows deleted. Only the runtime
+     * drop below calls this, only with [PRESERVED_BLOB_KEY]:
+     * shadow rows, quarantine rows, and presence markers live
+     * in their own tables and are never touched by a drop.
+     */
+    @Query("DELETE FROM opaque_blobs WHERE blob_key = :blobKey")
+    suspend fun deleteOpaqueBlobRowsForKey(blobKey: String): Int
+
+    /** Whether any blob row exists under [blobKey] at all. */
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM opaque_blobs " +
+            "WHERE blob_key = :blobKey)",
+    )
+    suspend fun anyOpaqueBlobRowForKey(blobKey: String): Boolean
+
+    /**
+     * Runtime preserved-blob drop: the data step the gate
+     * above proves, in ONE transaction. Sweep + verify every
+     * generation ([runPreservedBlobDropGate] joins this
+     * transaction), then re-read and re-verify the snapshot
+     * immediately before deleting, so the delete rests on
+     * the state actually present, not an earlier proof. Only
+     * when the gate passes for ALL generations are the
+     * preserved blob rows deleted — every generation's, via
+     * [preservedBlobDropPlan] — and only those rows: shadow
+     * rows, quarantine rows, and presence markers are the
+     * proven copies and stay. One inconsistent generation
+     * refuses the whole drop and deletes nothing (the
+     * sweep's derived-row repairs may stand, as with a plain
+     * gate run). After deleting, the absent-blob state is
+     * re-verified in the same transaction; a failure there
+     * (or a deleted-row count that does not match the plan)
+     * throws, rolling back the delete and the repairs with
+     * it, so a returned [PreservedBlobDropResult] with
+     * deleted rows always carries a passing post-drop proof.
+     *
+     * No schema change or version bump: this deletes data
+     * rows from `opaque_blobs` (other keys keep using the
+     * table), and it must never become a Room migration —
+     * no DAO exists inside a migration to run the gate.
+     * The blob fallback reads and the dual-write in
+     * [replacePreservedPool] deliberately remain in this
+     * slice (see PreservedBlobDropGate): a later pool write
+     * recreates its generation's blob row, so the drop is
+     * idempotent and safe to re-run — with no preserved blob
+     * rows present it is a cheap no-op that proves and
+     * deletes nothing, which is what makes it callable on
+     * every launch by a future wiring slice. Until that
+     * wiring lands this seam is exercised by tests/CI only,
+     * like the gate before it.
+     */
+    @Transaction
+    suspend fun dropPreservedBlobsIfGatePasses(
+    ): PreservedBlobDropResult {
+        if (!anyOpaqueBlobRowForKey(PRESERVED_BLOB_KEY)) {
+            // Nothing to drop: do not sweep or prove. An
+            // absent-blob inconsistency, if one exists, is
+            // untouched either way and stays the gate's to
+            // name when a blob row next appears.
+            return PreservedBlobDropResult(
+                gateRun = PreservedBlobDropGateRun(
+                    backfill = PreservedShadowBackfillReport(
+                        checkedGenerations = 0,
+                        rewrittenGenerations = 0,
+                        rowsWritten = 0,
+                    ),
+                    gate = verifyPreservedBlobDropGate(
+                        generationIds = emptyList(),
+                        preservedBlobsByGeneration = emptyMap(),
+                        existingRowsByGeneration = emptyMap(),
+                    ),
+                ),
+                droppedGenerationIds = emptyList(),
+                deletedBlobRows = 0,
+            )
+        }
+        val run = runPreservedBlobDropGate()
+        if (!run.passed) {
+            return PreservedBlobDropResult(
+                gateRun = run,
+                droppedGenerationIds = emptyList(),
+                deletedBlobRows = 0,
+            )
+        }
+        // Re-verify the re-read snapshot immediately before
+        // the delete, inside this transaction.
+        val blobs = opaqueBlobsForKey(PRESERVED_BLOB_KEY)
+            .associate { it.generationId to it.blobJson }
+        val reverified = verifyPreservedBlobDropGate(
+            generationIds = allGenerationIds(),
+            preservedBlobsByGeneration = blobs,
+            existingRowsByGeneration = allPreservedShadows()
+                .groupBy { it.generationId },
+            quarantineByGeneration =
+                allPreservedBlobQuarantine()
+                    .associateBy { it.generationId },
+            presenceByGeneration =
+                allPreservedBlobPresence()
+                    .associateBy { it.generationId },
+        )
+        if (!reverified.passed) {
+            return PreservedBlobDropResult(
+                gateRun = run.copy(gate = reverified),
+                droppedGenerationIds = emptyList(),
+                deletedBlobRows = 0,
+            )
+        }
+        val plan = preservedBlobDropPlan(reverified, blobs.keys)
+        val deleted = deleteOpaqueBlobRowsForKey(PRESERVED_BLOB_KEY)
+        check(deleted == plan.size) {
+            "preserved blob drop deleted $deleted rows for " +
+                "${plan.size} planned generations; rolling back"
+        }
+        // Post-drop proof: the absent-blob state must pass
+        // the same gate, surfacing shadow-only, quarantined,
+        // and empty generations as the only copies.
+        val postDrop = verifyPreservedBlobDropGate(
+            generationIds = allGenerationIds(),
+            preservedBlobsByGeneration =
+                opaqueBlobsForKey(PRESERVED_BLOB_KEY)
+                    .associate { it.generationId to it.blobJson },
+            existingRowsByGeneration = allPreservedShadows()
+                .groupBy { it.generationId },
+            quarantineByGeneration =
+                allPreservedBlobQuarantine()
+                    .associateBy { it.generationId },
+            presenceByGeneration =
+                allPreservedBlobPresence()
+                    .associateBy { it.generationId },
+        )
+        check(postDrop.passed) {
+            "preserved blob drop post-verification failed " +
+                "(${postDrop.blockers.size} blockers); " +
+                "rolling back"
+        }
+        return PreservedBlobDropResult(
+            gateRun = run.copy(gate = reverified),
+            droppedGenerationIds = plan,
+            deletedBlobRows = deleted,
+            postDropGate = postDrop,
+        )
     }
 
     /**

@@ -1675,6 +1675,13 @@ internal data class AuthSurfaceState(
     val syncStatusMessage: String? = null,
     /** A sync conflict is waiting for the user's choice. */
     val syncConflictPending: Boolean = false,
+    /** Per-side counts for the pending conflict, when known. */
+    val syncConflictMine:
+        io.github.frxdwashere.knowly.core.sync
+            .CloudSnapshotCodec.SnapshotCounts? = null,
+    val syncConflictTheirs:
+        io.github.frxdwashere.knowly.core.sync
+            .CloudSnapshotCodec.SnapshotCounts? = null,
 )
 
 private fun AppProfile.kind(): ProfileKind =
@@ -1769,6 +1776,8 @@ internal fun AccountRoute(
                 syncGateOpen = auth.gateOpen &&
                     auth.signedInEmail != null,
                 syncConflictPending = auth.syncConflictPending,
+                syncConflictMine = auth.syncConflictMine,
+                syncConflictTheirs = auth.syncConflictTheirs,
                 syncBusy = auth.syncBusy,
                 syncStatusMessage = auth.syncStatusMessage,
                 signedInEmail = auth.signedInEmail,

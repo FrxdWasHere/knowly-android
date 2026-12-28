@@ -83,13 +83,31 @@ import kotlinx.serialization.json.Json
  * checked generation's preserved entries (malformed,
  * duplicate-id, and blank-id entries included — they mirror
  * as rows) are held entry-for-entry by shadow rows, so the
- * blob *content* is redundant. It does not by itself make
- * the drop safe: deleting the blob rows and the dual-write
- * behind a passing gate, as a runtime data step that
- * re-verifies in its transaction, is the code change the
- * drop slice still owes (write-path readers, deck-tools
- * staging, generation copy, and shadow-table invalidation
- * have landed). The
+ * blob *content* is redundant. The runtime data step that
+ * deletes the blob rows behind a passing gate, re-verifying
+ * in its transaction, has landed
+ * (SettingsDao.dropPreservedBlobsIfGatePasses, planned by
+ * [preservedBlobDropPlan]): one inconsistent generation
+ * refuses the drop for all generations, only preserved blob
+ * rows are deleted (never shadow/quarantine/presence rows),
+ * and the absent-blob state is re-verified before commit.
+ * What it deliberately does NOT yet do is remove the blob
+ * fallback reads, the gate's blob snapshot, or the
+ * dual-write in replacePreservedPool: removing those in the
+ * same release as the first drop would leave a
+ * gate-refused database (absent-blob row/quarantine/marker
+ * conflicts the sweep cannot repair) with no fallback in
+ * the very build that discovered the refusal, and the
+ * dual-write recreating blob rows after a drop is what
+ * makes the transitional drop re-runnable and reversible
+ * by ordinary writes. That removal is the next slice, once
+ * the drop has run in the field; until then a dropped
+ * generation simply reads/exports from its proven copies,
+ * exactly as the post-drop gate surfaces them. No schema
+ * change or version bump accompanies the drop: it deletes
+ * data rows from `opaque_blobs`, a table other keys still
+ * use, and a Room migration could not run this gate anyway
+ * (no DAO exists inside a migration). The
  * absent-vs-empty-array presence distinction is recorded
  * by the schema-v9 marker this gate proves (surfaced in
  * [PreservedBlobDropGateReport.emptyBlobGenerationIds]),
@@ -294,6 +312,59 @@ data class PreservedBlobDropGateRun(
 ) {
     val passed: Boolean
         get() = gate.passed
+}
+
+/**
+ * Outcome of the runtime blob-drop data step
+ * (SettingsDao.dropPreservedBlobsIfGatePasses): the gate run
+ * that decided it, the generations whose preserved blob row
+ * was deleted, and how many blob rows that was. A refused
+ * drop ([refused]) deleted nothing — the blob rows, shadow
+ * rows, quarantine rows, and presence markers are all exactly
+ * as the gate found them (the sweep's derived-row repairs may
+ * stand, as with a plain gate run). A drop deletes preserved
+ * blob rows ONLY: shadow rows, quarantine rows, and presence
+ * markers are the copies the gate just proved, so they are
+ * never touched by it. [postDropGate] is the re-verification
+ * of the absent-blob state inside the same transaction,
+ * present only when rows were deleted; the DAO rolls the
+ * whole transaction back if it does not pass, so a returned
+ * result with deleted rows always carries a passing
+ * post-drop proof (shadow-only / quarantined / empty
+ * generations surfaced there are the pool's only copies).
+ */
+data class PreservedBlobDropResult(
+    val gateRun: PreservedBlobDropGateRun,
+    val droppedGenerationIds: List<String>,
+    val deletedBlobRows: Int,
+    val postDropGate: PreservedBlobDropGateReport? = null,
+) {
+    /** True when the gate refused and nothing was deleted. */
+    val refused: Boolean
+        get() = !gateRun.passed
+
+    /** True when at least one preserved blob row was deleted. */
+    val dropped: Boolean
+        get() = deletedBlobRows > 0
+}
+
+/**
+ * The generations whose preserved blob row may be deleted:
+ * every generation that HAS a blob row, but only when the
+ * gate passed for ALL generations — one inconsistent
+ * generation refuses the drop for every generation, because
+ * the fallback reads and dual-write are removed (in a later
+ * slice) for the whole database at once, never per
+ * generation. Pure and deterministic: sorted, de-duplicated,
+ * empty on any blocker.
+ */
+fun preservedBlobDropPlan(
+    gate: PreservedBlobDropGateReport,
+    blobGenerationIds: Collection<String>,
+): List<String> = if (gate.passed) {
+    blobGenerationIds.distinct().sorted()
+} else {
+    emptyList()
 }
 
 /**

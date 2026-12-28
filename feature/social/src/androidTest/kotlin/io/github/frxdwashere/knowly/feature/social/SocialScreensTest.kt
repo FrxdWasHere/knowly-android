@@ -372,3 +372,33 @@ class SocialScreensTest {
         )
     }
 }
+    @Test
+    fun syncConflictRendersPerSideCounts() {
+        fun counts(decks: Int) =
+            io.github.frxdwashere.knowly.core.sync
+                .CloudSnapshotCodec.SnapshotCounts(
+                    decks = decks, cards = decks * 10, courses = 1,
+                    modules = 2, exams = 3, sessions = 4,
+                    notebooks = 5, notebookPages = 6,
+                    items = decks, questions = decks * 10,
+                )
+        rule.setContent {
+            KnowlyTheme {
+                AccountScreen(
+                    state = AccountUiState(
+                        gateOpen = true,
+                        signedInEmail = "learner@example.com",
+                        syncGateOpen = true,
+                        syncConflictPending = true,
+                        syncConflictMine = counts(7),
+                        syncConflictTheirs = counts(9),
+                    ),
+                )
+            }
+        }
+        rule.onNodeWithTag("sync_conflict_counts_mine")
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("sync_conflict_counts_theirs")
+            .performScrollTo().assertIsDisplayed()
+    }
+

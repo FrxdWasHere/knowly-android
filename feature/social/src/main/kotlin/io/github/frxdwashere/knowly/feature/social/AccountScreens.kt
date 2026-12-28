@@ -83,6 +83,7 @@ import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyMotion
 import io.github.frxdwashere.knowly.core.designsystem.LocalKnowlyPalette
 import io.github.frxdwashere.knowly.core.identity.CredentialPolicy
 import io.github.frxdwashere.knowly.core.identity.ProfileKind
+import io.github.frxdwashere.knowly.core.sync.CloudSnapshotCodec
 import io.github.frxdwashere.knowly.core.sync.ConflictChoice
 
 /**
@@ -117,6 +118,14 @@ data class AccountUiState(
     val syncStatusMessage: String? = null,
     /** A CAS conflict is waiting for the user's choice. */
     val syncConflictPending: Boolean = false,
+    /**
+     * Per-side library counts for the pending conflict, as
+     * computed by SyncCoordinator (Outcome.Conflict mine /
+     * theirs); null when no conflict counts are known, in
+     * which case the choices render without count lines.
+     */
+    val syncConflictMine: CloudSnapshotCodec.SnapshotCounts? = null,
+    val syncConflictTheirs: CloudSnapshotCodec.SnapshotCounts? = null,
     /** Conflict resolution in flight: choices lock. */
     val syncBusy: Boolean = false,
     val deletionUnproven: Boolean = false,
@@ -360,6 +369,8 @@ fun AccountDeletionSection(
 fun SyncConflictScreen(
     onChoice: (ConflictChoice) -> Unit,
     modifier: Modifier = Modifier,
+    mine: CloudSnapshotCodec.SnapshotCounts? = null,
+    theirs: CloudSnapshotCodec.SnapshotCounts? = null,
 ) {
     Column(
         modifier = modifier
@@ -373,16 +384,28 @@ fun SyncConflictScreen(
             title = stringResource(R.string.sync_conflict_title),
             eyebrow = stringResource(R.string.sync_status_title),
         )
-        SyncConflictChoices(onChoice = onChoice, enabled = true)
+        SyncConflictChoices(
+            onChoice = onChoice,
+            enabled = true,
+            mine = mine,
+            theirs = theirs,
+        )
     }
 }
 
-/** The three conflict choices; Keep both merges both libraries. */
+/**
+ * The three conflict choices; Keep both merges both
+ * libraries. When the coordinator's per-side counts are
+ * known they render above the choices — this device vs
+ * cloud — so the choice is made on sizes, not just labels.
+ */
 @Composable
 fun SyncConflictChoices(
     onChoice: (ConflictChoice) -> Unit,
     enabled: Boolean,
     modifier: Modifier = Modifier,
+    mine: CloudSnapshotCodec.SnapshotCounts? = null,
+    theirs: CloudSnapshotCodec.SnapshotCounts? = null,
 ) {
     Column(
         modifier = modifier,
@@ -393,6 +416,36 @@ fun SyncConflictChoices(
             style = KnowlyTextStyles.Description,
             color = LocalKnowlyPalette.current.mutedForeground,
         )
+        if (mine != null) {
+            Text(
+                text = stringResource(
+                    R.string.sync_conflict_counts_mine,
+                    mine.decks, mine.cards, mine.courses,
+                    mine.modules, mine.exams, mine.sessions,
+                    mine.notebooks, mine.notebookPages,
+                ),
+                style = KnowlyTextStyles.Meta,
+                color = LocalKnowlyPalette.current.mutedForeground,
+                modifier = Modifier.testTag(
+                    "sync_conflict_counts_mine",
+                ),
+            )
+        }
+        if (theirs != null) {
+            Text(
+                text = stringResource(
+                    R.string.sync_conflict_counts_theirs,
+                    theirs.decks, theirs.cards, theirs.courses,
+                    theirs.modules, theirs.exams, theirs.sessions,
+                    theirs.notebooks, theirs.notebookPages,
+                ),
+                style = KnowlyTextStyles.Meta,
+                color = LocalKnowlyPalette.current.mutedForeground,
+                modifier = Modifier.testTag(
+                    "sync_conflict_counts_theirs",
+                ),
+            )
+        }
         KnowlyButton(
             text = stringResource(R.string.sync_conflict_keep_both),
             onClick = { onChoice(ConflictChoice.KEEP_BOTH) },
@@ -456,6 +509,8 @@ fun SyncSection(
                 SyncConflictChoices(
                     onChoice = callbacks.onSyncChoice,
                     enabled = !state.syncBusy,
+                    mine = state.syncConflictMine,
+                    theirs = state.syncConflictTheirs,
                 )
             }
             else -> {

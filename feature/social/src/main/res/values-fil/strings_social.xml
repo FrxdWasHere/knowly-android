@@ -103,6 +103,8 @@
     <string name="sync_conflict_keep_mine">Itago ang aklatan ng device na ito</string>
     <string name="sync_conflict_take_cloud">Gamitin ang cloud aklatan</string>
     <string name="sync_conflict_keep_both">Itago ang dalawang aklatan</string>
+    <string name="sync_conflict_counts_mine">Device na ito: %1$d deck · %2$d card · %3$d kurso · %4$d module · %5$d exam · %6$d session · %7$d notebook · %8$d pahina ng notebook</string>
+    <string name="sync_conflict_counts_theirs">Cloud: %1$d deck · %2$d card · %3$d kurso · %4$d module · %5$d exam · %6$d session · %7$d notebook · %8$d pahina ng notebook</string>
     <string name="sync_status_title">Sync</string>
     <string name="sync_status_ready_body">Naka-on ang sync. Ibinabahagi ang aklatan mo sa iba mong device.</string>
     <string name="sync_status_off_body">Mag-sign in para mag-sync. Hanggang doon, nananatili ang aklatan mo sa device na ito.</string>

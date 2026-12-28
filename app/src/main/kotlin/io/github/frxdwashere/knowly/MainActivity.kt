@@ -834,6 +834,20 @@ private fun KnowlyShellContent(
     var syncConflictRevision by remember {
         mutableStateOf<io.github.frxdwashere.knowly.core.sync.Revision?>(null)
     }
+    // Per-side counts the coordinator computed for that
+    // conflict; shown above the choices, cleared with it.
+    var syncConflictMine by remember {
+        mutableStateOf<
+            io.github.frxdwashere.knowly.core.sync
+                .CloudSnapshotCodec.SnapshotCounts?,
+            >(null)
+    }
+    var syncConflictTheirs by remember {
+        mutableStateOf<
+            io.github.frxdwashere.knowly.core.sync
+                .CloudSnapshotCodec.SnapshotCounts?,
+            >(null)
+    }
     val authErrorText = authError?.let { failure ->
         stringResource(
             when (failure) {
@@ -868,6 +882,8 @@ private fun KnowlyShellContent(
         syncBusy = syncBusy,
         syncStatusMessage = syncStatusMessage,
         syncConflictPending = syncConflictRevision != null,
+        syncConflictMine = syncConflictMine,
+        syncConflictTheirs = syncConflictTheirs,
     )
 
     fun beginAuthFlow(): Boolean {
@@ -1057,21 +1073,29 @@ private fun KnowlyShellContent(
                     is io.github.frxdwashere.knowly.core.sync
                         .SyncCoordinator.Outcome.Pushed -> {
                         syncConflictRevision = null
+                        syncConflictMine = null
+                        syncConflictTheirs = null
                         syncStatusMessage = syncPushedText
                     }
                     is io.github.frxdwashere.knowly.core.sync
                         .SyncCoordinator.Outcome.Pulled -> {
                         syncConflictRevision = null
+                        syncConflictMine = null
+                        syncConflictTheirs = null
                         syncStatusMessage = syncPulledText
                     }
                     io.github.frxdwashere.knowly.core.sync
                         .SyncCoordinator.Outcome.AlreadyCurrent -> {
                         syncConflictRevision = null
+                        syncConflictMine = null
+                        syncConflictTheirs = null
                         syncStatusMessage = syncCurrentText
                     }
                     is io.github.frxdwashere.knowly.core.sync
                         .SyncCoordinator.Outcome.Conflict -> {
                         syncConflictRevision = outcome.remoteRevision
+                        syncConflictMine = outcome.mine
+                        syncConflictTheirs = outcome.theirs
                         syncStatusMessage = syncConflictText
                     }
                     is io.github.frxdwashere.knowly.core.sync
