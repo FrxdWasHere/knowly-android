@@ -36,6 +36,7 @@ import io.github.frxdwashere.knowly.core.designsystem.KnowlyCard
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyCardVariant
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyChip
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyEmptyState
+import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcon
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyIcons
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyPageHeader
 import io.github.frxdwashere.knowly.core.designsystem.KnowlySectionHeader
@@ -97,6 +98,14 @@ data class SocialUiState(
      */
     val presentNames: List<String> = emptyList(),
     val typingNames: List<String> = emptyList(),
+    /**
+     * Notification counts behind the summary card, tab suffixes,
+     * per-thread unread chips, and the shell's More/Social badge.
+     * REST-derived only (see SocialNotificationCounts); zero for
+     * demo/signed-out, never seeded.
+     */
+    val notifications: SocialNotificationCounts =
+        SocialNotificationCounts.Zero,
 )
 
 data class SocialCallbacks(
@@ -120,6 +129,12 @@ fun SocialScreen(
     state: SocialUiState,
     callbacks: SocialCallbacks = SocialCallbacks(),
     modifier: Modifier = Modifier,
+    /**
+     * Live-room surface (Track R [LiveRoomRoute]), hosted under the
+     * Rooms tab when the caller wires it. Null renders nothing —
+     * the study-room list above is unchanged either way.
+     */
+    liveRoomsContent: (@Composable () -> Unit)? = null,
 ) {
     val palette = LocalKnowlyPalette.current
     var tab by remember { mutableIntStateOf(0) }
@@ -228,9 +243,19 @@ fun SocialScreen(
             }
         }
 
+        if (state.notifications.total > 0) {
+            NotificationsCard(state.notifications)
+        }
+
         val tabs = listOf(
-            stringResource(R.string.social_tab_friends),
-            stringResource(R.string.social_tab_chat),
+            tabLabel(
+                stringResource(R.string.social_tab_friends),
+                state.notifications.incomingFriendRequests,
+            ),
+            tabLabel(
+                stringResource(R.string.social_tab_chat),
+                state.notifications.unreadMessages,
+            ),
             stringResource(R.string.social_tab_rooms),
             stringResource(R.string.social_tab_duels),
             stringResource(R.string.social_tab_leagues),
@@ -279,6 +304,7 @@ fun SocialScreen(
                     enabled = roomCode.isNotBlank(),
                     modifier = Modifier.testTag("room_join_button"),
                 )
+                liveRoomsContent?.invoke()
             }
             3 -> DuelsTab(state.duels)
             4 -> LeagueTab(state.league)
@@ -313,6 +339,68 @@ fun SocialScreen(
             },
             onDismiss = { reportTarget = null },
         )
+    }
+}
+
+
+/** Tab label with its notification count, e.g. "Chat (3)". */
+private fun tabLabel(label: String, count: Int): String =
+    if (count > 0) "$label ($count)" else label
+
+/**
+ * In-app notification summary (no push): exact unread-message and
+ * incoming-friend-request counts from REST, refreshed live by the
+ * chat-notifications / friendships realtime channels. Rendered
+ * only when something is actually waiting — a zero state would be
+ * noise, and demo/signed-out never reach here (gate banner above).
+ */
+@Composable
+private fun NotificationsCard(counts: SocialNotificationCounts) {
+    val palette = LocalKnowlyPalette.current
+    KnowlyCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("social_notifications"),
+        variant = KnowlyCardVariant.Flat,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+        ) {
+            KnowlyIcon(
+                icon = KnowlyIcons.Bell,
+                tint = palette.primary,
+            )
+            Text(
+                text = stringResource(R.string.social_notifications_title),
+                style = KnowlyTextStyles.CardTitle,
+                modifier = Modifier.semantics { heading() },
+            )
+        }
+        if (counts.unreadMessages > 0) {
+            Text(
+                text = pluralStringResource(
+                    R.plurals.social_notifications_unread,
+                    counts.unreadMessages,
+                    counts.unreadMessages,
+                ),
+                style = KnowlyTextStyles.Description,
+                color = palette.mutedForeground,
+                modifier = Modifier.testTag("social_notifications_unread"),
+            )
+        }
+        if (counts.incomingFriendRequests > 0) {
+            Text(
+                text = pluralStringResource(
+                    R.plurals.social_notifications_requests,
+                    counts.incomingFriendRequests,
+                    counts.incomingFriendRequests,
+                ),
+                style = KnowlyTextStyles.Description,
+                color = palette.mutedForeground,
+                modifier = Modifier.testTag("social_notifications_requests"),
+            )
+        }
     }
 }
 

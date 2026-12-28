@@ -88,11 +88,12 @@ import io.github.frxdwashere.knowly.feature.social.AccountCallbacks
 import io.github.frxdwashere.knowly.feature.social.AccountScreen
 import io.github.frxdwashere.knowly.feature.social.AccountUiState
 import io.github.frxdwashere.knowly.feature.social.ChatRealtimeHandle
+import io.github.frxdwashere.knowly.feature.social.LiveRoomRoute
 import io.github.frxdwashere.knowly.feature.social.LoginScreen
 import io.github.frxdwashere.knowly.feature.social.PasswordResetScreen
-import io.github.frxdwashere.knowly.feature.social.RealtimeHandle
 import io.github.frxdwashere.knowly.feature.social.ReportTargetKind
 import io.github.frxdwashere.knowly.feature.social.SocialCallbacks
+import io.github.frxdwashere.knowly.feature.social.SocialNotificationCounts
 import io.github.frxdwashere.knowly.feature.social.SocialRealtime
 import io.github.frxdwashere.knowly.feature.social.SocialRepository
 import io.github.frxdwashere.knowly.feature.social.SocialScreen
@@ -1837,8 +1838,9 @@ internal fun AccountRoute(
  * Demo/signed-out/unconfigured render the honest sign-in/demo state
  * with zero network calls. Network/auth/RLS failures surface as an
  * error banner with retry — never fake data, never a crash.
- * Private-channel realtime (chat presence/typing, room updates,
- * notifications, friendships) enhances the route when joins are
+ * Private-channel realtime (chat presence/typing, room updates;
+ * notifications/friendships at shell level feeding the badge and
+ * this route's notificationTick) enhances the route when joins are
  * authorized server-side; until the `realtime.messages` policies
  * are live, joins are rejected and every surface falls back to
  * REST refresh (immediate + 30s poll) with presence/typing hidden.
@@ -1850,6 +1852,18 @@ internal fun SocialRoute(
     profile: AppProfile,
     authGateway: AccountAuthGateway,
     onBack: () -> Unit,
+    /**
+     * Shell-owned notification state (Track S): the badge counts
+     * snapshot, the device last-seen watermark unread is measured
+     * against, a tick bumped by the shell's chat-notifications /
+     * friendships realtime channels, and the callback that keeps
+     * the shell badge in step with this route's REST loads.
+     */
+    initialNotifications: SocialNotificationCounts =
+        SocialNotificationCounts.Zero,
+    unreadSinceEpochMs: Long = 0L,
+    notificationTick: Int = 0,
+    onNotificationsChanged: (SocialNotificationCounts) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val authState by authGateway.state.collectAsStateWithLifecycle()
@@ -1865,6 +1879,7 @@ internal fun SocialRoute(
                     ProfileKind.LOCAL
                 },
                 gateOpen = false,
+                notifications = initialNotifications,
             ),
         )
     }
@@ -1909,14 +1924,35 @@ internal fun SocialRoute(
                 }
             val friends = part { repo.friends() }
             val threads = part { repo.threads() }
+            val notifications = part {
+                repo.notificationCounts(unreadSinceEpochMs)
+            }
             val rooms = part { repo.rooms() }
             val duels = part { repo.duels() }
             val league = part { repo.league() }
             val activity = part { repo.activity() }
             val myProfile = part { repo.myProfile() }
+            if (notifications != null) {
+                onNotificationsChanged(notifications)
+            }
             state = state.copy(
                 friends = friends ?: state.friends,
-                threads = threads ?: state.threads,
+                // Per-thread unread chips come from the same REST
+                // counts as the badge — threads() itself carries no
+                // server read state, so without this merge its
+                // unreadCount would stay a structural zero.
+                threads = threads?.map { thread ->
+                    thread.copy(
+                        unreadCount = notifications
+                            ?.unreadByThread?.get(thread.id)
+                            // Counts fetch failed: keep the last
+                            // honest chip, never zero it on error.
+                            ?: state.threads.firstOrNull {
+                                it.id == thread.id
+                            }?.unreadCount ?: 0,
+                    )
+                } ?: state.threads,
+                notifications = notifications ?: state.notifications,
                 rooms = rooms ?: state.rooms,
                 duels = duels ?: state.duels,
                 league = league ?: state.league,
@@ -1938,6 +1974,20 @@ internal fun SocialRoute(
         }
     }
 
+    // Shell realtime (chat-notifications / friendships) bumped the
+    // tick: silent REST reload so an open Social surface shows the
+    // new message/request and its counts without a spinner. The
+    // initial tick value is the shell snapshot, not an event.
+    var seenNotificationTick by remember {
+        mutableIntStateOf(notificationTick)
+    }
+    LaunchedEffect(notificationTick) {
+        if (notificationTick != seenNotificationTick) {
+            seenNotificationTick = notificationTick
+            if (live) load(silent = true)
+        }
+    }
+
     // Private-channel realtime, one client per signed-in account.
     // Every callback lands back on REST load() — realtime signals
     // "something changed", the reload is the truth. Join failure
@@ -1952,23 +2002,15 @@ internal fun SocialRoute(
         if (!live || myId == null) {
             onDispose { }
         } else {
+            // chat-notifications / friendships channels live at
+            // shell level (they feed the More/Social badge even
+            // when this route is closed) and reach this route as
+            // notificationTick; subscribing again here would open
+            // duplicate channels for the same topics. This route's
+            // own client carries rooms + open-thread presence.
             val rt = repository()?.realtime()
             realtime = rt
-            val handles = mutableListOf<RealtimeHandle>()
-            if (rt != null) {
-                handles += rt.notifications(
-                    me = myId,
-                    onNewMessage = { scope.launch { load(silent = true) } },
-                    onRefresh = { scope.launch { load(silent = true) } },
-                )
-                handles += rt.friendships(
-                    me = myId,
-                    onChanged = { scope.launch { load(silent = true) } },
-                    onRefresh = { scope.launch { load(silent = true) } },
-                )
-            }
             onDispose {
-                handles.forEach { it.close() }
                 chatHandle?.close()
                 chatHandle = null
                 rt?.close()
@@ -2086,6 +2128,13 @@ internal fun SocialRoute(
         }
     }
 
+    // repository() mints a new SocialRepository per call; remember
+    // one instance for the live-room route so its
+    // LaunchedEffect(repository) does not reload the room list on
+    // every recomposition of this route. Session/profile are read
+    // through providers, so token rotation needs no new instance.
+    val liveRoomRepository = remember(live, myId) { repository() }
+
     Column(modifier = Modifier.fillMaxSize()) {
         Wave2BackBar(onBack)
         SocialScreen(
@@ -2159,6 +2208,19 @@ internal fun SocialRoute(
                 },
                 onRetry = { reloadTick++ },
             ),
+            // Track R live rooms under the Rooms tab. Repository
+            // is null for demo/signed-out/unconfigured (route
+            // renders its honest unavailable state, zero network);
+            // create stays unavailable (no deck snapshot supplied)
+            // and join-by-code is never called (see LiveRoomRoute).
+            liveRoomsContent = {
+                LiveRoomRoute(
+                    repository = liveRoomRepository,
+                    realtime = realtime,
+                    myAccountId = myId,
+                    displayName = myDisplayName,
+                )
+            },
         )
     }
 }

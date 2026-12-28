@@ -102,6 +102,30 @@ class SocialRepository(
         return transport.blockedIds(session.accountId, session.accessToken)
     }
 
+    /**
+     * Notification/badge counts from REST truth: incoming friend
+     * requests plus per-thread unread messages newer than the
+     * device last-seen watermark [unreadSinceEpochMs]. Same gate as
+     * every social call — demo/local/signed-out throw before any
+     * transport request, so their badge stays structurally zero.
+     * Realtime (`chat-notifications` / `friendships:incoming`) only
+     * signals when to re-run this; it never increments a count
+     * locally, so a missed or duplicated event cannot drift the
+     * badge from the server.
+     */
+    suspend fun notificationCounts(
+        unreadSinceEpochMs: Long,
+    ): SocialNotificationCounts {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        val friends = transport.friends(
+            session.accountId, session.accessToken,
+        )
+        val unread = transport.unreadMessageCounts(
+            session.accountId, session.accessToken, unreadSinceEpochMs,
+        )
+        return SocialNotificationCounts.from(friends, unread)
+    }
+
     suspend fun threads(): List<ChatThread> {
         val session = requireAccess(CloudFeature.SOCIAL)
         return transport.threads(session.accountId, session.accessToken)
@@ -182,6 +206,60 @@ class SocialRepository(
     suspend fun joinRoomByCode(code: String): StudyRoom {
         val session = requireAccess(CloudFeature.ROOMS)
         return transport.joinRoomByCode(session.accountId, code, session.accessToken)
+    }
+
+    // -- Live rooms (Track R). No join-by-code: the
+    // join_live_room_by_code identity-check ordering is unverified
+    // (docs/BACKEND-CONTRACT-GAPS.md §4), so Android only lists,
+    // opens and creates rooms the user already belongs to. --
+
+    private fun liveTransport(): LiveRoomTransport =
+        transport as? LiveRoomTransport
+            ?: throw SocialException(SocialFailure.UNKNOWN)
+
+    suspend fun liveRooms(): List<LiveRoom> {
+        val session = requireAccess(CloudFeature.ROOMS)
+        return liveTransport().liveRooms(session.accountId, session.accessToken)
+    }
+
+    suspend fun liveRoom(roomId: String): LiveRoom {
+        val session = requireAccess(CloudFeature.ROOMS)
+        return liveTransport().liveRoom(
+            session.accountId, roomId, session.accessToken,
+        )
+    }
+
+    suspend fun liveRoomPlayers(roomId: String): List<LiveRoomPlayer> {
+        val session = requireAccess(CloudFeature.ROOMS)
+        return liveTransport().liveRoomPlayers(
+            session.accountId, roomId, session.accessToken,
+        )
+    }
+
+    /**
+     * Host-side creation. [deckSnapshotId] must be a real deck
+     * snapshot token (web live-snapshot.ts); blank is refused here
+     * so the UI can never create an unplayable room.
+     */
+    suspend fun createLiveRoom(
+        deckSnapshotId: String,
+        deckTitle: String,
+        questionCount: Int,
+        seed: String,
+        displayName: String,
+    ): LiveRoom {
+        val session = requireAccess(CloudFeature.ROOMS)
+        require(deckSnapshotId.isNotBlank()) { "deck snapshot required" }
+        require(questionCount > 0) { "a room needs at least one question" }
+        return liveTransport().createLiveRoom(
+            me = session.accountId,
+            deckSnapshotId = deckSnapshotId,
+            deckTitle = deckTitle,
+            questionCount = questionCount,
+            seed = seed,
+            displayName = displayName,
+            accessToken = session.accessToken,
+        )
     }
 
     suspend fun duels(): List<Duel> {

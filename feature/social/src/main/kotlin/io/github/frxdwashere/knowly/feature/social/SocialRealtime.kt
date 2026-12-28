@@ -124,6 +124,7 @@ class SocialRealtime(
         onPresence: (List<RealtimePresenceEntry>) -> Unit = {},
         onQuestion: (index: Int) -> Unit = {},
         onRefresh: () -> Unit = {},
+        onStatus: (RealtimeStatus) -> Unit = {},
     ): RoomRealtimeHandle {
         val topic = RealtimeTopics.room(roomId).topic
         val fallback = FallbackRefresher(scope, fallbackPollMs, onRefresh)
@@ -141,6 +142,7 @@ class SocialRealtime(
                     client.track(topic, presencePayload(me, displayName, typing = false))
                 }
                 fallback.onStatus(status)
+                onStatus(status)
             },
             onPostgresChange = { onChanged() },
             onPresence = onPresence,

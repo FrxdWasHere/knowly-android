@@ -39,10 +39,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -147,6 +150,9 @@ import io.github.frxdwashere.knowly.feature.notebooks.data.FileNotebookStore
 import io.github.frxdwashere.knowly.feature.notebooks.model.textFromPage
 import io.github.frxdwashere.knowly.feature.reader.ReaderLibraryKey
 import io.github.frxdwashere.knowly.feature.reader.ReaderRoot
+import io.github.frxdwashere.knowly.feature.social.RealtimeHandle
+import io.github.frxdwashere.knowly.feature.social.SocialNotificationCounts
+import io.github.frxdwashere.knowly.feature.social.SocialRealtime
 import java.io.File
 import io.github.frxdwashere.knowly.feature.home.DeckDetailScreen
 import io.github.frxdwashere.knowly.feature.home.HomeScreen
@@ -886,6 +892,130 @@ private fun KnowlyShellContent(
         syncConflictTheirs = syncConflictTheirs,
     )
 
+    // ---- Social notification badge (Track S): in-app only, no
+    // push/FCM. The chat-notifications / friendships private
+    // channels live here at shell level so the More-tab and
+    // Social-entry badges update even when Social is closed;
+    // realtime only signals, REST notificationCounts() is the
+    // truth (join failure falls back to the same refresh on a 30s
+    // poll inside SocialRealtime). Demo/signed-out/unconfigured
+    // never fetch and render zero. Unread is measured against the
+    // device last-seen watermark (no server read-state column);
+    // leaving Social marks seen, clearing unread while incoming
+    // friend requests stay until acted on.
+    val socialAccountId =
+        (authState as? AuthState.SignedIn)?.session?.accountId
+    val socialBadgeLiveNow = socialBadgeLive(
+        profile, socialAccountId, authGateway.isConfigured,
+    )
+    val socialSeenStore = remember(context) { SocialSeenStore(context) }
+    var socialCounts by remember(socialAccountId) {
+        mutableStateOf(SocialNotificationCounts.Zero)
+    }
+    var socialNotificationTick by remember { mutableIntStateOf(0) }
+    var socialUnreadSince by remember(socialAccountId) {
+        mutableLongStateOf(0L)
+    }
+    var socialRealtime by remember { mutableStateOf<SocialRealtime?>(null) }
+    DisposableEffect(socialBadgeLiveNow, socialAccountId) {
+        val accountId = socialAccountId
+        if (!socialBadgeLiveNow || accountId == null) {
+            socialCounts = SocialNotificationCounts.Zero
+            onDispose { }
+        } else {
+            socialUnreadSince = socialSeenStore.watermark(
+                accountId, System.currentTimeMillis(),
+            )
+            var refreshGeneration = 0
+            fun refresh() {
+                val generation = ++refreshGeneration
+                scope.launch {
+                    try {
+                        if (!authGateway.activateAccountProfile(
+                                ProfileKind.LOCAL,
+                            )
+                        ) {
+                            return@launch
+                        }
+                        val repo = authGateway.socialRepository()
+                            ?: return@launch
+                        val counts = repo.notificationCounts(
+                            socialSeenStore.watermark(
+                                accountId, System.currentTimeMillis(),
+                            ),
+                        )
+                        // Latest refresh wins; a slow stale response
+                        // must not resurrect cleared counts.
+                        if (generation == refreshGeneration) {
+                            socialCounts = counts
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Keep the last honest counts; never invent
+                        // or zero a badge on a transient failure.
+                    }
+                }
+            }
+            refresh()
+            val rt = if (authGateway.activateAccountProfile(
+                    ProfileKind.LOCAL,
+                )
+            ) {
+                authGateway.socialRepository()?.realtime()
+            } else {
+                null
+            }
+            socialRealtime = rt
+            val handles = mutableListOf<RealtimeHandle>()
+            if (rt != null) {
+                handles += rt.notifications(
+                    me = accountId,
+                    onNewMessage = {
+                        socialNotificationTick++
+                        refresh()
+                    },
+                    onRefresh = { refresh() },
+                )
+                handles += rt.friendships(
+                    me = accountId,
+                    onChanged = {
+                        socialNotificationTick++
+                        refresh()
+                    },
+                    onRefresh = { refresh() },
+                )
+            }
+            onDispose {
+                handles.forEach { it.close() }
+                rt?.close()
+                if (socialRealtime === rt) socialRealtime = null
+            }
+        }
+    }
+    // Keep joined badge channels on the current JWT across rotation.
+    LaunchedEffect(socialRealtime) {
+        val rt = socialRealtime ?: return@LaunchedEffect
+        while (true) {
+            delay(60_000)
+            rt.refreshAuth()
+        }
+    }
+    var wasOnSocial by remember { mutableStateOf(false) }
+    LaunchedEffect(current, socialAccountId) {
+        val onSocial = current == SocialKey
+        if (wasOnSocial && !onSocial && socialBadgeLiveNow &&
+            socialAccountId != null
+        ) {
+            val now = System.currentTimeMillis()
+            socialSeenStore.markSeen(socialAccountId, now)
+            socialUnreadSince = now
+            socialCounts = socialCounts.markedSeen()
+        }
+        wasOnSocial = onSocial
+    }
+    val socialBadge = socialBadgeCounts(socialBadgeLiveNow, socialCounts)
+
     fun beginAuthFlow(): Boolean {
         // On the login page no profile has been chosen yet, so the
         // user is leaving a local context even though the stored
@@ -1345,6 +1475,16 @@ private fun KnowlyShellContent(
         KnowlyNavItem(
             label = stringResource(R.string.tab_more),
             icon = KnowlyIcons.Ellipsis,
+            badgeCount = socialBadge.total,
+            badgeContentDescription = if (socialBadge.total > 0) {
+                pluralStringResource(
+                    R.plurals.social_badge,
+                    socialBadge.total,
+                    socialBadge.total,
+                )
+            } else {
+                null
+            },
         ),
     )
     val selectedIndex = tabKeys.indexOf(selectedTab).coerceAtLeast(0)
@@ -1730,6 +1870,17 @@ private fun KnowlyShellContent(
                                     onImportExport = { push(ImportExportKey) },
                                     onOpenFeature = ::openFeature,
                                     dueCount = loadedLibrary.dueCount,
+                                    socialBadge = if (
+                                        socialBadge.total > 0
+                                    ) {
+                                        pluralStringResource(
+                                            R.plurals.social_badge,
+                                            socialBadge.total,
+                                            socialBadge.total,
+                                        )
+                                    } else {
+                                        null
+                                    },
                                     onEditPlan = { editingPlan = true },
                                     onEraseLocalData = {
                                         // #101: erase every local copy,
@@ -2406,6 +2557,13 @@ private fun KnowlyShellContent(
                                     profile = profile,
                                     authGateway = authGateway,
                                     onBack = { goBack() },
+                                    initialNotifications = socialBadge,
+                                    unreadSinceEpochMs = socialUnreadSince,
+                                    notificationTick =
+                                        socialNotificationTick,
+                                    onNotificationsChanged = { counts ->
+                                        socialCounts = counts
+                                    },
                                 )
                             }
                             entry<BookmarksKey> {

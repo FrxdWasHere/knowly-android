@@ -78,6 +78,8 @@ internal fun QuickTile.stableTintIndex(): Int =
 fun quickAccessGroups(
     dueBadge: String?,
     demoBadge: String?,
+    /** Pre-resolved social notification badge; null when zero. */
+    socialBadge: String? = null,
 ): List<QuickGroup> = listOf(
         QuickGroup(
             R.string.qa_group_create_read,
@@ -123,7 +125,7 @@ fun quickAccessGroups(
             listOf(
                 QuickTile(R.string.w3l_import_export, R.string.qa_import_export_sub, KnowlyIcons.Upload, "import-export", demoBadge),
                 QuickTile(R.string.w2_account, R.string.qa_account_sub, KnowlyIcons.User, FeatureRoute.ACCOUNT),
-                QuickTile(R.string.w2_social, R.string.qa_social_sub, KnowlyIcons.Heart, FeatureRoute.SOCIAL),
+                QuickTile(R.string.w2_social, R.string.qa_social_sub, KnowlyIcons.Heart, FeatureRoute.SOCIAL, socialBadge),
                 QuickTile(R.string.qa_settings, R.string.qa_settings_sub, KnowlyIcons.Settings, "settings"),
             ),
         ),

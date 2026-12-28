@@ -41,6 +41,18 @@ interface SocialTransport {
     suspend fun blockedIds(me: AccountId, accessToken: String): Set<AccountId>
 
     suspend fun threads(me: AccountId, accessToken: String): List<ChatThread>
+
+    /**
+     * Per-thread count of messages from other people newer than
+     * [sinceEpochMs] (the device last-seen watermark; there is no
+     * server read-state column). Only threads [me] belongs to, only
+     * positive counts. See SocialNotificationCounts.
+     */
+    suspend fun unreadMessageCounts(
+        me: AccountId,
+        accessToken: String,
+        sinceEpochMs: Long,
+    ): Map<String, Int>
     suspend fun messages(
         me: AccountId,
         threadId: String,
@@ -107,7 +119,9 @@ interface SocialTransport {
  */
 class FakeSocialTransport(
     private val clock: () -> Long = { System.currentTimeMillis() },
-) : SocialTransport {
+    private val liveRoomsFake: FakeLiveRoomTransport =
+        FakeLiveRoomTransport(clock),
+) : SocialTransport, LiveRoomTransport by liveRoomsFake {
 
     var requestCount: Int = 0
         private set
@@ -152,6 +166,11 @@ class FakeSocialTransport(
     fun seedRoom(room: StudyRoom, inviteCode: String? = null) {
         roomMap[room.id] = room
         if (inviteCode != null) roomCodes[inviteCode] = room.id
+    }
+
+    /** Seed a live room on the delegated fake (tests/previews). */
+    fun seedLiveRoom(room: LiveRoom, players: List<LiveRoomPlayer>) {
+        liveRoomsFake.seedLiveRoom(room, players)
     }
 
     fun seedDuel(duel: Duel) {
@@ -237,6 +256,28 @@ class FakeSocialTransport(
                     other != me && isBlockedEitherWay(me, other)
                 }
             }
+    }
+
+    override suspend fun unreadMessageCounts(
+        me: AccountId,
+        accessToken: String,
+        sinceEpochMs: Long,
+    ): Map<String, Int> {
+        gate()
+        return threadMap.values
+            .filter { me in it.participantIds }
+            .filter { thread ->
+                thread.participantIds.none { other ->
+                    other != me && isBlockedEitherWay(me, other)
+                }
+            }
+            .mapNotNull { thread ->
+                val count = messageMap[thread.id].orEmpty().count {
+                    it.authorId != me && it.sentAtEpochMs > sinceEpochMs
+                }
+                if (count > 0) thread.id to count else null
+            }
+            .toMap()
     }
 
     override suspend fun messages(
@@ -454,7 +495,8 @@ class SupabaseSocialTransport(
     private val config: CloudConfig,
     gates: FeatureGates,
     private val http: HttpExecutor = UrlConnectionHttpExecutor(),
-) : SocialTransport {
+) : SocialTransport,
+    LiveRoomTransport by SupabaseLiveRoomTransport(config, gates, http) {
 
     init {
         NetworkPolicy.requireConstructable(CloudFeature.SOCIAL, gates, config)
@@ -709,6 +751,43 @@ class SupabaseSocialTransport(
                 isGroup = str(row, "kind") == "group" || memberIds.size > 2,
             )
         }
+    }
+
+    override suspend fun unreadMessageCounts(
+        me: AccountId,
+        accessToken: String,
+        sinceEpochMs: Long,
+    ): Map<String, Int> {
+        // Membership first, then one id-only message query scoped to
+        // my threads: the count never relies on RLS alone to keep
+        // other people's threads out, and no message body is fetched
+        // just to badge a tab. Exact count — no limit; a response
+        // past the HTTP size ceiling fails the call and the caller
+        // keeps its last honest counts instead of a capped guess.
+        val memberRows = get(
+            "/rest/v1/chat_thread_members?select=thread_id" +
+                "&user_id=eq.${enc(me.value)}",
+            accessToken,
+        )
+        val threadIds = memberRows
+            .mapNotNull { str(it.jsonObject, "thread_id") }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        if (threadIds.isEmpty()) return emptyMap()
+        val since = java.time.Instant.ofEpochMilli(sinceEpochMs).toString()
+        val rows = get(
+            "/rest/v1/chat_messages?select=thread_id" +
+                "&sender_id=neq.${enc(me.value)}" +
+                "&created_at=gt.${enc(since)}" +
+                "&thread_id=in.(${threadIds.joinToString(",") { enc(it) }})",
+            accessToken,
+        )
+        val mine = threadIds.toSet()
+        return rows
+            .mapNotNull { str(it.jsonObject, "thread_id") }
+            .filter { it in mine }
+            .groupingBy { it }
+            .eachCount()
     }
 
     override suspend fun messages(

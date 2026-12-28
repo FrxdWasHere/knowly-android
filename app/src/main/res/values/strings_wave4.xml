@@ -17,4 +17,8 @@
     <string name="shell_erase_failed">The erase could not be completed, so nothing was reported as erased. Try again.</string>
     <string name="shell_merge_done">Decks merged into one. A restore point keeps the originals.</string>
     <string name="shell_split_done">Deck split. A restore point keeps the original.</string>
+    <plurals name="social_badge">
+        <item quantity="one">%1$d social notification</item>
+        <item quantity="other">%1$d social notifications</item>
+    </plurals>
 </resources>

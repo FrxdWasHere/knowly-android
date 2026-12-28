@@ -90,6 +90,8 @@ fun MoreScreen(
     onImportExport: () -> Unit,
     onOpenFeature: (String) -> Unit = {},
     dueCount: Int = 0,
+    /** Pre-resolved social notification badge text; null when zero. */
+    socialBadge: String? = null,
     onEditPlan: () -> Unit = {},
     /** Device erase (#101); true only when verified erased. */
     onEraseLocalData: suspend () -> Boolean = { false },
@@ -118,8 +120,12 @@ fun MoreScreen(
         null
     }
     val demoBadge = if (isDemo) stringResource(R.string.qa_demo_badge) else null
-    val groups = remember(dueBadge, demoBadge) {
-        quickAccessGroups(dueBadge = dueBadge, demoBadge = demoBadge)
+    val groups = remember(dueBadge, demoBadge, socialBadge) {
+        quickAccessGroups(
+            dueBadge = dueBadge,
+            demoBadge = demoBadge,
+            socialBadge = socialBadge,
+        )
     }
     // Resolve tile search text once per locale, not per recomposition:
     // every keystroke used to re-resolve + lowercase all 27 tiles'

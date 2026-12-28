@@ -185,6 +185,33 @@ class SocialScreensTest {
     }
 
     @Test
+    fun notificationsCardShowsUnreadAndRequests() {
+        rule.setContent {
+            KnowlyTheme {
+                SocialScreen(
+                    SocialUiState(
+                        gateOpen = true,
+                        notifications = SocialNotificationCounts(
+                            unreadMessages = 3,
+                            incomingFriendRequests = 2,
+                            unreadByThread = mapOf("t1" to 3),
+                        ),
+                    ),
+                )
+            }
+        }
+        rule.onNodeWithTag("social_notifications")
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("social_notifications_unread")
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("social_notifications_requests")
+            .performScrollTo().assertIsDisplayed()
+        // Tab suffixes carry the same counts.
+        rule.onNodeWithText("Chat (3)").assertIsDisplayed()
+        rule.onNodeWithText("Friends (2)").assertIsDisplayed()
+    }
+
+    @Test
     fun demoSocialShowsDemoBanner() {
         rule.setContent {
             KnowlyTheme {

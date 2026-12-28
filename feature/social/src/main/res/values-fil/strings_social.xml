@@ -69,6 +69,15 @@
     <string name="social_duel_casual">Casual na duel</string>
     <string name="social_league_xp">%1$d XP</string>
     <string name="social_league_you">Ikaw</string>
+    <string name="social_notifications_title">Mga notification</string>
+    <plurals name="social_notifications_unread">
+        <item quantity="one">%1$d hindi pa nababasang mensahe</item>
+        <item quantity="other">%1$d hindi pa nababasang mensahe</item>
+    </plurals>
+    <plurals name="social_notifications_requests">
+        <item quantity="one">%1$d papasok na friend request</item>
+        <item quantity="other">%1$d papasok na friend request</item>
+    </plurals>
     <string name="social_chat_unread">%1$d hindi pa nababasa</string>
     <string name="social_chat_back">Bumalik sa mga usapan</string>
     <string name="social_chat_me">Ako</string>
