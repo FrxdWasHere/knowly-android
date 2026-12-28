@@ -485,7 +485,8 @@ class UrlConnectionChatStorageHttp(
         var currentUrl = url
         var currentHeaders = headers
         var redirects = 0
-        while (true) {
+        var response: ChatStorageResponse? = null
+        while (response == null) {
             val parsed = URL(currentUrl)
             require(parsed.protocol == "https") {
                 "storage requests must be https"
@@ -542,11 +543,12 @@ class UrlConnectionChatStorageHttp(
                 val bytes = stream?.use {
                     readCapped(it, maxResponseBytes)
                 } ?: ByteArray(0)
-                return@withContext ChatStorageResponse(status, bytes)
+                response = ChatStorageResponse(status, bytes)
             } finally {
                 connection.disconnect()
             }
         }
+        response!!
     }
 
     private fun readCapped(stream: InputStream, maxBytes: Int): ByteArray {
