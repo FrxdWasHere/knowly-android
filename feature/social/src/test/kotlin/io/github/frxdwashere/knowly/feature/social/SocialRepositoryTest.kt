@@ -330,6 +330,10 @@ class SocialRepositoryTest {
                     clientMutationId: String,
                     accessToken: String,
                     replyToMessageId: String?,
+                    kind: String,
+                    attachmentUrl: String?,
+                    attachmentMeta: ChatAttachmentMeta?,
+                    forwardedFrom: ChatForwardedFrom?,
                 ): ChatMessage {
                     calls++
                     delay(50)
