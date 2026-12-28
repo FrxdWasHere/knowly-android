@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -551,9 +552,11 @@ private fun FriendsTab(
                                 onOpenProfile(friend.profile)
                             },
                             variant = KnowlyButtonVariant.Outline,
-                            modifier = Modifier.testTag(
-                                "view_profile_${friend.profile.accountId.value}",
-                            ),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag(
+                                    "view_profile_${friend.profile.accountId.value}",
+                                ),
                         )
                     }
                     when (friend.state) {
@@ -565,11 +568,13 @@ private fun FriendsTab(
                             KnowlyButton(
                                 text = stringResource(R.string.social_friend_accept),
                                 onClick = { onAccept(friend.profile.accountId) },
+                                modifier = Modifier.heightIn(min = 48.dp),
                             )
                             KnowlyButton(
                                 text = stringResource(R.string.social_friend_decline),
                                 onClick = { onDecline(friend.profile.accountId) },
                                 variant = KnowlyButtonVariant.Ghost,
+                                modifier = Modifier.heightIn(min = 48.dp),
                             )
                         }
                         FriendshipState.PENDING_OUTGOING -> KnowlyChip(
@@ -580,12 +585,14 @@ private fun FriendsTab(
                                 text = stringResource(R.string.social_block),
                                 onClick = { onBlock(friend) },
                                 variant = KnowlyButtonVariant.Outline,
+                                modifier = Modifier.heightIn(min = 48.dp),
                             )
                             KnowlyButton(
                                 text = stringResource(R.string.social_report),
                                 onClick = { onReport(friend) },
                                 variant = KnowlyButtonVariant.Ghost,
                                 leadingIcon = KnowlyIcons.Flag,
+                                modifier = Modifier.heightIn(min = 48.dp),
                             )
                         }
                         FriendshipState.BLOCKED -> {
@@ -601,6 +608,7 @@ private fun FriendsTab(
                                     onUnblock(friend.profile.accountId)
                                 },
                                 variant = KnowlyButtonVariant.Outline,
+                                modifier = Modifier.heightIn(min = 48.dp),
                             )
                         }
                     }

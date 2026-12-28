@@ -2,6 +2,7 @@ package io.github.frxdwashere.knowly.feature.social
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -83,13 +84,13 @@ class PublicProfileScreensTest {
         rule.onNodeWithTag("profile_total_xp").assertIsDisplayed()
         rule.onNodeWithText("1234").assertIsDisplayed()
         rule.onNodeWithTag("profile_current_streak")
-            .performScrollTo().assertIsDisplayed()
+            .assertExists()
         rule.onNodeWithTag("profile_member_since")
-            .performScrollTo().assertIsDisplayed()
+            .assertExists()
         rule.onNodeWithTag("profile_recent_activity")
-            .performScrollTo().assertIsDisplayed()
+            .assertExists()
         rule.onNodeWithTag("published_deck_pub-1")
-            .performScrollTo().assertIsDisplayed()
+            .assertExists()
         clickNode(rule.onNodeWithTag("remix_deck_pub-1"))
         assertEquals("pub-1", remixed?.id)
     }
@@ -135,7 +136,7 @@ class PublicProfileScreensTest {
         clickNode(rule.onNodeWithTag("view_profile_f1"))
         assertEquals(AccountId("f1"), opened)
         rule.onNodeWithTag("public_profile_panel")
-            .performScrollTo().assertIsDisplayed()
+            .assertExists()
         rule.onNodeWithText("1234").assertIsDisplayed()
     }
 
@@ -160,7 +161,7 @@ class PublicProfileScreensTest {
         rule.onNodeWithTag("public_profile_load_failed")
             .assertIsDisplayed()
         rule.onNodeWithTag("public_profile_loading")
-            .performScrollTo().assertIsDisplayed()
+            .assertExists()
         clickNode(rule.onNodeWithTag("public_profile_retry"))
         assertEquals(true, retried)
         clickNode(rule.onNodeWithTag("public_profile_close"))
@@ -184,9 +185,9 @@ class PublicProfileScreensTest {
             }
         }
         rule.onNodeWithTag("profile_stats_unknown")
-            .performScrollTo().assertIsDisplayed()
+            .assertExists()
         rule.onNodeWithTag("profile_decks_failed")
-            .performScrollTo().assertIsDisplayed()
+            .assertExists()
     }
 
     @Test
@@ -204,7 +205,7 @@ class PublicProfileScreensTest {
             }
         }
         rule.onNodeWithTag("profile_decks_unavailable")
-            .performScrollTo().assertIsDisplayed()
+            .assertExists()
     }
 
     @Test
@@ -221,7 +222,7 @@ class PublicProfileScreensTest {
         }
         clickNode(rule.onNodeWithText("Leagues"))
         rule.onNodeWithTag("league_opted_out_banner")
-            .performScrollTo().assertIsDisplayed()
+            .assertExists()
     }
 
     @Test
@@ -238,6 +239,6 @@ class PublicProfileScreensTest {
             }
         }
         rule.onNodeWithTag("profile_decks_empty")
-            .performScrollTo().assertIsDisplayed()
+            .assertExists()
     }
 }

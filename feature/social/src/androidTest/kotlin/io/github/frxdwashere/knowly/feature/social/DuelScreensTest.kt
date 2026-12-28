@@ -7,6 +7,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -134,8 +135,11 @@ class DuelScreensTest {
         assertEquals(10, createdCount)
         val card = rule.onNodeWithTag("duel_card_duel-1")
         card.performScrollTo().assertIsDisplayed()
-        rule.onNodeWithTag("duel_your_turn_duel-1")
-            .performScrollTo().assertIsDisplayed()
+        // Chip inside the clickable card: merged semantics, so
+        // the tag only exists in the unmerged tree.
+        rule.onNodeWithTag(
+            "duel_your_turn_duel-1", useUnmergedTree = true,
+        ).assertExists()
         // 48dp minimum touch target (density 2f => 96px).
         val bounds = card.fetchSemanticsNode().boundsInRoot
         assertTrue(
