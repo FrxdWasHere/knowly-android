@@ -758,4 +758,157 @@ class SocialScreensTest {
         clickNode(rule.onNodeWithTag("chat_cancel_reply"))
         rule.onNodeWithTag("chat_replying").assertDoesNotExist()
     }
+
+    @Test
+    fun chatMediaControlsDraftStickerAttachForwardMentionFire() {
+        var attached: Pair<String, String>? = null
+        var sticker: Pair<String, String>? = null
+        var forwarded: Pair<String, String>? = null
+        var voiceThread: String? = null
+        val drafts = mutableMapOf("t1" to "saved draft @an")
+        val ana = Friend(
+            profile = SocialProfile(AccountId("f1"), "Ana", "ana"),
+            state = FriendshipState.ACCEPTED,
+        )
+        val image = ChatMessage(
+            id = "m1", threadId = "t1", authorId = AccountId("f1"),
+            body = "look", sentAtEpochMs = 1_700_000_000_000L,
+            attachmentId = "chat-attachment://" +
+                "123e4567-e89b-12d3-a456-426614174000/" +
+                "123e4567-e89b-12d3-a456-426614174001/a.jpg",
+            kind = "image",
+            attachmentMeta = ChatAttachmentMeta(
+                name = "a.jpg", sizeBytes = 3, mime = "image/jpeg",
+            ),
+        )
+        rule.setContent {
+            KnowlyTheme {
+                SocialScreen(
+                    state = SocialUiState(
+                        gateOpen = true,
+                        myAccountId = AccountId("me"),
+                        friends = listOf(ana),
+                        threads = listOf(
+                            ChatThread(
+                                "t1", "Ana",
+                                listOf(AccountId("me"), AccountId("f1")),
+                                isGroup = false,
+                            ),
+                            ChatThread(
+                                "t2", "Bio crew",
+                                listOf(AccountId("me"), AccountId("f1")),
+                                isGroup = true,
+                            ),
+                        ),
+                        openThread = ChatThread(
+                            "t1", "Ana",
+                            listOf(AccountId("me"), AccountId("f1")),
+                            isGroup = false,
+                        ),
+                        openThreadMessages = listOf(image),
+                        authorNames = mapOf(AccountId("f1") to "Ana"),
+                        chatMediaError = ChatMediaError.TOO_LARGE,
+                    ),
+                    callbacks = SocialCallbacks(
+                        onAttachFile = { t, caption ->
+                            attached = t to caption
+                        },
+                        onSendSticker = { t, id -> sticker = t to id },
+                        onToggleVoice = { voiceThread = it },
+                        onForwardMessage = { message, dest ->
+                            forwarded = message.id to dest
+                        },
+                        onLoadDraft = { drafts[it] },
+                        onDraftChange = { t, text ->
+                            if (text.isBlank()) drafts.remove(t)
+                            else drafts[t] = text
+                        },
+                        onLoadAttachmentThumbnail = { null },
+                    ),
+                )
+            }
+        }
+        rule.onNodeWithTag("chat_media_error_banner")
+            .performScrollTo().assertIsDisplayed()
+        clickNode(rule.onNodeWithText("Chat"))
+        // Thumbnail loader returned null: honest failure + retry.
+        rule.onNodeWithTag("chat_media_failed_m1")
+            .performScrollTo().assertIsDisplayed()
+        // Draft restored; trailing @an offers the mention chip.
+        rule.onNodeWithText("saved draft @an", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("chat_mentions").assertExists()
+        clickNode(rule.onNodeWithTag("chat_mention_f1"))
+        assertEquals("saved draft @ana ", drafts["t1"])
+        // Attach carries the draft as caption and clears it.
+        clickNode(rule.onNodeWithTag("chat_attach"))
+        assertEquals("t1" to "saved draft @ana", attached)
+        assertEquals(null, drafts["t1"])
+        // Sticker grid fires the built-in pack id.
+        clickNode(rule.onNodeWithTag("chat_stickers_toggle"))
+        rule.onNodeWithTag("chat_stickers").assertExists()
+        clickNode(rule.onNodeWithTag("chat_sticker_party"))
+        assertEquals("t1" to "party", sticker)
+        // Voice toggle fires for the open thread.
+        clickNode(rule.onNodeWithTag("chat_voice"))
+        assertEquals("t1", voiceThread)
+        // Forward picker lists the other thread only.
+        clickNode(rule.onNodeWithTag("chat_forward_m1"))
+        rule.onNodeWithTag("chat_forwarding")
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("chat_forward_to_t1").assertDoesNotExist()
+        // Cancel closes the picker without forwarding.
+        clickNode(rule.onNodeWithTag("chat_cancel_forward"))
+        rule.onNodeWithTag("chat_forwarding").assertDoesNotExist()
+        assertEquals(null, forwarded)
+        clickNode(rule.onNodeWithTag("chat_forward_m1"))
+        clickNode(rule.onNodeWithTag("chat_forward_to_t2"))
+        assertEquals("m1" to "t2", forwarded)
+    }
+
+    @Test
+    fun chatMediaLabelsFilipino() {
+        rule.setContent {
+            val context = LocalContext.current
+            val baseConfiguration = LocalConfiguration.current
+            val filConfiguration = Configuration(baseConfiguration).apply {
+                setLocale(Locale.forLanguageTag("fil"))
+            }
+            CompositionLocalProvider(
+                LocalContext provides
+                    context.createConfigurationContext(filConfiguration),
+                LocalConfiguration provides filConfiguration,
+            ) {
+                KnowlyTheme {
+                    SocialScreen(
+                        state = SocialUiState(
+                            gateOpen = true,
+                            myAccountId = AccountId("me"),
+                            openThread = ChatThread(
+                                "t1", "Ana",
+                                listOf(AccountId("me"), AccountId("f1")),
+                                isGroup = false,
+                            ),
+                            voiceRecording = true,
+                        ),
+                        callbacks = SocialCallbacks(
+                            onAttachFile = { _, _ -> },
+                            onSendSticker = { _, _ -> },
+                            onToggleVoice = { },
+                        ),
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("Chat")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        rule.onNodeWithText("Mag-attach ng file")
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Mga sticker").assertIsDisplayed()
+        rule.onNodeWithTag("chat_voice_recording")
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Attach file").assertDoesNotExist()
+    }
 }

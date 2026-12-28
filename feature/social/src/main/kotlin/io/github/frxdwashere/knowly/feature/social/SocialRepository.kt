@@ -104,6 +104,65 @@ class SocialRepository(
         return transport.blockedIds(session.accountId, session.accessToken)
     }
 
+    // -- Friends depth (Track AE) --
+
+    /**
+     * Exact-match lookup by username or invite code (web
+     * RPCs). Invalid input throws before any transport
+     * request; null means nobody matches that exact handle.
+     * There is deliberately no email lookup.
+     */
+    suspend fun lookupFriend(
+        kind: FriendLookupKind, raw: String,
+    ): SocialProfile? {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        return when (kind) {
+            FriendLookupKind.USERNAME -> {
+                val normalized = validatedUsername(raw)
+                    ?: throw SocialException(
+                        SocialFailure.INVALID_USERNAME,
+                    )
+                transport.lookupByUsername(
+                    session.accountId, normalized,
+                    session.accessToken,
+                )
+            }
+            FriendLookupKind.INVITE_CODE -> {
+                val normalized = validatedInviteCode(raw)
+                    ?: throw SocialException(
+                        SocialFailure.INVALID_INVITE_CODE,
+                    )
+                transport.lookupByInviteCode(
+                    session.accountId, normalized,
+                    session.accessToken,
+                )
+            }
+        }
+    }
+
+    /** Remove an accepted friend (web removeFriendship). */
+    suspend fun removeFriend(target: AccountId) {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        if (target == session.accountId) {
+            throw SocialException(SocialFailure.SELF_ACTION)
+        }
+        transport.removeFriend(
+            session.accountId, target, session.accessToken,
+        )
+    }
+
+    /** Withdraw my outgoing pending request (same delete). */
+    suspend fun cancelOutgoingRequest(target: AccountId) =
+        removeFriend(target)
+
+    /** My invite code, created on first ask (web). */
+    suspend fun ensureInviteCode(): String {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        return transport.ensureInviteCode(
+            session.accountId, session.accessToken,
+        )
+    }
+
     /**
      * Notification/badge counts from REST truth: incoming friend
      * requests plus per-thread unread messages newer than the
@@ -232,7 +291,220 @@ class SocialRepository(
         if (!canUnsend(message, session.accountId, System.currentTimeMillis())) {
             throw SocialException(SocialFailure.CONFLICT)
         }
+        // Web SEC-15: delete the attachment FILE before the row.
+        // If cleanup cannot verify the object is gone, keep the
+        // message so the reference needed to retry survives.
+        if (message.attachmentId != null &&
+            !transport.deleteChatAttachmentFile(
+                session.accountId, message.attachmentId,
+                session.accessToken,
+            )
+        ) {
+            throw SocialException(SocialFailure.UNKNOWN)
+        }
         transport.unsendMessage(session.accountId, message.id, session.accessToken)
+    }
+
+    // -- Chat media (Track AD; web chat-express/chat-actions).
+    // Upload first, then the message row carries kind + marker +
+    // meta. If the insert is refused after the upload landed, the
+    // object is removed again so it does not sit in the thread
+    // folder readable by members with no message referencing it.
+    suspend fun sendChatMedia(
+        threadId: String,
+        source: ChatUploadSource,
+        caption: String? = null,
+    ): ChatMessage {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        validateChatFile(source.name, source.mime, source.sizeBytes)
+        val uploaded = transport.uploadChatAttachment(
+            session.accountId, threadId, source, session.accessToken,
+        )
+        val body = caption?.trim()?.takeIf { it.isNotEmpty() }
+            ?: chatMediaDefaultBody(uploaded.kind, uploaded.meta)
+        return try {
+            transport.sendMessage(
+                me = session.accountId,
+                threadId = threadId,
+                body = validateChatBody(body),
+                clientMutationId = UUID.randomUUID().toString(),
+                accessToken = session.accessToken,
+                kind = uploaded.kind,
+                attachmentUrl = uploaded.marker,
+                attachmentMeta = uploaded.meta,
+            )
+        } catch (failure: Throwable) {
+            if (failure !is CancellationException) {
+                runCatching {
+                    transport.deleteChatAttachmentFile(
+                        session.accountId, uploaded.marker,
+                        session.accessToken,
+                    )
+                }
+            }
+            throw failure
+        }
+    }
+
+    /** Built-in sticker pack: kind=sticker, no upload (web). */
+    suspend fun sendChatSticker(
+        threadId: String,
+        stickerId: String,
+    ): ChatMessage {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        val sticker = findChatSticker(stickerId)
+            ?: throw SocialException(SocialFailure.ATTACHMENT_INVALID)
+        val meta = ChatAttachmentMeta(
+            name = sticker.label, mime = "text/emoji",
+        )
+        return transport.sendMessage(
+            me = session.accountId,
+            threadId = threadId,
+            body = chatMediaDefaultBody("sticker", meta),
+            clientMutationId = UUID.randomUUID().toString(),
+            accessToken = session.accessToken,
+            kind = "sticker",
+            attachmentUrl = "sticker://${sticker.id}",
+            attachmentMeta = meta,
+        )
+    }
+
+    /**
+     * Recorded voice note (AAC in MPEG-4 from MediaRecorder,
+     * audio/mp4 — bucket-allowed and web-playable). Caps mirror
+     * web: 10 MB, 5 minutes.
+     */
+    suspend fun sendVoiceNote(
+        threadId: String,
+        source: ChatUploadSource,
+        durationMs: Long,
+    ): ChatMessage {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        if (durationMs <= 0 || durationMs > CHAT_MAX_VOICE_DURATION_MS ||
+            classifyChatFile(source.mime) != "voice"
+        ) {
+            throw SocialException(SocialFailure.ATTACHMENT_INVALID)
+        }
+        val withDuration = ChatUploadSource(
+            name = source.name,
+            mime = source.mime,
+            sizeBytes = source.sizeBytes,
+            durationMs = durationMs,
+            open = source.open,
+        )
+        val uploaded = transport.uploadChatAttachment(
+            session.accountId, threadId, withDuration,
+            session.accessToken,
+        )
+        return try {
+            transport.sendMessage(
+                me = session.accountId,
+                threadId = threadId,
+                body = chatMediaDefaultBody("voice", uploaded.meta),
+                clientMutationId = UUID.randomUUID().toString(),
+                accessToken = session.accessToken,
+                kind = "voice",
+                attachmentUrl = uploaded.marker,
+                attachmentMeta = uploaded.meta,
+            )
+        } catch (failure: Throwable) {
+            if (failure !is CancellationException) {
+                runCatching {
+                    transport.deleteChatAttachmentFile(
+                        session.accountId, uploaded.marker,
+                        session.accessToken,
+                    )
+                }
+            }
+            throw failure
+        }
+    }
+
+    /**
+     * Forward into another conversation (web forwardMessage): a
+     * private attachment is COPIED into the destination thread
+     * first, so its members never need source-thread access; a
+     * refused insert removes the copy again.
+     */
+    suspend fun forwardMessage(
+        source: ChatMessage,
+        destThreadId: String,
+    ): ChatMessage {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        if (destThreadId.isBlank()) {
+            throw SocialException(SocialFailure.ATTACHMENT_INVALID)
+        }
+        var attachmentUrl = source.attachmentId
+        var copiedMarker: String? = null
+        if (attachmentUrl != null) {
+            val copied = transport.copyChatAttachmentForForward(
+                session.accountId, attachmentUrl, destThreadId,
+                session.accessToken,
+            )
+            if (copied != attachmentUrl &&
+                copied.startsWith(CHAT_ATTACHMENT_MARKER)
+            ) {
+                copiedMarker = copied
+            }
+            attachmentUrl = copied
+        }
+        return try {
+            transport.sendMessage(
+                me = session.accountId,
+                threadId = destThreadId,
+                body = validateChatBody(source.body),
+                clientMutationId = UUID.randomUUID().toString(),
+                accessToken = session.accessToken,
+                kind = source.kind,
+                attachmentUrl = attachmentUrl,
+                attachmentMeta = source.attachmentMeta,
+                forwardedFrom = ChatForwardedFrom(
+                    senderId = source.authorId,
+                    threadId = source.threadId,
+                    messageId = source.id,
+                ),
+            )
+        } catch (failure: Throwable) {
+            if (failure !is CancellationException &&
+                copiedMarker != null
+            ) {
+                runCatching {
+                    transport.deleteChatAttachmentFile(
+                        session.accountId, copiedMarker,
+                        session.accessToken,
+                    )
+                }
+            }
+            throw failure
+        }
+    }
+
+    /** Viewable URL for an attachment (signed for markers). */
+    suspend fun resolveAttachmentUrl(message: ChatMessage): String? {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        return transport.resolveChatAttachmentUrl(
+            session.accountId, message.attachmentId,
+            session.accessToken,
+        )
+    }
+
+    /**
+     * Thumbnail bytes for image/gif messages only, capped at the
+     * image cap + slack. Other kinds render as cards; fetching a
+     * 50 MB video to thumbnail it would be dishonest work.
+     */
+    suspend fun fetchAttachmentThumbnail(
+        message: ChatMessage,
+    ): ByteArray? {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        if (message.kind != "image" && message.kind != "gif") {
+            return null
+        }
+        return transport.fetchChatAttachmentBytes(
+            session.accountId, message.attachmentId,
+            (CHAT_MAX_IMAGE_BYTES + 1024 * 1024).toInt(),
+            session.accessToken,
+        )
     }
 
     suspend fun setMessagePin(messageId: String, pinned: Boolean): ChatMessage {
@@ -886,6 +1158,27 @@ class SocialRepository(
     suspend fun activity(): List<ActivityItem> {
         val session = requireAccess(CloudFeature.SOCIAL)
         return transport.activity(session.accountId, session.accessToken)
+    }
+
+    /** One feed page; pass the oldest loaded item's time as
+     * [beforeEpochMs] for the next page (web load-more). */
+    suspend fun activityPage(
+        limit: Int = ACTIVITY_PAGE_SIZE,
+        beforeEpochMs: Long? = null,
+    ): List<ActivityItem> {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        return transport.activityPage(
+            session.accountId, session.accessToken,
+            limit, beforeEpochMs,
+        )
+    }
+
+    /** Delete one of my own feed entries. */
+    suspend fun deleteActivityEvent(eventId: String) {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        transport.deleteActivityEvent(
+            session.accountId, eventId, session.accessToken,
+        )
     }
 
     /**

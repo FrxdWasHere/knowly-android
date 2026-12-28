@@ -12,9 +12,8 @@ import io.github.frxdwashere.knowly.core.identity.AccountId
  * reactions insert/delete only own rows, unsend deletes only own
  * row (sender_id filter + RLS), search is scoped to my thread ids.
  * Archive does not exist on web (no archived column/UI) — not
- * invented here. Media send needs storage upload + picker wiring
- * outside feature/social; kind/attachment are parsed and rendered
- * as a labelled placeholder, never a fake image.
+ * invented here. Media send/forward/drafts/mentions/stickers/
+ * voice landed in Track AD (see ChatMedia.kt).
  */
 const val CHAT_UNSEND_WINDOW_MS: Long = 60 * 60 * 1000L
 const val CHAT_REPLY_QUOTE_MAX = 120

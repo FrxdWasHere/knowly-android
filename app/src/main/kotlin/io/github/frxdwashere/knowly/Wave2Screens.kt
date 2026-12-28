@@ -1,8 +1,13 @@
 package io.github.frxdwashere.knowly
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyBanner
@@ -89,8 +95,15 @@ import io.github.frxdwashere.knowly.feature.print.ui.PrintStudioScreen
 import io.github.frxdwashere.knowly.feature.social.AccountCallbacks
 import io.github.frxdwashere.knowly.feature.social.AccountScreen
 import io.github.frxdwashere.knowly.feature.social.AccountUiState
+import io.github.frxdwashere.knowly.feature.social.ChatDrafts
+import io.github.frxdwashere.knowly.feature.social.ChatMediaError
+import io.github.frxdwashere.knowly.feature.social.ChatMessage
+import io.github.frxdwashere.knowly.feature.social.SharedPrefsChatDraftStore
 import io.github.frxdwashere.knowly.feature.social.ChatRealtimeHandle
+import io.github.frxdwashere.knowly.feature.social.ACTIVITY_PAGE_SIZE
 import io.github.frxdwashere.knowly.feature.social.DuelRoute
+import io.github.frxdwashere.knowly.feature.social.FriendLookupError
+import io.github.frxdwashere.knowly.feature.social.FriendLookupKind
 import io.github.frxdwashere.knowly.feature.social.LiveRoomRoute
 import io.github.frxdwashere.knowly.feature.social.LoginScreen
 import io.github.frxdwashere.knowly.feature.social.PasswordResetScreen
@@ -1942,6 +1955,16 @@ internal fun SocialRoute(
     val privacyStore = remember(privacyContext) {
         SocialPrivacyStore(privacyContext)
     }
+    // Track AD: device-local composer drafts (web localStorage
+    // parity, keyed by account + thread).
+    val chatDrafts = remember(privacyContext) {
+        ChatDrafts(SharedPrefsChatDraftStore(privacyContext))
+    }
+    val voiceRecorder = remember { ChatVoiceRecorder() }
+    var voiceThreadId by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(Unit) {
+        onDispose { voiceRecorder.cancel() }
+    }
 
     fun repository(): SocialRepository? {
         if (!live) return null
@@ -2017,8 +2040,19 @@ internal fun SocialRoute(
                 }
             }
             val league = part { repo.league() }
-            val activity = part { repo.activity() }
+            val activity = part { repo.activityPage() }
             val myProfile = part { repo.myProfile() }
+            // Track AE invite code: created on first ask (web).
+            // A failure (no profile row yet / column drift) hides
+            // the card instead of failing the whole load — the
+            // rest of Social still works without a code.
+            val inviteCode = try {
+                repo.ensureInviteCode()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
             if (notifications != null) {
                 onNotificationsChanged(notifications)
             }
@@ -2046,6 +2080,11 @@ internal fun SocialRoute(
                 leagueOptedOut = leagueOptedOut,
                 privacy = privacy,
                 activity = activity ?: state.activity,
+                activityHasMore = activity?.let {
+                    it.size >= ACTIVITY_PAGE_SIZE
+                } ?: state.activityHasMore,
+                activityLoadingMore = false,
+                myInviteCode = inviteCode ?: state.myInviteCode,
                 myProfile = myProfile ?: state.myProfile,
                 loading = false,
                 loadError = failed,
@@ -2253,6 +2292,155 @@ internal fun SocialRoute(
         act { repo ->
             block(repo)
             state.openThread?.id?.let { refreshOpenThread(repo, it) }
+        }
+    }
+
+    // Track AD: media actions surface the SPECIFIC failure
+    // (too large / blocked type / uploads not set up) instead of
+    // the generic action banner, and refresh the open thread.
+    fun mediaErrorOf(e: Exception): ChatMediaError =
+        when ((e as? SocialException)?.failure) {
+            SocialFailure.ATTACHMENT_TOO_LARGE ->
+                ChatMediaError.TOO_LARGE
+            SocialFailure.ATTACHMENT_BLOCKED_TYPE ->
+                ChatMediaError.BLOCKED_TYPE
+            SocialFailure.ATTACHMENT_UNAVAILABLE ->
+                ChatMediaError.UNAVAILABLE
+            SocialFailure.ATTACHMENT_INVALID ->
+                ChatMediaError.INVALID
+            else -> ChatMediaError.FAILED
+        }
+
+    fun mediaAct(block: suspend (SocialRepository) -> Unit) {
+        val repo = repository() ?: return
+        scope.launch {
+            try {
+                block(repo)
+                state = state.copy(
+                    chatMediaError = null, actionError = false,
+                )
+                state.openThread?.id?.let {
+                    refreshOpenThread(repo, it)
+                }
+                load(silent = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                state = state.copy(
+                    chatMediaError = mediaErrorOf(e),
+                    loading = false,
+                )
+            }
+        }
+    }
+
+    // System document picker (image/file/video/audio). The
+    // caption is the composer draft at tap time; preparation
+    // (copy with cap, image re-encode) happens off-main in
+    // prepareChatUpload, temp files die after the send settles.
+    var pendingAttach by remember {
+        mutableStateOf<Pair<String, String>?>(null)
+    }
+    val attachLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        val pending = pendingAttach
+        pendingAttach = null
+        if (uri == null || pending == null) {
+            return@rememberLauncherForActivityResult
+        }
+        val (threadId, caption) = pending
+        mediaAct { repo ->
+            val prepared = prepareChatUpload(privacyContext, uri)
+            try {
+                repo.sendChatMedia(
+                    threadId, prepared.source,
+                    caption.takeIf { it.isNotBlank() },
+                )
+            } finally {
+                prepared.cleanup()
+            }
+        }
+    }
+
+    fun stopVoiceAndSend() {
+        val threadId = voiceThreadId
+        voiceThreadId = null
+        state = state.copy(voiceRecording = false)
+        val stopped = voiceRecorder.stop()
+        if (threadId == null || stopped == null) {
+            if (threadId != null) {
+                state = state.copy(
+                    chatMediaError = ChatMediaError.INVALID,
+                )
+            }
+            return
+        }
+        val (file, durationMs) = stopped
+        mediaAct { repo ->
+            try {
+                repo.sendVoiceNote(
+                    threadId,
+                    voiceUploadSource(file, durationMs),
+                    durationMs,
+                )
+            } finally {
+                runCatching { file.delete() }
+            }
+        }
+    }
+
+    fun startVoice(threadId: String) {
+        if (voiceRecorder.start(privacyContext)) {
+            voiceThreadId = threadId
+            state = state.copy(
+                voiceRecording = true, chatMediaError = null,
+            )
+        } else {
+            state = state.copy(
+                chatMediaError = ChatMediaError.FAILED,
+            )
+        }
+    }
+
+    var pendingVoiceThread by remember { mutableStateOf<String?>(null) }
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val threadId = pendingVoiceThread
+        pendingVoiceThread = null
+        if (granted && threadId != null) {
+            startVoice(threadId)
+        } else if (threadId != null) {
+            state = state.copy(
+                chatMediaError = ChatMediaError.INVALID,
+            )
+        }
+    }
+
+    fun toggleVoice(threadId: String) {
+        if (voiceRecorder.isRecording) {
+            stopVoiceAndSend()
+            return
+        }
+        val granted = ContextCompat.checkSelfPermission(
+            privacyContext, Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            startVoice(threadId)
+        } else {
+            pendingVoiceThread = threadId
+            micPermissionLauncher.launch(
+                Manifest.permission.RECORD_AUDIO,
+            )
+        }
+    }
+
+    // 5-minute voice cap (web): auto stop+send.
+    LaunchedEffect(state.voiceRecording) {
+        if (state.voiceRecording) {
+            kotlinx.coroutines.delay(5 * 60 * 1000L)
+            if (voiceRecorder.isRecording) stopVoiceAndSend()
         }
     }
 
@@ -2499,6 +2687,144 @@ internal fun SocialRoute(
                     remixErrorDeckId = if (ok) null else deck.id,
                 ),
             )
+        }
+    }
+
+
+    // Track AE add-friend: exact-match lookup only (username or
+    // invite code, no email/search). Invalid input and not-found
+    // are specific inline errors, never the generic banner.
+    fun lookupFriend(kind: FriendLookupKind, raw: String) {
+        val repo = repository() ?: return
+        if (state.lookupBusy) return
+        state = state.copy(
+            lookupBusy = true,
+            lookupError = null,
+            lookupResult = null,
+            lookupSent = false,
+        )
+        scope.launch {
+            try {
+                val found = repo.lookupFriend(kind, raw)
+                state = state.copy(
+                    lookupBusy = false,
+                    lookupResult = found,
+                    lookupError = if (found == null) {
+                        FriendLookupError.NOT_FOUND
+                    } else {
+                        null
+                    },
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SocialException) {
+                state = state.copy(
+                    lookupBusy = false,
+                    lookupError = when (e.failure) {
+                        SocialFailure.INVALID_USERNAME ->
+                            FriendLookupError.INVALID_USERNAME
+                        SocialFailure.INVALID_INVITE_CODE ->
+                            FriendLookupError.INVALID_INVITE_CODE
+                        SocialFailure.SELF_ACTION ->
+                            FriendLookupError.SELF
+                        SocialFailure.DECLINE_COOLDOWN ->
+                            FriendLookupError.DECLINE_COOLDOWN
+                        SocialFailure.BLOCKED ->
+                            FriendLookupError.BLOCKED
+                        else -> FriendLookupError.FAILED
+                    },
+                )
+            } catch (e: Exception) {
+                state = state.copy(
+                    lookupBusy = false,
+                    lookupError = FriendLookupError.FAILED,
+                )
+            }
+        }
+    }
+
+    fun sendFriendRequest(target: AccountId) {
+        val repo = repository() ?: return
+        scope.launch {
+            try {
+                repo.sendFriendRequest(target)
+                state = state.copy(
+                    lookupSent = true, lookupError = null,
+                )
+                load(silent = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SocialException) {
+                state = state.copy(
+                    lookupError = when (e.failure) {
+                        SocialFailure.DECLINE_COOLDOWN ->
+                            FriendLookupError.DECLINE_COOLDOWN
+                        SocialFailure.BLOCKED ->
+                            FriendLookupError.BLOCKED
+                        SocialFailure.SELF_ACTION ->
+                            FriendLookupError.SELF
+                        else -> FriendLookupError.FAILED
+                    },
+                )
+            } catch (e: Exception) {
+                state = state.copy(
+                    lookupError = FriendLookupError.FAILED,
+                )
+            }
+        }
+    }
+
+    // Track AE activity paging: strictly-older page appended,
+    // deduped by id (a realtime reload can overlap the seam).
+    fun loadMoreActivity() {
+        val repo = repository() ?: return
+        if (state.activityLoadingMore || !state.activityHasMore) {
+            return
+        }
+        val before = state.activity.minOfOrNull { it.atEpochMs }
+            ?: return
+        state = state.copy(activityLoadingMore = true)
+        scope.launch {
+            try {
+                val page = repo.activityPage(
+                    beforeEpochMs = before,
+                )
+                val known = state.activity.map { it.id }.toSet()
+                state = state.copy(
+                    activity = state.activity +
+                        page.filter { it.id !in known },
+                    activityHasMore =
+                        page.size >= ACTIVITY_PAGE_SIZE,
+                    activityLoadingMore = false,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                state = state.copy(
+                    activityLoadingMore = false,
+                    actionError = true,
+                )
+            }
+        }
+    }
+
+    fun deleteActivity(eventId: String) {
+        val repo = repository() ?: return
+        scope.launch {
+            try {
+                repo.deleteActivityEvent(eventId)
+                // Remove locally; a full reload would drop any
+                // older pages already appended via load-more.
+                state = state.copy(
+                    activity = state.activity
+                        .filter { it.id != eventId },
+                    actionError = false,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                state = state.copy(actionError = true)
+            }
         }
     }
 
@@ -2773,6 +3099,155 @@ internal fun SocialRoute(
                             }
                         }
                     }
+                } else {
+                    null
+                },
+                // Track AD chat media: wired only when live.
+                // Attach opens the system picker (caption = the
+                // draft at tap time); stickers/forward/voice go
+                // through mediaAct for specific error banners;
+                // thumbnails reuse the remembered repository so
+                // its signed-URL cache persists across messages.
+                onAttachFile = if (live) {
+                    { threadId: String, caption: String ->
+                        pendingAttach = threadId to caption
+                        attachLauncher.launch(arrayOf("*/*"))
+                    }
+                } else {
+                    null
+                },
+                onSendSticker = if (live) {
+                    { threadId: String, stickerId: String ->
+                        mediaAct {
+                            it.sendChatSticker(threadId, stickerId)
+                        }
+                    }
+                } else {
+                    null
+                },
+                onToggleVoice = if (live) {
+                    { threadId: String -> toggleVoice(threadId) }
+                } else {
+                    null
+                },
+                onForwardMessage = if (live) {
+                    { message: ChatMessage, destThreadId: String ->
+                        mediaAct {
+                            it.forwardMessage(message, destThreadId)
+                        }
+                    }
+                } else {
+                    null
+                },
+                onLoadDraft = if (live) {
+                    { threadId: String ->
+                        authGateway.currentSession?.accountId?.let {
+                            chatDrafts.read(it, threadId)
+                        }
+                    }
+                } else {
+                    null
+                },
+                onDraftChange = if (live) {
+                    { threadId: String, text: String ->
+                        authGateway.currentSession?.accountId?.let {
+                            chatDrafts.save(it, threadId, text)
+                        }
+                        Unit
+                    }
+                } else {
+                    null
+                },
+                onLoadAttachmentThumbnail = if (live) {
+                    { message: ChatMessage ->
+                        liveRoomRepository
+                            ?.fetchAttachmentThumbnail(message)
+                    }
+                } else {
+                    null
+                },
+                onOpenAttachment = if (live) {
+                    { message: ChatMessage ->
+                        val repo = liveRoomRepository
+                        if (repo == null) {
+                            state = state.copy(
+                                chatMediaError =
+                                    ChatMediaError.FAILED,
+                            )
+                        } else {
+                            scope.launch {
+                                try {
+                                    val url = repo
+                                        .resolveAttachmentUrl(message)
+                                    if (url == null) {
+                                        state = state.copy(
+                                            chatMediaError =
+                                                ChatMediaError.FAILED,
+                                        )
+                                    } else {
+                                        val intent = Intent(
+                                            Intent.ACTION_VIEW,
+                                            Uri.parse(url),
+                                        )
+                                        message.attachmentMeta
+                                            ?.mime?.let { mime ->
+                                                intent.setDataAndType(
+                                                    Uri.parse(url),
+                                                    mime,
+                                                )
+                                            }
+                                        privacyContext
+                                            .startActivity(intent)
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    state = state.copy(
+                                        chatMediaError =
+                                            ChatMediaError.FAILED,
+                                    )
+                                }
+                            }
+                        }
+                        Unit
+                    }
+                } else {
+                    null
+                },
+                // Track AE friends/activity depth: wired only
+                // when live, so demo/signed-out never render
+                // controls that cannot work.
+                onLookupFriend = if (live) {
+                    { kind: FriendLookupKind, raw: String ->
+                        lookupFriend(kind, raw)
+                    }
+                } else {
+                    null
+                },
+                onSendFriendRequest = if (live) {
+                    { id: AccountId -> sendFriendRequest(id) }
+                } else {
+                    null
+                },
+                onCancelOutgoingRequest = if (live) {
+                    { id: AccountId ->
+                        act { it.cancelOutgoingRequest(id) }
+                    }
+                } else {
+                    null
+                },
+                onRemoveFriend = if (live) {
+                    { id: AccountId -> act { it.removeFriend(id) } }
+                } else {
+                    null
+                },
+                onLoadMoreActivity = if (live) {
+                    { loadMoreActivity() }
+                } else {
+                    null
+                },
+                onDeleteActivity = if (live) {
+                    { eventId: String -> deleteActivity(eventId) }
                 } else {
                     null
                 },

@@ -228,6 +228,7 @@ class SocialQaTest {
             Friend(
                 SocialProfile(AccountId("f4"), "Dan", "dan"),
                 FriendshipState.BLOCKED,
+                canUnblock = true,
             ),
         ),
         threads = listOf(
@@ -391,9 +392,12 @@ class SocialQaTest {
         val blocks = rule.onAllNodes(hasText("Block") and hasClickAction())
         clickNode(blocks[blocks.fetchSemanticsNodes().lastIndex])
         assertEquals("f1", blocked)
-        // Blocked row (Dan) offers Unblock, not a dead end (SO-D1).
+        // Blocked row (Dan) offers Unblock, not a dead end
+        // (SO-D1); Track AE confirms before lifting the block.
         assertShown("Blocked")
         click("Unblock")
+        assertShown("Unblock Dan?", substring = true)
+        clickNode(rule.onNodeWithTag("unblock_confirm"))
         assertEquals("f4", unblocked)
         // Report dialog: every reason chip, details form, submit.
         click("Report")

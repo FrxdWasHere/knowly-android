@@ -113,7 +113,20 @@ class SocialRepositoryTest {
         seedGraph()
         val repo = repository()
         repo.block(friend)
-        assertTrue(repo.friends().none { it.profile.accountId == friend })
+        // The blocked row stays listed as BLOCKED so the
+        // Blocked section can offer unblock (Track AE); it is
+        // not an accepted friend on any other surface.
+        assertTrue(
+            repo.friends().none {
+                it.profile.accountId == friend &&
+                    it.state == FriendshipState.ACCEPTED
+            },
+        )
+        assertEquals(
+            FriendshipState.BLOCKED,
+            repo.friends()
+                .first { it.profile.accountId == friend }.state,
+        )
         assertTrue(repo.threads().none { it.id == "dm-1" })
         assertTrue(repo.rooms().isEmpty())
         assertTrue(repo.duels().isEmpty())

@@ -277,4 +277,23 @@
     <string name="social_chat_add_member">Add member</string>
     <string name="social_chat_media">Attachment (%1$s)</string>
     <string name="social_chat_group_label">Group</string>
+    <string name="social_chat_attach">Attach file</string>
+    <string name="social_chat_stickers">Stickers</string>
+    <string name="social_chat_voice_record">Record voice note</string>
+    <string name="social_chat_voice_stop">Stop and send</string>
+    <string name="social_chat_voice_recording">Recording… tap Stop and send when done (5 min max).</string>
+    <string name="social_chat_forward">Forward</string>
+    <string name="social_chat_forward_to">Forward to:</string>
+    <string name="social_chat_forward_none">No other conversation to forward to yet.</string>
+    <string name="social_chat_cancel_forward">Cancel forward</string>
+    <string name="social_chat_forwarded">Forwarded</string>
+    <string name="social_chat_media_open">Open</string>
+    <string name="social_chat_media_loading">Loading attachment…</string>
+    <string name="social_chat_media_load_failed">Could not load this attachment.</string>
+    <string name="social_chat_media_not_available">This attachment is not available.</string>
+    <string name="social_chat_media_too_large">That file is too big — images 5 MB, voice notes 10 MB, files 25 MB, videos 50 MB max.</string>
+    <string name="social_chat_media_blocked">That kind of file can\'t be sent — executables, scripts and web pages are blocked.</string>
+    <string name="social_chat_media_unavailable">Chat uploads are not set up yet on the server. Your message was not sent.</string>
+    <string name="social_chat_media_invalid">That file could not be sent — it may be empty or unreadable.</string>
+    <string name="social_chat_media_failed">The attachment could not be sent. Check your connection and try again.</string>
 </resources>

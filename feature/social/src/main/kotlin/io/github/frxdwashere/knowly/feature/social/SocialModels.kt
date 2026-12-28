@@ -32,6 +32,13 @@ data class SocialProfile(
     val longestStreak: Int? = null,
     /** profiles.created_at; null when the row did not carry it. */
     val memberSinceEpochMs: Long? = null,
+    /**
+     * profiles.invite_code. Own profile only: transports strip
+     * it from every other user's row so a friend's code is
+     * never surfaced (anyone holding a code can find that
+     * profile by exact lookup).
+     */
+    val inviteCode: String? = null,
 )
 
 data class PrivacySettings(
@@ -50,12 +57,32 @@ data class PrivacySettings(
     }
 }
 
-enum class FriendshipState { PENDING_OUTGOING, PENDING_INCOMING, ACCEPTED, BLOCKED }
+enum class FriendshipState {
+    PENDING_OUTGOING, PENDING_INCOMING, ACCEPTED, BLOCKED,
+
+    /** Web status `declined`: the row stays (unique pair
+     * index), shown in no list, gates re-asking for 30 days
+     * when I was the requester. Never rendered as pending. */
+    DECLINED,
+}
 
 data class Friend(
     val profile: SocialProfile,
     val state: FriendshipState,
     val online: Boolean = false,
+    /**
+     * BLOCKED rows only: true when I may lift this block (I
+     * blocked them, or the row carries no blocked_by marker —
+     * web-created blocks). False when they blocked me: their
+     * boundary is not mine to remove, so no Unblock control.
+     */
+    val canUnblock: Boolean = false,
+    /** DECLINED rows: when the decline landed (updated_at). */
+    val declinedAtEpochMs: Long? = null,
+    /** DECLINED rows: true when my request was declined. */
+    val declinedMyRequest: Boolean = false,
+    /** friendships.updated_at; 0 when the row did not carry it. */
+    val updatedAtEpochMs: Long = 0L,
 )
 
 data class ChatThread(
@@ -87,6 +114,10 @@ data class ChatMessage(
     val kind: String = "text",
     val pinnedAtEpochMs: Long? = null,
     val pinnedBy: AccountId? = null,
+    /** Web attachment_meta jsonb; null on text/legacy rows. */
+    val attachmentMeta: ChatAttachmentMeta? = null,
+    /** Web forwarded_from jsonb; set on forwarded copies. */
+    val forwardedFrom: ChatForwardedFrom? = null,
 )
 
 data class ChatReaction(
@@ -217,6 +248,18 @@ data class ActivityItem(
     val kind: ActivityKind,
     val summary: String,
     val atEpochMs: Long,
+    // Web activity_events row (Track AE). [summary] stays for
+    // legacy constructions; the feed UI localizes from
+    // [actionType] instead of rendering raw wire English.
+    /** Wire `action_type`; empty on legacy/local items. */
+    val actionType: String = "",
+    val deckTitle: String? = null,
+    val score: Int? = null,
+    val percentage: Int? = null,
+    val xpEarned: Int? = null,
+    val duelId: String? = null,
+    /** True for my own events (web FeedItem.is_me). */
+    val isMe: Boolean = false,
 )
 
 enum class ReportTargetKind { MESSAGE, USER, GROUP, ROOM, DECK, PROFILE, ATTACHMENT }
@@ -278,10 +321,22 @@ enum class SocialFailure {
     /** Duel already terminal/expired, or result already posted. */
     CONFLICT,
     PROFILE_NOT_AVAILABLE,
+    INVALID_USERNAME,
+    INVALID_INVITE_CODE,
+    /** Declined within the 30-day re-ask cooldown. */
+    DECLINE_COOLDOWN,
     PUBLISHED_DECK_NOT_FOUND,
     DECK_DAMAGED,
     RATE_LIMITED,
     GATE_CLOSED,
+    /** Picked file over the web cap for its kind (5/50/25/10 MB). */
+    ATTACHMENT_TOO_LARGE,
+    /** Executable/script/web-content file refused (web SEC-09). */
+    ATTACHMENT_BLOCKED_TYPE,
+    /** Empty/unreadable pick, or a sticker that does not exist. */
+    ATTACHMENT_INVALID,
+    /** Chat-upload bucket/migration not set up on the backend. */
+    ATTACHMENT_UNAVAILABLE,
     UNKNOWN,
 }
 

@@ -41,6 +41,45 @@ interface SocialTransport {
     suspend fun unblock(me: AccountId, target: AccountId, accessToken: String)
     suspend fun blockedIds(me: AccountId, accessToken: String): Set<AccountId>
 
+    // -- Friends depth (Track AE; web friendships/profiles) --
+
+    /**
+     * Exact-match stranger lookup by username (web
+     * `lookup_profile_by_username` RPC — the only way to find
+     * someone; no substring search, no email lookup). Null =
+     * nobody has that username. Invalid handles throw
+     * [SocialFailure.INVALID_USERNAME] before any request.
+     * The returned profile never carries an invite code.
+     */
+    suspend fun lookupByUsername(
+        me: AccountId, username: String, accessToken: String,
+    ): SocialProfile?
+
+    /** Exact-match lookup by invite code (web RPC). */
+    suspend fun lookupByInviteCode(
+        me: AccountId, code: String, accessToken: String,
+    ): SocialProfile?
+
+    /**
+     * Remove an accepted friend, or withdraw my outgoing
+     * pending request (web `removeFriendship` deletes the
+     * pair row). Refuses on a blocked row — that is unblock's
+     * job, and lifting someone else's block is never allowed.
+     */
+    suspend fun removeFriend(
+        me: AccountId, target: AccountId, accessToken: String,
+    )
+
+    /**
+     * My invite code, generating and saving one when the
+     * profile row has none (web `ensureInviteCode`). Throws
+     * [SocialFailure.PROFILE_NOT_AVAILABLE] with no profile
+     * row to attach a code to.
+     */
+    suspend fun ensureInviteCode(
+        me: AccountId, accessToken: String,
+    ): String
+
     suspend fun threads(me: AccountId, accessToken: String): List<ChatThread>
 
     /**
@@ -67,7 +106,63 @@ interface SocialTransport {
         clientMutationId: String,
         accessToken: String,
         replyToMessageId: String? = null,
+        // Chat media (Track AD; web SendMessageOptions). Absent =
+        // plain text; attachmentUrl is a chat-attachment:// marker,
+        // sticker://<id>, or an https GIF/legacy URL.
+        kind: String = "text",
+        attachmentUrl: String? = null,
+        attachmentMeta: ChatAttachmentMeta? = null,
+        forwardedFrom: ChatForwardedFrom? = null,
     ): ChatMessage
+
+    // -- Chat media (Track AD). Defaults refuse honestly; the fake
+    // and Supabase transports override. Uploads land in the
+    // private chat-attachments bucket at
+    // <thread-id>/<uploader-id>/<uuid>.<ext> (web parity).
+    suspend fun uploadChatAttachment(
+        me: AccountId,
+        threadId: String,
+        source: ChatUploadSource,
+        accessToken: String,
+    ): UploadedChatAttachment =
+        throw SocialException(SocialFailure.ATTACHMENT_UNAVAILABLE)
+
+    /** Marker -> signed URL; legacy/https pass through; else null. */
+    suspend fun resolveChatAttachmentUrl(
+        me: AccountId,
+        attachmentUrl: String?,
+        accessToken: String,
+    ): String? = null
+
+    /** Attachment bytes for thumbnails, capped; null = unavailable. */
+    suspend fun fetchChatAttachmentBytes(
+        me: AccountId,
+        attachmentUrl: String?,
+        maxBytes: Int,
+        accessToken: String,
+    ): ByteArray? = null
+
+    /**
+     * Copy a private attachment into the destination thread for a
+     * forward, returning the new marker. Legacy/external values
+     * pass through unchanged (web copyChatAttachmentForForward).
+     */
+    suspend fun copyChatAttachmentForForward(
+        me: AccountId,
+        attachmentUrl: String,
+        destThreadId: String,
+        accessToken: String,
+    ): String = attachmentUrl
+
+    /**
+     * Delete an attachment object (unsend / forward cleanup).
+     * True only when verified gone or nothing of ours to delete.
+     */
+    suspend fun deleteChatAttachmentFile(
+        me: AccountId,
+        attachmentUrl: String?,
+        accessToken: String,
+    ): Boolean = attachmentUrl == null
 
     // -- Chat depth (Track AC; web chat-actions/organize/express).
     // Writes are RPC/own-row only, never direct table UPDATE.
@@ -137,6 +232,25 @@ interface SocialTransport {
     ): LeagueEntry
 
     suspend fun activity(me: AccountId, accessToken: String): List<ActivityItem>
+
+    /**
+     * One friends-only feed page, newest first (web
+     * `getFriendsFeed`): my events + accepted friends' only,
+     * scoped explicitly by user id, never RLS alone.
+     * [beforeEpochMs] pages strictly older events.
+     */
+    suspend fun activityPage(
+        me: AccountId,
+        accessToken: String,
+        limit: Int = ACTIVITY_PAGE_SIZE,
+        beforeEpochMs: Long? = null,
+    ): List<ActivityItem>
+
+    /** Delete one of my own feed entries (web
+     * `deleteActivityEvent`); others' entries are untouched. */
+    suspend fun deleteActivityEvent(
+        me: AccountId, eventId: String, accessToken: String,
+    )
 
     /**
      * Append one activity-feed event for me (web
@@ -273,6 +387,9 @@ class FakeSocialTransport(
     private val profiles = mutableMapOf<AccountId, SocialProfile>()
     private val friendships = mutableMapOf<Pair<AccountId, AccountId>, FriendshipState>()
     private val blocks = mutableSetOf<Pair<AccountId, AccountId>>()
+    /** Declined pair -> (requester, declinedAtEpochMs). */
+    private val declinedMeta =
+        mutableMapOf<Pair<AccountId, AccountId>, Pair<AccountId, Long>>()
     private val threadMap = mutableMapOf<String, ChatThread>()
     private val messageMap = mutableMapOf<String, MutableList<ChatMessage>>()
     // Duels (Track X) share this fake graph: friendship/block/
@@ -292,6 +409,8 @@ class FakeSocialTransport(
     /** Events logged through [logActivityEvent], in order (tests). */
     val loggedActivityEvents = mutableListOf<Pair<AccountId, NewActivityEvent>>()
     private val reactionRows = mutableListOf<ChatReaction>()
+    /** Fake bucket objects by path (Track AD tests/previews). */
+    private val attachmentObjects = mutableMapOf<String, ByteArray>()
     private val reports = mutableListOf<Pair<AccountId, Report>>()
     private val privacy = mutableMapOf<AccountId, PrivacySettings>()
     private var sequence = 0
@@ -388,10 +507,110 @@ class FakeSocialTransport(
 
     override suspend fun friends(me: AccountId, accessToken: String): List<Friend> {
         gate()
-        return friendships.entries
+        // Blocked rows ARE listed (state BLOCKED) so the
+        // Blocked section can offer unblock; every other
+        // surface still treats the pair as cut off. A block
+        // removes the friendship entry, so synthesize its row
+        // from the blocks set.
+        val rows = friendships.entries
             .filter { (pair, _) -> pair.first == me }
-            .filter { (pair, _) -> !isBlockedEitherWay(me, pair.second) }
-            .map { (pair, state) -> Friend(profileOf(pair.second), state) }
+            .map { (pair, state) ->
+                val other = pair.second
+                val meta = declinedMeta[me to other]
+                    ?: declinedMeta[other to me]
+                Friend(
+                    profile = profileOf(other)
+                        .copy(inviteCode = null),
+                    state = state,
+                    // Seeded BLOCKED with no directional block
+                    // row mirrors a web block (no blocked_by
+                    // marker): liftable. A directional block
+                    // by them is not mine to lift.
+                    canUnblock = state == FriendshipState.BLOCKED &&
+                        (me to other) !in blocks &&
+                        (other to me) !in blocks ||
+                        (me to other) in blocks,
+                    declinedAtEpochMs = meta?.second,
+                    declinedMyRequest = meta?.first == me,
+                )
+            }
+        val listed = rows.map { it.profile.accountId }.toSet()
+        val blockRows = blocks
+            .filter { it.first == me || it.second == me }
+            .map { if (it.first == me) it.second else it.first }
+            .filter { it !in listed }
+            .distinct()
+            .map { other ->
+                Friend(
+                    profile = profileOf(other)
+                        .copy(inviteCode = null),
+                    state = FriendshipState.BLOCKED,
+                    canUnblock = (me to other) in blocks,
+                )
+            }
+        return rows + blockRows
+    }
+
+    override suspend fun lookupByUsername(
+        me: AccountId, username: String, accessToken: String,
+    ): SocialProfile? {
+        val normalized = validatedUsername(username)
+            ?: throw SocialException(SocialFailure.INVALID_USERNAME)
+        gate()
+        // Exact match only — a prefix of a real handle finds
+        // nobody, same as the RPC.
+        return profiles.values
+            .firstOrNull { normalizeUsername(it.username) == normalized }
+            ?.copy(inviteCode = null)
+    }
+
+    override suspend fun lookupByInviteCode(
+        me: AccountId, code: String, accessToken: String,
+    ): SocialProfile? {
+        val normalized = validatedInviteCode(code)
+            ?: throw SocialException(
+                SocialFailure.INVALID_INVITE_CODE,
+            )
+        gate()
+        return profiles.values
+            .firstOrNull {
+                it.inviteCode?.let(::normalizeInviteCode) == normalized
+            }
+            ?.copy(inviteCode = null)
+    }
+
+    override suspend fun removeFriend(
+        me: AccountId, target: AccountId, accessToken: String,
+    ) {
+        gate()
+        if (isBlockedEitherWay(me, target) ||
+            friendships[me to target] == FriendshipState.BLOCKED
+        ) {
+            throw SocialException(SocialFailure.BLOCKED)
+        }
+        if (friendships.remove(me to target) == null) {
+            throw SocialException(SocialFailure.UNKNOWN)
+        }
+        friendships.remove(target to me)
+        declinedMeta.remove(me to target)
+        declinedMeta.remove(target to me)
+    }
+
+    override suspend fun ensureInviteCode(
+        me: AccountId, accessToken: String,
+    ): String {
+        gate()
+        val mine = profiles[me]
+            ?: throw SocialException(
+                SocialFailure.PROFILE_NOT_AVAILABLE,
+            )
+        mine.inviteCode?.let { return it }
+        var code = generateInviteCode()
+        while (profiles.values.any { it.inviteCode == code }) {
+            code = generateInviteCode()
+        }
+        profiles[me] = mine.copy(inviteCode = code)
+        return code
     }
 
     override suspend fun sendFriendRequest(
@@ -401,7 +620,34 @@ class FakeSocialTransport(
     ) {
         gate()
         if (me == target) throw SocialException(SocialFailure.SELF_ACTION)
-        if (isBlockedEitherWay(me, target)) throw SocialException(SocialFailure.BLOCKED)
+        if (isBlockedEitherWay(me, target) ||
+            friendships[me to target] == FriendshipState.BLOCKED
+        ) {
+            throw SocialException(SocialFailure.BLOCKED)
+        }
+        when (friendships[me to target]) {
+            FriendshipState.ACCEPTED,
+            FriendshipState.PENDING_OUTGOING,
+            FriendshipState.PENDING_INCOMING ->
+                throw SocialException(SocialFailure.CONFLICT)
+            FriendshipState.DECLINED -> {
+                val meta = declinedMeta[me to target]
+                    ?: declinedMeta[target to me]
+                if (isDeclineCooldownActive(
+                        meta?.second, meta?.first == me, clock(),
+                    )
+                ) {
+                    throw SocialException(
+                        SocialFailure.DECLINE_COOLDOWN,
+                    )
+                }
+                // Revive the declined row to pending (web
+                // Item 12) instead of bricking the pair.
+                declinedMeta.remove(me to target)
+                declinedMeta.remove(target to me)
+            }
+            else -> Unit
+        }
         seedFriendship(me, target, FriendshipState.PENDING_OUTGOING)
     }
 
@@ -419,8 +665,11 @@ class FakeSocialTransport(
         if (accept) {
             seedFriendship(me, requester, FriendshipState.ACCEPTED)
         } else {
-            friendships.remove(me to requester)
-            friendships.remove(requester to me)
+            // Decline keeps the row as DECLINED (web), so the
+            // 30-day re-ask cooldown has something to read.
+            seedFriendship(me, requester, FriendshipState.DECLINED)
+            declinedMeta[me to requester] = requester to clock()
+            declinedMeta[requester to me] = requester to clock()
         }
     }
 
@@ -434,7 +683,20 @@ class FakeSocialTransport(
 
     override suspend fun unblock(me: AccountId, target: AccountId, accessToken: String) {
         gate()
-        blocks.remove(me to target)
+        when {
+            blocks.remove(me to target) -> Unit
+            // Seeded/web-shaped blocked row, no marker: liftable.
+            friendships[me to target] ==
+                FriendshipState.BLOCKED &&
+                !isBlockedEitherWay(me, target) -> {
+                friendships.remove(me to target)
+                friendships.remove(target to me)
+            }
+            // They blocked me: not mine to lift.
+            (target to me) in blocks ->
+                throw SocialException(SocialFailure.BLOCKED)
+            else -> throw SocialException(SocialFailure.UNKNOWN)
+        }
     }
 
     override suspend fun blockedIds(me: AccountId, accessToken: String): Set<AccountId> {
@@ -490,18 +752,13 @@ class FakeSocialTransport(
         return filterDeletedForMe(messageMap[threadId].orEmpty(), me)
     }
 
-    override suspend fun sendMessage(
-        me: AccountId,
-        threadId: String,
-        body: String,
-        clientMutationId: String,
-        accessToken: String,
-        replyToMessageId: String?,
-    ): ChatMessage {
-        gate()
+    /** Membership/block/friend rules shared by send + upload. */
+    private fun requireCanSend(me: AccountId, threadId: String): ChatThread {
         val thread = threadMap[threadId]
             ?: throw SocialException(SocialFailure.NOT_MEMBER)
-        if (me !in thread.participantIds) throw SocialException(SocialFailure.NOT_MEMBER)
+        if (me !in thread.participantIds) {
+            throw SocialException(SocialFailure.NOT_MEMBER)
+        }
         val others = thread.participantIds.filter { it != me }
         if (others.any { isBlockedEitherWay(me, it) }) {
             throw SocialException(SocialFailure.BLOCKED)
@@ -515,6 +772,23 @@ class FakeSocialTransport(
                 throw SocialException(SocialFailure.NOT_FRIENDS)
             }
         }
+        return thread
+    }
+
+    override suspend fun sendMessage(
+        me: AccountId,
+        threadId: String,
+        body: String,
+        clientMutationId: String,
+        accessToken: String,
+        replyToMessageId: String?,
+        kind: String,
+        attachmentUrl: String?,
+        attachmentMeta: ChatAttachmentMeta?,
+        forwardedFrom: ChatForwardedFrom?,
+    ): ChatMessage {
+        gate()
+        requireCanSend(me, threadId)
         val existing = messageMap[threadId].orEmpty()
             .firstOrNull { it.clientMutationId == clientMutationId }
         if (existing != null) return existing // outbox dedupe
@@ -526,12 +800,155 @@ class FakeSocialTransport(
             body = body,
             sentAtEpochMs = clock(),
             clientMutationId = clientMutationId,
+            attachmentId = attachmentUrl,
             replyToMessageId = replyToMessageId?.takeIf { parent ->
                 messageMap[threadId].orEmpty().any { it.id == parent }
             },
+            kind = kind,
+            attachmentMeta = attachmentMeta,
+            forwardedFrom = forwardedFrom,
         )
         messageMap.getOrPut(threadId) { mutableListOf() } += message
         return message
+    }
+
+    // -- Chat media (Track AD fake bucket). Paths mirror the real
+    // <thread>/<uploader>/<uuid>.<ext> layout; fake ids need not be
+    // UUIDs, so marker handling here checks the prefix only. A
+    // marker with no stored object resolves/copies as a failure,
+    // never as a fabricated file.
+    override suspend fun uploadChatAttachment(
+        me: AccountId,
+        threadId: String,
+        source: ChatUploadSource,
+        accessToken: String,
+    ): UploadedChatAttachment {
+        gate()
+        requireCanSend(me, threadId)
+        val kind = validateChatFile(source.name, source.mime, source.sizeBytes)
+        // Capped read: validateChatFile capped the DECLARED
+        // size; a stream that lies about it must not allocate
+        // unboundedly before the size check below refuses it.
+        val bytes = source.open().use { stream ->
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(32 * 1024)
+            var total = 0L
+            while (true) {
+                val read = stream.read(buffer)
+                if (read == -1) break
+                total += read
+                if (total > source.sizeBytes) {
+                    throw SocialException(
+                        SocialFailure.ATTACHMENT_INVALID,
+                    )
+                }
+                out.write(buffer, 0, read)
+            }
+            out.toByteArray()
+        }
+        if (bytes.size.toLong() != source.sizeBytes) {
+            throw SocialException(SocialFailure.ATTACHMENT_INVALID)
+        }
+        val ext = chatStorageExtension(source.name, source.mime)
+        val path = "$threadId/${me.value}/" +
+            "${java.util.UUID.randomUUID()}.$ext"
+        attachmentObjects[path] = bytes
+        return UploadedChatAttachment(
+            marker = chatAttachmentMarker(path),
+            kind = kind,
+            meta = ChatAttachmentMeta(
+                name = source.name,
+                sizeBytes = source.sizeBytes,
+                mime = source.mime.substringBefore(';').trim(),
+                durationMs = source.durationMs,
+                width = source.width,
+                height = source.height,
+            ),
+        )
+    }
+
+    private fun fakeMarkerPath(value: String?): String? =
+        value?.takeIf { it.startsWith(CHAT_ATTACHMENT_MARKER) }
+            ?.removePrefix(CHAT_ATTACHMENT_MARKER)
+            ?.substringBefore('?')
+            ?.takeIf { it.split('/').size == 3 }
+
+    override suspend fun resolveChatAttachmentUrl(
+        me: AccountId,
+        attachmentUrl: String?,
+        accessToken: String,
+    ): String? {
+        gate()
+        if (attachmentUrl == null) return null
+        val path = fakeMarkerPath(attachmentUrl)
+            ?: return attachmentUrl.takeIf(::isSafeChatHttpsUrl)
+        // Member-read rule, like the bucket policy.
+        val threadId = path.substringBefore('/')
+        if (me !in (threadMap[threadId]?.participantIds ?: emptyList())) {
+            return null
+        }
+        if (path !in attachmentObjects) return null
+        return "https://fake.invalid/$CHAT_ATTACHMENT_BUCKET/$path"
+    }
+
+    override suspend fun fetchChatAttachmentBytes(
+        me: AccountId,
+        attachmentUrl: String?,
+        maxBytes: Int,
+        accessToken: String,
+    ): ByteArray? {
+        gate()
+        val path = fakeMarkerPath(attachmentUrl) ?: return null
+        val threadId = path.substringBefore('/')
+        if (me !in (threadMap[threadId]?.participantIds ?: emptyList())) {
+            return null
+        }
+        val bytes = attachmentObjects[path] ?: return null
+        return bytes.takeIf { it.size <= maxBytes }
+    }
+
+    override suspend fun copyChatAttachmentForForward(
+        me: AccountId,
+        attachmentUrl: String,
+        destThreadId: String,
+        accessToken: String,
+    ): String {
+        gate()
+        val path = fakeMarkerPath(attachmentUrl) ?: return attachmentUrl
+        requireCanSend(me, destThreadId)
+        val bytes = attachmentObjects[path]
+            ?: throw SocialException(SocialFailure.UNKNOWN)
+        val fileName = path.substringAfterLast('/')
+        val ext = fileName.substringAfterLast('.', "bin")
+        val destPath = "$destThreadId/${me.value}/" +
+            "${java.util.UUID.randomUUID()}.$ext"
+        attachmentObjects[destPath] = bytes
+        return chatAttachmentMarker(destPath)
+    }
+
+    override suspend fun deleteChatAttachmentFile(
+        me: AccountId,
+        attachmentUrl: String?,
+        accessToken: String,
+    ): Boolean {
+        gate()
+        if (attachmentUrl == null) return true
+        val path = fakeMarkerPath(attachmentUrl)
+            ?: legacyChatAttachmentPath(attachmentUrl)
+            ?: return true // external/sticker: nothing of ours
+        // Uploader-only delete, like the bucket policy: the
+        // uploader segment must be me (legacy paths carry the
+        // thread there instead, member delete per web).
+        val segments = path.split('/')
+        val allowed = if (path.startsWith("chat-attachments/")) {
+            me in (threadMap[segments.getOrNull(1)]
+                ?.participantIds ?: emptyList())
+        } else {
+            segments.getOrNull(1) == me.value
+        }
+        if (!allowed) return false
+        attachmentObjects.remove(path)
+        return path !in attachmentObjects
     }
 
     private fun findMessage(messageId: String): Pair<String, ChatMessage>? =
@@ -905,23 +1322,56 @@ class FakeSocialTransport(
         activityList += ActivityItem(
             id = "fake-activity-$sequence",
             actor = profileOf(me),
-            kind = ActivityKind.STUDIED,
+            kind = activityKindFor(event.actionType),
             summary = listOfNotNull(
                 event.actionType.replace('_', ' '),
                 event.deckTitle?.takeIf { it.isNotBlank() },
                 event.xpEarned?.takeIf { it > 0 }?.let { "+$it XP" },
             ).joinToString(" · "),
             atEpochMs = clock(),
+            actionType = event.actionType,
+            deckTitle = event.deckTitle,
+            score = event.score,
+            percentage = event.percentage,
+            xpEarned = event.xpEarned,
+            duelId = event.duelId,
+            isMe = true,
         )
     }
 
-    override suspend fun activity(me: AccountId, accessToken: String): List<ActivityItem> {
+    override suspend fun activity(me: AccountId, accessToken: String): List<ActivityItem> =
+        activityPage(me, accessToken)
+
+    override suspend fun activityPage(
+        me: AccountId,
+        accessToken: String,
+        limit: Int,
+        beforeEpochMs: Long?,
+    ): List<ActivityItem> {
         gate()
-        return activityList.filter { item ->
-            item.actor.accountId == me ||
-                (!isBlockedEitherWay(me, item.actor.accountId) &&
-                    friendships[me to item.actor.accountId] == FriendshipState.ACCEPTED)
+        return activityList
+            .filter { item ->
+                item.actor.accountId == me ||
+                    (!isBlockedEitherWay(me, item.actor.accountId) &&
+                        friendships[me to item.actor.accountId] ==
+                        FriendshipState.ACCEPTED)
+            }
+            .filter { beforeEpochMs == null || it.atEpochMs < beforeEpochMs }
+            .sortedByDescending { it.atEpochMs }
+            .take(limit.coerceAtLeast(0))
+            .map { it.copy(isMe = it.actor.accountId == me) }
+    }
+
+    override suspend fun deleteActivityEvent(
+        me: AccountId, eventId: String, accessToken: String,
+    ) {
+        gate()
+        // Own entries only; someone else's id is
+        // indistinguishable from a missing one.
+        val removed = activityList.removeAll {
+            it.id == eventId && it.actor.accountId == me
         }
+        if (!removed) throw SocialException(SocialFailure.UNKNOWN)
     }
 
     override suspend fun report(
@@ -1123,6 +1573,8 @@ class SupabaseSocialTransport(
     private val config: CloudConfig,
     gates: FeatureGates,
     private val http: HttpExecutor = UrlConnectionHttpExecutor(),
+    private val storageHttp: ChatStorageHttp =
+        UrlConnectionChatStorageHttp(),
     private val studyRoomsImpl: SupabaseStudyRoomTransport =
         SupabaseStudyRoomTransport(config, gates, http),
 ) : SocialTransport, DuelTransport,
@@ -1145,6 +1597,7 @@ class SupabaseSocialTransport(
     private fun fail(status: Int): Nothing = throw SocialException(
         when (status) {
             401, 403 -> SocialFailure.BLOCKED
+            409 -> SocialFailure.CONFLICT
             429 -> SocialFailure.RATE_LIMITED
             else -> SocialFailure.UNKNOWN
         },
@@ -1236,6 +1689,8 @@ class SupabaseSocialTransport(
         longestStreak = str(row, "longest_streak")?.toIntOrNull(),
         memberSinceEpochMs = epochMs(str(row, "created_at"))
             .takeIf { it > 0 },
+        inviteCode = str(row, "invite_code")
+            ?.takeIf { it.isNotBlank() },
     )
 
     private fun publishedDeckFromRow(
@@ -1288,35 +1743,124 @@ class SupabaseSocialTransport(
     private fun placeholderProfile(id: AccountId) =
         SocialProfile(id, displayName = "", username = "")
 
+    /**
+     * The one friendships row for a pair, either direction
+     * (web `getFriendshipWith`). The DB unique index is on
+     * LEAST/GREATEST(requester,addressee), so direction must
+     * never be assumed — the old block upsert on
+     * (requester_id,addressee_id) conflicted whenever the
+     * existing row pointed the other way.
+     */
+    private suspend fun friendshipRow(
+        me: AccountId, target: AccountId, accessToken: String,
+    ): kotlinx.serialization.json.JsonObject? {
+        val rows = get(
+            "/rest/v1/friendships?select=*&or=(" +
+                "and(requester_id.eq.${enc(me.value)}," +
+                "addressee_id.eq.${enc(target.value)})," +
+                "and(requester_id.eq.${enc(target.value)}," +
+                "addressee_id.eq.${enc(me.value)}))&limit=1",
+            accessToken,
+        )
+        return rows.firstOrNull()?.jsonObject
+    }
+
     override suspend fun friends(me: AccountId, accessToken: String): List<Friend> {
         val rows = get(
             "/rest/v1/friendships?select=*&or=(requester_id.eq.${enc(me.value)}," +
-                "addressee_id.eq.${enc(me.value)})",
+                "addressee_id.eq.${enc(me.value)})" +
+                "&order=updated_at.desc",
             accessToken,
         )
-        val parsed = rows.map { element ->
+        val parsed = rows.mapNotNull { element ->
             val row = element.jsonObject
             val requester = str(row, "requester_id")
             val otherId = if (requester == me.value) {
                 str(row, "addressee_id")
             } else {
                 requester
-            } ?: throw SocialException(SocialFailure.UNKNOWN)
+            } ?: return@mapNotNull null
             val status = str(row, "status")
             val blockedBy = str(row, "blocked_by")
-            val state = when {
-                status == "blocked" || blockedBy != null ->
-                    FriendshipState.BLOCKED
-                status == "accepted" -> FriendshipState.ACCEPTED
-                requester == me.value -> FriendshipState.PENDING_OUTGOING
-                else -> FriendshipState.PENDING_INCOMING
+            val updatedAt = epochMs(str(row, "updated_at"))
+            val friend = when {
+                status == "blocked" || blockedBy != null -> Friend(
+                    profile = placeholderProfile(AccountId(otherId)),
+                    state = FriendshipState.BLOCKED,
+                    // No marker (web-created block) or my own
+                    // block: liftable. Their block: not mine.
+                    canUnblock = blockedBy == null ||
+                        blockedBy == me.value,
+                    updatedAtEpochMs = updatedAt,
+                )
+                status == "accepted" -> Friend(
+                    profile = placeholderProfile(AccountId(otherId)),
+                    state = FriendshipState.ACCEPTED,
+                    updatedAtEpochMs = updatedAt,
+                )
+                status == "declined" -> Friend(
+                    profile = placeholderProfile(AccountId(otherId)),
+                    state = FriendshipState.DECLINED,
+                    declinedAtEpochMs = updatedAt.takeIf { it > 0 },
+                    declinedMyRequest = requester == me.value,
+                    updatedAtEpochMs = updatedAt,
+                )
+                status == "pending" -> Friend(
+                    profile = placeholderProfile(AccountId(otherId)),
+                    state = if (requester == me.value) {
+                        FriendshipState.PENDING_OUTGOING
+                    } else {
+                        FriendshipState.PENDING_INCOMING
+                    },
+                    updatedAtEpochMs = updatedAt,
+                )
+                // Unknown status: no honest rendering exists;
+                // web's split drops it from every list too.
+                else -> return@mapNotNull null
             }
-            AccountId(otherId) to state
+            AccountId(otherId) to friend
         }
         val profiles = profilesById(parsed.map { it.first }, accessToken)
-        return parsed.map { (id, state) ->
-            Friend(profiles[id] ?: placeholderProfile(id), state)
+        return parsed.map { (id, friend) ->
+            friend.copy(
+                profile = (profiles[id] ?: placeholderProfile(id))
+                    .copy(inviteCode = null),
+            )
         }
+    }
+
+    override suspend fun lookupByUsername(
+        me: AccountId, username: String, accessToken: String,
+    ): SocialProfile? {
+        val normalized = validatedUsername(username)
+            ?: throw SocialException(SocialFailure.INVALID_USERNAME)
+        val body = post(
+            "/rest/v1/rpc/lookup_profile_by_username",
+            buildJsonObject { put("p_username", normalized) }
+                .toString(),
+            accessToken,
+        )
+        val row = (Json.parseToJsonElement(body) as? JsonArray)
+            ?.firstOrNull()?.jsonObject ?: return null
+        return profileFromRow(row).copy(inviteCode = null)
+    }
+
+    override suspend fun lookupByInviteCode(
+        me: AccountId, code: String, accessToken: String,
+    ): SocialProfile? {
+        val normalized = validatedInviteCode(code)
+            ?: throw SocialException(
+                SocialFailure.INVALID_INVITE_CODE,
+            )
+        val body = post(
+            "/rest/v1/rpc/lookup_profile_by_invite_code",
+            buildJsonObject { put("p_code", normalized) }
+                .toString(),
+            accessToken,
+        )
+        val row = (Json.parseToJsonElement(body) as? JsonArray)
+            ?.firstOrNull()?.jsonObject ?: return null
+        return profileFromRow(row).copy(inviteCode = null)
     }
 
     override suspend fun sendFriendRequest(
@@ -1325,6 +1869,51 @@ class SupabaseSocialTransport(
         accessToken: String,
     ) {
         if (me == target) throw SocialException(SocialFailure.SELF_ACTION)
+        // Web sendFriendRequest: a declined row is revived to
+        // pending (the unique pair index would reject a fresh
+        // insert and brick the pair), subject to the 30-day
+        // cooldown when they declined me.
+        val existing = friendshipRow(me, target, accessToken)
+        if (existing != null) {
+            val status = str(existing, "status")
+            val blockedBy = str(existing, "blocked_by")
+            when {
+                status == "blocked" || blockedBy != null ->
+                    throw SocialException(SocialFailure.BLOCKED)
+                status == "declined" -> {
+                    val iWasRequester =
+                        str(existing, "requester_id") == me.value
+                    if (isDeclineCooldownActive(
+                            epochMs(str(existing, "updated_at"))
+                                .takeIf { it > 0 },
+                            iWasRequester,
+                            System.currentTimeMillis(),
+                        )
+                    ) {
+                        throw SocialException(
+                            SocialFailure.DECLINE_COOLDOWN,
+                        )
+                    }
+                    val id = str(existing, "id")
+                        ?: throw SocialException(
+                            SocialFailure.UNKNOWN,
+                        )
+                    mutate(
+                        method = "PATCH",
+                        path = "/rest/v1/friendships" +
+                            "?id=eq.${enc(id)}&status=eq.declined",
+                        body = buildJsonObject {
+                            put("status", "pending")
+                        }.toString(),
+                        accessToken = accessToken,
+                    )
+                    return
+                }
+                else -> throw SocialException(
+                    SocialFailure.CONFLICT,
+                )
+            }
+        }
         post(
             "/rest/v1/friendships",
             buildJsonObject {
@@ -1343,26 +1932,111 @@ class SupabaseSocialTransport(
         accessToken: String,
     ) {
         if (me == requester) throw SocialException(SocialFailure.SELF_ACTION)
+        // Decline PATCHes to `declined` (web), never DELETE:
+        // deleting erased the cooldown record and let a
+        // declined requester re-ask immediately. The pending
+        // filter keeps a stale tap from flipping a settled row.
         mutate(
-            method = if (accept) "PATCH" else "DELETE",
+            method = "PATCH",
             path = "/rest/v1/friendships" +
                 "?requester_id=eq.${enc(requester.value)}" +
-                "&addressee_id=eq.${enc(me.value)}",
-            body = if (accept) {
-                buildJsonObject { put("status", "accepted") }.toString()
-            } else {
-                null
-            },
+                "&addressee_id=eq.${enc(me.value)}" +
+                "&status=eq.pending",
+            body = buildJsonObject {
+                put("status", if (accept) "accepted" else "declined")
+            }.toString(),
             accessToken = accessToken,
         )
     }
 
+    override suspend fun removeFriend(
+        me: AccountId, target: AccountId, accessToken: String,
+    ) {
+        val row = friendshipRow(me, target, accessToken)
+            ?: throw SocialException(SocialFailure.UNKNOWN)
+        if (str(row, "status") == "blocked" ||
+            str(row, "blocked_by") != null
+        ) {
+            throw SocialException(SocialFailure.BLOCKED)
+        }
+        val id = str(row, "id")
+            ?: throw SocialException(SocialFailure.UNKNOWN)
+        mutate(
+            method = "DELETE",
+            path = "/rest/v1/friendships?id=eq.${enc(id)}",
+            body = null,
+            accessToken = accessToken,
+        )
+    }
+
+    override suspend fun ensureInviteCode(
+        me: AccountId, accessToken: String,
+    ): String {
+        val rows = get(
+            "/rest/v1/profiles?select=invite_code" +
+                "&id=eq.${enc(me.value)}",
+            accessToken,
+        )
+        val row = rows.firstOrNull()?.jsonObject
+            ?: throw SocialException(
+                SocialFailure.PROFILE_NOT_AVAILABLE,
+            )
+        str(row, "invite_code")?.takeIf { it.isNotBlank() }
+            ?.let { return it }
+        // Generate + claim; a unique-index collision (409)
+        // retries with a fresh code, and the is.null filter
+        // keeps a racing device from overwriting a code that
+        // landed first.
+        repeat(5) {
+            val code = generateInviteCode()
+            try {
+                mutate(
+                    method = "PATCH",
+                    path = "/rest/v1/profiles" +
+                        "?id=eq.${enc(me.value)}" +
+                        "&invite_code=is.null",
+                    body = buildJsonObject {
+                        put("invite_code", code)
+                    }.toString(),
+                    accessToken = accessToken,
+                )
+                val check = get(
+                    "/rest/v1/profiles?select=invite_code" +
+                        "&id=eq.${enc(me.value)}",
+                    accessToken,
+                )
+                val landed = check.firstOrNull()?.jsonObject
+                    ?.let { str(it, "invite_code") }
+                if (!landed.isNullOrBlank()) return landed
+            } catch (e: SocialException) {
+                if (e.failure != SocialFailure.CONFLICT) throw e
+            }
+        }
+        throw SocialException(SocialFailure.CONFLICT)
+    }
+
     override suspend fun block(me: AccountId, target: AccountId, accessToken: String) {
         if (me == target) throw SocialException(SocialFailure.SELF_ACTION)
-        // Blocks live on the friendship row (blocked_by). Upsert so
-        // blocking a non-friend also records the boundary.
+        // Blocks live on the friendship row (blocked_by).
+        // PATCH the existing pair row by id whichever way it
+        // points; insert only when no row exists.
+        val existing = friendshipRow(me, target, accessToken)
+        if (existing != null) {
+            val id = str(existing, "id")
+                ?: throw SocialException(SocialFailure.UNKNOWN)
+            mutate(
+                method = "PATCH",
+                path = "/rest/v1/friendships?id=eq.${enc(id)}",
+                body = buildJsonObject {
+                    put("status", "blocked")
+                    put("blocked_by", me.value)
+                }.toString(),
+                accessToken = accessToken,
+            )
+            return
+        }
         post(
-            "/rest/v1/friendships?on_conflict=requester_id,addressee_id",
+            "/rest/v1/friendships",
             buildJsonObject {
                 put("requester_id", me.value)
                 put("addressee_id", target.value)
@@ -1370,17 +2044,27 @@ class SupabaseSocialTransport(
                 put("blocked_by", me.value)
             }.toString(),
             accessToken,
-            prefer = "resolution=merge-duplicates,return=minimal",
+            prefer = "return=minimal",
         )
     }
 
     override suspend fun unblock(me: AccountId, target: AccountId, accessToken: String) {
+        val row = friendshipRow(me, target, accessToken)
+            ?: throw SocialException(SocialFailure.UNKNOWN)
+        val blockedBy = str(row, "blocked_by")
+        if (str(row, "status") != "blocked" && blockedBy == null) {
+            throw SocialException(SocialFailure.UNKNOWN)
+        }
+        // Their block is not mine to lift (web deletes the row
+        // either way; Android keeps the stricter boundary).
+        if (blockedBy != null && blockedBy != me.value) {
+            throw SocialException(SocialFailure.BLOCKED)
+        }
+        val id = str(row, "id")
+            ?: throw SocialException(SocialFailure.UNKNOWN)
         mutate(
             method = "DELETE",
-            path = "/rest/v1/friendships" +
-                "?requester_id=eq.${enc(me.value)}" +
-                "&addressee_id=eq.${enc(target.value)}" +
-                "&blocked_by=eq.${enc(me.value)}",
+            path = "/rest/v1/friendships?id=eq.${enc(id)}",
             body = null,
             accessToken = accessToken,
         )
@@ -1495,7 +2179,36 @@ class SupabaseSocialTransport(
         kind = str(row, "kind") ?: "text",
         pinnedAtEpochMs = epochMs(str(row, "pinned_at")).takeIf { it > 0 },
         pinnedBy = str(row, "pinned_by")?.let(::AccountId),
+        attachmentMeta = attachmentMetaFromRow(row),
+        forwardedFrom = forwardedFromRow(row),
     )
+
+    private fun attachmentMetaFromRow(
+        row: kotlinx.serialization.json.JsonObject,
+    ): ChatAttachmentMeta? {
+        val meta = row["attachment_meta"] as?
+            kotlinx.serialization.json.JsonObject ?: return null
+        if (meta.isEmpty()) return null
+        return ChatAttachmentMeta(
+            name = str(meta, "name"),
+            sizeBytes = str(meta, "size_bytes")?.toLongOrNull(),
+            mime = str(meta, "mime"),
+            durationMs = str(meta, "duration_ms")?.toLongOrNull(),
+            width = str(meta, "width")?.toIntOrNull(),
+            height = str(meta, "height")?.toIntOrNull(),
+        )
+    }
+
+    private fun forwardedFromRow(
+        row: kotlinx.serialization.json.JsonObject,
+    ): ChatForwardedFrom? {
+        val fwd = row["forwarded_from"] as?
+            kotlinx.serialization.json.JsonObject ?: return null
+        val sender = str(fwd, "sender_id") ?: return null
+        val thread = str(fwd, "thread_id") ?: return null
+        val message = str(fwd, "message_id") ?: return null
+        return ChatForwardedFrom(AccountId(sender), thread, message)
+    }
 
     override suspend fun messages(
         me: AccountId,
@@ -1531,6 +2244,8 @@ class SupabaseSocialTransport(
     private data class SendAttempt(
         val threadId: String,
         val body: String,
+        val kind: String = "text",
+        val attachmentUrl: String? = null,
         val startedAtEpochMs: Long,
         val settled: ChatMessage? = null,
         val outcomeUnknown: Boolean = false,
@@ -1554,9 +2269,16 @@ class SupabaseSocialTransport(
         clientMutationId: String,
         accessToken: String,
         replyToMessageId: String?,
+        kind: String,
+        attachmentUrl: String?,
+        attachmentMeta: ChatAttachmentMeta?,
+        forwardedFrom: ChatForwardedFrom?,
     ): ChatMessage {
         val prior = synchronized(sendAttempts) { sendAttempts[clientMutationId] }
-        if (prior != null && prior.threadId == threadId && prior.body == body) {
+        if (prior != null && prior.threadId == threadId &&
+            prior.body == body && prior.kind == kind &&
+            prior.attachmentUrl == attachmentUrl
+        ) {
             prior.settled?.let { return it }
             if (prior.outcomeUnknown) {
                 // The first insert may have landed. Look for our own
@@ -1566,6 +2288,8 @@ class SupabaseSocialTransport(
                     messages(me, threadId, accessToken)
                         .filter {
                             it.authorId == me && it.body == body &&
+                                it.kind == kind &&
+                                it.attachmentId == attachmentUrl &&
                                 it.sentAtEpochMs >=
                                 prior.startedAtEpochMs - SEND_RECONCILE_SKEW_MS
                         }
@@ -1583,7 +2307,10 @@ class SupabaseSocialTransport(
                 }
             }
         }
-        val attempt = SendAttempt(threadId, body, System.currentTimeMillis())
+        val attempt = SendAttempt(
+            threadId, body, kind, attachmentUrl,
+            System.currentTimeMillis(),
+        )
         rememberAttempt(clientMutationId, attempt)
         val responseBody = try {
             post(
@@ -1595,6 +2322,37 @@ class SupabaseSocialTransport(
                     // RLS validates membership; a reply target in
                     // another thread is the server's to reject.
                     replyToMessageId?.let { put("reply_to_message_id", it) }
+                    // Chat media columns (web sendMessage): kind
+                    // only when non-text, marker/URL + meta as-is.
+                    if (kind != "text") put("kind", kind)
+                    attachmentUrl?.let { put("attachment_url", it) }
+                    attachmentMeta?.let { meta ->
+                        put(
+                            "attachment_meta",
+                            buildJsonObject {
+                                meta.name?.let { put("name", it) }
+                                meta.sizeBytes?.let {
+                                    put("size_bytes", it)
+                                }
+                                meta.mime?.let { put("mime", it) }
+                                meta.durationMs?.let {
+                                    put("duration_ms", it)
+                                }
+                                meta.width?.let { put("width", it) }
+                                meta.height?.let { put("height", it) }
+                            },
+                        )
+                    }
+                    forwardedFrom?.let { fwd ->
+                        put(
+                            "forwarded_from",
+                            buildJsonObject {
+                                put("sender_id", fwd.senderId.value)
+                                put("thread_id", fwd.threadId)
+                                put("message_id", fwd.messageId)
+                            },
+                        )
+                    }
                 }.toString(),
                 accessToken,
             )
@@ -1626,10 +2384,309 @@ class SupabaseSocialTransport(
             sentAtEpochMs = row?.let { epochMs(str(it, "created_at")) }
                 ?.takeIf { it > 0 } ?: System.currentTimeMillis(),
             clientMutationId = clientMutationId,
+            attachmentId = attachmentUrl,
             replyToMessageId = replyToMessageId,
+            kind = kind,
+            attachmentMeta = attachmentMeta,
+            forwardedFrom = forwardedFrom,
         )
         rememberAttempt(clientMutationId, attempt.copy(settled = sent))
         return sent
+    }
+
+
+    // -- Chat media (Track AD). Storage REST against the private
+    // chat-attachments bucket; policies enforce member-read /
+    // own-folder upload / uploader-delete server-side. The
+    // message row stores the marker, never a signed URL.
+    private fun storageHeaders(
+        accessToken: String,
+        extra: Map<String, String> = emptyMap(),
+    ): Map<String, String> = supabaseHeaders(config, accessToken, extra)
+
+    private fun storageFail(status: Int, body: String): Nothing =
+        throw SocialException(
+            when {
+                status == 413 -> SocialFailure.ATTACHMENT_TOO_LARGE
+                body.contains("bucket not found", ignoreCase = true) ||
+                    (status == 404 &&
+                        body.contains("bucket", ignoreCase = true)) ->
+                    SocialFailure.ATTACHMENT_UNAVAILABLE
+                status == 401 || status == 403 ->
+                    SocialFailure.BLOCKED
+                status == 429 -> SocialFailure.RATE_LIMITED
+                else -> SocialFailure.UNKNOWN
+            },
+        )
+
+    override suspend fun uploadChatAttachment(
+        me: AccountId,
+        threadId: String,
+        source: ChatUploadSource,
+        accessToken: String,
+    ): UploadedChatAttachment {
+        val kind = validateChatFile(source.name, source.mime, source.sizeBytes)
+        // Bucket policy path shape: real thread/user UUIDs only.
+        if (!isChatUuid(threadId) || !isChatUuid(me.value)) {
+            throw SocialException(SocialFailure.ATTACHMENT_INVALID)
+        }
+        val ext = chatStorageExtension(source.name, source.mime)
+        val path = "$threadId/${me.value}/" +
+            "${java.util.UUID.randomUUID()}.$ext"
+        val response = storageHttp.execute(
+            method = "POST",
+            url = "$base/storage/v1/object/$CHAT_ATTACHMENT_BUCKET/$path",
+            headers = storageHeaders(
+                accessToken,
+                mapOf(
+                    "Content-Type" to
+                        chatStoredContentType(kind, source.mime),
+                    "x-upsert" to "false",
+                    "cache-control" to "3600",
+                ),
+            ),
+            body = source.open(),
+            contentLength = source.sizeBytes,
+            maxResponseBytes = 64 * 1024,
+        )
+        if (!response.isSuccess) {
+            storageFail(response.status, response.bodyText)
+        }
+        return UploadedChatAttachment(
+            marker = chatAttachmentMarker(path),
+            kind = kind,
+            meta = ChatAttachmentMeta(
+                name = source.name,
+                sizeBytes = source.sizeBytes,
+                mime = source.mime.substringBefore(';').trim(),
+                durationMs = source.durationMs,
+                width = source.width,
+                height = source.height,
+            ),
+        )
+    }
+
+    /** Signed-URL cache: 1 h TTL, refresh 5 min early (web). */
+    private data class CachedSignedUrl(
+        val url: String,
+        val expiresAtEpochMs: Long,
+    )
+
+    private val signedUrlCache = mutableMapOf<String, CachedSignedUrl>()
+
+    override suspend fun resolveChatAttachmentUrl(
+        me: AccountId,
+        attachmentUrl: String?,
+        accessToken: String,
+    ): String? {
+        if (attachmentUrl == null) return null
+        val path = parseChatAttachmentMarker(attachmentUrl)
+            ?: return attachmentUrl.takeIf(::isSafeChatHttpsUrl)
+        val now = System.currentTimeMillis()
+        synchronized(signedUrlCache) {
+            signedUrlCache[path]?.takeIf {
+                it.expiresAtEpochMs - now > 5 * 60 * 1000L
+            }?.let { return it.url }
+        }
+        val response = try {
+            storageHttp.execute(
+                method = "POST",
+                url = "$base/storage/v1/object/sign/" +
+                    "$CHAT_ATTACHMENT_BUCKET/$path",
+                headers = storageHeaders(
+                    accessToken,
+                    mapOf("Content-Type" to "application/json"),
+                ),
+                body = buildJsonObject {
+                    put("expiresIn", CHAT_SIGNED_URL_TTL_SECONDS)
+                }.toString().byteInputStream(),
+                contentLength = null,
+                maxResponseBytes = 64 * 1024,
+            )
+        } catch (e: Exception) {
+            if (e is kotlin.coroutines.cancellation
+                    .CancellationException
+            ) {
+                throw e
+            }
+            return null
+        }
+        if (!response.isSuccess) return null
+        val row = runCatching {
+            Json.parseToJsonElement(response.bodyText).jsonObject
+        }.getOrNull() ?: return null
+        val signed = str(row, "signedURL") ?: str(row, "signedUrl")
+            ?: return null
+        val url = when {
+            signed.startsWith("https://") -> signed
+            signed.startsWith("/storage/v1/") -> base + signed
+            signed.startsWith("/") -> "$base/storage/v1$signed"
+            else -> return null
+        }
+        if (!isSafeChatHttpsUrl(url)) return null
+        synchronized(signedUrlCache) {
+            signedUrlCache[path] = CachedSignedUrl(
+                url, now + CHAT_SIGNED_URL_TTL_SECONDS * 1000L,
+            )
+        }
+        return url
+    }
+
+    override suspend fun fetchChatAttachmentBytes(
+        me: AccountId,
+        attachmentUrl: String?,
+        maxBytes: Int,
+        accessToken: String,
+    ): ByteArray? {
+        val url = resolveChatAttachmentUrl(me, attachmentUrl, accessToken)
+            ?: return null
+        // Session headers only to our own project host: an
+        // external GIF URL must never receive the bearer token.
+        val sameHost = runCatching {
+            java.net.URI(url).host == java.net.URI(base).host
+        }.getOrDefault(false)
+        val response = try {
+            storageHttp.execute(
+                method = "GET",
+                url = url,
+                headers = if (sameHost) {
+                    storageHeaders(accessToken)
+                } else {
+                    emptyMap()
+                },
+                body = null,
+                contentLength = null,
+                maxResponseBytes = maxBytes,
+            )
+        } catch (e: Exception) {
+            if (e is kotlin.coroutines.cancellation
+                    .CancellationException
+            ) {
+                throw e
+            }
+            return null
+        }
+        return response.body.takeIf { response.isSuccess }
+    }
+
+    override suspend fun copyChatAttachmentForForward(
+        me: AccountId,
+        attachmentUrl: String,
+        destThreadId: String,
+        accessToken: String,
+    ): String {
+        val path = parseChatAttachmentMarker(attachmentUrl)
+            ?: return attachmentUrl
+        if (!isChatUuid(destThreadId) || !isChatUuid(me.value)) {
+            throw SocialException(SocialFailure.ATTACHMENT_INVALID)
+        }
+        val fileName = path.substringAfterLast('/')
+        val ext = fileName.substringAfterLast('.', "bin")
+        val destPath = "$destThreadId/${me.value}/" +
+            "${java.util.UUID.randomUUID()}.$ext"
+        val response = storageHttp.execute(
+            method = "POST",
+            url = "$base/storage/v1/object/copy",
+            headers = storageHeaders(
+                accessToken,
+                mapOf("Content-Type" to "application/json"),
+            ),
+            body = buildJsonObject {
+                put("bucketId", CHAT_ATTACHMENT_BUCKET)
+                put("sourceKey", path)
+                put("destinationKey", destPath)
+                put("destinationBucket", CHAT_ATTACHMENT_BUCKET)
+            }.toString().byteInputStream(),
+            contentLength = null,
+            maxResponseBytes = 64 * 1024,
+        )
+        if (!response.isSuccess) {
+            storageFail(response.status, response.bodyText)
+        }
+        return chatAttachmentMarker(destPath)
+    }
+
+    override suspend fun deleteChatAttachmentFile(
+        me: AccountId,
+        attachmentUrl: String?,
+        accessToken: String,
+    ): Boolean {
+        if (attachmentUrl == null) return true
+        val privatePath = parseChatAttachmentMarker(attachmentUrl)
+        val legacyPath = if (privatePath == null) {
+            legacyChatAttachmentPath(attachmentUrl)
+        } else {
+            null
+        }
+        if (privatePath == null && legacyPath == null) return true
+        val bucket = if (privatePath != null) {
+            CHAT_ATTACHMENT_BUCKET
+        } else {
+            "knowly-images"
+        }
+        val path = privatePath ?: legacyPath!!
+        return try {
+            val response = storageHttp.execute(
+                method = "DELETE",
+                url = "$base/storage/v1/object/$bucket",
+                headers = storageHeaders(
+                    accessToken,
+                    mapOf("Content-Type" to "application/json"),
+                ),
+                body = buildJsonObject {
+                    put(
+                        "prefixes",
+                        JsonArray(listOf(JsonPrimitive(path))),
+                    )
+                }.toString().byteInputStream(),
+                contentLength = null,
+                maxResponseBytes = 256 * 1024,
+            )
+            if (!response.isSuccess) return false
+            if (privatePath != null) {
+                synchronized(signedUrlCache) {
+                    signedUrlCache.remove(privatePath)
+                }
+            }
+            val removed = runCatching {
+                Json.parseToJsonElement(response.bodyText) as? JsonArray
+            }.getOrNull()
+            if (!removed.isNullOrEmpty()) return true
+            // Empty result is ambiguous (already gone vs RLS
+            // silently refusing): verify absence by listing the
+            // parent folder before claiming erasure (web SEC-15).
+            val folder = path.substringBeforeLast('/', "")
+            val fileName = path.substringAfterLast('/')
+            val listed = storageHttp.execute(
+                method = "POST",
+                url = "$base/storage/v1/object/list/$bucket",
+                headers = storageHeaders(
+                    accessToken,
+                    mapOf("Content-Type" to "application/json"),
+                ),
+                body = buildJsonObject {
+                    put("prefix", folder)
+                    put("search", fileName)
+                    put("limit", 100)
+                }.toString().byteInputStream(),
+                contentLength = null,
+                maxResponseBytes = 256 * 1024,
+            )
+            if (!listed.isSuccess) return false
+            val entries = runCatching {
+                Json.parseToJsonElement(listed.bodyText) as? JsonArray
+            }.getOrNull() ?: return false
+            entries.none {
+                str(it.jsonObject, "name") == fileName
+            }
+        } catch (e: Exception) {
+            if (e is kotlin.coroutines.cancellation
+                    .CancellationException
+            ) {
+                throw e
+            }
+            false
+        }
     }
 
 // -- Chat depth (Track AC). RPCs are SECURITY DEFINER and
@@ -2061,9 +3118,51 @@ class SupabaseSocialTransport(
         )
     }
 
-    override suspend fun activity(me: AccountId, accessToken: String): List<ActivityItem> {
+    override suspend fun activity(me: AccountId, accessToken: String): List<ActivityItem> =
+        activityPage(me, accessToken)
+
+    override suspend fun activityPage(
+        me: AccountId,
+        accessToken: String,
+        limit: Int,
+        beforeEpochMs: Long?,
+    ): List<ActivityItem> {
+        // Web getFriendsFeed scopes explicitly to me +
+        // accepted friends; the old query relied on RLS
+        // alone, which is exactly the unverified layer.
+        val friendRows = get(
+            "/rest/v1/friendships" +
+                "?select=requester_id,addressee_id" +
+                "&status=eq.accepted" +
+                "&or=(requester_id.eq.${enc(me.value)}," +
+                "addressee_id.eq.${enc(me.value)})",
+            accessToken,
+        )
+        val userIds = buildList {
+            add(me.value)
+            for (element in friendRows) {
+                val row = element.jsonObject
+                val other = if (
+                    str(row, "requester_id") == me.value
+                ) {
+                    str(row, "addressee_id")
+                } else {
+                    str(row, "requester_id")
+                }
+                other?.let { add(it) }
+            }
+        }.distinct()
+        val before = beforeEpochMs?.let {
+            "&created_at=lt." + enc(
+                java.time.Instant.ofEpochMilli(it).toString(),
+            )
+        }.orEmpty()
         val rows = get(
-            "/rest/v1/activity_events?select=*&order=created_at.desc&limit=50",
+            "/rest/v1/activity_events?select=*" +
+                "&user_id=in.(${userIds.joinToString(",") { enc(it) }})" +
+                "&order=created_at.desc" +
+                "&limit=${limit.coerceIn(1, ACTIVITY_PAGE_SIZE)}" +
+                before,
             accessToken,
         )
         val parsed = rows.map { element ->
@@ -2078,30 +3177,45 @@ class SupabaseSocialTransport(
         return parsed.map { (row, actorId) ->
             val action = str(row, "action_type").orEmpty()
             val deckTitle = str(row, "deck_title")
+                ?.takeIf { it.isNotBlank() }
             val xp = str(row, "xp_earned")?.toIntOrNull()
             ActivityItem(
                 id = str(row, "id")
                     ?: throw SocialException(SocialFailure.UNKNOWN),
-                actor = profiles[actorId] ?: placeholderProfile(actorId),
-                kind = when {
-                    action.contains("duel", ignoreCase = true) ->
-                        ActivityKind.DUEL_FINISHED
-                    action.contains("publish", ignoreCase = true) ->
-                        ActivityKind.DECK_PUBLISHED
-                    action.contains("streak", ignoreCase = true) ->
-                        ActivityKind.STREAK
-                    action.contains("achievement", ignoreCase = true) ->
-                        ActivityKind.ACHIEVEMENT
-                    else -> ActivityKind.STUDIED
-                },
+                actor = (profiles[actorId]
+                    ?: placeholderProfile(actorId))
+                    .copy(inviteCode = null),
+                kind = activityKindFor(action),
                 summary = listOfNotNull(
                     action.replace('_', ' ').takeIf { it.isNotBlank() },
-                    deckTitle?.takeIf { it.isNotBlank() },
+                    deckTitle,
                     xp?.takeIf { it > 0 }?.let { "+$it XP" },
                 ).joinToString(" · "),
                 atEpochMs = epochMs(str(row, "created_at")),
+                actionType = action,
+                deckTitle = deckTitle,
+                score = str(row, "score")?.toIntOrNull(),
+                percentage = str(row, "percentage")?.toIntOrNull(),
+                xpEarned = xp,
+                duelId = str(row, "duel_id")
+                    ?.takeIf { it.isNotBlank() },
+                isMe = actorId == me,
             )
         }
+    }
+
+    override suspend fun deleteActivityEvent(
+        me: AccountId, eventId: String, accessToken: String,
+    ) {
+        // Own rows only, scoped in the query itself.
+        mutate(
+            method = "DELETE",
+            path = "/rest/v1/activity_events" +
+                "?id=eq.${enc(eventId)}" +
+                "&user_id=eq.${enc(me.value)}",
+            body = null,
+            accessToken = accessToken,
+        )
     }
 
     override suspend fun report(

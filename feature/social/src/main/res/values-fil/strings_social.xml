@@ -277,4 +277,23 @@
     <string name="social_chat_add_member">Magdagdag ng miyembro</string>
     <string name="social_chat_media">Attachment (%1$s)</string>
     <string name="social_chat_group_label">Grupo</string>
+    <string name="social_chat_attach">Mag-attach ng file</string>
+    <string name="social_chat_stickers">Mga sticker</string>
+    <string name="social_chat_voice_record">Mag-record ng voice note</string>
+    <string name="social_chat_voice_stop">Ihinto at ipadala</string>
+    <string name="social_chat_voice_recording">Nag-re-record… i-tap ang Ihinto at ipadala kapag tapos na (5 minuto max).</string>
+    <string name="social_chat_forward">I-forward</string>
+    <string name="social_chat_forward_to">I-forward sa:</string>
+    <string name="social_chat_forward_none">Wala pang ibang usapan na pagfo-forwardan.</string>
+    <string name="social_chat_cancel_forward">Kanselahin ang forward</string>
+    <string name="social_chat_forwarded">Na-forward</string>
+    <string name="social_chat_media_open">Buksan</string>
+    <string name="social_chat_media_loading">Nilo-load ang attachment…</string>
+    <string name="social_chat_media_load_failed">Hindi ma-load ang attachment na ito.</string>
+    <string name="social_chat_media_not_available">Hindi available ang attachment na ito.</string>
+    <string name="social_chat_media_too_large">Masyadong malaki ang file — larawan 5 MB, voice note 10 MB, file 25 MB, video 50 MB max.</string>
+    <string name="social_chat_media_blocked">Hindi maipadala ang ganyang file — naka-block ang executables, scripts at web pages.</string>
+    <string name="social_chat_media_unavailable">Hindi pa naka-set up ang chat uploads sa server. Hindi naipadala ang mensahe mo.</string>
+    <string name="social_chat_media_invalid">Hindi maipadala ang file — maaaring walang laman o hindi mabasa.</string>
+    <string name="social_chat_media_failed">Hindi naipadala ang attachment. Suriin ang koneksyon at subukan ulit.</string>
 </resources>

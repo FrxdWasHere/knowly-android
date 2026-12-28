@@ -1,5 +1,7 @@
 package io.github.frxdwashere.knowly.feature.social
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -15,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -30,6 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyBanner
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButton
 import io.github.frxdwashere.knowly.core.designsystem.KnowlyButtonVariant
@@ -131,7 +137,26 @@ data class SocialUiState(
     val openThreadReactions: List<ChatReaction> = emptyList(),
     /** Cross-thread search results; null = no search run. */
     val chatSearchResults: List<ChatMessage>? = null,
+    /** Specific chat-media failure (Track AD); null = none. */
+    val chatMediaError: ChatMediaError? = null,
+    /** Voice note recording in progress (shell-owned recorder). */
+    val voiceRecording: Boolean = false,
+    /** My invite code (Track AE); null until loaded/created. */
+    val myInviteCode: String? = null,
+    /** Add-friend exact-match lookup state (Track AE). */
+    val lookupBusy: Boolean = false,
+    val lookupError: FriendLookupError? = null,
+    val lookupResult: SocialProfile? = null,
+    val lookupSent: Boolean = false,
+    /** Activity feed paging (Track AE): a full page loaded. */
+    val activityHasMore: Boolean = false,
+    val activityLoadingMore: Boolean = false,
 )
+
+/** Honest chat-media failure kinds for the banner (Track AD). */
+enum class ChatMediaError {
+    TOO_LARGE, BLOCKED_TYPE, UNAVAILABLE, INVALID, FAILED
+}
 
 data class SocialCallbacks(
     val onAcceptFriend: (AccountId) -> Unit = {},
@@ -186,6 +211,30 @@ data class SocialCallbacks(
     val onCreateGroup: ((String, List<AccountId>) -> Unit)? = null,
     val onAddGroupMember: ((String, AccountId) -> Unit)? = null,
     val onSetThreadMuted: ((String, Boolean) -> Unit)? = null,
+    // Chat media (Track AD). Nullable = shell not wired / not
+    // live, the control hides instead of dead-ending.
+    /** Open the system picker; caption is the current draft. */
+    val onAttachFile: ((String, String) -> Unit)? = null,
+    val onSendSticker: ((String, String) -> Unit)? = null,
+    /** Start/stop voice recording for the thread. */
+    val onToggleVoice: ((String) -> Unit)? = null,
+    val onForwardMessage: ((ChatMessage, String) -> Unit)? = null,
+    /** Persisted composer draft for a thread (device-local). */
+    val onLoadDraft: ((String) -> String?)? = null,
+    val onDraftChange: ((String, String) -> Unit)? = null,
+    /** Thumbnail bytes for image/gif messages; null = failed. */
+    val onLoadAttachmentThumbnail:
+        (suspend (ChatMessage) -> ByteArray?)? = null,
+    /** Open file/video/voice/image externally via signed URL. */
+    val onOpenAttachment: ((ChatMessage) -> Unit)? = null,
+    // Friends/activity depth (Track AE). Nullable = shell not
+    // wired / not live, the control hides (house pattern).
+    val onLookupFriend: ((FriendLookupKind, String) -> Unit)? = null,
+    val onSendFriendRequest: ((AccountId) -> Unit)? = null,
+    val onCancelOutgoingRequest: ((AccountId) -> Unit)? = null,
+    val onRemoveFriend: ((AccountId) -> Unit)? = null,
+    val onLoadMoreActivity: (() -> Unit)? = null,
+    val onDeleteActivity: ((String) -> Unit)? = null,
 )
 
 @Composable
@@ -292,6 +341,29 @@ fun SocialScreen(
             )
         }
 
+        state.chatMediaError?.let { mediaError ->
+            KnowlyBanner(
+                title = stringResource(R.string.social_error_title),
+                body = stringResource(
+                    when (mediaError) {
+                        ChatMediaError.TOO_LARGE ->
+                            R.string.social_chat_media_too_large
+                        ChatMediaError.BLOCKED_TYPE ->
+                            R.string.social_chat_media_blocked
+                        ChatMediaError.UNAVAILABLE ->
+                            R.string.social_chat_media_unavailable
+                        ChatMediaError.INVALID ->
+                            R.string.social_chat_media_invalid
+                        ChatMediaError.FAILED ->
+                            R.string.social_chat_media_failed
+                    },
+                ),
+                status = KnowlyStatus.Warning,
+                icon = KnowlyIcons.WifiOff,
+                modifier = Modifier.testTag("chat_media_error_banner"),
+            )
+        }
+
         if (state.loading) {
             Text(
                 text = stringResource(R.string.social_loading),
@@ -385,11 +457,9 @@ fun SocialScreen(
 
         when (tab) {
             0 -> FriendsTab(
-                friends = state.friends,
-                onAccept = callbacks.onAcceptFriend,
-                onDecline = callbacks.onDeclineFriend,
+                state = state,
+                callbacks = callbacks,
                 onBlock = { blockTarget = it },
-                onUnblock = callbacks.onUnblock,
                 onReport = { reportTarget = it },
                 onOpenProfile = ::openProfile,
             )
@@ -410,6 +480,7 @@ fun SocialScreen(
                 },
                 reactions = state.openThreadReactions,
                 searchResults = state.chatSearchResults,
+                voiceRecording = state.voiceRecording,
                 callbacks = callbacks,
             )
             2 -> Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
@@ -436,7 +507,14 @@ fun SocialScreen(
             }
             3 -> duelsContent?.invoke() ?: DuelsTab(state.duels)
             4 -> LeagueTab(state.league, state.leagueOptedOut, ::openProfile)
-            else -> ActivityTab(state.activity, ::openProfile)
+            else -> ActivityTab(
+                activity = state.activity,
+                hasMore = state.activityHasMore,
+                loadingMore = state.activityLoadingMore,
+                onLoadMore = callbacks.onLoadMoreActivity,
+                onDelete = callbacks.onDeleteActivity,
+                onOpenProfile = ::openProfile,
+            )
         }
 
         Spacer(Modifier.height(KnowlySpacing.Sm))
@@ -532,126 +610,6 @@ private fun NotificationsCard(counts: SocialNotificationCounts) {
     }
 }
 
-@Composable
-@OptIn(ExperimentalLayoutApi::class)
-private fun FriendsTab(
-    friends: List<Friend>,
-    onAccept: (AccountId) -> Unit,
-    onDecline: (AccountId) -> Unit,
-    onBlock: (Friend) -> Unit,
-    onUnblock: (AccountId) -> Unit,
-    onReport: (Friend) -> Unit,
-    onOpenProfile: (SocialProfile) -> Unit = {},
-) {
-    if (friends.isEmpty()) {
-        KnowlyEmptyState(
-            title = stringResource(R.string.social_friends_empty_title),
-            body = stringResource(R.string.social_friends_empty_body),
-            icon = KnowlyIcons.User,
-            modifier = Modifier.testTag("friends_empty"),
-        )
-        return
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
-        for (friend in friends) {
-            KnowlyCard(
-                modifier = Modifier.testTag("friend_${friend.profile.accountId.value}"),
-                variant = KnowlyCardVariant.Flat,
-            ) {
-                Text(
-                    text = friend.profile.displayName,
-                    style = KnowlyTextStyles.CardTitle,
-                    modifier = Modifier.semantics { heading() },
-                )
-                Text(
-                    text = "@${friend.profile.username}",
-                    style = KnowlyTextStyles.Meta,
-                    color = LocalKnowlyPalette.current.mutedForeground,
-                )
-                Spacer(Modifier.height(KnowlySpacing.Xs))
-                // FlowRow, not Row: pending chip + Accept + Decline
-                // overflowed the card at 200% text / in Filipino
-                // ("Gustong makipagkaibigan" + Tanggapin/Tanggihan).
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (friend.state != FriendshipState.BLOCKED) {
-                        KnowlyButton(
-                            text = stringResource(
-                                R.string.social_profile_view,
-                            ),
-                            onClick = {
-                                onOpenProfile(friend.profile)
-                            },
-                            variant = KnowlyButtonVariant.Outline,
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag(
-                                    "view_profile_${friend.profile.accountId.value}",
-                                ),
-                        )
-                    }
-                    when (friend.state) {
-                        FriendshipState.PENDING_INCOMING -> {
-                            KnowlyChip(
-                                text = stringResource(R.string.social_friend_pending_in),
-                                selected = true,
-                            )
-                            KnowlyButton(
-                                text = stringResource(R.string.social_friend_accept),
-                                onClick = { onAccept(friend.profile.accountId) },
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            )
-                            KnowlyButton(
-                                text = stringResource(R.string.social_friend_decline),
-                                onClick = { onDecline(friend.profile.accountId) },
-                                variant = KnowlyButtonVariant.Ghost,
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            )
-                        }
-                        FriendshipState.PENDING_OUTGOING -> KnowlyChip(
-                            text = stringResource(R.string.social_friend_pending_out),
-                        )
-                        FriendshipState.ACCEPTED -> {
-                            KnowlyButton(
-                                text = stringResource(R.string.social_block),
-                                onClick = { onBlock(friend) },
-                                variant = KnowlyButtonVariant.Outline,
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            )
-                            KnowlyButton(
-                                text = stringResource(R.string.social_report),
-                                onClick = { onReport(friend) },
-                                variant = KnowlyButtonVariant.Ghost,
-                                leadingIcon = KnowlyIcons.Flag,
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            )
-                        }
-                        FriendshipState.BLOCKED -> {
-                            KnowlyChip(
-                                text = stringResource(
-                                    R.string.social_blocked_label,
-                                ),
-                                selected = true,
-                            )
-                            KnowlyButton(
-                                text = stringResource(R.string.social_unblock),
-                                onClick = {
-                                    onUnblock(friend.profile.accountId)
-                                },
-                                variant = KnowlyButtonVariant.Outline,
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChatTab(
@@ -669,6 +627,7 @@ private fun ChatTab(
     friends: List<Friend> = emptyList(),
     reactions: List<ChatReaction> = emptyList(),
     searchResults: List<ChatMessage>? = null,
+    voiceRecording: Boolean = false,
     callbacks: SocialCallbacks = SocialCallbacks(),
 ) {
     if (openThread != null) {
@@ -684,6 +643,8 @@ private fun ChatTab(
             onTypingChange = onTypingChange,
             friends = friends,
             reactions = reactions,
+            allThreads = threads,
+            voiceRecording = voiceRecording,
             callbacks = callbacks,
         )
         return
@@ -852,11 +813,33 @@ private fun ChatThreadView(
     onTypingChange: (Boolean) -> Unit = {},
     friends: List<Friend> = emptyList(),
     reactions: List<ChatReaction> = emptyList(),
+    allThreads: List<ChatThread> = emptyList(),
+    voiceRecording: Boolean = false,
     callbacks: SocialCallbacks = SocialCallbacks(),
 ) {
-    var draft by remember(thread.id) { mutableStateOf("") }
+    // Draft persistence (Track AD, web chat-organize): restore the
+    // device-local draft for this thread, save on every change
+    // (except while editing an existing message), clear on send.
+    var draft by remember(thread.id) {
+        mutableStateOf(callbacks.onLoadDraft?.invoke(thread.id) ?: "")
+    }
     var replyTo by remember(thread.id) { mutableStateOf<ChatMessage?>(null) }
     var editing by remember(thread.id) { mutableStateOf<ChatMessage?>(null) }
+    var stickersOpen by remember(thread.id) { mutableStateOf(false) }
+    var forwarding by remember(thread.id) {
+        mutableStateOf<ChatMessage?>(null)
+    }
+    fun updateDraft(text: String) {
+        draft = text
+        if (editing == null) {
+            callbacks.onDraftChange?.invoke(thread.id, text)
+        }
+        onTypingChange(text.isNotBlank())
+    }
+    fun clearDraft() {
+        draft = ""
+        callbacks.onDraftChange?.invoke(thread.id, "")
+    }
     Column(
         modifier = Modifier.fillMaxWidth().testTag("chat_thread"),
         verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
@@ -926,6 +909,7 @@ private fun ChatThreadView(
                 callbacks = callbacks,
                 onReply = { replyTo = it },
                 onEdit = { editing = it; draft = it.body },
+                onForward = { forwarding = it },
             )
         }
         if (typingNames.isNotEmpty()) {
@@ -938,6 +922,49 @@ private fun ChatThreadView(
                 color = LocalKnowlyPalette.current.mutedForeground,
                 modifier = Modifier.testTag("chat_typing"),
             )
+        }
+        forwarding?.let { target ->
+            Text(
+                text = stringResource(R.string.social_chat_forward_to),
+                style = KnowlyTextStyles.Meta,
+                modifier = Modifier.testTag("chat_forwarding"),
+            )
+            val destinations = allThreads.filter { it.id != thread.id }
+            if (destinations.isEmpty()) {
+                Text(
+                    text = stringResource(
+                        R.string.social_chat_forward_none,
+                    ),
+                    style = KnowlyTextStyles.Meta,
+                )
+            }
+            FlowRow(
+                horizontalArrangement =
+                    Arrangement.spacedBy(KnowlySpacing.Xs),
+                verticalArrangement =
+                    Arrangement.spacedBy(KnowlySpacing.Xs),
+            ) {
+                for (dest in destinations) {
+                    KnowlyChip(
+                        text = dest.title,
+                        onClick = {
+                            callbacks.onForwardMessage
+                                ?.invoke(target, dest.id)
+                            forwarding = null
+                        },
+                        modifier = Modifier.testTag(
+                            "chat_forward_to_${dest.id}",
+                        ),
+                    )
+                }
+                KnowlyChip(
+                    text = stringResource(
+                        R.string.social_chat_cancel_forward,
+                    ),
+                    onClick = { forwarding = null },
+                    modifier = Modifier.testTag("chat_cancel_forward"),
+                )
+            }
         }
         replyTo?.let { target ->
             Text(
@@ -954,12 +981,80 @@ private fun ChatThreadView(
                 modifier = Modifier.testTag("chat_cancel_reply"),
             )
         }
+        // @mention autocomplete (web chat-logic): caret is the
+        // end of the draft (the text field is value-hoisted), so
+        // the query is the trailing @token. Only thread members
+        // who are known friends are offered; a mention that
+        // matches nobody is never faked.
+        val mentionQuery = if (editing == null) {
+            parseChatMentionQuery(draft, draft.length)
+        } else {
+            null
+        }
+        if (mentionQuery != null) {
+            val mentionable = friends.filter {
+                it.profile.accountId in thread.participantIds &&
+                    it.profile.accountId != myAccountId
+            }.filter { friend ->
+                val token = chatMentionToken(friend.profile)
+                token.contains(mentionQuery.query, ignoreCase = true) ||
+                    friend.profile.displayName.contains(
+                        mentionQuery.query, ignoreCase = true,
+                    )
+            }
+            if (mentionable.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement =
+                        Arrangement.spacedBy(KnowlySpacing.Xs),
+                    verticalArrangement =
+                        Arrangement.spacedBy(KnowlySpacing.Xs),
+                    modifier = Modifier.testTag("chat_mentions"),
+                ) {
+                    for (friend in mentionable) {
+                        val token = chatMentionToken(friend.profile)
+                        KnowlyChip(
+                            text = "@$token",
+                            onClick = {
+                                updateDraft(
+                                    insertChatMention(
+                                        draft, mentionQuery, token,
+                                    ).first,
+                                )
+                            },
+                            modifier = Modifier.testTag(
+                                "chat_mention_${friend.profile.accountId.value}",
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        if (stickersOpen && callbacks.onSendSticker != null) {
+            FlowRow(
+                horizontalArrangement =
+                    Arrangement.spacedBy(KnowlySpacing.Xs),
+                verticalArrangement =
+                    Arrangement.spacedBy(KnowlySpacing.Xs),
+                modifier = Modifier.testTag("chat_stickers"),
+            ) {
+                for (sticker in CHAT_STICKERS) {
+                    KnowlyChip(
+                        text = sticker.emoji,
+                        onClick = {
+                            callbacks.onSendSticker
+                                .invoke(thread.id, sticker.id)
+                            stickersOpen = false
+                        },
+                        modifier = Modifier.testTag(
+                            "chat_sticker_${sticker.id}",
+                        ),
+                    )
+                }
+            }
+        }
         KnowlyTextField(
             value = draft,
-            onValueChange = {
-                draft = it
-                onTypingChange(it.isNotBlank())
-            },
+            onValueChange = { updateDraft(it) },
             label = stringResource(R.string.social_chat_message_label),
             placeholder = stringResource(R.string.social_chat_message_placeholder),
             singleLine = false,
@@ -983,11 +1078,61 @@ private fun ChatThreadView(
                         callbacks.onSendReply.invoke(thread.id, draft.trim(), reply.id)
                     else -> onSendMessage(thread.id, draft.trim())
                 }
-                draft = ""; replyTo = null; editing = null
+                clearDraft(); replyTo = null; editing = null
             },
             enabled = draft.isNotBlank(),
             modifier = Modifier.testTag("chat_send"),
         )
+        // Chat media row (Track AD): attach (picker in the shell),
+        // stickers (built-in pack), voice note (shell recorder).
+        // Each hides when the shell has not wired it / not live.
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+        ) {
+            callbacks.onAttachFile?.let { onAttach ->
+                KnowlyChip(
+                    text = stringResource(R.string.social_chat_attach),
+                    onClick = {
+                        val caption = draft.trim()
+                        onAttach(thread.id, caption)
+                        if (editing == null) clearDraft()
+                    },
+                    modifier = Modifier.testTag("chat_attach"),
+                )
+            }
+            if (callbacks.onSendSticker != null) {
+                KnowlyChip(
+                    text = stringResource(R.string.social_chat_stickers),
+                    selected = stickersOpen,
+                    onClick = { stickersOpen = !stickersOpen },
+                    modifier = Modifier.testTag("chat_stickers_toggle"),
+                )
+            }
+            callbacks.onToggleVoice?.let { onVoice ->
+                KnowlyChip(
+                    text = stringResource(
+                        if (voiceRecording) {
+                            R.string.social_chat_voice_stop
+                        } else {
+                            R.string.social_chat_voice_record
+                        },
+                    ),
+                    selected = voiceRecording,
+                    onClick = { onVoice(thread.id) },
+                    modifier = Modifier.testTag("chat_voice"),
+                )
+            }
+            if (voiceRecording) {
+                Text(
+                    text = stringResource(
+                        R.string.social_chat_voice_recording,
+                    ),
+                    style = KnowlyTextStyles.Meta,
+                    modifier = Modifier.testTag("chat_voice_recording"),
+                )
+            }
+        }
     }
 }
 
@@ -1002,6 +1147,7 @@ fun ChatMessageList(
     callbacks: SocialCallbacks = SocialCallbacks(),
     onReply: (ChatMessage) -> Unit = {},
     onEdit: (ChatMessage) -> Unit = {},
+    onForward: (ChatMessage) -> Unit = {},
 ) {
     val palette = LocalKnowlyPalette.current
     val runStarts = chatRunStarts(messages)
@@ -1069,16 +1215,29 @@ fun ChatMessageList(
                         )
                     }
                 }
+                if (message.forwardedFrom != null) {
+                    Text(
+                        text = stringResource(
+                            R.string.social_chat_forwarded,
+                        ),
+                        style = KnowlyTextStyles.Meta,
+                        color = palette.mutedForeground,
+                        modifier = Modifier.testTag(
+                            "chat_forwarded_${message.id}",
+                        ),
+                    )
+                }
                 Text(
-                    text = if (message.kind != "text" && message.attachmentId != null) {
-                        stringResource(R.string.social_chat_media, message.kind)
-                    } else {
-                        message.body
-                    },
+                    text = message.body,
                     style = KnowlyTextStyles.Description,
                     textAlign = TextAlign.Start,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (message.kind != "text" &&
+                    message.attachmentId != null
+                ) {
+                    ChatAttachmentView(message, callbacks)
+                }
                 val grouped = groupReactions(reactions, message.id, myAccountId)
                 if (grouped.isNotEmpty() || callbacks.onToggleReaction != null) {
                     FlowRow(
@@ -1124,6 +1283,17 @@ fun ChatMessageList(
                             modifier = Modifier.testTag("chat_reply_${message.id}"),
                         )
                     }
+                    if (callbacks.onForwardMessage != null) {
+                        KnowlyChip(
+                            text = stringResource(
+                                R.string.social_chat_forward,
+                            ),
+                            onClick = { onForward(message) },
+                            modifier = Modifier.testTag(
+                                "chat_forward_${message.id}",
+                            ),
+                        )
+                    }
                     if (message.authorId == myAccountId &&
                         callbacks.onEditMessage != null
                     ) {
@@ -1167,6 +1337,168 @@ fun ChatMessageList(
             }
         }
     }
+}
+
+/**
+ * Inline attachment (Track AD, web chat-message-media): sticker
+ * glyph large; image/gif thumbnail fetched through the shell
+ * loader (signed URL inside the repository) and decoded
+ * downsampled; file/video/voice as a named card with an Open
+ * action. Loading and failure are explicit states with retry —
+ * never a broken-image glyph or a fake preview. Unsafe stored
+ * URLs (non-https, web SEC-36) render as unavailable.
+ */
+@Composable
+private fun ChatAttachmentView(
+    message: ChatMessage,
+    callbacks: SocialCallbacks,
+) {
+    val palette = LocalKnowlyPalette.current
+    val stored = message.attachmentId ?: return
+    val meta = message.attachmentMeta
+    if (message.kind == "sticker") {
+        val sticker = findChatSticker(stored.removePrefix("sticker://"))
+        Text(
+            text = sticker?.emoji ?: "⭐",
+            style = KnowlyTextStyles.Description.copy(fontSize = 48.sp),
+            modifier = Modifier.testTag("chat_sticker_msg_${message.id}"),
+        )
+        return
+    }
+    val isMarker = parseChatAttachmentMarker(stored) != null
+    if (!isMarker && !isSafeChatHttpsUrl(stored)) {
+        Text(
+            text = stringResource(R.string.social_chat_media_not_available),
+            style = KnowlyTextStyles.Meta,
+            color = palette.mutedForeground,
+            modifier = Modifier.testTag("chat_media_bad_${message.id}"),
+        )
+        return
+    }
+    if ((message.kind == "image" || message.kind == "gif") &&
+        callbacks.onLoadAttachmentThumbnail != null
+    ) {
+        var attempt by remember(message.id) { mutableIntStateOf(0) }
+        var bytes by remember(message.id) {
+            mutableStateOf<ByteArray?>(null)
+        }
+        var failed by remember(message.id) { mutableStateOf(false) }
+        LaunchedEffect(message.id, attempt) {
+            failed = false
+            val loaded = try {
+                callbacks.onLoadAttachmentThumbnail.invoke(message)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) {
+                    throw e
+                }
+                null
+            }
+            if (loaded == null) failed = true else bytes = loaded
+        }
+        val bitmap = remember(bytes) {
+            bytes?.let { decodeChatThumbnail(it) }
+        }
+        when {
+            bitmap != null -> Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = meta?.name ?: stringResource(
+                    R.string.social_chat_media, message.kind,
+                ),
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 320.dp)
+                    .testTag("chat_media_image_${message.id}"),
+            )
+            failed -> Row(
+                horizontalArrangement =
+                    Arrangement.spacedBy(KnowlySpacing.Xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(
+                        R.string.social_chat_media_load_failed,
+                    ),
+                    style = KnowlyTextStyles.Meta,
+                    color = palette.mutedForeground,
+                    modifier = Modifier.testTag(
+                        "chat_media_failed_${message.id}",
+                    ),
+                )
+                KnowlyChip(
+                    text = stringResource(R.string.social_retry),
+                    onClick = { attempt++ },
+                    modifier = Modifier.testTag(
+                        "chat_media_retry_${message.id}",
+                    ),
+                )
+            }
+            else -> Text(
+                text = stringResource(
+                    R.string.social_chat_media_loading,
+                ),
+                style = KnowlyTextStyles.Meta,
+                color = palette.mutedForeground,
+                modifier = Modifier.testTag(
+                    "chat_media_loading_${message.id}",
+                ),
+            )
+        }
+        return
+    }
+    // File / video / voice card (also image/gif when no loader is
+    // wired: named card + open, never a fake thumbnail).
+    val detail = listOfNotNull(
+        meta?.sizeBytes?.let { formatChatFileSize(it) },
+        meta?.durationMs?.let { formatVoiceDuration(it) },
+        meta?.mime,
+    ).joinToString(" · ")
+    Column(
+        modifier = Modifier.testTag("chat_media_card_${message.id}"),
+        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+    ) {
+        Text(
+            text = meta?.name ?: stringResource(
+                R.string.social_chat_media, message.kind,
+            ),
+            style = KnowlyTextStyles.Description,
+        )
+        if (detail.isNotEmpty()) {
+            Text(
+                text = detail,
+                style = KnowlyTextStyles.Meta,
+                color = palette.mutedForeground,
+            )
+        }
+        callbacks.onOpenAttachment?.let { onOpen ->
+            KnowlyChip(
+                text = stringResource(R.string.social_chat_media_open),
+                onClick = { onOpen(message) },
+                modifier = Modifier.testTag(
+                    "chat_media_open_${message.id}",
+                ),
+            )
+        }
+    }
+}
+
+/** Downsampled decode (max ~1024px) so thumbnails stay cheap. */
+private fun decodeChatThumbnail(bytes: ByteArray): android.graphics.Bitmap? {
+    val bounds = BitmapFactory.Options().apply {
+        inJustDecodeBounds = true
+    }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= 1024 ||
+        bounds.outHeight / (sample * 2) >= 1024
+    ) {
+        sample *= 2
+    }
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = sample
+    }
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
 }
 
 @Composable
@@ -1295,41 +1627,6 @@ private fun LeagueStandings(
                         style = KnowlyTextStyles.MonoCount,
                     )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ActivityTab(
-    activity: List<ActivityItem>,
-    onOpenProfile: (SocialProfile) -> Unit = {},
-) {
-    if (activity.isEmpty()) {
-        KnowlyEmptyState(
-            title = stringResource(R.string.social_activity_empty_title),
-            body = stringResource(R.string.social_activity_empty_body),
-            icon = KnowlyIcons.Flame,
-            modifier = Modifier.testTag("activity_empty"),
-        )
-        return
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
-        for (item in activity) {
-            KnowlyCard(
-                onClick = { onOpenProfile(item.actor) },
-                contentDescription = stringResource(
-                    R.string.social_profile_view,
-                ) + ": " + item.actor.displayName,
-                modifier = Modifier.testTag("activity_${item.id}"),
-                variant = KnowlyCardVariant.Flat,
-            ) {
-                Text(text = item.actor.displayName, style = KnowlyTextStyles.CardTitle)
-                Text(
-                    text = item.summary,
-                    style = KnowlyTextStyles.Meta,
-                    color = LocalKnowlyPalette.current.mutedForeground,
-                )
             }
         }
     }
