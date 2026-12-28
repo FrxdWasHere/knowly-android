@@ -235,7 +235,10 @@ class LiveRoomScreensTest {
             locale = Locale("fil"),
             fontScale = 2f,
         )
-        rule.onNodeWithText("Mga live room").assertIsDisplayed()
+        // 200% FIL: scroll the title into the viewport before
+        // measuring (fold-clipped header pattern, hero fix).
+        rule.onNodeWithText("Mga live room")
+            .performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("live_room_join_unavailable_banner")
             .performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("live_room_room-1")

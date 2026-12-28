@@ -335,11 +335,21 @@ class KnowlyShellComposeTest {
             http = object : HttpExecutor {
                 override suspend fun execute(
                     request: HttpRequest,
-                ): HttpResponse =
+                ): HttpResponse {
+                    // Signing in starts the shell social badge
+                    // refresh (Track S): its REST reads are served
+                    // empty here. Anything else is a real network
+                    // attempt and fails loudly.
+                    if (request.method == "GET" &&
+                        "/rest/v1/" in request.url
+                    ) {
+                        return HttpResponse(200, "[]")
+                    }
                     throw AssertionError(
                         "live-login shell test must make no network " +
                             "request, got ${request.url}",
                     )
+                }
             },
         )
     }
