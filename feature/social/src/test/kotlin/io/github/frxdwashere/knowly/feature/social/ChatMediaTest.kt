@@ -27,7 +27,8 @@ class ChatMediaTest {
     private val me = AccountId("me")
     private val friend = AccountId("friend")
     private val other = AccountId("other")
-    private var now = 1_000_000L
+    // Real clock: repository unsend window reads wall time.
+    private var now = System.currentTimeMillis()
 
     private fun fake(): FakeSocialTransport {
         val fake = FakeSocialTransport(clock = { now })

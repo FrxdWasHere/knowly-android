@@ -60,7 +60,7 @@ const val INVITE_CODE_LENGTH: Int = 6
 const val INVITE_CODE_ALPHABET: String =
     "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
-private val INVITE_CODE_PATTERN = Regex("^[A-HJ-NP-Z2-9]{6}$")
+private val INVITE_CODE_PATTERN = Regex("^[A-HJKMNP-Z2-9]{6}$")
 
 /** Trim, strip spaces/hyphens, uppercase. Look-alikes are NOT
  * remapped — guessing would friend the wrong person. */
