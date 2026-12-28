@@ -252,6 +252,8 @@ class LiveRoomGameplayScreensTest {
             .performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("live_game_final_you")
             .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("live_game_final_xp")
+            .performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("You placed #2", substring = true)
             .assertIsDisplayed()
         rule.onNodeWithTag("live_game_start_button").assertDoesNotExist()

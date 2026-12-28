@@ -338,6 +338,7 @@ class LiveRoomSnapshotTest {
                 payloadJson: String?,
                 visibility: String,
                 expiresAtEpochMs: Long?,
+                allowedEmails: List<String>,
             ): ShareLink = throw SocialException(SocialFailure.UNKNOWN)
         }
         // LiveRoomTransport delegation: repository reaches rooms
