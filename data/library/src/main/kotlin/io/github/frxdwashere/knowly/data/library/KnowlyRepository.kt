@@ -906,6 +906,31 @@ interface KnowlyRepository {
         endedAtMs: Long,
     )
 
+    /**
+     * Fold [amount] XP into lifetime progress exactly once per
+     * [source] + [idempotencyKey] (Track AA): finished live-room
+     * XP, the duel win bonus, and other awards per-answer commits
+     * cannot pay because their questions are not local deck rows
+     * (the orphan guard). Transactional with the progress row;
+     * only `xp`/`lifetimeXp` move — no answered/correct totals,
+     * streak, or study days are fabricated. Replaying the same
+     * source+key is [XpGrantResult.AlreadyGranted] and changes
+     * nothing, across process death and backup restore (the
+     * ledger rides the progress payload). Demo, negative
+     * amounts, and blank/malformed source or key are
+     * [XpGrantResult.Rejected]. A zero amount records its key
+     * and reports [XpGrantResult.Granted] once, so callers can
+     * gate one-shot side effects (activity events) on it.
+     * Default refuses: a fake must never fake a grant.
+     */
+    suspend fun grantXp(
+        profile: AppProfile,
+        amount: Int,
+        source: String,
+        idempotencyKey: String,
+        nowMs: Long,
+    ): XpGrantResult = XpGrantResult.Rejected(Progress())
+
     suspend fun setBookmarked(
         profile: AppProfile,
         deckId: String,

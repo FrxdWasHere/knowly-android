@@ -3990,6 +3990,48 @@ questionCount = countExportedQuestions(json),
         }
     }
 
+    override suspend fun grantXp(
+        profile: AppProfile,
+        amount: Int,
+        source: String,
+        idempotencyKey: String,
+        nowMs: Long,
+    ): XpGrantResult {
+        // Demo progress is seeded/ephemeral and social awards
+        // never target it; refuse before touching the database.
+        if (profile == AppProfile.DEMO) {
+            return XpGrantResult.Rejected(Progress())
+        }
+        return writeMutex.withLock {
+            ensureProfileLocked(profile)
+            val generationId = activeGenerationId(profile)
+                ?: return@withLock XpGrantResult.Rejected(Progress())
+            database.withTransaction {
+                val existing = database.progressDao().progress(generationId)
+                val before = existing?.toModel() ?: Progress()
+                val transition = applyXpGrant(
+                    progress = before,
+                    payload = parseJsonObjectOrNull(existing?.payloadJson),
+                    amount = amount,
+                    source = source,
+                    idempotencyKey = idempotencyKey,
+                )
+                val granted = transition.result as? XpGrantResult.Granted
+                    ?: return@withTransaction transition.result
+                database.progressDao().upsertProgress(
+                    granted.progress.toEntity(
+                        generationId = generationId,
+                        payloadJson = transition.payloadJson,
+                        updatedAtMs = nowMs,
+                    ),
+                )
+                database.profileDao()
+                    .bumpLibraryVersion(profile.profileId, nowMs)
+                granted
+            }
+        }
+    }
+
     private fun sessionPayloadJson(
         sessionId: String,
         mode: SessionMode,

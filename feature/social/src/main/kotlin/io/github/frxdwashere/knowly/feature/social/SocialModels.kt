@@ -65,6 +65,8 @@ data class ChatThread(
     val isGroup: Boolean,
     val unreadCount: Int = 0,
     val lastMessagePreview: String? = null,
+    /** My member-row mute (web chat-organize set_thread_muted). */
+    val muted: Boolean = false,
 )
 
 data class ChatMessage(
@@ -76,6 +78,28 @@ data class ChatMessage(
     /** Client mutation id for outbox dedupe; null on legacy messages. */
     val clientMutationId: String? = null,
     val attachmentId: String? = null,
+    /** Quoted reply target (web reply_to_message_id). */
+    val replyToMessageId: String? = null,
+    val editedAtEpochMs: Long? = null,
+    /** Accounts that hid this for themselves (web deleted_for). */
+    val deletedFor: Set<AccountId> = emptySet(),
+    /** Web kind: text/image/video/file/voice/sticker/gif. */
+    val kind: String = "text",
+    val pinnedAtEpochMs: Long? = null,
+    val pinnedBy: AccountId? = null,
+)
+
+data class ChatReaction(
+    val messageId: String,
+    val userId: AccountId,
+    val emoji: String,
+    val createdAtEpochMs: Long = 0L,
+)
+
+data class GroupedReaction(
+    val emoji: String,
+    val count: Int,
+    val reactedByMe: Boolean,
 )
 
 /**
@@ -109,7 +133,24 @@ data class StudyRoom(
     val memberIds: List<AccountId>,
     val inviteOnly: Boolean = true,
     val locked: Boolean = false,
-)
+    // Web `study_rooms` row (Track AB). Defaulted so summary-only
+    // constructions (tests, the legacy rooms list) stay valid; a
+    // blank [code] means the row did not carry one, never a code
+    // to share. [focusStartedAtEpochMs] null = no block running.
+    /** 6-char join code, unambiguous alphabet (no 0/O, 1/I/L). */
+    val code: String = "",
+    /** Shared focus block length, 5–120 minutes. */
+    val focusMinutes: Int = 25,
+    /** When the host started the focus cycles; null until then. */
+    val focusStartedAtEpochMs: Long? = null,
+    val status: StudyRoomStatus = StudyRoomStatus.OPEN,
+    /** Raw server status, kept so UNKNOWN can still be displayed. */
+    val statusWire: String = "",
+    val createdAtEpochMs: Long = 0L,
+) {
+    fun isHost(me: AccountId?): Boolean = me != null && hostId == me
+    val isOpen: Boolean get() = status == StudyRoomStatus.OPEN
+}
 
 /**
  * Web `DuelStatus`: pending/active/completed/declined/expired.

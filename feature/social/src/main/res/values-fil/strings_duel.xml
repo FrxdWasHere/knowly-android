@@ -29,6 +29,8 @@
     <string name="duel_create_failed">Hindi naipadala ang hamon. Mga tinanggap na kaibigan lang ang maaari mong i-duel — suriin ang koneksyon mo at subukan ulit.</string>
     <string name="duel_create_local_fallback">Nagawa ang duel, pero hindi nailathala ang deck — kailangan ng kaibigan mo ang parehong deck sa library nila para makalaro.</string>
     <string name="duel_create_sent">Naipadala ang hamon.</string>
+    <string name="duel_win_bonus_title">Panalo ka sa duel!</string>
+    <string name="duel_win_bonus_body">+%1$d XP bonus ang idinagdag sa lifetime XP mo.</string>
     <plurals name="duel_playable_count">
         <item quantity="one">%1$d tanong na maaaring laruin</item>
         <item quantity="other">%1$d tanong na maaaring laruin</item>

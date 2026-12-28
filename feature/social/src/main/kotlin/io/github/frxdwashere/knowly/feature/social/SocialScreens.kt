@@ -127,6 +127,10 @@ data class SocialUiState(
      * known row data until/unless the shell supplies this.
      */
     val viewedProfile: PublicProfileUiState? = null,
+    /** Reactions for the open thread (Track AC); empty = none loaded. */
+    val openThreadReactions: List<ChatReaction> = emptyList(),
+    /** Cross-thread search results; null = no search run. */
+    val chatSearchResults: List<ChatMessage>? = null,
 )
 
 data class SocialCallbacks(
@@ -170,6 +174,18 @@ data class SocialCallbacks(
      * [SocialUiState.viewedProfile]. Null hides remix buttons.
      */
     val onRemixDeck: ((PublishedDeck) -> Unit)? = null,
+    // Chat depth (Track AC). Nullable = shell not wired yet, the
+    // control hides instead of dead-ending (house pattern).
+    val onSendReply: ((String, String, String) -> Unit)? = null,
+    val onToggleReaction: ((String, String) -> Unit)? = null,
+    val onEditMessage: ((String, String) -> Unit)? = null,
+    val onDeleteMessageForMe: ((String) -> Unit)? = null,
+    val onUnsendMessage: ((ChatMessage) -> Unit)? = null,
+    val onSetMessagePin: ((String, Boolean) -> Unit)? = null,
+    val onSearchChat: ((String) -> Unit)? = null,
+    val onCreateGroup: ((String, List<AccountId>) -> Unit)? = null,
+    val onAddGroupMember: ((String, AccountId) -> Unit)? = null,
+    val onSetThreadMuted: ((String, Boolean) -> Unit)? = null,
 )
 
 @Composable
@@ -183,6 +199,12 @@ fun SocialScreen(
      * the study-room list above is unchanged either way.
      */
     liveRoomsContent: (@Composable () -> Unit)? = null,
+    /**
+     * Study-room surface (Track AB [StudyRoomRoute]), hosted
+     * under the Rooms tab when the caller wires it. Null keeps
+     * the legacy summary list + join field above it.
+     */
+    studyRoomsContent: (@Composable () -> Unit)? = null,
     /**
      * Deck share-link creation (Track Y [ShareCreateCard]),
      * hosted above the tabs next to the open-a-link card when
@@ -383,21 +405,33 @@ fun SocialScreen(
                 presentNames = state.presentNames,
                 typingNames = state.typingNames,
                 onTypingChange = callbacks.onTypingChange,
+                friends = state.friends.filter {
+                    it.state == FriendshipState.ACCEPTED
+                },
+                reactions = state.openThreadReactions,
+                searchResults = state.chatSearchResults,
+                callbacks = callbacks,
             )
             2 -> Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
-                RoomsTab(state.rooms)
-                KnowlyTextField(
-                    value = roomCode,
-                    onValueChange = { roomCode = it },
-                    label = stringResource(R.string.social_room_join_label),
-                    fieldTestTag = "room_code_field",
-                )
-                KnowlyButton(
-                    text = stringResource(R.string.social_room_join),
-                    onClick = { callbacks.onJoinRoom(roomCode.trim()) },
-                    enabled = roomCode.isNotBlank(),
-                    modifier = Modifier.testTag("room_join_button"),
-                )
+                if (studyRoomsContent != null) {
+                    // Track AB hub+detail replaces the legacy
+                    // summary list/join field when wired.
+                    studyRoomsContent.invoke()
+                } else {
+                    RoomsTab(state.rooms)
+                    KnowlyTextField(
+                        value = roomCode,
+                        onValueChange = { roomCode = it },
+                        label = stringResource(R.string.social_room_join_label),
+                        fieldTestTag = "room_code_field",
+                    )
+                    KnowlyButton(
+                        text = stringResource(R.string.social_room_join),
+                        onClick = { callbacks.onJoinRoom(roomCode.trim()) },
+                        enabled = roomCode.isNotBlank(),
+                        modifier = Modifier.testTag("room_join_button"),
+                    )
+                }
                 liveRoomsContent?.invoke()
             }
             3 -> duelsContent?.invoke() ?: DuelsTab(state.duels)
@@ -618,6 +652,7 @@ private fun FriendsTab(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChatTab(
     threads: List<ChatThread>,
@@ -631,6 +666,10 @@ private fun ChatTab(
     presentNames: List<String> = emptyList(),
     typingNames: List<String> = emptyList(),
     onTypingChange: (Boolean) -> Unit = {},
+    friends: List<Friend> = emptyList(),
+    reactions: List<ChatReaction> = emptyList(),
+    searchResults: List<ChatMessage>? = null,
+    callbacks: SocialCallbacks = SocialCallbacks(),
 ) {
     if (openThread != null) {
         ChatThreadView(
@@ -643,19 +682,104 @@ private fun ChatTab(
             presentNames = presentNames,
             typingNames = typingNames,
             onTypingChange = onTypingChange,
+            friends = friends,
+            reactions = reactions,
+            callbacks = callbacks,
         )
         return
     }
-    if (threads.isEmpty()) {
-        KnowlyEmptyState(
-            title = stringResource(R.string.social_chat_empty_title),
-            body = stringResource(R.string.social_chat_empty_body),
-            icon = KnowlyIcons.Inbox,
-            modifier = Modifier.testTag("chat_empty"),
-        )
-        return
-    }
+    var search by remember { mutableStateOf("") }
+    var groupTitle by remember { mutableStateOf("") }
+    var picked by remember { mutableStateOf<Set<AccountId>>(emptySet()) }
     Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
+        if (callbacks.onSearchChat != null) {
+            KnowlyTextField(
+                value = search,
+                onValueChange = { search = it },
+                label = stringResource(R.string.social_chat_search_label),
+                placeholder = stringResource(R.string.social_chat_search_placeholder),
+                modifier = Modifier.fillMaxWidth(),
+                fieldTestTag = "chat_search",
+            )
+            KnowlyButton(
+                text = stringResource(R.string.social_chat_search_label),
+                onClick = { callbacks.onSearchChat.invoke(search.trim()) },
+                enabled = search.isNotBlank(),
+                variant = KnowlyButtonVariant.Secondary,
+                modifier = Modifier.testTag("chat_search_button"),
+            )
+            searchResults?.let { results ->
+                if (results.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.social_chat_search_no_results),
+                        style = KnowlyTextStyles.Meta,
+                        modifier = Modifier.testTag("chat_search_empty"),
+                    )
+                }
+                for (hit in results) {
+                    KnowlyCard(
+                        onClick = { onOpenThread(hit.threadId) },
+                        contentDescription = hit.body,
+                        modifier = Modifier.testTag("chat_search_hit_${hit.id}"),
+                        variant = KnowlyCardVariant.Flat,
+                    ) {
+                        Text(text = quoteExcerpt(hit.body), style = KnowlyTextStyles.Description)
+                    }
+                }
+            }
+        }
+        if (callbacks.onCreateGroup != null && friends.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.social_chat_new_group),
+                style = KnowlyTextStyles.CardTitle,
+                modifier = Modifier.semantics { heading() },
+            )
+            KnowlyTextField(
+                value = groupTitle,
+                onValueChange = { groupTitle = it },
+                label = stringResource(R.string.social_chat_group_title_label),
+                modifier = Modifier.fillMaxWidth(),
+                fieldTestTag = "chat_group_title",
+            )
+            Text(
+                text = stringResource(R.string.social_chat_pick_friends),
+                style = KnowlyTextStyles.Meta,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+            ) {
+                for (friend in friends) {
+                    val id = friend.profile.accountId
+                    KnowlyChip(
+                        text = friend.profile.displayName,
+                        selected = id in picked,
+                        onClick = {
+                            picked = if (id in picked) picked - id else picked + id
+                        },
+                        modifier = Modifier.testTag("chat_group_pick_$id"),
+                    )
+                }
+            }
+            KnowlyButton(
+                text = stringResource(R.string.social_chat_create_group),
+                onClick = {
+                    callbacks.onCreateGroup.invoke(groupTitle.trim(), picked.toList())
+                    groupTitle = ""; picked = emptySet()
+                },
+                enabled = groupTitle.isNotBlank() && picked.isNotEmpty() &&
+                    picked.size < CHAT_GROUP_MEMBER_CAP,
+                modifier = Modifier.testTag("chat_create_group"),
+            )
+        }
+        if (threads.isEmpty()) {
+            KnowlyEmptyState(
+                title = stringResource(R.string.social_chat_empty_title),
+                body = stringResource(R.string.social_chat_empty_body),
+                icon = KnowlyIcons.Inbox,
+                modifier = Modifier.testTag("chat_empty"),
+            )
+        }
         for (thread in threads) {
             KnowlyCard(
                 onClick = { onOpenThread(thread.id) },
@@ -671,14 +795,38 @@ private fun ChatTab(
                         color = LocalKnowlyPalette.current.mutedForeground,
                     )
                 }
-                if (thread.unreadCount > 0) {
-                    KnowlyChip(
-                        text = stringResource(
-                            R.string.social_chat_unread,
-                            thread.unreadCount,
-                        ),
-                        selected = true,
-                    )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                ) {
+                    if (thread.isGroup) {
+                        KnowlyChip(text = stringResource(R.string.social_chat_group_label))
+                    }
+                    if (thread.muted) {
+                        KnowlyChip(
+                            text = stringResource(R.string.social_chat_muted),
+                            selected = true,
+                        )
+                    }
+                    if (thread.unreadCount > 0) {
+                        KnowlyChip(
+                            text = stringResource(
+                                R.string.social_chat_unread, thread.unreadCount,
+                            ),
+                            selected = true,
+                        )
+                    }
+                    callbacks.onSetThreadMuted?.let { onMute ->
+                        KnowlyChip(
+                            text = stringResource(
+                                if (thread.muted) R.string.social_chat_unmute
+                                else R.string.social_chat_mute,
+                            ),
+                            selected = thread.muted,
+                            onClick = { onMute(thread.id, !thread.muted) },
+                            modifier = Modifier.testTag("thread_mute_${thread.id}"),
+                        )
+                    }
                 }
             }
         }
@@ -690,6 +838,7 @@ private fun ChatTab(
  * left-aligned flow — own messages are plain text on the left like
  * everyone else's, never a right-aligned bubble.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChatThreadView(
     thread: ChatThread,
@@ -701,8 +850,13 @@ private fun ChatThreadView(
     presentNames: List<String> = emptyList(),
     typingNames: List<String> = emptyList(),
     onTypingChange: (Boolean) -> Unit = {},
+    friends: List<Friend> = emptyList(),
+    reactions: List<ChatReaction> = emptyList(),
+    callbacks: SocialCallbacks = SocialCallbacks(),
 ) {
     var draft by remember(thread.id) { mutableStateOf("") }
+    var replyTo by remember(thread.id) { mutableStateOf<ChatMessage?>(null) }
+    var editing by remember(thread.id) { mutableStateOf<ChatMessage?>(null) }
     Column(
         modifier = Modifier.fillMaxWidth().testTag("chat_thread"),
         verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
@@ -718,6 +872,35 @@ private fun ChatThreadView(
             style = KnowlyTextStyles.CardTitle,
             modifier = Modifier.semantics { heading() },
         )
+        if (thread.isGroup && callbacks.onAddGroupMember != null) {
+            val addable = friends.filter {
+                it.profile.accountId !in thread.participantIds
+            }
+            if (addable.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.social_chat_add_member),
+                    style = KnowlyTextStyles.Meta,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                ) {
+                    for (friend in addable) {
+                        KnowlyChip(
+                            text = friend.profile.displayName,
+                            onClick = {
+                                callbacks.onAddGroupMember.invoke(
+                                    thread.id, friend.profile.accountId,
+                                )
+                            },
+                            modifier = Modifier.testTag(
+                                "chat_add_member_${friend.profile.accountId}",
+                            ),
+                        )
+                    }
+                }
+            }
+        }
         if (presentNames.isNotEmpty()) {
             Text(
                 text = stringResource(
@@ -737,7 +920,13 @@ private fun ChatThreadView(
                 modifier = Modifier.testTag("chat_no_messages"),
             )
         } else {
-            ChatMessageList(messages, authorNames, myAccountId)
+            ChatMessageList(
+                messages, authorNames, myAccountId,
+                reactions = reactions,
+                callbacks = callbacks,
+                onReply = { replyTo = it },
+                onEdit = { editing = it; draft = it.body },
+            )
         }
         if (typingNames.isNotEmpty()) {
             Text(
@@ -748,6 +937,21 @@ private fun ChatThreadView(
                 style = KnowlyTextStyles.Meta,
                 color = LocalKnowlyPalette.current.mutedForeground,
                 modifier = Modifier.testTag("chat_typing"),
+            )
+        }
+        replyTo?.let { target ->
+            Text(
+                text = stringResource(
+                    R.string.social_chat_replying_to, quoteExcerpt(target.body),
+                ),
+                style = KnowlyTextStyles.Meta,
+                modifier = Modifier.testTag("chat_replying"),
+            )
+            KnowlyButton(
+                text = stringResource(R.string.social_chat_cancel_reply),
+                onClick = { replyTo = null },
+                variant = KnowlyButtonVariant.Secondary,
+                modifier = Modifier.testTag("chat_cancel_reply"),
             )
         }
         KnowlyTextField(
@@ -764,11 +968,22 @@ private fun ChatThreadView(
             fieldTestTag = "chat_composer",
         )
         KnowlyButton(
-            text = stringResource(R.string.social_chat_send),
+            text = stringResource(
+                if (editing != null) R.string.social_chat_save_edit
+                else R.string.social_chat_send,
+            ),
             onClick = {
                 onTypingChange(false)
-                onSendMessage(thread.id, draft.trim())
-                draft = ""
+                val target = editing
+                val reply = replyTo
+                when {
+                    target != null ->
+                        callbacks.onEditMessage?.invoke(target.id, draft.trim())
+                    reply != null && callbacks.onSendReply != null ->
+                        callbacks.onSendReply.invoke(thread.id, draft.trim(), reply.id)
+                    else -> onSendMessage(thread.id, draft.trim())
+                }
+                draft = ""; replyTo = null; editing = null
             },
             enabled = draft.isNotBlank(),
             modifier = Modifier.testTag("chat_send"),
@@ -776,15 +991,21 @@ private fun ChatThreadView(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ChatMessageList(
     messages: List<ChatMessage>,
     authorNames: Map<AccountId, String>,
     myAccountId: AccountId?,
     modifier: Modifier = Modifier,
+    reactions: List<ChatReaction> = emptyList(),
+    callbacks: SocialCallbacks = SocialCallbacks(),
+    onReply: (ChatMessage) -> Unit = {},
+    onEdit: (ChatMessage) -> Unit = {},
 ) {
     val palette = LocalKnowlyPalette.current
     val runStarts = chatRunStarts(messages)
+    val byId = messages.associateBy { it.id }
     val timeFormat = remember {
         DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
             .withZone(ZoneId.systemDefault())
@@ -823,14 +1044,126 @@ fun ChatMessageList(
                             color = palette.mutedForeground,
                             textAlign = TextAlign.Start,
                         )
+                        if (message.editedAtEpochMs != null) {
+                            Text(
+                                text = stringResource(R.string.social_chat_edited),
+                                style = KnowlyTextStyles.Meta,
+                                color = palette.mutedForeground,
+                            )
+                        }
+                        if (message.pinnedAtEpochMs != null) {
+                            KnowlyChip(text = stringResource(R.string.social_chat_pinned))
+                        }
+                    }
+                }
+                message.replyToMessageId?.let { parentId ->
+                    byId[parentId]?.let { parent ->
+                        Text(
+                            text = stringResource(
+                                R.string.social_chat_quoted,
+                                quoteExcerpt(parent.body),
+                            ),
+                            style = KnowlyTextStyles.Meta,
+                            color = palette.mutedForeground,
+                            modifier = Modifier.testTag("chat_quote_${message.id}"),
+                        )
                     }
                 }
                 Text(
-                    text = message.body,
+                    text = if (message.kind != "text" && message.attachmentId != null) {
+                        stringResource(R.string.social_chat_media, message.kind)
+                    } else {
+                        message.body
+                    },
                     style = KnowlyTextStyles.Description,
                     textAlign = TextAlign.Start,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                val grouped = groupReactions(reactions, message.id, myAccountId)
+                if (grouped.isNotEmpty() || callbacks.onToggleReaction != null) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                        verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                    ) {
+                        for (group in grouped) {
+                            KnowlyChip(
+                                text = "${group.emoji} ${group.count}",
+                                selected = group.reactedByMe,
+                                onClick = callbacks.onToggleReaction?.let { toggle ->
+                                    { toggle(message.id, group.emoji) }
+                                },
+                                modifier = Modifier.testTag(
+                                    "chat_reaction_${message.id}_${group.emoji}",
+                                ),
+                            )
+                        }
+                        if (callbacks.onToggleReaction != null) {
+                            for (emoji in CHAT_REACTION_EMOJIS) {
+                                if (grouped.any { it.emoji == emoji }) continue
+                                KnowlyChip(
+                                    text = emoji,
+                                    onClick = {
+                                        callbacks.onToggleReaction.invoke(message.id, emoji)
+                                    },
+                                    modifier = Modifier.testTag(
+                                        "chat_react_${message.id}_$emoji",
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                    verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Xs),
+                ) {
+                    if (callbacks.onSendReply != null) {
+                        KnowlyChip(
+                            text = stringResource(R.string.social_chat_reply),
+                            onClick = { onReply(message) },
+                            modifier = Modifier.testTag("chat_reply_${message.id}"),
+                        )
+                    }
+                    if (message.authorId == myAccountId &&
+                        callbacks.onEditMessage != null
+                    ) {
+                        KnowlyChip(
+                            text = stringResource(R.string.social_chat_edit),
+                            onClick = { onEdit(message) },
+                            modifier = Modifier.testTag("chat_edit_${message.id}"),
+                        )
+                    }
+                    callbacks.onSetMessagePin?.let { onPin ->
+                        KnowlyChip(
+                            text = stringResource(
+                                if (message.pinnedAtEpochMs != null) {
+                                    R.string.social_chat_unpin
+                                } else {
+                                    R.string.social_chat_pin
+                                },
+                            ),
+                            selected = message.pinnedAtEpochMs != null,
+                            onClick = { onPin(message.id, message.pinnedAtEpochMs == null) },
+                            modifier = Modifier.testTag("chat_pin_${message.id}"),
+                        )
+                    }
+                    callbacks.onDeleteMessageForMe?.let { onDelete ->
+                        KnowlyChip(
+                            text = stringResource(R.string.social_chat_delete_for_me),
+                            onClick = { onDelete(message.id) },
+                            modifier = Modifier.testTag("chat_delete_me_${message.id}"),
+                        )
+                    }
+                    if (canUnsend(message, myAccountId, System.currentTimeMillis()) &&
+                        callbacks.onUnsendMessage != null
+                    ) {
+                        KnowlyChip(
+                            text = stringResource(R.string.social_chat_unsend),
+                            onClick = { callbacks.onUnsendMessage.invoke(message) },
+                            modifier = Modifier.testTag("chat_unsend_${message.id}"),
+                        )
+                    }
+                }
             }
         }
     }

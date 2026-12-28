@@ -155,6 +155,7 @@ class SocialRepository(
         threadId: String,
         body: String,
         clientMutationId: String? = null,
+        replyToMessageId: String? = null,
     ): ChatMessage {
         val session = requireAccess(CloudFeature.SOCIAL)
         val trimmed = body.trim()
@@ -169,7 +170,7 @@ class SocialRepository(
         val key = if (clientMutationId != null) {
             "mutation:${session.accountId.value}:$mutationId"
         } else {
-            "send:${session.accountId.value}:$threadId:$trimmed"
+            "send:${session.accountId.value}:$threadId:$trimmed:${replyToMessageId.orEmpty()}"
         }
         val (deferred, owner) = synchronized(inFlightSends) {
             val existing = inFlightSends[key]
@@ -189,6 +190,7 @@ class SocialRepository(
                 body = trimmed,
                 clientMutationId = mutationId,
                 accessToken = session.accessToken,
+                replyToMessageId = replyToMessageId,
             )
             deferred.complete(sent)
             return sent
@@ -200,6 +202,79 @@ class SocialRepository(
         }
     }
 
+    // -- Chat depth (Track AC). Same gate as every social call;
+    // ownership/membership/caps are server-enforced (RPC/RLS),
+    // client checks only fail fast.
+    suspend fun reactions(messageIds: List<String>): List<ChatReaction> {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        return transport.reactions(session.accountId, messageIds, session.accessToken)
+    }
+
+    suspend fun toggleReaction(messageId: String, emoji: String) =
+        requireAccess(CloudFeature.SOCIAL).let {
+            transport.toggleReaction(it.accountId, messageId, emoji, it.accessToken)
+        }
+
+    suspend fun editMessage(messageId: String, body: String): ChatMessage {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        return transport.editMessage(
+            session.accountId, messageId, validateChatBody(body), session.accessToken,
+        )
+    }
+
+    suspend fun deleteMessageForMe(messageId: String) {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        transport.deleteMessageForMe(session.accountId, messageId, session.accessToken)
+    }
+
+    suspend fun unsendMessage(message: ChatMessage) {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        if (!canUnsend(message, session.accountId, System.currentTimeMillis())) {
+            throw SocialException(SocialFailure.CONFLICT)
+        }
+        transport.unsendMessage(session.accountId, message.id, session.accessToken)
+    }
+
+    suspend fun setMessagePin(messageId: String, pinned: Boolean): ChatMessage {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        return transport.setMessagePin(
+            session.accountId, messageId, pinned, session.accessToken,
+        )
+    }
+
+    suspend fun searchMessages(query: String): List<ChatMessage> {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        if (query.isBlank()) return emptyList()
+        return transport.searchMessages(session.accountId, query, session.accessToken)
+    }
+
+    suspend fun createDm(friendId: AccountId): ChatThread {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        if (friendId == session.accountId) {
+            throw SocialException(SocialFailure.SELF_ACTION)
+        }
+        return transport.createDm(session.accountId, friendId, session.accessToken)
+    }
+
+    suspend fun createGroup(title: String, memberIds: List<AccountId>): ChatThread {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        return transport.createGroup(
+            session.accountId, validateGroupTitle(title),
+            validateGroupMemberIds(memberIds, session.accountId),
+            session.accessToken,
+        )
+    }
+
+    suspend fun addGroupMember(threadId: String, userId: AccountId) {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        transport.addGroupMember(session.accountId, threadId, userId, session.accessToken)
+    }
+
+    suspend fun setThreadMuted(threadId: String, muted: Boolean) {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        transport.setThreadMuted(session.accountId, threadId, muted, session.accessToken)
+    }
+
     suspend fun rooms(): List<StudyRoom> {
         val session = requireAccess(CloudFeature.ROOMS)
         return transport.rooms(session.accountId, session.accessToken)
@@ -207,7 +282,165 @@ class SocialRepository(
 
     suspend fun joinRoomByCode(code: String): StudyRoom {
         val session = requireAccess(CloudFeature.ROOMS)
-        return transport.joinRoomByCode(session.accountId, code, session.accessToken)
+        // Web validateInviteCode: malformed codes (incl. the
+        // 0/1/I/L look-alikes) fail locally, zero transport calls.
+        val normalized = LiveRoomCodes.normalize(code)
+        if (!LiveRoomCodes.isValid(normalized)) {
+            throw SocialException(SocialFailure.INVALID_INVITE)
+        }
+        return transport.joinRoomByCode(
+            session.accountId, normalized, session.accessToken,
+        )
+    }
+
+    // -- Study rooms (Track AB): browse-open hub + room detail.
+    // Join-by-code is the verified-identity RPC; create/timer/
+    // members/presence/leave/close mirror web study-rooms.ts.
+    // No in-room chat exists on web — chat stays DM/group. --
+
+    private fun studyTransport(): StudyRoomTransport =
+        transport as? StudyRoomTransport
+            ?: throw SocialException(SocialFailure.UNKNOWN)
+
+    /** Open study rooms, newest first (web hub list). */
+    suspend fun openStudyRooms(): List<StudyRoom> {
+        val session = requireAccess(CloudFeature.ROOMS)
+        return studyTransport().openStudyRooms(
+            session.accountId, session.accessToken,
+        )
+    }
+
+    suspend fun studyRoom(roomId: String): StudyRoom {
+        val session = requireAccess(CloudFeature.ROOMS)
+        return studyTransport().studyRoom(
+            session.accountId, roomId, session.accessToken,
+        )
+    }
+
+    suspend fun studyRoomMembers(roomId: String): List<StudyRoomMember> {
+        val session = requireAccess(CloudFeature.ROOMS)
+        return studyTransport().studyRoomMembers(
+            session.accountId, roomId, session.accessToken,
+        )
+    }
+
+    /**
+     * Create a room as host. Title (1–100) and focus block
+     * (5–120 min) are validated here so the UI can never send a
+     * room the server would reject for shape alone.
+     */
+    suspend fun createStudyRoom(
+        title: String,
+        focusMinutes: Int,
+        displayName: String,
+    ): StudyRoom {
+        val session = requireAccess(CloudFeature.ROOMS)
+        val validTitle = validateStudyRoomTitle(title)
+            ?: throw SocialException(SocialFailure.UNKNOWN)
+        val validFocus = validateFocusMinutes(focusMinutes)
+            ?: throw SocialException(SocialFailure.UNKNOWN)
+        return studyTransport().createStudyRoom(
+            me = session.accountId,
+            title = validTitle,
+            focusMinutes = validFocus,
+            displayName = displayName,
+            accessToken = session.accessToken,
+        )
+    }
+
+    /** Join by code (idempotent re-join, web hub/pane). */
+    suspend fun joinStudyRoomByCode(
+        code: String,
+        displayName: String,
+    ): StudyRoom {
+        val session = requireAccess(CloudFeature.ROOMS)
+        val normalized = LiveRoomCodes.normalize(code)
+        if (!LiveRoomCodes.isValid(normalized)) {
+            throw SocialException(SocialFailure.INVALID_INVITE)
+        }
+        return studyTransport().joinStudyRoomByCode(
+            session.accountId, normalized, displayName,
+            session.accessToken,
+        )
+    }
+
+    /**
+     * Leave; host hands over, last member closes. A closing exit
+     * logs its recap best-effort, subject to the activity privacy
+     * opt-in (private by default writes nothing).
+     */
+    suspend fun leaveStudyRoom(
+        roomId: String,
+        privacy: PrivacySettings = PrivacySettings.PrivateByDefault,
+    ): StudyRoom {
+        val session = requireAccess(CloudFeature.ROOMS)
+        val exit = studyTransport().leaveStudyRoom(
+            session.accountId, roomId, session.accessToken,
+        )
+        logStudyRoomRecap(exit, privacy)
+        return exit.room
+    }
+
+    /** Host closes the room; recap logged like [leaveStudyRoom]. */
+    suspend fun closeStudyRoom(
+        roomId: String,
+        privacy: PrivacySettings = PrivacySettings.PrivateByDefault,
+    ): StudyRoom {
+        val session = requireAccess(CloudFeature.ROOMS)
+        val exit = studyTransport().closeStudyRoom(
+            session.accountId, roomId, session.accessToken,
+        )
+        logStudyRoomRecap(exit, privacy)
+        return exit.room
+    }
+
+    private suspend fun logStudyRoomRecap(
+        exit: StudyRoomExit,
+        privacy: PrivacySettings,
+    ) {
+        val recap = exit.recap ?: return
+        try {
+            logActivityEvent(recap.activityEvent(), privacy)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Best-effort: the room is already closed (web parity).
+        }
+    }
+
+    /** Claim hosting from an away host (Item 75). */
+    suspend fun claimStudyRoomHost(roomId: String): StudyRoom {
+        val session = requireAccess(CloudFeature.ROOMS)
+        return studyTransport().claimStudyRoomHost(
+            session.accountId, roomId, session.accessToken,
+        )
+    }
+
+    /** Host starts/restarts the shared focus cycles. */
+    suspend fun startStudyFocus(roomId: String): StudyRoom {
+        val session = requireAccess(CloudFeature.ROOMS)
+        return studyTransport().startStudyFocus(
+            session.accountId, roomId, session.accessToken,
+        )
+    }
+
+    suspend fun heartbeatStudyRoom(roomId: String) {
+        val session = requireAccess(CloudFeature.ROOMS)
+        studyTransport().heartbeatStudyRoom(
+            session.accountId, roomId, session.accessToken,
+        )
+    }
+
+    suspend fun updateMyStudying(
+        roomId: String,
+        studying: String,
+    ): StudyRoomMember {
+        val session = requireAccess(CloudFeature.ROOMS)
+        val valid = validateStudyingText(studying)
+            ?: throw SocialException(SocialFailure.UNKNOWN)
+        return studyTransport().updateMyStudying(
+            session.accountId, roomId, valid, session.accessToken,
+        )
     }
 
     // -- Live rooms (Track R). No join-by-code: the

@@ -163,6 +163,7 @@ class SocialRealtime(
         onChanged: () -> Unit = {},
         onPresence: (List<RealtimePresenceEntry>) -> Unit = {},
         onRefresh: () -> Unit = {},
+        onStatus: (RealtimeStatus) -> Unit = {},
     ): RealtimeHandle {
         val topic = RealtimeTopics.studyRoom(roomId).topic
         val fallback = FallbackRefresher(scope, fallbackPollMs, onRefresh)
@@ -180,6 +181,9 @@ class SocialRealtime(
                     client.track(topic, presencePayload(me, displayName, typing = false))
                 }
                 fallback.onStatus(status)
+                // Track AB: the room screen clears presence the
+                // moment the channel is not joined (never stale).
+                onStatus(status)
             },
             onPostgresChange = { onChanged() },
             onPresence = onPresence,

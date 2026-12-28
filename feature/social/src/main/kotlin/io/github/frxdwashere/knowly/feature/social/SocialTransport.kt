@@ -14,6 +14,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
@@ -65,7 +66,46 @@ interface SocialTransport {
         body: String,
         clientMutationId: String,
         accessToken: String,
+        replyToMessageId: String? = null,
     ): ChatMessage
+
+    // -- Chat depth (Track AC; web chat-actions/organize/express).
+    // Writes are RPC/own-row only, never direct table UPDATE.
+    suspend fun reactions(
+        me: AccountId, messageIds: List<String>, accessToken: String,
+    ): List<ChatReaction>
+    suspend fun toggleReaction(
+        me: AccountId, messageId: String, emoji: String, accessToken: String,
+    ): List<ChatReaction>
+    suspend fun editMessage(
+        me: AccountId, messageId: String, body: String, accessToken: String,
+    ): ChatMessage
+    suspend fun deleteMessageForMe(
+        me: AccountId, messageId: String, accessToken: String,
+    )
+    /** Unsend for everyone: delete own row (60-min UI window). */
+    suspend fun unsendMessage(
+        me: AccountId, messageId: String, accessToken: String,
+    )
+    suspend fun setMessagePin(
+        me: AccountId, messageId: String, pinned: Boolean, accessToken: String,
+    ): ChatMessage
+    suspend fun searchMessages(
+        me: AccountId, query: String, accessToken: String,
+    ): List<ChatMessage>
+    suspend fun createDm(
+        me: AccountId, friendId: AccountId, accessToken: String,
+    ): ChatThread
+    suspend fun createGroup(
+        me: AccountId, title: String, memberIds: List<AccountId>,
+        accessToken: String,
+    ): ChatThread
+    suspend fun addGroupMember(
+        me: AccountId, threadId: String, userId: AccountId, accessToken: String,
+    )
+    suspend fun setThreadMuted(
+        me: AccountId, threadId: String, muted: Boolean, accessToken: String,
+    )
 
     suspend fun rooms(me: AccountId, accessToken: String): List<StudyRoom>
     suspend fun joinRoomByCode(
@@ -222,7 +262,10 @@ class FakeSocialTransport(
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val liveRoomsFake: FakeLiveRoomTransport =
         FakeLiveRoomTransport(clock),
-) : SocialTransport, LiveRoomTransport by liveRoomsFake, DuelTransport {
+    private val studyRoomsFake: FakeStudyRoomTransport =
+        FakeStudyRoomTransport(clock),
+) : SocialTransport, LiveRoomTransport by liveRoomsFake,
+    StudyRoomTransport by studyRoomsFake, DuelTransport {
 
     var requestCount: Int = 0
         private set
@@ -232,8 +275,6 @@ class FakeSocialTransport(
     private val blocks = mutableSetOf<Pair<AccountId, AccountId>>()
     private val threadMap = mutableMapOf<String, ChatThread>()
     private val messageMap = mutableMapOf<String, MutableList<ChatMessage>>()
-    private val roomMap = mutableMapOf<String, StudyRoom>()
-    private val roomCodes = mutableMapOf<String, String>() // code -> roomId
     // Duels (Track X) share this fake graph: friendship/block/
     // profile lookups read the same maps every other surface uses.
     private val duelsFake = FakeDuelTransport(
@@ -250,6 +291,7 @@ class FakeSocialTransport(
     private val activityList = mutableListOf<ActivityItem>()
     /** Events logged through [logActivityEvent], in order (tests). */
     val loggedActivityEvents = mutableListOf<Pair<AccountId, NewActivityEvent>>()
+    private val reactionRows = mutableListOf<ChatReaction>()
     private val reports = mutableListOf<Pair<AccountId, Report>>()
     private val privacy = mutableMapOf<AccountId, PrivacySettings>()
     private var sequence = 0
@@ -278,8 +320,31 @@ class FakeSocialTransport(
     }
 
     fun seedRoom(room: StudyRoom, inviteCode: String? = null) {
-        roomMap[room.id] = room
-        if (inviteCode != null) roomCodes[inviteCode] = room.id
+        // Track AB: seeded rooms live on the study-room fake so the
+        // legacy list/join and the study-room surface share one
+        // graph. Member rows derive from memberIds (join order =
+        // list order, heartbeat fresh at seed time).
+        val now = clock()
+        studyRoomsFake.seedStudyRoom(
+            room.copy(
+                code = inviteCode?.let { LiveRoomCodes.normalize(it) }
+                    ?: room.code,
+            ),
+            room.memberIds.mapIndexed { index, userId ->
+                StudyRoomMember(
+                    roomId = room.id,
+                    userId = userId,
+                    displayName = profileOf(userId).displayName,
+                    joinedAtEpochMs = now + index,
+                    lastSeenEpochMs = now,
+                )
+            },
+        )
+    }
+
+    /** Seed a study room with full member rows (Track AB). */
+    fun seedStudyRoom(room: StudyRoom, members: List<StudyRoomMember>) {
+        studyRoomsFake.seedStudyRoom(room, members)
     }
 
     /** Seed a live room on the delegated fake (tests/previews). */
@@ -422,7 +487,7 @@ class FakeSocialTransport(
         if (thread.participantIds.any { it != me && isBlockedEitherWay(me, it) }) {
             throw SocialException(SocialFailure.BLOCKED)
         }
-        return messageMap[threadId].orEmpty()
+        return filterDeletedForMe(messageMap[threadId].orEmpty(), me)
     }
 
     override suspend fun sendMessage(
@@ -431,6 +496,7 @@ class FakeSocialTransport(
         body: String,
         clientMutationId: String,
         accessToken: String,
+        replyToMessageId: String?,
     ): ChatMessage {
         gate()
         val thread = threadMap[threadId]
@@ -460,14 +526,198 @@ class FakeSocialTransport(
             body = body,
             sentAtEpochMs = clock(),
             clientMutationId = clientMutationId,
+            replyToMessageId = replyToMessageId?.takeIf { parent ->
+                messageMap[threadId].orEmpty().any { it.id == parent }
+            },
         )
         messageMap.getOrPut(threadId) { mutableListOf() } += message
         return message
     }
 
+    private fun findMessage(messageId: String): Pair<String, ChatMessage>? =
+        messageMap.entries.firstNotNullOfOrNull { (tid, msgs) ->
+            msgs.firstOrNull { it.id == messageId }?.let { tid to it }
+        }
+
+    private fun requireMember(me: AccountId, threadId: String): ChatThread {
+        val thread = threadMap[threadId]
+            ?: throw SocialException(SocialFailure.NOT_MEMBER)
+        if (me !in thread.participantIds) {
+            throw SocialException(SocialFailure.NOT_MEMBER)
+        }
+        return thread
+    }
+
+    private fun replaceMessage(updated: ChatMessage) {
+        val list = messageMap[updated.threadId] ?: return
+        val i = list.indexOfFirst { it.id == updated.id }
+        if (i >= 0) list[i] = updated
+    }
+
+    override suspend fun reactions(
+        me: AccountId, messageIds: List<String>, accessToken: String,
+    ): List<ChatReaction> {
+        gate()
+        val visible = messageIds.filter { id ->
+            findMessage(id)?.let { (tid, _) ->
+                me in (threadMap[tid]?.participantIds ?: emptyList())
+            } == true
+        }.toSet()
+        return reactionRows.filter { it.messageId in visible }
+    }
+
+    override suspend fun toggleReaction(
+        me: AccountId, messageId: String, emoji: String, accessToken: String,
+    ): List<ChatReaction> {
+        gate()
+        val trimmed = emoji.trim()
+        require(trimmed.isNotEmpty() && trimmed.length <= 12) { "pick an emoji" }
+        val (tid, _) = findMessage(messageId)
+            ?: throw SocialException(SocialFailure.UNKNOWN)
+        requireMember(me, tid)
+        val existing = reactionRows.firstOrNull {
+            it.messageId == messageId && it.userId == me && it.emoji == trimmed
+        }
+        if (existing != null) reactionRows.remove(existing) else {
+            reactionRows += ChatReaction(messageId, me, trimmed, clock())
+        }
+        return reactionRows.filter { it.messageId == messageId }
+    }
+
+    override suspend fun editMessage(
+        me: AccountId, messageId: String, body: String, accessToken: String,
+    ): ChatMessage {
+        gate()
+        val (_, message) = findMessage(messageId)
+            ?: throw SocialException(SocialFailure.UNKNOWN)
+        if (message.authorId != me) throw SocialException(SocialFailure.BLOCKED)
+        val updated = message.copy(
+            body = validateChatBody(body), editedAtEpochMs = clock(),
+        )
+        replaceMessage(updated)
+        return updated
+    }
+
+    override suspend fun deleteMessageForMe(
+        me: AccountId, messageId: String, accessToken: String,
+    ) {
+        gate()
+        val (tid, message) = findMessage(messageId)
+            ?: throw SocialException(SocialFailure.UNKNOWN)
+        requireMember(me, tid)
+        replaceMessage(message.copy(deletedFor = message.deletedFor + me))
+    }
+
+    override suspend fun unsendMessage(
+        me: AccountId, messageId: String, accessToken: String,
+    ) {
+        gate()
+        val (tid, message) = findMessage(messageId)
+            ?: throw SocialException(SocialFailure.UNKNOWN)
+        if (message.authorId != me) throw SocialException(SocialFailure.BLOCKED)
+        if (!canUnsend(message, me, clock())) {
+            throw SocialException(SocialFailure.CONFLICT)
+        }
+        messageMap[tid]?.removeAll { it.id == messageId }
+        reactionRows.removeAll { it.messageId == messageId }
+    }
+
+    override suspend fun setMessagePin(
+        me: AccountId, messageId: String, pinned: Boolean, accessToken: String,
+    ): ChatMessage {
+        gate()
+        val (tid, message) = findMessage(messageId)
+            ?: throw SocialException(SocialFailure.UNKNOWN)
+        requireMember(me, tid)
+        val updated = if (pinned) {
+            message.copy(pinnedAtEpochMs = clock(), pinnedBy = me)
+        } else {
+            message.copy(pinnedAtEpochMs = null, pinnedBy = null)
+        }
+        replaceMessage(updated)
+        return updated
+    }
+
+    override suspend fun searchMessages(
+        me: AccountId, query: String, accessToken: String,
+    ): List<ChatMessage> {
+        gate()
+        val mine = threadMap.values
+            .filter { me in it.participantIds }
+            .flatMap { filterDeletedForMe(messageMap[it.id].orEmpty(), me) }
+        return searchChatMessagesLocal(mine, query)
+    }
+
+    override suspend fun createDm(
+        me: AccountId, friendId: AccountId, accessToken: String,
+    ): ChatThread {
+        gate()
+        if (me == friendId) throw SocialException(SocialFailure.SELF_ACTION)
+        if (friendships[me to friendId] != FriendshipState.ACCEPTED) {
+            throw SocialException(SocialFailure.NOT_FRIENDS)
+        }
+        threadMap.values.firstOrNull {
+            !it.isGroup && it.participantIds.toSet() == setOf(me, friendId)
+        }?.let { return it }
+        sequence++
+        val thread = ChatThread(
+            id = "fake-thread-$sequence",
+            title = profileOf(friendId).displayName,
+            participantIds = listOf(me, friendId), isGroup = false,
+        )
+        seedThread(thread)
+        return thread
+    }
+
+    override suspend fun createGroup(
+        me: AccountId, title: String, memberIds: List<AccountId>,
+        accessToken: String,
+    ): ChatThread {
+        gate()
+        val ids = validateGroupMemberIds(memberIds, me)
+        if (ids.any { friendships[me to it] != FriendshipState.ACCEPTED }) {
+            throw SocialException(SocialFailure.NOT_FRIENDS)
+        }
+        sequence++
+        val thread = ChatThread(
+            id = "fake-thread-$sequence", title = validateGroupTitle(title),
+            participantIds = listOf(me) + ids, isGroup = true,
+        )
+        seedThread(thread)
+        return thread
+    }
+
+    override suspend fun addGroupMember(
+        me: AccountId, threadId: String, userId: AccountId, accessToken: String,
+    ) {
+        gate()
+        val thread = requireMember(me, threadId)
+        if (!thread.isGroup) throw SocialException(SocialFailure.UNKNOWN)
+        if (userId in thread.participantIds) return
+        if (friendships[me to userId] != FriendshipState.ACCEPTED) {
+            throw SocialException(SocialFailure.NOT_FRIENDS)
+        }
+        if (thread.participantIds.size >= CHAT_GROUP_MEMBER_CAP) {
+            throw SocialException(SocialFailure.CONFLICT)
+        }
+        threadMap[threadId] = thread.copy(
+            participantIds = thread.participantIds + userId,
+        )
+    }
+
+    override suspend fun setThreadMuted(
+        me: AccountId, threadId: String, muted: Boolean, accessToken: String,
+    ) {
+        gate()
+        val thread = requireMember(me, threadId)
+        threadMap[threadId] = thread.copy(muted = muted)
+    }
+
     override suspend fun rooms(me: AccountId, accessToken: String): List<StudyRoom> {
         gate()
-        return roomMap.values
+        // Legacy summary list: open study rooms I am in (Track AB
+        // hub uses openStudyRooms + join for the full surface).
+        return studyRoomsFake.openStudyRooms(me, accessToken)
             .filter { me in it.memberIds }
             .filter { room ->
                 room.memberIds.none { other ->
@@ -483,17 +733,19 @@ class FakeSocialTransport(
     ): StudyRoom {
         gate()
         // Identity comes from the session, never a client-supplied
-        // p_user_id (audit: join-by-code spoofing is a named unknown).
-        val roomId = roomCodes[code.trim().uppercase()]
-            ?: throw SocialException(SocialFailure.INVALID_INVITE)
-        val room = roomMap[roomId] ?: throw SocialException(SocialFailure.INVALID_INVITE)
-        if (room.locked) throw SocialException(SocialFailure.ROOM_LOCKED)
-        if (room.memberIds.any { it != me && isBlockedEitherWay(me, it) }) {
+        // p_user_id. Block stays total: a room with a blocked
+        // member cannot be joined through the legacy path either.
+        val normalized = LiveRoomCodes.normalize(code)
+        val target = studyRoomsFake.openStudyRooms(me, accessToken)
+            .firstOrNull { it.code == normalized }
+        if (target != null &&
+            target.memberIds.any { it != me && isBlockedEitherWay(me, it) }
+        ) {
             throw SocialException(SocialFailure.BLOCKED)
         }
-        val joined = room.copy(memberIds = (room.memberIds + me).distinct())
-        roomMap[roomId] = joined
-        return joined
+        return studyRoomsFake.joinStudyRoomByCode(
+            me, normalized, profileOf(me).displayName, accessToken,
+        )
     }
 
     override suspend fun duels(me: AccountId, accessToken: String): List<Duel> {
@@ -871,8 +1123,11 @@ class SupabaseSocialTransport(
     private val config: CloudConfig,
     gates: FeatureGates,
     private val http: HttpExecutor = UrlConnectionHttpExecutor(),
+    private val studyRoomsImpl: SupabaseStudyRoomTransport =
+        SupabaseStudyRoomTransport(config, gates, http),
 ) : SocialTransport, DuelTransport,
-    LiveRoomTransport by SupabaseLiveRoomTransport(config, gates, http) {
+    LiveRoomTransport by SupabaseLiveRoomTransport(config, gates, http),
+    StudyRoomTransport by studyRoomsImpl {
 
     private val duelsImpl = SupabaseDuelTransport(config, gates, http)
 
@@ -1157,6 +1412,13 @@ class SupabaseSocialTransport(
             { str(it.jsonObject, "thread_id").orEmpty() },
             { str(it.jsonObject, "user_id").orEmpty() },
         )
+        val mutedIds = runCatching {
+            get(
+                "/rest/v1/chat_thread_members?select=thread_id" +
+                    "&user_id=eq.${enc(me.value)}&muted=eq.true",
+                accessToken,
+            ).mapNotNull { str(it.jsonObject, "thread_id") }.toSet()
+        }.getOrDefault(emptySet())
         val rows = get(
             "/rest/v1/chat_threads?select=*&order=updated_at.desc",
             accessToken,
@@ -1172,6 +1434,7 @@ class SupabaseSocialTransport(
                 title = str(row, "title").orEmpty(),
                 participantIds = memberIds,
                 isGroup = str(row, "kind") == "group" || memberIds.size > 2,
+                muted = id in mutedIds,
             )
         }
     }
@@ -1213,6 +1476,27 @@ class SupabaseSocialTransport(
             .eachCount()
     }
 
+    private fun messageFromRow(
+        row: kotlinx.serialization.json.JsonObject,
+    ): ChatMessage = ChatMessage(
+        id = str(row, "id") ?: throw SocialException(SocialFailure.UNKNOWN),
+        threadId = str(row, "thread_id").orEmpty(),
+        authorId = AccountId(
+            str(row, "sender_id") ?: throw SocialException(SocialFailure.UNKNOWN),
+        ),
+        body = str(row, "body").orEmpty(),
+        sentAtEpochMs = epochMs(str(row, "created_at")),
+        attachmentId = str(row, "attachment_url"),
+        replyToMessageId = str(row, "reply_to_message_id"),
+        editedAtEpochMs = epochMs(str(row, "edited_at")).takeIf { it > 0 },
+        deletedFor = (row["deleted_for"] as? JsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.content }
+            ?.map(::AccountId)?.toSet() ?: emptySet(),
+        kind = str(row, "kind") ?: "text",
+        pinnedAtEpochMs = epochMs(str(row, "pinned_at")).takeIf { it > 0 },
+        pinnedBy = str(row, "pinned_by")?.let(::AccountId),
+    )
+
     override suspend fun messages(
         me: AccountId,
         threadId: String,
@@ -1223,21 +1507,9 @@ class SupabaseSocialTransport(
                 "&order=created_at.asc",
             accessToken,
         )
-        return rows.map { element ->
-            val row = element.jsonObject
-            ChatMessage(
-                id = str(row, "id")
-                    ?: throw SocialException(SocialFailure.UNKNOWN),
-                threadId = threadId,
-                authorId = AccountId(
-                    str(row, "sender_id")
-                        ?: throw SocialException(SocialFailure.UNKNOWN),
-                ),
-                body = str(row, "body").orEmpty(),
-                sentAtEpochMs = epochMs(str(row, "created_at")),
-                attachmentId = str(row, "attachment_url"),
-            )
-        }
+        return filterDeletedForMe(
+            rows.map { messageFromRow(it.jsonObject) }, me,
+        )
     }
 
     /**
@@ -1281,6 +1553,7 @@ class SupabaseSocialTransport(
         body: String,
         clientMutationId: String,
         accessToken: String,
+        replyToMessageId: String?,
     ): ChatMessage {
         val prior = synchronized(sendAttempts) { sendAttempts[clientMutationId] }
         if (prior != null && prior.threadId == threadId && prior.body == body) {
@@ -1319,6 +1592,9 @@ class SupabaseSocialTransport(
                     put("thread_id", threadId)
                     put("sender_id", me.value)
                     put("body", body)
+                    // RLS validates membership; a reply target in
+                    // another thread is the server's to reject.
+                    replyToMessageId?.let { put("reply_to_message_id", it) }
                 }.toString(),
                 accessToken,
             )
@@ -1350,9 +1626,211 @@ class SupabaseSocialTransport(
             sentAtEpochMs = row?.let { epochMs(str(it, "created_at")) }
                 ?.takeIf { it > 0 } ?: System.currentTimeMillis(),
             clientMutationId = clientMutationId,
+            replyToMessageId = replyToMessageId,
         )
         rememberAttempt(clientMutationId, attempt.copy(settled = sent))
         return sent
+    }
+
+// -- Chat depth (Track AC). RPCs are SECURITY DEFINER and
+    // validate membership/ownership server-side (web parity);
+    // reactions/unsend touch only own rows (user_id/sender_id=me
+    // filter plus RLS). Missing-migration RPCs surface as errors,
+    // never faked success.
+    private suspend fun rpc(
+        name: String, body: String, accessToken: String,
+    ): String = post("/rest/v1/rpc/$name", body, accessToken, prefer = "return=representation")
+
+    private fun firstRow(body: String) =
+        (Json.parseToJsonElement(body) as? JsonArray)?.firstOrNull()?.jsonObject
+            ?: (Json.parseToJsonElement(body) as? kotlinx.serialization.json.JsonObject)
+
+    override suspend fun reactions(
+        me: AccountId, messageIds: List<String>, accessToken: String,
+    ): List<ChatReaction> {
+        if (messageIds.isEmpty()) return emptyList()
+        val rows = runCatching {
+            get(
+                "/rest/v1/chat_message_reactions?select=*" +
+                    "&message_id=in.(${messageIds.joinToString(",") { enc(it) }})" +
+                    "&order=created_at.asc",
+                accessToken,
+            )
+        }.getOrElse { if (it is SocialException) return emptyList() else throw it }
+        return rows.mapNotNull { element ->
+            val row = element.jsonObject
+            val mid = str(row, "message_id") ?: return@mapNotNull null
+            val uid = str(row, "user_id") ?: return@mapNotNull null
+            val emoji = str(row, "emoji") ?: return@mapNotNull null
+            ChatReaction(mid, AccountId(uid), emoji, epochMs(str(row, "created_at")))
+        }
+    }
+
+    override suspend fun toggleReaction(
+        me: AccountId, messageId: String, emoji: String, accessToken: String,
+    ): List<ChatReaction> {
+        val trimmed = emoji.trim()
+        require(trimmed.isNotEmpty() && trimmed.length <= 12) { "pick an emoji" }
+        val mine = reactions(me, listOf(messageId), accessToken)
+            .any { it.userId == me && it.emoji == trimmed }
+        if (mine) {
+            mutate(
+                "DELETE",
+                "/rest/v1/chat_message_reactions?message_id=eq.${enc(messageId)}" +
+                    "&user_id=eq.${enc(me.value)}&emoji=eq.${enc(trimmed)}",
+                null, accessToken,
+            )
+        } else {
+            post(
+                "/rest/v1/chat_message_reactions",
+                buildJsonObject {
+                    put("message_id", messageId)
+                    put("user_id", me.value)
+                    put("emoji", trimmed)
+                }.toString(),
+                accessToken, prefer = "return=minimal",
+            )
+        }
+        return reactions(me, listOf(messageId), accessToken)
+    }
+
+    override suspend fun editMessage(
+        me: AccountId, messageId: String, body: String, accessToken: String,
+    ): ChatMessage {
+        val response = rpc(
+            "edit_message",
+            buildJsonObject {
+                put("p_message_id", messageId)
+                put("p_body", validateChatBody(body))
+            }.toString(), accessToken,
+        )
+        return firstRow(response)?.let(::messageFromRow)
+            ?: throw SocialException(SocialFailure.UNKNOWN)
+    }
+
+    override suspend fun deleteMessageForMe(
+        me: AccountId, messageId: String, accessToken: String,
+    ) {
+        rpc(
+            "delete_message_for_me",
+            buildJsonObject { put("p_message_id", messageId) }.toString(),
+            accessToken,
+        )
+    }
+
+    override suspend fun unsendMessage(
+        me: AccountId, messageId: String, accessToken: String,
+    ) {
+        // Own row only; RLS is the enforcement, sender filter is
+        // belt-and-braces so a bug cannot target another sender.
+        mutate(
+            "DELETE",
+            "/rest/v1/chat_messages?id=eq.${enc(messageId)}" +
+                "&sender_id=eq.${enc(me.value)}",
+            null, accessToken,
+        )
+    }
+
+    override suspend fun setMessagePin(
+        me: AccountId, messageId: String, pinned: Boolean, accessToken: String,
+    ): ChatMessage {
+        val response = rpc(
+            "set_message_pin",
+            buildJsonObject {
+                put("p_message_id", messageId)
+                put("p_pinned", pinned)
+            }.toString(), accessToken,
+        )
+        return firstRow(response)?.let(::messageFromRow)
+            ?: throw SocialException(SocialFailure.UNKNOWN)
+    }
+
+    override suspend fun searchMessages(
+        me: AccountId, query: String, accessToken: String,
+    ): List<ChatMessage> {
+        val q = query.trim()
+        if (q.isEmpty()) return emptyList()
+        // Scope to my threads first (web SEC pattern), then ilike
+        // with escaped wildcards so %/_ in the query stay literal.
+        val memberRows = get(
+            "/rest/v1/chat_thread_members?select=thread_id" +
+                "&user_id=eq.${enc(me.value)}",
+            accessToken,
+        )
+        val threadIds = memberRows
+            .mapNotNull { str(it.jsonObject, "thread_id") }
+            .filter { it.isNotEmpty() }.distinct()
+        if (threadIds.isEmpty()) return emptyList()
+        val pattern = enc("%${escapeIlikePattern(q)}%")
+        val rows = get(
+            "/rest/v1/chat_messages?select=*" +
+                "&thread_id=in.(${threadIds.joinToString(",") { enc(it) }})" +
+                "&body=ilike.$pattern&order=created_at.desc" +
+                "&limit=$CHAT_SEARCH_LIMIT",
+            accessToken,
+        )
+        return filterDeletedForMe(rows.map { messageFromRow(it.jsonObject) }, me)
+    }
+
+    private suspend fun threadById(
+        me: AccountId, threadId: String, accessToken: String,
+    ): ChatThread = threads(me, accessToken).firstOrNull { it.id == threadId }
+        ?: throw SocialException(SocialFailure.NOT_MEMBER)
+
+    private fun rpcThreadId(response: String): String =
+        (Json.parseToJsonElement(response) as? JsonPrimitive)?.content
+            ?: firstRow(response)?.let { str(it, "id") }
+            ?: throw SocialException(SocialFailure.UNKNOWN)
+
+    override suspend fun createDm(
+        me: AccountId, friendId: AccountId, accessToken: String,
+    ): ChatThread {
+        if (me == friendId) throw SocialException(SocialFailure.SELF_ACTION)
+        val response = rpc(
+            "create_dm_thread",
+            buildJsonObject { put("p_friend_id", friendId.value) }.toString(),
+            accessToken,
+        )
+        return threadById(me, rpcThreadId(response), accessToken)
+    }
+
+    override suspend fun createGroup(
+        me: AccountId, title: String, memberIds: List<AccountId>,
+        accessToken: String,
+    ): ChatThread {
+        val ids = validateGroupMemberIds(memberIds, me)
+        val response = rpc(
+            "create_group_thread",
+            buildJsonObject {
+                put("p_title", validateGroupTitle(title))
+                put("p_member_ids", JsonArray(ids.map { JsonPrimitive(it.value) }))
+            }.toString(), accessToken,
+        )
+        return threadById(me, rpcThreadId(response), accessToken)
+    }
+
+    override suspend fun addGroupMember(
+        me: AccountId, threadId: String, userId: AccountId, accessToken: String,
+    ) {
+        rpc(
+            "add_group_member",
+            buildJsonObject {
+                put("p_thread_id", threadId)
+                put("p_user_id", userId.value)
+            }.toString(), accessToken,
+        )
+    }
+
+    override suspend fun setThreadMuted(
+        me: AccountId, threadId: String, muted: Boolean, accessToken: String,
+    ) {
+        rpc(
+            "set_thread_muted",
+            buildJsonObject {
+                put("p_thread_id", threadId)
+                put("p_muted", muted)
+            }.toString(), accessToken,
+        )
     }
 
     override suspend fun rooms(me: AccountId, accessToken: String): List<StudyRoom> {
@@ -1369,14 +1847,11 @@ class SupabaseSocialTransport(
                 val row = element.jsonObject
                 val id = str(row, "id")
                     ?: throw SocialException(SocialFailure.UNKNOWN)
-                StudyRoom(
-                    id = id,
-                    title = str(row, "title").orEmpty(),
-                    kind = RoomKind.STUDY,
-                    hostId = AccountId(str(row, "host_id") ?: me.value),
+                // Full web row (code/focus/status), Track AB.
+                studyRoomsImpl.roomFromRow(
+                    row,
                     memberIds = members[id].orEmpty()
                         .filter { it.isNotEmpty() }.map(::AccountId),
-                    locked = str(row, "status") == "locked",
                 )
             }
         val live = get("/rest/v1/live_rooms?select=*", accessToken)
@@ -1400,36 +1875,15 @@ class SupabaseSocialTransport(
         code: String,
         accessToken: String,
     ): StudyRoom {
-        // Live RPC signature (probed 2026-12-27):
-        // join_study_room_by_code(p_code, p_display_name, p_user_id).
-        // The server rejects joining as another user ("cannot join a
-        // room as another user" for anon/mismatched p_user_id), so
-        // sending our own session id is safe; identity still comes
-        // from the JWT server-side.
-        // NOTE (Track J): Android has no join_live_room_by_code call
-        // yet. Its identity-check ordering is a server-side flag —
-        // see docs/BACKEND-CONTRACT-GAPS.md §4 before wiring it.
+        // Track AB: delegate to the study-room transport (code
+        // normalization, "Player" display-name fallback, web
+        // not-found/full error mapping). NOTE: Android still has
+        // no join_live_room_by_code call — its identity-check
+        // ordering is a server-side flag, see
+        // docs/BACKEND-CONTRACT-GAPS.md §4 before wiring it.
         val profile = runCatching { myProfile(me, accessToken) }.getOrNull()
-        val body = post(
-            "/rest/v1/rpc/join_study_room_by_code",
-            buildJsonObject {
-                put("p_code", code.trim())
-                put("p_display_name", profile?.displayName.orEmpty())
-                put("p_user_id", me.value)
-            }.toString(),
-            accessToken,
-        )
-        val element = Json.parseToJsonElement(body)
-        val row = (element as? JsonArray)?.firstOrNull()?.jsonObject
-            ?: element as? kotlinx.serialization.json.JsonObject
-            ?: throw SocialException(SocialFailure.INVALID_INVITE)
-        return StudyRoom(
-            id = str(row, "id") ?: str(row, "room_id")
-                ?: throw SocialException(SocialFailure.INVALID_INVITE),
-            title = str(row, "title").orEmpty(),
-            kind = RoomKind.STUDY,
-            hostId = AccountId(str(row, "host_id") ?: me.value),
-            memberIds = listOf(me),
+        return studyRoomsImpl.joinStudyRoomByCode(
+            me, code, profile?.displayName.orEmpty(), accessToken,
         )
     }
 
@@ -1597,6 +2051,7 @@ class SupabaseSocialTransport(
                 put("user_id", me.value)
                 put("action_type", event.actionType)
                 event.deckTitle?.let { put("deck_title", it) }
+                event.duelId?.let { put("duel_id", it) }
                 event.score?.let { put("score", it) }
                 event.percentage?.let { put("percentage", it) }
                 event.xpEarned?.let { put("xp_earned", it) }

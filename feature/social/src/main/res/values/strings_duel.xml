@@ -29,6 +29,8 @@
     <string name="duel_create_failed">The challenge could not be sent. You can only duel accepted friends — check your connection and try again.</string>
     <string name="duel_create_local_fallback">Duel created, but the deck could not be published — your friend needs the same deck in their library to play.</string>
     <string name="duel_create_sent">Challenge sent.</string>
+    <string name="duel_win_bonus_title">You won the duel!</string>
+    <string name="duel_win_bonus_body">+%1$d XP bonus added to your lifetime XP.</string>
     <plurals name="duel_playable_count">
         <item quantity="one">%1$d playable question</item>
         <item quantity="other">%1$d playable questions</item>

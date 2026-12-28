@@ -49,8 +49,106 @@ enum class DuelSide { CHALLENGER, CHALLENGED }
 
 enum class DuelOutcome { CHALLENGER, CHALLENGED, DRAW, INCOMPLETE }
 
-/** Winner's XP bonus on web; Android records no duel XP yet. */
+/** Winner's XP bonus (web `DUEL_WIN_BONUS_XP`, Track AA). */
 const val DUEL_WIN_BONUS_XP: Int = 25
+
+/**
+ * The +25 win bonus owed to [me] for a completed duel I won
+ * (web `maybeAwardDuelWinBonus`), or null when nothing is owed:
+ * duel not completed, a draw, or the opponent won. Payable at
+ * two moments, exactly as on web: right after my submit
+ * completes the duel, and when I next open a duel the opponent
+ * completed after my earlier submit (the first submitter's win
+ * is only payable then). Once-only is the data layer's grant
+ * ledger ([grantSource] + [grantKey]), not a device flag, so
+ * the two moments — and process death between them — can never
+ * pay twice into the same library.
+ */
+data class DuelWinBonusAward(
+    val duelId: String,
+    val userId: AccountId,
+    val deckTitle: String,
+    val xpEarned: Int = DUEL_WIN_BONUS_XP,
+) {
+    /** Deterministic session id (web: bonus recorded as a session). */
+    val sessionId: String get() = "duel-win-bonus:$duelId:${userId.value}"
+
+    /** Data-layer XP grant source (Track AA `grantXp`). */
+    val grantSource: String get() = "duel_win_bonus"
+
+    /** Data-layer XP grant idempotency key: once per duel+winner. */
+    val grantKey: String get() = sessionId
+}
+
+fun duelWinBonusAward(duel: Duel, me: AccountId?): DuelWinBonusAward? {
+    if (me == null || duel.state != DuelState.FINISHED ||
+        duel.winnerId != me
+    ) {
+        return null
+    }
+    return DuelWinBonusAward(
+        duelId = duel.id,
+        userId = me,
+        deckTitle = duel.deckTitle,
+    )
+}
+
+/**
+ * Activity events for my successful submit (web duel play
+ * route): always one `duel_completed`, plus one `duel_won`
+ * when this submit completed the duel and I won it. The first
+ * submitter never logs `duel_won` on web either — their win
+ * surfaces through the bonus award on next open, not the feed.
+ *
+ * `xp_earned` reports XP Android actually granted: duel answers
+ * earn no base quiz XP on Android yet (snapshot questions are
+ * not local deck rows and no duel session is recorded), so
+ * `duel_completed` carries 0 and `duel_won` carries the +25
+ * bonus — web carries its quiz-engine attempt XP (+25 on a
+ * win). The feed must not claim XP that was never paid.
+ */
+fun duelSubmitActivityEvents(
+    finished: Duel,
+    me: AccountId,
+    attempt: DuelResult,
+): List<NewActivityEvent> {
+    val percentage = if (attempt.total > 0) {
+        (attempt.score * 100.0 / attempt.total).let {
+            kotlin.math.round(it).toInt()
+        }
+    } else {
+        0
+    }
+    val completed = NewActivityEvent(
+        actionType = "duel_completed",
+        deckTitle = finished.deckTitle,
+        score = attempt.score,
+        percentage = percentage,
+        xpEarned = 0,
+        duelId = finished.id,
+    )
+    val won = duelWinBonusAward(finished, me)?.let { award ->
+        NewActivityEvent(
+            actionType = "duel_won",
+            deckTitle = finished.deckTitle,
+            score = attempt.score,
+            percentage = percentage,
+            xpEarned = award.xpEarned,
+            duelId = finished.id,
+        )
+    }
+    return listOfNotNull(completed, won)
+}
+
+/**
+ * App-layer win-bonus recording callback (web `recordSession`
+ * via `maybeAwardDuelWinBonus`): records the bonus as a local
+ * session and folds +25 into lifetime progress through the
+ * data layer's once-only grant API, returning true only when
+ * this call granted it. Null (demo/signed-out/no local
+ * library) means no award is attempted at all.
+ */
+typealias DuelWinBonusRecorder = suspend (DuelWinBonusAward) -> Boolean
 
 /** Scoped duel snapshot links expire after the duel (web: 14d). */
 const val DUEL_SNAPSHOT_TTL_MS: Long = 14L * 24 * 60 * 60 * 1000

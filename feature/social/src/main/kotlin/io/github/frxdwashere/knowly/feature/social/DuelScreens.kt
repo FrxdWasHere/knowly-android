@@ -69,7 +69,7 @@ import kotlinx.coroutines.launch
 
 enum class DuelCreateError { NO_PLAYABLE, CREATE_FAILED }
 
-enum class DuelNotice { SENT, LOCAL_FALLBACK }
+enum class DuelNotice { SENT, LOCAL_FALLBACK, WIN_BONUS }
 
 /** One answered question in the play flow (feedback shown). */
 data class DuelFeedback(
@@ -186,6 +186,41 @@ fun DuelsScreen(
             )
         }
 
+        // Notices render above list/detail/play alike: the win
+        // bonus is paid while the finished duel's detail is open
+        // (web toast), and a create notice must survive opening
+        // the new duel's detail.
+        state.notice?.let { notice ->
+            KnowlyBanner(
+                title = stringResource(
+                    when (notice) {
+                        DuelNotice.WIN_BONUS ->
+                            R.string.duel_win_bonus_title
+                        DuelNotice.SENT, DuelNotice.LOCAL_FALLBACK ->
+                            R.string.duel_create_sent
+                    },
+                ),
+                body = when (notice) {
+                    DuelNotice.WIN_BONUS -> stringResource(
+                        R.string.duel_win_bonus_body,
+                        DUEL_WIN_BONUS_XP,
+                    )
+                    DuelNotice.SENT ->
+                        stringResource(R.string.duel_create_body)
+                    DuelNotice.LOCAL_FALLBACK -> stringResource(
+                        R.string.duel_create_local_fallback,
+                    )
+                },
+                status = if (notice == DuelNotice.LOCAL_FALLBACK) {
+                    KnowlyStatus.Warning
+                } else {
+                    KnowlyStatus.Success
+                },
+                icon = KnowlyIcons.CircleCheck,
+                modifier = Modifier.testTag("duel_notice_banner"),
+            )
+        }
+
         val play = state.play
         if (play != null) {
             DuelPlaySection(play, callbacks)
@@ -218,26 +253,6 @@ fun DuelsScreen(
                 text = stringResource(R.string.duel_retry),
                 onClick = callbacks.onRetry,
                 modifier = Modifier.testTag("duel_retry_button"),
-            )
-        }
-
-        state.notice?.let { notice ->
-            KnowlyBanner(
-                title = stringResource(R.string.duel_create_sent),
-                body = stringResource(
-                    when (notice) {
-                        DuelNotice.SENT -> R.string.duel_create_body
-                        DuelNotice.LOCAL_FALLBACK ->
-                            R.string.duel_create_local_fallback
-                    },
-                ),
-                status = if (notice == DuelNotice.SENT) {
-                    KnowlyStatus.Success
-                } else {
-                    KnowlyStatus.Warning
-                },
-                icon = KnowlyIcons.CircleCheck,
-                modifier = Modifier.testTag("duel_notice_banner"),
             )
         }
 
@@ -1395,6 +1410,14 @@ private fun DuelSubmitAnswerButton(
  * resolving `local:<deckId>` snapshots; friends load from the
  * repository (accepted only in the picker). Repository null =
  * demo/signed-out/unconfigured: honest gated state, zero network.
+ *
+ * Duel XP/activity (Track AA, web parity): a successful submit
+ * logs `duel_completed` (plus `duel_won` when it completes a
+ * duel I won) subject to [privacy]; the +25 win bonus is paid
+ * through [onRecordDuelWinBonus] whenever a completed duel I
+ * won is open — covering both my completing submit and the
+ * first-submitter-opens-later moment. Null recorder = no local
+ * library to pay into, no award attempted.
  */
 @Composable
 fun DuelRoute(
@@ -1402,6 +1425,8 @@ fun DuelRoute(
     myAccountId: AccountId?,
     decks: List<Deck> = emptyList(),
     modifier: Modifier = Modifier,
+    onRecordDuelWinBonus: DuelWinBonusRecorder? = null,
+    privacy: PrivacySettings = PrivacySettings.PrivateByDefault,
 ) {
     val scope = rememberCoroutineScope()
     val deckOptions = remember(decks) { decks.map { it.toDuelDeckOption() } }
@@ -1506,6 +1531,36 @@ fun DuelRoute(
 
     LaunchedEffect(repository) { loadList() }
 
+    // Win bonus (Track AA): when the open duel is completed and
+    // I won, pay +25 through the app recorder exactly once
+    // (in-memory attempt guard here, persistent grant ledger in
+    // the data layer). This one hook covers both web moments —
+    // my completing submit lands on this detail, and the first
+    // submitter collects when they next open the duel. A
+    // recorder failure leaves the attempt unmarked so the next
+    // detail refresh retries; the ledger makes retries safe.
+    val bonusAttempts = remember { mutableSetOf<String>() }
+    val openDuel = state.openDuel
+    LaunchedEffect(openDuel, myAccountId, onRecordDuelWinBonus) {
+        val recorder = onRecordDuelWinBonus ?: return@LaunchedEffect
+        val duel = openDuel ?: return@LaunchedEffect
+        val award = duelWinBonusAward(duel, myAccountId)
+            ?: return@LaunchedEffect
+        if (!bonusAttempts.add(award.grantKey)) return@LaunchedEffect
+        val granted = try {
+            recorder(award)
+        } catch (e: CancellationException) {
+            bonusAttempts.remove(award.grantKey)
+            throw e
+        } catch (e: Exception) {
+            bonusAttempts.remove(award.grantKey)
+            false
+        }
+        if (granted) {
+            state = state.copy(notice = DuelNotice.WIN_BONUS)
+        }
+    }
+
     DuelsScreen(
         state = state,
         callbacks = DuelsCallbacks(
@@ -1566,9 +1621,21 @@ fun DuelRoute(
                     }
                 }
             },
-            onOpenDuel = { duelId -> scope.launch { loadDetail(duelId) } },
+            onOpenDuel = { duelId ->
+                // Win-bonus notice belongs to the duel that paid
+                // it; never carry it onto another duel/list.
+                if (state.notice == DuelNotice.WIN_BONUS) {
+                    state = state.copy(notice = null)
+                }
+                scope.launch { loadDetail(duelId) }
+            },
             onCloseDuel = {
-                state = state.copy(openDuel = null, headToHead = null)
+                state = state.copy(
+                    openDuel = null,
+                    headToHead = null,
+                    notice = state.notice
+                        ?.takeIf { it != DuelNotice.WIN_BONUS },
+                )
                 scope.launch { loadList(silent = true) }
             },
             onRetry = {
@@ -1680,16 +1747,37 @@ fun DuelRoute(
                 )
                 scope.launch {
                     try {
+                        val attempt = DuelResult(
+                            score = play.correctCount,
+                            total = questions.size,
+                            timeMs = System.currentTimeMillis() -
+                                play.startedAtEpochMs,
+                            hintsUsed = play.hintsUsed,
+                        )
                         val updated = repo.submitDuelResult(
                             play.duel.id,
-                            DuelResult(
-                                score = play.correctCount,
-                                total = questions.size,
-                                timeMs = System.currentTimeMillis() -
-                                    play.startedAtEpochMs,
-                                hintsUsed = play.hintsUsed,
-                            ),
+                            attempt,
                         )
+                        // Activity (Track AA, web): duel_completed
+                        // on every successful submit, duel_won
+                        // when it completed a duel I won. Privacy
+                        // opt-out inside logActivityEvent writes
+                        // nothing; feed failure never un-records
+                        // the result (web parity). The +25 bonus
+                        // itself pays via the open-detail effect.
+                        myAccountId?.let { me ->
+                            for (event in duelSubmitActivityEvents(
+                                updated, me, attempt,
+                            )) {
+                                try {
+                                    repo.logActivityEvent(event, privacy)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    // Best-effort feed, as on web.
+                                }
+                            }
+                        }
                         state = state.copy(
                             play = null,
                             openDuel = updated,

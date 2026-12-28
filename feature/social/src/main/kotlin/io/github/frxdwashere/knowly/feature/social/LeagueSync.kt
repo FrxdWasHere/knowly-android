@@ -117,6 +117,8 @@ data class NewActivityEvent(
     val score: Int? = null,
     val percentage: Int? = null,
     val xpEarned: Int? = null,
+    /** Wire `duel_id` for `duel_completed` / `duel_won` (web). */
+    val duelId: String? = null,
 )
 
 /** Solo quiz base rate per correct answer (web XP_PER_ANSWER + XP_PER_CORRECT). */
@@ -151,6 +153,12 @@ data class LiveRoomXpAward(
     val sessionId: String get() = "live-room:$roomId:${userId.value}"
     val awardKey: String
         get() = "knowly:live-room-xp:$roomId:${userId.value}"
+
+    /** Data-layer XP grant source (Track AA `grantXp`). */
+    val grantSource: String get() = "live_room"
+
+    /** Data-layer XP grant idempotency key: once per room+player. */
+    val grantKey: String get() = sessionId
 
     /** Activity percentage: correct over answered (web Item 65). */
     val percentage: Int
@@ -202,12 +210,15 @@ fun liveRoomXpAward(
 
 /**
  * App-layer session recording callback (web `recordSession`):
- * records [LiveRoomXpAward] as a local quiz session exactly
- * once, returning true only when this call recorded it. The
- * social layer logs the `live_room` activity event only on a
- * true return, so a revisit/replay can neither double-pay XP
- * nor double-post the feed event. Null (demo/signed-out/no
- * local library) means no award is attempted at all.
+ * records [LiveRoomXpAward] as a local quiz session and folds
+ * its XP into lifetime progress through the data layer's
+ * once-only grant API ([LiveRoomXpAward.grantSource] /
+ * [LiveRoomXpAward.grantKey]), returning true only when this
+ * call granted it. The social layer logs the `live_room`
+ * activity event only on a true return, so a revisit/replay
+ * can neither double-pay XP nor double-post the feed event.
+ * Null (demo/signed-out/no local library) means no award is
+ * attempted at all.
  */
 typealias LiveRoomSessionRecorder =
     suspend (LiveRoomXpAward) -> Boolean
