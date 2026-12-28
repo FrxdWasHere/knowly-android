@@ -83,6 +83,9 @@ dependencies {
     // verification-metadata-covered 2.4.0 over the transitive
     // 2.3.0 some configurations resolve.
     implementation(libs.androidx.test.uiautomator)
+    implementation(libs.androidx.tracing.ktx)
+    implementation(libs.androidx.tracing.perfetto.handshake)
+    implementation(libs.okio)
     implementation(libs.androidx.test.ext.junit)
     implementation(libs.androidx.test.runner)
 }

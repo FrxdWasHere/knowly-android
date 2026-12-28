@@ -39,6 +39,12 @@ benchmark = "1.5.0"
 # uiautomator resolves 2.3.0 in some configurations, which is
 # not in gradle/verification-metadata.xml (2.4.0 is).
 uiautomator = "2.4.0"
+# Same verification-metadata pinning for uiautomator 2.4.0's
+# older transitive tracing/okio (1.0.0 / 2.10.0 .module files
+# are not in the metadata; these versions are).
+tracingKtx = "1.1.0"
+tracingPerfettoHandshake = "1.0.1"
+okio = "3.17.0"
 profileInstaller = "1.4.0"
 
 [libraries]
@@ -75,6 +81,9 @@ androidx-test-ext-junit = { module = "androidx.test.ext:junit", version.ref = "a
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
 androidx-benchmark-macro-junit4 = { module = "androidx.benchmark:benchmark-macro-junit4", version.ref = "benchmark" }
 androidx-test-uiautomator = { module = "androidx.test.uiautomator:uiautomator", version.ref = "uiautomator" }
+androidx-tracing-ktx = { module = "androidx.tracing:tracing-ktx", version.ref = "tracingKtx" }
+androidx-tracing-perfetto-handshake = { module = "androidx.tracing:tracing-perfetto-handshake", version.ref = "tracingPerfettoHandshake" }
+okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
 androidx-profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileInstaller" }
 
 [plugins]
