@@ -449,8 +449,8 @@ class ChatMediaTest {
         storage.responder = {
             ChatStorageResponse(
                 200,
-                """{"signedURL":"/object/sign/chat-attachments/""" +
-                    """x?token=abc"}""".toByteArray(),
+                ("""{"signedURL":"/object/sign/chat-attachments/""" +
+                    """x?token=abc"}""").toByteArray(),
             )
         }
         val signed = transport.resolveChatAttachmentUrl(
