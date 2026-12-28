@@ -165,7 +165,7 @@ keep the two in sync when status changes.
    groups) that every compare verifies, and `--prune-stale` deletes
    frames a renumbered crawl left behind instead of letting them
    report missing forever; the committed set's manifest is
-   stamped source_commit=12b9808 and verified every compare). The
+   stamped source_commit=1c60e11 and verified every compare). The
    emulator job runs the pixel comparison report-only
    (`continue-on-error`, summary + artifact) and the comparison
    is deliberately not a gate; manifest integrity is a gate —
@@ -175,9 +175,11 @@ keep the two in sync when status changes.
    baseline frame or stale manifest. Doc counts are gated the
    same way: `scripts/qa/check_doc_counts.py` recounts tests,
    testTags, strings, and control sites from source and fails
-   when a doc claim in its registry drifts (199 claims). Baselines refreshed 2026-12-26:
+   when a doc claim in its registry drifts (199 claims). Baselines refreshed 2026-12-28:
    `qa-baselines/screenshots/` holds the 93 PNGs from the known-good
-   `12b9808` CI crawl (run 51833283721) (provenance + known noisy frames in
+   `1c60e11` CI crawl (run 52235835435; 69 ok / 24 changed vs the
+   previous baseline, every changed frame reviewed as the demo
+   3×20 → 6×20 deck growth) (provenance + known noisy frames in
    `qa-baselines/README.md`), so CI now publishes a real per-image
    diff report every run. Remaining proof: watch the report across several runs
    for clock/animation/renumbering noise (crawl filenames carry a
@@ -193,7 +195,7 @@ keep the two in sync when status changes.
    catalogues; the string-resource surfaces get Filipino from
    the crawl's language switch), and 24 of their 28 baseline frames
    (all but Login) were produced by the `12b9808` crawl and
-   promoted into the ratchet with this refresh. Login's 4
+   promoted into the ratchet with that refresh. Login's 4
    frames remain declared pending in that checker: report-only
    until a crawl can reach it, then the gate fails until each
    landed frame is promoted in the same commit (eventual dark

@@ -74,10 +74,8 @@ same commit; never lower the ratchet to silence a dropped frame.
 
 ## Provenance of this baseline set
 
-- Source: known-good CI screenshot artifact from commit `7e67140`
-  (CI run `52153654222` attempt 2, all 11 jobs green;
-  attempt 1 crawl failed loudly on an unpinned `Theme`
-  align, delta=4px, and its artifact was not used), the `knowly-screenshots` artifact
+- Source: known-good CI screenshot artifact from commit `1c60e11`
+  (CI run `52235835435`, all 11 jobs green), the `knowly-screenshots` artifact
   contents: 22 study-smoke frames (`00-`–`15-`,
   `.github/scripts/study-smoke.py`) plus 71 qa-crawl frames
   (`101-`–`171-`, `.github/scripts/qa-crawl.py`), 93 PNGs total.
@@ -91,9 +89,9 @@ same commit; never lower the ratchet to silence a dropped frame.
 - qa-crawl inventory for the source run: 71/71 screenshots
   non-blank, no failures, no `*-unverified.png` frames.
 - Copied verbatim with the tool's own refresh path:
-  `python3 scripts/qa/pixel_diff.py qa-baselines/screenshots <artifact-dir> --update-baseline --prune-stale --provenance source_commit=7e67140 --provenance source_run=52153654222`
+  `python3 scripts/qa/pixel_diff.py qa-baselines/screenshots <artifact-dir> --update-baseline --prune-stale --provenance source_commit=1c60e11 --provenance source_run=52235835435`
 - `screenshots/manifest.json` is stamped for this set
-  (source_commit=7e67140, source_run=52153654222, per-frame
+  (source_commit=1c60e11, source_run=52235835435, per-frame
   sha256/dimensions, duplicate groups); every CI report verifies the committed frames against
   it (missing/extra/hash-mismatched frames report as manifest
   drift).
@@ -107,13 +105,16 @@ excluded by the tool.
 
 ## Gating readiness (when may `--fail-on-diff` turn on?)
 
-Not yet — **1 of the required ≥5 candidate reports collected
+Not yet — **0 of the required ≥5 candidate reports collected
 against the current baseline** (refreshed 2026-12-28 from
-`7e67140`, run `52153654222`; its report against the previous
-baseline is `reports/7e67140-52153654222.*`: 78 ok /
-15 changed — 14 More frames, exact-anchor offset plus the
-stable-tint-seed rotation, and `11-exam-sitting.png` 14.20%,
-the one-time seed-pin dealt-question change). Reports
+`1c60e11`, run `52235835435`; its report against the previous
+baseline is `reports/1c60e11-52235835435.*`: 69 ok /
+24 changed — every changed frame reviewed and attributable to
+the demo library growing 3×20 → 6×20 decks: Home/Library/
+Review counts and deck rows, Study Systems sample-exam and
+question-bank totals (120 cards), exam sitting dealt from the
+new AP deck, Print deck list, and their dark/Potato/Filipino/
+200% variants; no other surface moved). Reports
 collected before that refresh do not count toward the 5. Reports are stored
 verbatim (JSON + Markdown) under `qa-baselines/reports/` as
 `<commit>-<run-id>.{json,md}`, taken from each run's
@@ -140,6 +141,7 @@ count toward the 5; the comparison stays report-only until
 | `356ff65-52139996791` | success (11/11 jobs) | 81 | 12 | 0 | 0 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
 | `7e67140-52153654222` | success (11/11 jobs, attempt 2; attempt 1 crawl pin miss) | 78 | 15 | 0 | 0 | `ok`, 93 images, provenance `90d8cd7` / `51885188136` | threshold 0.002, tolerance 8, ignore-top 80 |
 | `2734dbd-52176008387` | crawl failure attempt 1 (unpinned Filipino More-tiles), cancelled at 90m timeout attempt 2; other 10 jobs success | 92 | 1 | 0 | 0 | `ok`, 93 images, provenance `7e67140` / `52153654222` | threshold 0.002, tolerance 8, ignore-top 80 |
+| `1c60e11-52235835435` | success (11/11 jobs) | 69 | 24 | 0 | 0 | `ok`, 93 images, provenance `7e67140` / `52153654222` | threshold 0.002, tolerance 8, ignore-top 80 |
 
 Report 1/5 against the refreshed baseline is
 `b510435-51893210646` (collected verbatim): 81 ok /
