@@ -491,30 +491,31 @@ landed. No replacement percentage is claimed here: a single
 percent would hide exactly the split that matters
 (implemented / tested / device-verified), and that split has
 not been recounted feature by feature. What can be stated
-exactly, recounted 2026-12-28 by counting `@Test` declarations
+exactly, recounted 2026-12-29 by counting `@Test` declarations
 per module (method and table in
-`docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`): 1,644 JVM `@Test`s and
-350 instrumentation `@Test`s across 8 androidTest modules
+`docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`): 1,667 JVM `@Test`s and
+358 instrumentation `@Test`s across 8 androidTest modules
 (the instrumentation total is the one
 `scripts/qa/check_instrumentation_coverage.py` verifies).
 Those counts say how much is test-covered, not how close to
 web parity the app is. The unproven remainder is still mostly
 live backend proof, physical-device proof, and final polish.
 
-Recount 2026-12-28 (wave 7; weighting local 40 / UI 20 /
+Recount 2026-12-29 (wave 8; weighting local 40 / UI 20 /
 performance 15 / account-sync-social 15 / release 10, proven
 discounted below implemented): **~87% to true full parity**
 (weighted ~87, not 90) — local ~96, UI ~90, performance ~76
-proven, account/sync/social ~78 at most (77 at wave 6; +1 at
-most for wave 7 — study-room hub/detail/timer/members/
-handover/claim/recap, chat depth (reactions/edit/unsend/
-delete-for-me/reply/pin/search/group/mute) wired in the
-shell, and finished-room/duel XP + activity recording via
-the XP grant API are implemented and
-unit/instrumentation-tested but NOT live: chat-depth RPCs
-still need Fred's Supabase migration, live-room join-by-code
-stays honestly unavailable, and no authenticated device run
-has proven study-room join, chat depth, or XP recording),
-release ~74. Earlier ~89–90 claims were generous; this recount
-supersedes them. 90 still needs Fred's Infinix sign-in/perf verdicts, his
+proven, account/sync/social ~79 at most (78 at wave 7; +1 at
+most for wave 8 — chat media/drafts/forward/mentions/stickers/
+voice and friends/activity depth (invite code, exact-match
+add-friend, remove/cancel, feed filters/load-more/delete-own)
+are implemented, wired in the shell, and
+unit/instrumentation-tested but NOT live: chat-media storage
+and friends/activity RPCs still need Fred's Supabase
+migration, the GIF picker is deferred on a Tenor API key
+(received GIFs render), and no authenticated device run has
+proven any of it; the Track AF benchmark/baseline-profile
+scaffold is code-side only and moves no proven performance
+number until Fred's Infinix session), release ~74. Earlier
+~89–90 claims were generous; this recount supersedes them. 90 still needs Fred's Infinix sign-in/perf verdicts, his
 Supabase SQL diagnostics → migration, and a signing keystore.

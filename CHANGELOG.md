@@ -7,6 +7,41 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Chat media, friends/activity depth, perf scaffold
+  (2026-12-29, Tracks AD/AE/AF, wave 8): chat gains
+  attachments (system picker, web byte caps enforced while
+  copying, still-image re-encode stripping EXIF, private
+  `chat-attachments` bucket markers, signed-URL open,
+  capped thumbnails), device-local composer drafts,
+  forward (attachment copied to the destination thread),
+  @mention autocomplete, the built-in sticker pack, and
+  voice notes (mic permission, 5-minute cap). The GIF
+  picker is deferred: it needs a Tenor API key Android does
+  not have configured — received GIFs still render and a
+  picked .gif file sends. Friends/activity depth: my invite
+  code (created on first ask), exact-match add-friend by
+  username or invite code (no search, no email), outgoing
+  cancel, friend remove, blocked section (unblock only when
+  the block is mine), decline-cooldown gating, and the
+  friends-only feed with local filters, load-more paging,
+  and delete-own — all six callbacks plus invite-code and
+  activity-paging state wired in the shell. Track AF
+  (perf/release, code side only): `:benchmark`
+  Macrobenchmark/Baseline Profile scaffold compiled in CI
+  but never run there (generation/startup numbers are
+  Fred's Infinix session; no profile generated, none
+  faked), startup trace sections, R8 full-mode audit,
+  `resourceConfigurations` en/fil shrink, and
+  PluralsCandidate lint baselines as a ratchet (48 entries,
+  other categories unbaselined) — see docs/PERFORMANCE.md.
+  EN/FIL. Implemented and tested, NOT live: chat-media
+  storage and friends/activity RPCs still need Fred's
+  Supabase migration, and no authenticated device run has
+  proven chat media, friends/activity, or startup yet.
+  Counts: JVM tests 1,667; 358 instrumentation tests; 745
+  shipped-UI control call sites; 414 testTag call sites;
+  the ratchet names the 0 unreferenced static testTags;
+  2,765 string entries per locale.
 - Study rooms, chat depth, XP grants (2026-12-28, Tracks
   AA/AB/AC, wave 7): a data-layer XP grant API records
   finished live-room and duel-win XP as local sessions +
