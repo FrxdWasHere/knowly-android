@@ -56,6 +56,23 @@
                     android:host="auth"
                     android:path="/reset-password" />
             </intent-filter>
+            <!-- Share-link deep links (Track W): knowly://share/<id>
+                 where <id> is a 43-char token or custom slug. The
+                 shell re-validates with ShareTokenParser, routes to
+                 Social, and the signed-in repository reads it via
+                 the read_shared_resource RPC (visibility/expiry
+                 enforced server-side); nothing imports without the
+                 user's explicit Import tap. Path pattern only —
+                 no other knowly:// host is claimed. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="knowly"
+                    android:host="share"
+                    android:pathPattern="/.*" />
+            </intent-filter>
         </activity>
         <provider
             android:name="androidx.core.content.FileProvider"

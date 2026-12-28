@@ -153,6 +153,9 @@ import io.github.frxdwashere.knowly.feature.reader.ReaderRoot
 import io.github.frxdwashere.knowly.feature.social.RealtimeHandle
 import io.github.frxdwashere.knowly.feature.social.SocialNotificationCounts
 import io.github.frxdwashere.knowly.feature.social.SocialRealtime
+import io.github.frxdwashere.knowly.feature.social.ShareTokenParser
+import io.github.frxdwashere.knowly.feature.social.SharedResource
+import io.github.frxdwashere.knowly.feature.social.sharedDeckImportJson
 import java.io.File
 import io.github.frxdwashere.knowly.feature.home.DeckDetailScreen
 import io.github.frxdwashere.knowly.feature.home.HomeScreen
@@ -480,6 +483,10 @@ private fun KnowlyShellContent(
     val isDemo = profile == AppProfile.DEMO
 
     var pendingMessage by remember { mutableStateOf<ShellMessage?>(null) }
+    // knowly://share/<id> deep link awaiting the Social route
+    // (Track W); kept across login, consumed by SocialRoute once
+    // the signed-in repository opens it.
+    var pendingShareLink by remember { mutableStateOf<String?>(null) }
     var editingPlan by rememberSaveable { mutableStateOf(false) }
     val messageText = pendingMessage?.let { message ->
         stringResource(
@@ -1271,6 +1278,32 @@ private fun KnowlyShellContent(
         return repository.confirmImport(preview.id).success
     }
 
+    /**
+     * Import a previewed shared deck (Track W) through the same
+     * staged deck importer as a picked file: payloadJson snapshot
+     * envelope stripped by [sharedDeckImportJson], preview must
+     * validate as a deck with no errors, then confirm. Anything
+     * else cancels the preview and reports false — never a
+     * partial or fabricated import.
+     */
+    suspend fun importSharedDeck(resource: SharedResource): Boolean {
+        val json = sharedDeckImportJson(resource) ?: return false
+        val preview = repository.previewImport(
+            AppProfile.LOCAL,
+            "shared-deck.json",
+            json,
+        )
+        if (preview.kind !=
+            io.github.frxdwashere.knowly.data.library
+                .ImportSourceKind.DECK_JSON ||
+            preview.report.errors.isNotEmpty()
+        ) {
+            repository.cancelImport(preview.id)
+            return false
+        }
+        return repository.confirmImport(preview.id).success
+    }
+
     fun syncNow() {
         runSync { coordinator ->
             coordinator.syncNow(
@@ -1380,6 +1413,20 @@ private fun KnowlyShellContent(
     // nothing and never replaces an existing session.
     LaunchedEffect(deepLink) {
         val link = deepLink ?: return@LaunchedEffect
+        // Share deep link (Track W): not an auth callback. Route
+        // to Social, which opens it once signed in (login-first
+        // still owns the window until then; the link is kept, not
+        // dropped). Only the exact knowly://share/<id> shape the
+        // manifest allowlists reaches here, and the parser
+        // re-validates the identifier.
+        if (link.startsWith("knowly://share/", ignoreCase = true) &&
+            ShareTokenParser.parse(link) != null
+        ) {
+            pendingShareLink = link
+            push(SocialKey)
+            onDeepLinkConsumed()
+            return@LaunchedEffect
+        }
         try {
             if (!beginAuthFlow()) return@LaunchedEffect
             authBusy = true
@@ -2553,16 +2600,53 @@ private fun KnowlyShellContent(
                                 )
                             }
                             entry<SocialKey> {
+                                // Full decks (with questions) for the
+                                // live-room create picker (Track U):
+                                // summaries carry no questions, and
+                                // hosting snapshots the picked deck.
+                                var socialDecks by remember(profile) {
+                                    mutableStateOf<List<Deck>>(emptyList())
+                                }
+                                LaunchedEffect(
+                                    profile,
+                                    loadedLibrary.decks,
+                                ) {
+                                    socialDecks = try {
+                                        loadedLibrary.decks.mapNotNull {
+                                            repository.deck(
+                                                profile,
+                                                it.id.value,
+                                            )
+                                        }
+                                    } catch (
+                                        e: CancellationException
+                                    ) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        // Picker shows its honest
+                                        // no-deck state; social itself
+                                        // must not blank on a deck read.
+                                        emptyList()
+                                    }
+                                }
                                 SocialRoute(
                                     profile = profile,
                                     authGateway = authGateway,
                                     onBack = { goBack() },
+                                    decks = socialDecks,
                                     initialNotifications = socialBadge,
                                     unreadSinceEpochMs = socialUnreadSince,
                                     notificationTick =
                                         socialNotificationTick,
                                     onNotificationsChanged = { counts ->
                                         socialCounts = counts
+                                    },
+                                    initialShareLink = pendingShareLink,
+                                    onInitialShareLinkConsumed = {
+                                        pendingShareLink = null
+                                    },
+                                    onImportSharedDeck = { resource ->
+                                        importSharedDeck(resource)
                                     },
                                 )
                             }

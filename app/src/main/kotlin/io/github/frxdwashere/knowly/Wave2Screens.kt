@@ -44,6 +44,7 @@ import io.github.frxdwashere.knowly.core.identity.AuthState
 import io.github.frxdwashere.knowly.core.identity.ProfileKind
 import io.github.frxdwashere.knowly.core.model.CheatSheetId
 import io.github.frxdwashere.knowly.core.model.CourseId
+import io.github.frxdwashere.knowly.core.model.Deck
 import io.github.frxdwashere.knowly.core.model.DeckQuestion
 import io.github.frxdwashere.knowly.core.model.ModuleId
 import io.github.frxdwashere.knowly.core.model.QuestionId
@@ -98,6 +99,10 @@ import io.github.frxdwashere.knowly.feature.social.SocialRealtime
 import io.github.frxdwashere.knowly.feature.social.SocialRepository
 import io.github.frxdwashere.knowly.feature.social.SocialScreen
 import io.github.frxdwashere.knowly.feature.social.SocialUiState
+import io.github.frxdwashere.knowly.feature.social.ShareOpenError
+import io.github.frxdwashere.knowly.feature.social.SharedResource
+import io.github.frxdwashere.knowly.feature.social.SocialException
+import io.github.frxdwashere.knowly.feature.social.SocialFailure
 import io.github.frxdwashere.knowly.feature.studysystems.DrillPhase
 import io.github.frxdwashere.knowly.feature.studysystems.ExamAttemptRecord
 import io.github.frxdwashere.knowly.feature.studysystems.KnowlyStudySystemsRepository
@@ -1864,6 +1869,23 @@ internal fun SocialRoute(
     unreadSinceEpochMs: Long = 0L,
     notificationTick: Int = 0,
     onNotificationsChanged: (SocialNotificationCounts) -> Unit = {},
+    /** Local decks for the live-room create picker (Track U). */
+    decks: List<Deck> = emptyList(),
+    /**
+     * Share link from a `knowly://share/<id>` deep link (Track W),
+     * opened once the signed-in repository is live. The shell
+     * clears it via [onInitialShareLinkConsumed] after handing it
+     * over, so a recomposition never re-opens it.
+     */
+    initialShareLink: String? = null,
+    onInitialShareLinkConsumed: () -> Unit = {},
+    /**
+     * Import a previewed shared deck into the local library
+     * (shell owns the deck importer over payloadJson). True only
+     * when the deck actually landed; false renders the honest
+     * import error. Null hides the import button.
+     */
+    onImportSharedDeck: (suspend (SharedResource) -> Boolean)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val authState by authGateway.state.collectAsStateWithLifecycle()
@@ -2128,6 +2150,88 @@ internal fun SocialRoute(
         }
     }
 
+    // Track W: open a pasted/deep-linked share link through the
+    // signed-in repository (read_shared_resource RPC). Preview
+    // only — importing is the separate explicit action below.
+    fun openSharedLink(input: String) {
+        val repo = repository()
+        if (repo == null) {
+            state = state.copy(
+                shareOpening = false,
+                shareOpenError = ShareOpenError.FAILED,
+            )
+            return
+        }
+        state = state.copy(
+            shareOpening = true,
+            shareOpenError = null,
+            sharedResource = null,
+            shareImported = false,
+            shareImportError = false,
+        )
+        scope.launch {
+            try {
+                val resource = repo.openSharedLink(input)
+                state = state.copy(
+                    shareOpening = false,
+                    sharedResource = resource,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SocialException) {
+                state = state.copy(
+                    shareOpening = false,
+                    shareOpenError = when (e.failure) {
+                        SocialFailure.INVALID_SHARE_LINK ->
+                            ShareOpenError.INVALID_LINK
+                        SocialFailure.SHARE_NOT_FOUND ->
+                            ShareOpenError.NOT_FOUND
+                        else -> ShareOpenError.FAILED
+                    },
+                )
+            } catch (e: Exception) {
+                state = state.copy(
+                    shareOpening = false,
+                    shareOpenError = ShareOpenError.FAILED,
+                )
+            }
+        }
+    }
+
+    fun importSharedResource(resource: SharedResource) {
+        val importer = onImportSharedDeck ?: return
+        if (state.shareImporting || state.shareImported) return
+        state = state.copy(
+            shareImporting = true,
+            shareImportError = false,
+        )
+        scope.launch {
+            val ok = try {
+                importer(resource)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                false
+            }
+            state = state.copy(
+                shareImporting = false,
+                shareImported = ok,
+                shareImportError = !ok,
+            )
+        }
+    }
+
+    // Deep-linked share: open once live (signed in). Signed out,
+    // the shell keeps the link across login (login-first owns the
+    // window) and this opens it when the repository goes live.
+    LaunchedEffect(initialShareLink, live) {
+        val link = initialShareLink ?: return@LaunchedEffect
+        if (live) {
+            openSharedLink(link)
+            onInitialShareLinkConsumed()
+        }
+    }
+
     // repository() mints a new SocialRepository per call; remember
     // one instance for the live-room route so its
     // LaunchedEffect(repository) does not reload the room list on
@@ -2207,18 +2311,37 @@ internal fun SocialRoute(
                     act { it.updatePrivacy(settings) }
                 },
                 onRetry = { reloadTick++ },
+                // Track W share open/import: wired only when live
+                // (signed-in account), so demo/signed-out never
+                // render a card that cannot work.
+                onOpenSharedLink = if (live) {
+                    { input: String -> openSharedLink(input) }
+                } else {
+                    null
+                },
+                onImportSharedResource = if (
+                    live && onImportSharedDeck != null
+                ) {
+                    { resource: SharedResource ->
+                        importSharedResource(resource)
+                    }
+                } else {
+                    null
+                },
             ),
             // Track R live rooms under the Rooms tab. Repository
             // is null for demo/signed-out/unconfigured (route
-            // renders its honest unavailable state, zero network);
-            // create stays unavailable (no deck snapshot supplied)
-            // and join-by-code is never called (see LiveRoomRoute).
+            // renders its honest unavailable state, zero network).
+            // Create picks a local deck and prepares its share-link
+            // snapshot (Track U); join-by-code is never called
+            // (see LiveRoomRoute).
             liveRoomsContent = {
                 LiveRoomRoute(
                     repository = liveRoomRepository,
                     realtime = realtime,
                     myAccountId = myId,
                     displayName = myDisplayName,
+                    decks = decks,
                 )
             },
         )
