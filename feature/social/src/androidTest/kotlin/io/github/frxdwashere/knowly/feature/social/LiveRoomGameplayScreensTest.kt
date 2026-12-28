@@ -10,6 +10,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -324,8 +325,11 @@ class LiveRoomGameplayScreensTest {
                 ),
             ),
         )
+        // The tag sits on the field column (no SetText action);
+        // type into the editable node itself.
         rule.onNodeWithTag("live_game_text_answer")
-            .performScrollTo().performTextInput("Paris")
+            .performScrollTo().assertIsDisplayed()
+        rule.onNode(hasSetTextAction()).performTextInput("Paris")
         clickNode(rule.onNodeWithTag("live_game_submit_button"))
         assertEquals(AnswerSubmission.Text("Paris"), submitted)
     }

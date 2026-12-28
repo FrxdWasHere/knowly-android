@@ -283,7 +283,9 @@ class LiveRoomScreensTest {
             .performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("12 tanong na maiuunahan", substring = true)
             .assertIsDisplayed()
-        rule.onNodeWithText("Gumawa ng room")
+        // "Gumawa ng room" is both the card title and the button;
+        // assert the button by tag instead of ambiguous text.
+        rule.onNodeWithTag("live_room_create_button")
             .performScrollTo().assertIsDisplayed()
     }
 
