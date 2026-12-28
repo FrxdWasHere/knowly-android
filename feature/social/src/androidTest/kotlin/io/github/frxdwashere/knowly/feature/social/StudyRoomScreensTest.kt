@@ -321,8 +321,11 @@ class StudyRoomScreensTest {
             .performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("study_room_create_button")
             .performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Sumali sa room").performScrollTo()
-            .assertIsDisplayed()
+        // Title and button share the FIL text; assert by tag.
+        rule.onNodeWithTag("study_room_join_card")
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("study_room_join_button")
+            .performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Mga bukas na room (1)").performScrollTo()
             .assertIsDisplayed()
     }
