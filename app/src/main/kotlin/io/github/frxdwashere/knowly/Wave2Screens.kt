@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -86,10 +87,13 @@ import io.github.frxdwashere.knowly.feature.print.ui.PrintStudioScreen
 import io.github.frxdwashere.knowly.feature.social.AccountCallbacks
 import io.github.frxdwashere.knowly.feature.social.AccountScreen
 import io.github.frxdwashere.knowly.feature.social.AccountUiState
+import io.github.frxdwashere.knowly.feature.social.ChatRealtimeHandle
 import io.github.frxdwashere.knowly.feature.social.LoginScreen
 import io.github.frxdwashere.knowly.feature.social.PasswordResetScreen
+import io.github.frxdwashere.knowly.feature.social.RealtimeHandle
 import io.github.frxdwashere.knowly.feature.social.ReportTargetKind
 import io.github.frxdwashere.knowly.feature.social.SocialCallbacks
+import io.github.frxdwashere.knowly.feature.social.SocialRealtime
 import io.github.frxdwashere.knowly.feature.social.SocialRepository
 import io.github.frxdwashere.knowly.feature.social.SocialScreen
 import io.github.frxdwashere.knowly.feature.social.SocialUiState
@@ -1824,10 +1828,13 @@ internal fun AccountRoute(
  * Demo/signed-out/unconfigured render the honest sign-in/demo state
  * with zero network calls. Network/auth/RLS failures surface as an
  * error banner with retry — never fake data, never a crash.
- * Realtime joining is not wired on Android yet; this route refreshes
- * over REST on entry/action/retry. (Web channels remain public,
- * incl. `chat-presence:global`, until Fred merges the
- * private-channel patch.)
+ * Private-channel realtime (chat presence/typing, room updates,
+ * notifications, friendships) enhances the route when joins are
+ * authorized server-side; until the `realtime.messages` policies
+ * are live, joins are rejected and every surface falls back to
+ * REST refresh (immediate + 30s poll) with presence/typing hidden.
+ * (Web channels remain public, incl. `chat-presence:global`, until
+ * Fred merges the private-channel patch.)
  */
 @Composable
 internal fun SocialRoute(
@@ -1864,7 +1871,7 @@ internal fun SocialRoute(
         return authGateway.socialRepository()
     }
 
-    suspend fun load() {
+    suspend fun load(silent: Boolean = false) {
         val repo = repository()
         if (repo == null) {
             state = state.copy(gateOpen = false, loading = false)
@@ -1873,7 +1880,7 @@ internal fun SocialRoute(
         state = state.copy(
             gateOpen = true,
             profileKind = ProfileKind.ACCOUNT,
-            loading = true,
+            loading = !silent,
             loadError = false,
             myAccountId = authGateway.currentSession?.accountId,
         )
@@ -1919,6 +1926,139 @@ internal fun SocialRoute(
     LaunchedEffect(live, reloadTick) {
         if (live) load() else {
             state = state.copy(gateOpen = false, loading = false)
+        }
+    }
+
+    // Private-channel realtime, one client per signed-in account.
+    // Every callback lands back on REST load() — realtime signals
+    // "something changed", the reload is the truth. Join failure
+    // (e.g. realtime.messages policies not live yet) triggers the
+    // same load immediately and on a 30s poll via SocialRealtime's
+    // fallback; presence/typing simply stay empty.
+    val myId = authGateway.currentSession?.accountId
+    var realtime by remember { mutableStateOf<SocialRealtime?>(null) }
+    var chatHandle by remember { mutableStateOf<ChatRealtimeHandle?>(null) }
+
+    DisposableEffect(live, myId) {
+        if (!live || myId == null) {
+            onDispose { }
+        } else {
+            val rt = repository()?.realtime()
+            realtime = rt
+            val handles = mutableListOf<RealtimeHandle>()
+            if (rt != null) {
+                handles += rt.notifications(
+                    me = myId,
+                    onNewMessage = { scope.launch { load(silent = true) } },
+                    onRefresh = { scope.launch { load(silent = true) } },
+                )
+                handles += rt.friendships(
+                    me = myId,
+                    onChanged = { scope.launch { load(silent = true) } },
+                    onRefresh = { scope.launch { load(silent = true) } },
+                )
+            }
+            onDispose {
+                handles.forEach { it.close() }
+                chatHandle?.close()
+                chatHandle = null
+                rt?.close()
+                if (realtime === rt) realtime = null
+                state = state.copy(
+                    presentNames = emptyList(),
+                    typingNames = emptyList(),
+                )
+            }
+        }
+    }
+
+    // Room updates: one study-room channel per listed room (capped;
+    // the list is invite-scoped, so this stays small).
+    val roomIdsKey = state.rooms.take(20).joinToString(",") { it.id }
+    DisposableEffect(realtime, roomIdsKey, myId) {
+        val rt = realtime
+        if (rt == null || myId == null || roomIdsKey.isEmpty()) {
+            onDispose { }
+        } else {
+            val displayName = state.myProfile?.displayName.orEmpty()
+            val handles = roomIdsKey.split(",").map { roomId ->
+                rt.studyRoom(
+                    roomId = roomId,
+                    me = myId,
+                    displayName = displayName,
+                    onChanged = { scope.launch { load(silent = true) } },
+                    onRefresh = { scope.launch { load(silent = true) } },
+                )
+            }
+            onDispose { handles.forEach { it.close() } }
+        }
+    }
+
+    // Open-thread presence/typing + message changes.
+    val openThreadId = state.openThread?.id
+    val myDisplayName = state.myProfile?.displayName.orEmpty()
+    DisposableEffect(realtime, openThreadId, myId, myDisplayName) {
+        val rt = realtime
+        if (rt == null || myId == null || openThreadId == null) {
+            onDispose { }
+        } else {
+            fun refreshMessages() {
+                scope.launch {
+                    val repo = repository() ?: return@launch
+                    runCatching { repo.messages(openThreadId) }
+                        .onSuccess { messages ->
+                            if (state.openThread?.id == openThreadId) {
+                                state = state.copy(
+                                    openThreadMessages = messages,
+                                )
+                            }
+                        }
+                }
+            }
+            val handle = rt.chatThread(
+                threadId = openThreadId,
+                me = myId,
+                displayName = myDisplayName,
+                privacy = state.privacy,
+                onMessagesChanged = { refreshMessages() },
+                onThreadChanged = { scope.launch { load(silent = true) } },
+                onPresence = { entries ->
+                    state = state.copy(
+                        presentNames = entries
+                            .filter { it.userId != myId.value }
+                            .mapNotNull { it.displayName }
+                            .distinct(),
+                    )
+                },
+                onTyping = { typing ->
+                    state = state.copy(
+                        typingNames = typing.map { it.displayName },
+                    )
+                },
+                onRefresh = { refreshMessages() },
+            )
+            chatHandle = handle
+            onDispose {
+                handle.close()
+                if (chatHandle === handle) chatHandle = null
+                state = state.copy(
+                    presentNames = emptyList(),
+                    typingNames = emptyList(),
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(state.privacy) {
+        chatHandle?.setPrivacy(state.privacy)
+    }
+
+    // Keep joined channels on the current JWT across token rotation.
+    LaunchedEffect(realtime) {
+        val rt = realtime ?: return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(60_000)
+            rt.refreshAuth()
         }
     }
 
@@ -1993,6 +2133,9 @@ internal fun SocialRoute(
                             )
                         }
                     }
+                },
+                onTypingChange = { isTyping ->
+                    chatHandle?.setTyping(isTyping)
                 },
                 onJoinRoom = { code ->
                     if (code.isNotBlank()) {

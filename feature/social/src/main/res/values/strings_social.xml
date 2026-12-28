@@ -77,6 +77,8 @@
     <string name="social_chat_no_messages_body">Say hello when you are ready. Messages here are only between accepted friends.</string>
     <string name="social_chat_message_label">Message</string>
     <string name="social_chat_message_placeholder">Message…</string>
+    <string name="social_chat_present">Here now: %1$s</string>
+    <string name="social_chat_typing">%1$s is typing…</string>
     <string name="social_chat_send">Send message</string>
     <string name="account_title">Account</string>
     <string name="account_eyebrow">Account &amp; sync</string>

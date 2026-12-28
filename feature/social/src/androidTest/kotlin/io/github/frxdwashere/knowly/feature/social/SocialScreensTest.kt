@@ -158,6 +158,32 @@ class SocialScreensTest {
             profile = SocialProfile(AccountId("f1"), "Ana", "ana"),
             state = FriendshipState.ACCEPTED,
         )
+    @Test
+    fun chatPresenceAndTypingRenderWhenRealtimePopulatesThem() {
+        rule.setContent {
+            KnowlyTheme {
+                SocialScreen(
+                    state = SocialUiState(
+                        gateOpen = true,
+                        openThread = ChatThread(
+                            id = "t1",
+                            title = "Ana",
+                            participantIds = listOf(AccountId("f1")),
+                            isGroup = false,
+                        ),
+                        presentNames = listOf("Ana"),
+                        typingNames = listOf("Ana"),
+                    ),
+                )
+            }
+        }
+        clickNode(rule.onNodeWithText("Chat"))
+        rule.onNodeWithTag("chat_present")
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("chat_typing")
+            .performScrollTo().assertIsDisplayed()
+    }
+
         rule.setContent {
             KnowlyTheme {
                 SocialScreen(

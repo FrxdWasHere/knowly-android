@@ -77,6 +77,8 @@
     <string name="social_chat_no_messages_body">Mag-hello kapag handa ka na. Ang mga mensahe rito ay sa pagitan lang ng tinanggap na magkaibigan.</string>
     <string name="social_chat_message_label">Mensahe</string>
     <string name="social_chat_message_placeholder">Mensahe…</string>
+    <string name="social_chat_present">Nandito ngayon: %1$s</string>
+    <string name="social_chat_typing">Nagta-type si %1$s…</string>
     <string name="social_chat_send">Ipadala ang mensahe</string>
     <string name="account_title">Account</string>
     <string name="account_eyebrow">Account at sync</string>

@@ -45,11 +45,22 @@ longer held behind dashboard/moderation/schema or harness evidence.
    storage SQL, chat dedupe, join-live-room identity ordering) are
    tracked in `docs/BACKEND-CONTRACT-GAPS.md` (Track J 2026-12-28,
    verified against web main 1f31f7c).
-4. Realtime joining is not implemented on Android (REST refresh is
-   the live path); descriptors remain private-only by type. Web
+4. Realtime joining is implemented (Track N 2026-12-28):
+   `RealtimeClient` speaks Phoenix vsn 1.0.0 over a hand-rolled
+   RFC 6455 wss socket (`TlsWebSocket`, no new dependency), private
+   channels only (`"private": true` hard-coded; descriptors ban
+   `chat-presence:*`/global topics by type). Topics:
+   `chat-thread:<id>` (postgres_changes + presence + typing),
+   `room:<id>`, `study-room:<id>`, `chat-notifications:<uid>`,
+   `friendships:incoming:<uid>`. Join rejection/timeout/disconnect
+   — the expected state until Fred runs the `realtime.messages`
+   policy migration — falls back to REST refresh (immediate + 30s
+   poll) with presence/typing hidden, never faked; retries back
+   off 5s→60s and never downgrade to a public channel. Web
    channels are still public incl. `chat-presence:global` until
    Fred merges `WEB-realtime-private-channels.patch` — flagged, not
-   re-gated.
+   re-gated. Live join is unverified until the SQL + a signed-in
+   device run.
 5. `CloudConfig` rejects `sb_secret_` and service-role JWTs.
 
 Fake transports remain the test default. Repositories accept

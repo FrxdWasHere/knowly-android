@@ -89,6 +89,14 @@ data class SocialUiState(
     val actionError: Boolean = false,
     /** Own social profile, when the account has one. */
     val myProfile: SocialProfile? = null,
+    /**
+     * Realtime presence/typing for the open thread. Populated only
+     * from server presence/broadcast on the private thread channel;
+     * empty whenever realtime is unavailable (never faked, never
+     * stale — the wiring clears both on disconnect).
+     */
+    val presentNames: List<String> = emptyList(),
+    val typingNames: List<String> = emptyList(),
 )
 
 data class SocialCallbacks(
@@ -100,6 +108,8 @@ data class SocialCallbacks(
     val onOpenThread: (String) -> Unit = {},
     val onCloseThread: () -> Unit = {},
     val onSendMessage: (String, String) -> Unit = { _, _ -> },
+    /** Composer typing state for the open thread (realtime). */
+    val onTypingChange: (Boolean) -> Unit = {},
     val onJoinRoom: (String) -> Unit = {},
     val onPrivacyChange: (PrivacySettings) -> Unit = {},
     val onRetry: () -> Unit = {},
@@ -251,6 +261,9 @@ fun SocialScreen(
                 onOpenThread = callbacks.onOpenThread,
                 onCloseThread = callbacks.onCloseThread,
                 onSendMessage = callbacks.onSendMessage,
+                presentNames = state.presentNames,
+                typingNames = state.typingNames,
+                onTypingChange = callbacks.onTypingChange,
             )
             2 -> Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
                 RoomsTab(state.rooms)
@@ -411,6 +424,9 @@ private fun ChatTab(
     onOpenThread: (String) -> Unit,
     onCloseThread: () -> Unit,
     onSendMessage: (String, String) -> Unit,
+    presentNames: List<String> = emptyList(),
+    typingNames: List<String> = emptyList(),
+    onTypingChange: (Boolean) -> Unit = {},
 ) {
     if (openThread != null) {
         ChatThreadView(
@@ -420,6 +436,9 @@ private fun ChatTab(
             myAccountId = myAccountId,
             onCloseThread = onCloseThread,
             onSendMessage = onSendMessage,
+            presentNames = presentNames,
+            typingNames = typingNames,
+            onTypingChange = onTypingChange,
         )
         return
     }
@@ -475,6 +494,9 @@ private fun ChatThreadView(
     myAccountId: AccountId?,
     onCloseThread: () -> Unit,
     onSendMessage: (String, String) -> Unit,
+    presentNames: List<String> = emptyList(),
+    typingNames: List<String> = emptyList(),
+    onTypingChange: (Boolean) -> Unit = {},
 ) {
     var draft by remember(thread.id) { mutableStateOf("") }
     Column(
@@ -492,6 +514,17 @@ private fun ChatThreadView(
             style = KnowlyTextStyles.CardTitle,
             modifier = Modifier.semantics { heading() },
         )
+        if (presentNames.isNotEmpty()) {
+            Text(
+                text = stringResource(
+                    R.string.social_chat_present,
+                    presentNames.joinToString(", "),
+                ),
+                style = KnowlyTextStyles.Meta,
+                color = LocalKnowlyPalette.current.mutedForeground,
+                modifier = Modifier.testTag("chat_present"),
+            )
+        }
         if (messages.isEmpty()) {
             KnowlyEmptyState(
                 title = stringResource(R.string.social_chat_no_messages_title),
@@ -502,9 +535,23 @@ private fun ChatThreadView(
         } else {
             ChatMessageList(messages, authorNames, myAccountId)
         }
+        if (typingNames.isNotEmpty()) {
+            Text(
+                text = stringResource(
+                    R.string.social_chat_typing,
+                    typingNames.joinToString(", "),
+                ),
+                style = KnowlyTextStyles.Meta,
+                color = LocalKnowlyPalette.current.mutedForeground,
+                modifier = Modifier.testTag("chat_typing"),
+            )
+        }
         KnowlyTextField(
             value = draft,
-            onValueChange = { draft = it },
+            onValueChange = {
+                draft = it
+                onTypingChange(it.isNotBlank())
+            },
             label = stringResource(R.string.social_chat_message_label),
             placeholder = stringResource(R.string.social_chat_message_placeholder),
             singleLine = false,
@@ -515,6 +562,7 @@ private fun ChatThreadView(
         KnowlyButton(
             text = stringResource(R.string.social_chat_send),
             onClick = {
+                onTypingChange(false)
                 onSendMessage(thread.id, draft.trim())
                 draft = ""
             },

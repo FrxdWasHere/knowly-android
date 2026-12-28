@@ -234,11 +234,9 @@ class SocialRepository(
     /**
      * Private-only realtime descriptor for a topic. Returns the
      * descriptor the integration layer hands to the realtime client;
-     * constructing it grants no access by itself. Joining is not yet
-     * implemented on Android (no realtime client wired); REST refresh
-     * is the live path. Web channels are still public incl.
-     * `chat-presence:global` until Fred merges the private-channel
-     * patch — flagged, not re-gated.
+     * constructing it grants no access by itself. Web channels are
+     * still public incl. `chat-presence:global` until Fred merges
+     * the private-channel patch — flagged, not re-gated.
      */
     suspend fun myProfile(): SocialProfile? {
         val session = requireAccess(CloudFeature.SOCIAL)
@@ -265,5 +263,32 @@ class SocialRepository(
     fun realtimeChannel(topic: String): RealtimeChannel {
         requireAccess(CloudFeature.REALTIME)
         return RealtimeChannel(topic)
+    }
+
+    /**
+     * Live private-channel realtime for the social surfaces, or null
+     * when realtime is not offerable (demo/local/signed-out/no valid
+     * config) — null means zero sockets and the REST-refresh path
+     * alone. Construction opens no socket; joining happens per
+     * surface subscription and is authorized server-side by the
+     * `realtime.messages` policies. Until those policies are live,
+     * joins are rejected and [SocialRealtime] falls back to REST
+     * refresh — presence/typing stay hidden, never faked. The caller
+     * owns the returned instance and must [SocialRealtime.close] it
+     * (one per signed-in account surface).
+     */
+    fun realtime(
+        socketFactory: () -> RealtimeSocket = { TlsWebSocket() },
+    ): SocialRealtime? {
+        val cfg = config ?: return null
+        if (allowFakeTransportWithoutEvidence) return null
+        if (!decision(CloudFeature.REALTIME).allowed) return null
+        return SocialRealtime(
+            RealtimeClient(
+                config = cfg,
+                sessionProvider = sessionProvider,
+                socketFactory = socketFactory,
+            ),
+        )
     }
 }
