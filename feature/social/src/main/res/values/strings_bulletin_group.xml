@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Bulletin board + group admin (Track AH). -->
+    <string name="social_bulletin_title">Bulletin board</string>
+    <string name="social_bulletin_body">Short posts your friends can see. No replies — start a chat if you want to talk about one.</string>
+    <string name="social_bulletin_composer_label">Write a post</string>
+    <string name="social_bulletin_composer_placeholder">Share something with your friends…</string>
+    <string name="social_bulletin_post">Post</string>
+    <string name="social_bulletin_empty_title">Nothing on the board yet</string>
+    <string name="social_bulletin_empty_body">Posts from you and your friends will appear here, newest first.</string>
+    <string name="social_bulletin_you">You</string>
+    <string name="social_bulletin_someone">Someone</string>
+    <string name="social_bulletin_delete">Delete post</string>
+    <string name="social_bulletin_delete_title">Delete this post?</string>
+    <string name="social_bulletin_delete_body">Your friends will stop seeing it. This cannot be undone.</string>
+    <string name="social_bulletin_report">Report post</string>
+    <string name="social_bulletin_show_more">Show more posts</string>
+    <string name="social_bulletin_show_less">Show fewer posts</string>
+
+    <string name="social_group_members_title">Members</string>
+    <string name="social_group_role_admin">Admin</string>
+    <string name="social_group_role_member">Member</string>
+    <string name="social_group_you">You</string>
+    <string name="social_group_admin_only_note">Only the group admin can rename it, remove members or delete it.</string>
+    <string name="social_group_rename_label">New group name</string>
+    <string name="social_group_rename">Rename</string>
+    <string name="social_group_remove_member">Remove %1$s</string>
+    <string name="social_group_remove_title">Remove %1$s?</string>
+    <string name="social_group_remove_body">They will stop seeing this group and its messages. They can only come back if someone adds them again.</string>
+    <string name="social_group_remove_confirm">Remove from group</string>
+    <string name="social_group_leave">Leave group</string>
+    <string name="social_group_leave_title">Leave this group?</string>
+    <string name="social_group_leave_body">You\'ll stop seeing this group\'s messages. If you\'re the admin, the earliest-joined member left becomes the admin instead. If you\'re the last one here, the group is deleted.</string>
+    <string name="social_group_delete">Delete group</string>
+    <string name="social_group_delete_title">Delete this group?</string>
+    <string name="social_group_delete_body">The group and its messages are deleted for everyone. This cannot be undone.</string>
+    <string name="social_group_icon_pick">Change group icon</string>
+    <string name="social_group_icon_clear">Remove group icon</string>
+    <string name="social_group_icon_set">Group icon set</string>
+</resources>

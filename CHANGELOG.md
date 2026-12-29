@@ -7,6 +7,31 @@ Keep a Changelog; versions follow the release ladder (0.1 Study, 0.2 Read,
 ## [Unreleased]
 
 ### Added
+- Streak races, bulletin board, group admin, gradebook +
+  progress report (2026-12-29, wave 9): streak races land
+  under Social's Duels tab; the bulletin board and group
+  admin surfaces are wired in Social. Gradebook (web
+  `/gradebook`) and Progress Report (web `/report`), the
+  last two unbuilt local data routes in the 84-route audit,
+  are built in Create → Goals & journal with More Quick
+  Access tiles: per-deck / per-course / per-subject grades,
+  trend, weakest concepts, and the plain-language drag
+  summary over recorded session summaries + stored
+  assessment attempts via the new read-only `sessionHistory`
+  repository API; the report gives 7/30/90/all-time range
+  totals, a by-deck table, and a shareable text summary
+  instead of web print. EN/FIL. Implemented and tested, NOT
+  live-proven: no authenticated device run has proven streak
+  races, the bulletin board, or group admin yet, and the
+  gradebook/report surfaces still await device proof.
+  Parity recount holds at ~87% (not raised: gradebook/report
+  close the last local data routes and the social surfaces
+  deepen, but proven parity still waits on live backend and
+  device evidence). Counts: JVM tests 1,706; 366
+  instrumentation tests; 769 shipped-UI control call sites;
+  453 testTag call sites; the ratchet names the 0
+  unreferenced static testTags; 2,890 string entries per
+  locale.
 - Chat media, friends/activity depth, perf scaffold
   (2026-12-29, Tracks AD/AE/AF, wave 8): chat gains
   attachments (system picker, web byte caps enforced while

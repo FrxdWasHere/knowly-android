@@ -785,4 +785,43 @@
         <item quantity="one">%1$s mark</item>
         <item quantity="other">%1$s marks</item>
     </plurals>
+
+    <!-- Gradebook (web /gradebook) + Progress Report (web /report) -->
+    <string name="cr_gradebook">Gradebook</string>
+    <string name="cr_gradebook_empty">No graded attempts yet — sit a quiz or a course assessment and your grades will show up here.</string>
+    <string name="cr_gradebook_overall">%1$s%% average · best %2$s%% · %3$d attempts</string>
+    <string name="cr_gradebook_by_subject">By subject</string>
+    <string name="cr_gradebook_by_deck">By deck</string>
+    <string name="cr_gradebook_by_course">By course</string>
+    <string name="cr_gradebook_weakest">Weakest topics</string>
+    <string name="cr_gradebook_row">%1$s%% average · best %2$s%% · %3$d attempts</string>
+    <string name="cr_gradebook_row_trend">%1$s%% average · best %2$s%% · %3$d attempts · trend %4$s</string>
+    <string name="cr_gradebook_course_row">%1$s%% average · best %2$s%% · %3$d attempts · %4$d/%5$d lessons</string>
+    <string name="cr_gradebook_unattempted">Not attempted yet</string>
+    <string name="cr_drag_no_attempts">No graded attempts yet — sit a quiz or a course assessment and this will show what\'s dragging you down.</string>
+    <string name="cr_drag_lowest_subject">%1$s is your lowest subject at %2$s%% across %3$d attempts.</string>
+    <string name="cr_drag_below_pass">%1$s is below its %2$d%% pass mark at %3$s%% — best so far %4$s%%.</string>
+    <string name="cr_drag_slipping">%1$s has slipped %2$s points in your last 3 attempts — worth a re-read before your next try.</string>
+    <string name="cr_drag_weakest">%1$s is your weakest topic at %2$s%% (%3$d/%4$d correct).</string>
+    <string name="cr_drag_unattempted_one">You haven\'t attempted %1$s yet — no grade to report there.</string>
+    <string name="cr_drag_unattempted_many">You haven\'t attempted %1$d decks yet — no grade to report there.</string>
+    <string name="cr_drag_nothing">Nothing is dragging you down right now — your overall average is %1$s%%.</string>
+    <string name="cr_report">Progress report</string>
+    <string name="cr_report_7">Last 7 days</string>
+    <string name="cr_report_30">Last 30 days</string>
+    <string name="cr_report_90">Last 90 days</string>
+    <string name="cr_report_all">All time</string>
+    <string name="cr_report_empty">No sessions in this range. Study a few decks and the report will fill itself in.</string>
+    <string name="cr_report_sessions">Sessions</string>
+    <string name="cr_report_answered">Questions answered</string>
+    <string name="cr_report_correct">Correct</string>
+    <string name="cr_report_xp">XP earned</string>
+    <string name="cr_report_minutes">Time studied (min)</string>
+    <string name="cr_report_study_days">Study days</string>
+    <string name="cr_report_study_days_value">%1$d of %2$d</string>
+    <string name="cr_report_by_deck">By deck</string>
+    <string name="cr_report_deck_row">%1$d sessions · %2$d answered · %3$d%% accuracy</string>
+    <string name="cr_report_share">Share report</string>
+    <string name="cr_report_share_title">Study report</string>
+    <string name="cr_report_share_body">Study Report (%1$s)\nSessions: %2$d\nQuestions answered: %3$d\nCorrect: %4$d (%5$d%%)\nXP earned: %6$d\nTime studied: %7$d min\nStudy days: %8$d of %9$d</string>
 </resources>

@@ -477,6 +477,23 @@ Not implemented / not proven — never faked:
   bounded re-queue, lives/clock/score, pomodoro breaks; Exam and
   Cram move no SRS dates for either pool). No study surface
   grades a native subset of a pool-wide queue any more.
+- Gradebook (web `/gradebook`) and Progress Report (web `/report`),
+  the last two unbuilt local data routes in the 84-route audit
+  (2026-12-29, wave 9 Track AI), are now **built** in Create →
+  Goals & journal, with More Quick Access tiles: per-deck /
+  per-course / per-subject grades, trend (recent-3 vs earlier),
+  weakest concepts (min 3 attempts) and the plain-language drag
+  summary mirror `gradebook.ts` formulas over recorded session
+  summaries + stored assessment attempts (new read-only
+  `sessionHistory` repository API; skips excluded from gradebook
+  averages like web, stored session percentage counts them as
+  blanks); the report gives 7/30/90/all-time range totals
+  (sessions/answered/correct/XP/minutes/study-days), a by-deck
+  table, and a shareable text summary instead of web print.
+  Remaining local route gaps after this audit: seeded Mixed Mock
+  (`/question-bank/mock` — Exam assembly covers unseeded draws),
+  Format reference (`/format` — Forge prompts carry the schemas),
+  and Shortcuts (`/shortcuts`, keyboard-only, web-only).
 - Signed release keystore, Infinix physical-device verdict
   (lag/punch-hole), TalkBack/200%-text/printer/stylus proof,
   Filipino native-speaker review.
@@ -493,15 +510,15 @@ percent would hide exactly the split that matters
 not been recounted feature by feature. What can be stated
 exactly, recounted 2026-12-29 by counting `@Test` declarations
 per module (method and table in
-`docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`): 1,667 JVM `@Test`s and
-358 instrumentation `@Test`s across 8 androidTest modules
+`docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`): 1,706 JVM `@Test`s and
+366 instrumentation `@Test`s across 8 androidTest modules
 (the instrumentation total is the one
 `scripts/qa/check_instrumentation_coverage.py` verifies).
 Those counts say how much is test-covered, not how close to
 web parity the app is. The unproven remainder is still mostly
 live backend proof, physical-device proof, and final polish.
 
-Recount 2026-12-29 (wave 8; weighting local 40 / UI 20 /
+Recount 2026-12-29 (wave 9; weighting local 40 / UI 20 /
 performance 15 / account-sync-social 15 / release 10, proven
 discounted below implemented): **~87% to true full parity**
 (weighted ~87, not 90) — local ~96, UI ~90, performance ~76
@@ -516,6 +533,13 @@ migration, the GIF picker is deferred on a Tenor API key
 (received GIFs render), and no authenticated device run has
 proven any of it; the Track AF benchmark/baseline-profile
 scaffold is code-side only and moves no proven performance
-number until Fred's Infinix session), release ~74. Earlier
+number until Fred's Infinix session), release ~74. Wave 9
+holds the estimate at ~87% rather than raising it: gradebook +
+progress report close the last two unbuilt local data routes
+and streak races (under the Duels tab), the bulletin board,
+and group admin deepen social, but the social surfaces are
+not live-proven and gradebook/report still await device
+proof, so proven parity does not move on implemented surface
+alone. Earlier
 ~89–90 claims were generous; this recount supersedes them. 90 still needs Fred's Infinix sign-in/perf verdicts, his
 Supabase SQL diagnostics → migration, and a signing keystore.

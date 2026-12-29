@@ -149,6 +149,20 @@ interface CreateGateway {
 
     /** Decks where every question is mastered (achievement input). */
     suspend fun masteredDeckCount(profile: AppProfile, library: LibraryState): Int
+
+    /**
+     * Recorded sessions for the Gradebook / Progress Report rollups
+     * (web `/gradebook`, `/report`). Default empty so test doubles
+     * stay honest; the repository gateway reads real history.
+     */
+    suspend fun sessionGrades(profile: AppProfile): List<SessionGrade> =
+        emptyList()
+
+    /** Per-course assessment attempts + lesson completion (gradebook). */
+    suspend fun courseGradeInputs(
+        profile: AppProfile,
+        structured: StructuredLibraryState,
+    ): List<CourseGradeInput> = emptyList()
 }
 
 class RepositoryCreateGateway(
@@ -634,5 +648,66 @@ class RepositoryCreateGateway(
             }
         }
         return mastered
+    }
+
+    override suspend fun sessionGrades(
+        profile: AppProfile,
+    ): List<SessionGrade> = repository.sessionHistory(profile).map { entry ->
+        SessionGrade(
+            sessionId = entry.sessionId,
+            deckId = entry.deckId,
+            mode = entry.mode,
+            startedAtMs = entry.startedAtMs,
+            endedAtMs = entry.endedAtMs,
+            total = entry.total,
+            answered = entry.answered,
+            correct = entry.correct,
+            xpEarned = entry.xpEarned,
+            durationMs = entry.durationMs,
+            percentage = entry.percentage,
+            passingScore = entry.passingScore,
+        )
+    }
+
+    override suspend fun courseGradeInputs(
+        profile: AppProfile,
+        structured: StructuredLibraryState,
+    ): List<CourseGradeInput> = structured.courses.map { summary ->
+        val course = repository.course(profile, summary.id)
+        val progress = repository.courseProgress(profile, summary.id)
+        val titleOf = { assessmentId: String ->
+            course?.finalExam?.takeIf { it.id.value == assessmentId }?.title
+                ?: course?.modules?.firstNotNullOfOrNull { module ->
+                    module.quiz?.takeIf { it.id.value == assessmentId }?.title
+                }
+                ?: "Assessment"
+        }
+        CourseGradeInput(
+            courseId = summary.id.value,
+            title = summary.title,
+            subject = summary.subject,
+            lessonsCompleted = progress?.lessons?.values?.count {
+                it.status ==
+                    io.github.frxdwashere.knowly.core.model
+                        .ReadingStatus.COMPLETED
+            } ?: 0,
+            lessonsTotal = course?.modules?.sumOf { it.lessons.size }
+                ?: summary.lessonCount,
+            assessments = progress?.assessments?.entries?.map {
+                (assessmentId, attempts) ->
+                AssessmentGradeInput(
+                    assessmentId = assessmentId.value,
+                    title = titleOf(assessmentId.value),
+                    attempts = attempts.map { attempt ->
+                        AssessmentAttemptGrade(
+                            createdAtMs = attempt.createdAtMs,
+                            score = attempt.score,
+                            total = attempt.total,
+                            percentage = attempt.percentage,
+                        )
+                    },
+                )
+            } ?: emptyList(),
+        )
     }
 }

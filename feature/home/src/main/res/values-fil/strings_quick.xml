@@ -58,4 +58,8 @@
     <string name="qa_plan_title">Study plan</string>
     <string name="qa_plan_body">Layunin, subjects, araw-araw na minuto at gustong mode mula sa onboarding.</string>
     <string name="qa_plan_edit">Baguhin ang study plan</string>
+    <string name="qa_gradebook">Gradebook</string>
+    <string name="qa_gradebook_sub">Mga grado ayon sa deck at subject</string>
+    <string name="qa_report">Ulat ng progreso</string>
+    <string name="qa_report_sub">Buod ng pag-aaral ayon sa petsa</string>
 </resources>

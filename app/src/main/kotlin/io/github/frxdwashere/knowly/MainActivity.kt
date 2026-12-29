@@ -2691,6 +2691,18 @@ private fun KnowlyShellContent(
                                             )?.jsonText,
                                         )
                                     },
+                                    // Track AG: local study days
+                                    // for streak-race backfill.
+                                    // Demo days never leave the
+                                    // demo profile.
+                                    studyDays = if (
+                                        profile == AppProfile.DEMO
+                                    ) {
+                                        emptyMap()
+                                    } else {
+                                        loadedLibrary.progress
+                                            .studyDays
+                                    },
                                 )
                             }
                             entry<BookmarksKey> {

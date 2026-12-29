@@ -72,7 +72,7 @@ internal fun QuickTile.stableTintIndex(): Int =
 
 /**
  * Pure tile catalogue: badges arrive pre-resolved so the caller can
- * remember the whole list instead of rebuilding 27 tiles (and
+ * remember the whole list instead of rebuilding 29 tiles (and
  * re-resolving their search text) on every search keystroke.
  */
 fun quickAccessGroups(
@@ -103,6 +103,8 @@ fun quickAccessGroups(
                 QuickTile(R.string.qa_achievements, R.string.qa_achievements_sub, KnowlyIcons.Award, "study:ACHIEVEMENTS"),
                 QuickTile(R.string.qa_goals, R.string.qa_goals_sub, KnowlyIcons.Flag, FeatureRoute.CREATE),
                 QuickTile(R.string.qa_journal, R.string.qa_journal_sub, KnowlyIcons.BookOpen, FeatureRoute.CREATE),
+                QuickTile(R.string.qa_gradebook, R.string.qa_gradebook_sub, KnowlyIcons.ListChecks, FeatureRoute.CREATE),
+                QuickTile(R.string.qa_report, R.string.qa_report_sub, KnowlyIcons.TrendingUp, FeatureRoute.CREATE),
             ),
         ),
         QuickGroup(

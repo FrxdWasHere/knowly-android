@@ -126,6 +126,8 @@ import io.github.frxdwashere.knowly.data.library.mapping.deckToStrictJson
 import io.github.frxdwashere.knowly.data.library.mapping.demoSeedToStagedImport
 import io.github.frxdwashere.knowly.data.library.mapping.parsedBackupToStagedImport
 import io.github.frxdwashere.knowly.data.library.importing.jsonStringArray
+import io.github.frxdwashere.knowly.data.library.mapping.doubleOrNull
+import io.github.frxdwashere.knowly.data.library.mapping.longOrNull
 import io.github.frxdwashere.knowly.data.library.mapping.parseJsonObjectOrNull
 import io.github.frxdwashere.knowly.data.library.mapping.parseJsonOrNull
 import io.github.frxdwashere.knowly.data.library.mapping.stringArrayJson
@@ -3988,6 +3990,41 @@ questionCount = countExportedQuestions(json),
                 database.profileDao().bumpLibraryVersion(profile.profileId, endedAtMs)
             }
         }
+    }
+
+    override suspend fun sessionHistory(
+        profile: AppProfile,
+    ): List<SessionHistoryEntry> {
+        val generationId = activeGenerationId(profile) ?: return emptyList()
+        return database.progressDao().sessionSummaries(generationId)
+            .map { entity ->
+                val payload = parseJsonObjectOrNull(entity.payloadJson)
+                val answered = payload?.longOrNull("answered")
+                    ?.coerceIn(0L, Int.MAX_VALUE.toLong())?.toInt()
+                    ?: entity.total
+                val config = payload?.get("config") as? JsonObject
+                SessionHistoryEntry(
+                    sessionId = entity.sessionId,
+                    deckId = entity.deckId,
+                    mode = entity.mode,
+                    startedAtMs = entity.startedAtMs,
+                    endedAtMs = entity.endedAtMs,
+                    total = entity.total,
+                    answered = answered.coerceAtMost(entity.total),
+                    correct = entity.correct,
+                    xpEarned = entity.xpAwarded,
+                    durationMs = payload?.longOrNull("durationMs")
+                        ?.coerceAtLeast(0L)
+                        ?: (entity.endedAtMs - entity.startedAtMs)
+                            .coerceAtLeast(0L),
+                    percentage = payload?.doubleOrNull("percentage")
+                        ?.takeIf { it.isFinite() },
+                    passingScore = (config?.longOrNull("passingScore")
+                        ?: payload?.longOrNull("passingScore"))
+                        ?.coerceIn(0L, 100L)?.toInt(),
+                )
+            }
+            .sortedBy { it.endedAtMs }
     }
 
     override suspend fun grantXp(

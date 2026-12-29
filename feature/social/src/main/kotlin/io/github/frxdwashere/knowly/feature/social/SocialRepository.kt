@@ -547,6 +547,124 @@ class SocialRepository(
         transport.setThreadMuted(session.accountId, threadId, muted, session.accessToken)
     }
 
+    // -- Bulletin + group admin (Track AH; web chat.ts). --
+
+    private fun groupBulletinTransport(): GroupBulletinTransport =
+        transport as? GroupBulletinTransport
+            ?: throw SocialException(SocialFailure.UNKNOWN)
+
+    /**
+     * Bulletin board, newest first (web `listBulletin`: latest
+     * 50, friends-only by RLS). Blocked authors are dropped
+     * here as well so block stays total even if a post predates
+     * the block or RLS lets it through.
+     */
+    suspend fun bulletinPosts(): List<BulletinPost> {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        val posts = groupBulletinTransport().bulletinPosts(
+            session.accountId, session.accessToken,
+        )
+        val blocked = transport.blockedIds(
+            session.accountId, session.accessToken,
+        )
+        return posts.filter { it.authorId !in blocked }
+    }
+
+    /** Post to the bulletin board (1–1000 chars, web rule). */
+    suspend fun postBulletin(body: String): BulletinPost {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        return groupBulletinTransport().postBulletin(
+            session.accountId, validateBulletinBody(body),
+            session.accessToken,
+        )
+    }
+
+    /** Delete one of my own bulletin posts. */
+    suspend fun deleteBulletinPost(postId: String) {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        groupBulletinTransport().deleteBulletinPost(
+            session.accountId, postId, session.accessToken,
+        )
+    }
+
+    /**
+     * Report a bulletin post (moderation). `chat_reports` has
+     * no bulletin column, so the report names the author and
+     * the post id rides in the details for the moderator.
+     * Reporting my own post is refused before any request.
+     */
+    suspend fun reportBulletinPost(
+        post: BulletinPost,
+        reason: ReportReason,
+        details: String? = null,
+    ): Report {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        if (post.authorId == session.accountId) {
+            throw SocialException(SocialFailure.SELF_ACTION)
+        }
+        return transport.report(
+            me = session.accountId,
+            targetKind = ReportTargetKind.BULLETIN_POST,
+            targetId = post.authorId.value,
+            reason = reason,
+            details = listOfNotNull(
+                "bulletin_post:${post.id}",
+                details?.trim()?.takeIf { it.isNotEmpty() },
+            ).joinToString(": "),
+            accessToken = session.accessToken,
+        )
+    }
+
+    /** Leave a group; admin handover/last-out is server-side. */
+    suspend fun leaveGroup(threadId: String) {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        groupBulletinTransport().leaveGroup(
+            session.accountId, threadId, session.accessToken,
+        )
+    }
+
+    /** Remove a group member (admin only; never myself). */
+    suspend fun removeGroupMember(threadId: String, userId: AccountId) {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        if (userId == session.accountId) {
+            throw SocialException(SocialFailure.SELF_ACTION)
+        }
+        groupBulletinTransport().removeGroupMember(
+            session.accountId, threadId, userId, session.accessToken,
+        )
+    }
+
+    /** Rename a group (admin only, 1–100 chars). */
+    suspend fun renameGroup(
+        threadId: String, title: String,
+    ): ChatThread {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        return groupBulletinTransport().renameGroup(
+            session.accountId, threadId, validateGroupTitle(title),
+            session.accessToken,
+        )
+    }
+
+    /** Delete a group outright (admin only). */
+    suspend fun deleteGroup(threadId: String) {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        groupBulletinTransport().deleteGroup(
+            session.accountId, threadId, session.accessToken,
+        )
+    }
+
+    /** Set/clear the group icon URL (admin only; null clears). */
+    suspend fun setGroupIcon(
+        threadId: String, iconImage: String?,
+    ): ChatThread {
+        val session = requireAccess(CloudFeature.SOCIAL)
+        return groupBulletinTransport().setGroupIcon(
+            session.accountId, threadId,
+            iconImage?.trim()?.takeIf { it.isNotEmpty() },
+            session.accessToken,
+        )
+    }
+
     suspend fun rooms(): List<StudyRoom> {
         val session = requireAccess(CloudFeature.ROOMS)
         return transport.rooms(session.accountId, session.accessToken)

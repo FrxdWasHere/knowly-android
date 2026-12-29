@@ -95,6 +95,7 @@ import io.github.frxdwashere.knowly.feature.print.ui.PrintStudioScreen
 import io.github.frxdwashere.knowly.feature.social.AccountCallbacks
 import io.github.frxdwashere.knowly.feature.social.AccountScreen
 import io.github.frxdwashere.knowly.feature.social.AccountUiState
+import io.github.frxdwashere.knowly.feature.social.BulletinPost
 import io.github.frxdwashere.knowly.feature.social.ChatDrafts
 import io.github.frxdwashere.knowly.feature.social.ChatMediaError
 import io.github.frxdwashere.knowly.feature.social.ChatMessage
@@ -107,12 +108,14 @@ import io.github.frxdwashere.knowly.feature.social.FriendLookupKind
 import io.github.frxdwashere.knowly.feature.social.LiveRoomRoute
 import io.github.frxdwashere.knowly.feature.social.LoginScreen
 import io.github.frxdwashere.knowly.feature.social.PasswordResetScreen
+import io.github.frxdwashere.knowly.feature.social.ReportReason
 import io.github.frxdwashere.knowly.feature.social.ReportTargetKind
 import io.github.frxdwashere.knowly.feature.social.SocialCallbacks
 import io.github.frxdwashere.knowly.feature.social.SocialNotificationCounts
 import io.github.frxdwashere.knowly.feature.social.SocialRealtime
 import io.github.frxdwashere.knowly.feature.social.SocialRepository
 import io.github.frxdwashere.knowly.feature.social.SocialScreen
+import io.github.frxdwashere.knowly.feature.social.StreakRacesScreen
 import io.github.frxdwashere.knowly.feature.social.StudyRoomRoute
 import io.github.frxdwashere.knowly.feature.social.SocialUiState
 import io.github.frxdwashere.knowly.feature.social.LeagueHistorySnapshot
@@ -1929,6 +1932,12 @@ internal fun SocialRoute(
      * back the stored row without writing a local total.
      */
     leagueHistoryProvider: (suspend () -> LeagueHistorySnapshot)? = null,
+    /**
+     * Local `Progress.studyDays` for streak-race backfill
+     * (Track AG): days studied offline count when the races
+     * surface loads. Empty for demo (repository stays null).
+     */
+    studyDays: Map<String, Int> = emptyMap(),
 ) {
     val scope = rememberCoroutineScope()
     val authState by authGateway.state.collectAsStateWithLifecycle()
@@ -1974,6 +1983,34 @@ internal fun SocialRoute(
             return null
         }
         return authGateway.socialRepository()
+    }
+
+    // Display names for chat/bulletin/group authors from every
+    // surface already loaded: group members who are not friends
+    // still resolve when league/activity/duels/bulletin know
+    // them. There is no profiles-by-ids endpoint, so a member
+    // known nowhere keeps the honest "Someone" fallback.
+    // Previously known names are kept as the base (a removed
+    // friend still in a group keeps their name).
+    fun knownAuthorNames(): Map<AccountId, String> {
+        val names = state.authorNames.toMutableMap()
+        fun put(profile: SocialProfile) {
+            val name = profile.displayName.ifBlank {
+                profile.username
+            }
+            if (name.isNotBlank()) names[profile.accountId] = name
+        }
+        state.bulletinPosts.forEach { post ->
+            post.authorName?.takeIf { it.isNotBlank() }?.let {
+                names[post.authorId] = it
+            }
+        }
+        state.activity.forEach { put(it.actor) }
+        state.duels.forEach { put(it.opponent) }
+        state.league.forEach { put(it.profile) }
+        state.friends.forEach { put(it.profile) }
+        state.myProfile?.let { put(it) }
+        return names
     }
 
     suspend fun load(silent: Boolean = false) {
@@ -2042,6 +2079,8 @@ internal fun SocialRoute(
             val league = part { repo.league() }
             val activity = part { repo.activityPage() }
             val myProfile = part { repo.myProfile() }
+            // Track AH bulletin board (friends-only by RLS).
+            val bulletin = part { repo.bulletinPosts() }
             // Track AE invite code: created on first ask (web).
             // A failure (no profile row yet / column drift) hides
             // the card instead of failing the whole load — the
@@ -2086,9 +2125,11 @@ internal fun SocialRoute(
                 activityLoadingMore = false,
                 myInviteCode = inviteCode ?: state.myInviteCode,
                 myProfile = myProfile ?: state.myProfile,
+                bulletinPosts = bulletin ?: state.bulletinPosts,
                 loading = false,
                 loadError = failed,
             )
+            state = state.copy(authorNames = knownAuthorNames())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -2846,6 +2887,28 @@ internal fun SocialRoute(
     // through providers, so token rotation needs no new instance.
     val liveRoomRepository = remember(live, myId) { repository() }
 
+    // Track AG streak races: same remembered-instance rule as
+    // the live-room repository (the screen keys its load on the
+    // instance). Null for demo/signed-out/unconfigured — the
+    // screen renders its gated state, zero network.
+    // syncAfterSession is deliberately NOT wired: session
+    // finish lives inside feature ViewModels with no gateway
+    // seam back to the shell, so there is no clean
+    // after-session hook here. Viewing races backfills from
+    // studyDays and evaluates (repository.races), which covers
+    // the same days on next Social open.
+    val streakRaceRepository = remember(live, myId) {
+        if (!live) {
+            null
+        } else if (
+            !authGateway.activateAccountProfile(ProfileKind.LOCAL)
+        ) {
+            null
+        } else {
+            authGateway.streakRaceRepository()
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         Wave2BackBar(onBack)
         SocialScreen(
@@ -2877,10 +2940,7 @@ internal fun SocialRoute(
                     act { repo ->
                         state = state.copy(
                             openThread = thread,
-                            authorNames = state.friends.associate {
-                                it.profile.accountId to
-                                    it.profile.displayName
-                            },
+                            authorNames = knownAuthorNames(),
                         )
                         refreshOpenThread(repo, threadId)
                     }
@@ -3047,11 +3107,7 @@ internal fun SocialRoute(
                                 repo.createGroup(title, memberIds)
                             state = state.copy(
                                 openThread = thread,
-                                authorNames =
-                                    state.friends.associate {
-                                        it.profile.accountId to
-                                            it.profile.displayName
-                                    },
+                                authorNames = knownAuthorNames(),
                             )
                             refreshOpenThread(repo, thread.id)
                         }
@@ -3251,6 +3307,144 @@ internal fun SocialRoute(
                 } else {
                     null
                 },
+                // Track AH bulletin + group admin: wired only
+                // when live, so demo/signed-out never render
+                // controls that cannot work. Every mutation goes
+                // through act{} (reload + actionError banner).
+                onPostBulletin = if (live) {
+                    { body: String ->
+                        if (body.isNotBlank()) {
+                            act { it.postBulletin(body) }
+                        }
+                    }
+                } else {
+                    null
+                },
+                onDeleteBulletinPost = if (live) {
+                    { postId: String ->
+                        act { it.deleteBulletinPost(postId) }
+                    }
+                } else {
+                    null
+                },
+                onReportBulletinPost = if (live) {
+                    { post: BulletinPost,
+                      reason: ReportReason,
+                      details: String? ->
+                        act { repo ->
+                            repo.reportBulletinPost(
+                                post, reason, details,
+                            )
+                            state = state.copy(reportSent = true)
+                        }
+                    }
+                } else {
+                    null
+                },
+                onRenameGroup = if (live) {
+                    { threadId: String, title: String ->
+                        act { repo ->
+                            val fresh =
+                                repo.renameGroup(threadId, title)
+                            // Mirror the renamed thread on the
+                            // open view; act()'s load() only
+                            // refreshes the thread list.
+                            state.openThread?.takeIf {
+                                it.id == threadId
+                            }?.let { open ->
+                                state = state.copy(
+                                    openThread = fresh.copy(
+                                        unreadCount =
+                                            open.unreadCount,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    null
+                },
+                onRemoveGroupMember = if (live) {
+                    { threadId: String, userId: AccountId ->
+                        act { repo ->
+                            repo.removeGroupMember(threadId, userId)
+                            // Participant list drives the member
+                            // rows; refresh it from REST so the
+                            // removed member drops off at once
+                            // (same pattern as add-member).
+                            repo.threads().firstOrNull {
+                                it.id == threadId
+                            }?.let { fresh ->
+                                state.openThread?.takeIf {
+                                    it.id == threadId
+                                }?.let { open ->
+                                    state = state.copy(
+                                        openThread = fresh.copy(
+                                            unreadCount =
+                                                open.unreadCount,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    null
+                },
+                onLeaveGroup = if (live) {
+                    { threadId: String ->
+                        act { repo ->
+                            repo.leaveGroup(threadId)
+                            state = state.copy(
+                                openThread = null,
+                                openThreadMessages = emptyList(),
+                                openThreadReactions = emptyList(),
+                            )
+                        }
+                    }
+                } else {
+                    null
+                },
+                onDeleteGroup = if (live) {
+                    { threadId: String ->
+                        act { repo ->
+                            repo.deleteGroup(threadId)
+                            state = state.copy(
+                                openThread = null,
+                                openThreadMessages = emptyList(),
+                                openThreadReactions = emptyList(),
+                            )
+                        }
+                    }
+                } else {
+                    null
+                },
+                // onPickGroupIcon stays null: there is no group
+                // icon upload backing (no storage bucket flow
+                // for thread icons), so the pick control hides
+                // instead of dead-ending. Clearing an existing
+                // icon is a plain RPC and is wired.
+                onClearGroupIcon = if (live) {
+                    { threadId: String ->
+                        act { repo ->
+                            val fresh = repo.setGroupIcon(
+                                threadId, null,
+                            )
+                            state.openThread?.takeIf {
+                                it.id == threadId
+                            }?.let { open ->
+                                state = state.copy(
+                                    openThread = fresh.copy(
+                                        unreadCount =
+                                            open.unreadCount,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    null
+                },
             ),
             // Track AB study rooms hub+detail under the Rooms
             // tab, above live rooms. Repository is null for
@@ -3296,6 +3490,19 @@ internal fun SocialRoute(
                     onRecordDuelWinBonus =
                         if (live) onRecordDuelWinBonus else null,
                     privacy = state.privacy,
+                )
+            },
+            // Track AG streak races under the Duels tab, below
+            // the duels (competition on one tab). Repository is
+            // null for demo/signed-out/unconfigured (screen
+            // renders its gated state, zero network); friends +
+            // local studyDays drive the create picker and the
+            // offline-day backfill on load.
+            streakRacesContent = {
+                StreakRacesScreen(
+                    repository = streakRaceRepository,
+                    friends = state.friends,
+                    studyDays = studyDays,
                 )
             },
             // Track Y share-create: only when live (signed-in

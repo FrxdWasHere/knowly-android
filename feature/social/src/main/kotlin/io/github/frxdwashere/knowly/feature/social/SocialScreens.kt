@@ -151,6 +151,13 @@ data class SocialUiState(
     /** Activity feed paging (Track AE): a full page loaded. */
     val activityHasMore: Boolean = false,
     val activityLoadingMore: Boolean = false,
+    /**
+     * Bulletin board posts (Track AH), newest first. Empty is
+     * the honest empty board; the section only renders when
+     * the shell wires a bulletin callback, so an unwired shell
+     * never shows a board it did not load.
+     */
+    val bulletinPosts: List<BulletinPost> = emptyList(),
 )
 
 /** Honest chat-media failure kinds for the banner (Track AD). */
@@ -235,6 +242,20 @@ data class SocialCallbacks(
     val onRemoveFriend: ((AccountId) -> Unit)? = null,
     val onLoadMoreActivity: (() -> Unit)? = null,
     val onDeleteActivity: ((String) -> Unit)? = null,
+    // Bulletin + group admin (Track AH). Nullable = shell not
+    // wired / not live, the control hides (house pattern). The
+    // board section renders when any bulletin callback is set.
+    val onPostBulletin: ((String) -> Unit)? = null,
+    val onDeleteBulletinPost: ((String) -> Unit)? = null,
+    val onReportBulletinPost:
+        ((BulletinPost, ReportReason, String?) -> Unit)? = null,
+    val onRenameGroup: ((String, String) -> Unit)? = null,
+    val onRemoveGroupMember: ((String, AccountId) -> Unit)? = null,
+    val onLeaveGroup: ((String) -> Unit)? = null,
+    val onDeleteGroup: ((String) -> Unit)? = null,
+    /** Open the system picker for a group icon (shell uploads). */
+    val onPickGroupIcon: ((String) -> Unit)? = null,
+    val onClearGroupIcon: ((String) -> Unit)? = null,
 )
 
 @Composable
@@ -266,6 +287,14 @@ fun SocialScreen(
      * tab when the caller wires it. Null keeps the summary list.
      */
     duelsContent: (@Composable () -> Unit)? = null,
+    /**
+     * Streak-race surface (Track AG [StreakRacesScreen]), hosted
+     * under the Duels tab below the duels when the caller wires
+     * it — competition lives on one tab; a seventh segment would
+     * drop every tab target under 48dp on narrow phones. Null
+     * renders nothing.
+     */
+    streakRacesContent: (@Composable () -> Unit)? = null,
 ) {
     val palette = LocalKnowlyPalette.current
     var tab by remember { mutableIntStateOf(0) }
@@ -481,6 +510,7 @@ fun SocialScreen(
                 reactions = state.openThreadReactions,
                 searchResults = state.chatSearchResults,
                 voiceRecording = state.voiceRecording,
+                bulletinPosts = state.bulletinPosts,
                 callbacks = callbacks,
             )
             2 -> Column(verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm)) {
@@ -505,7 +535,13 @@ fun SocialScreen(
                 }
                 liveRoomsContent?.invoke()
             }
-            3 -> duelsContent?.invoke() ?: DuelsTab(state.duels)
+            3 -> Column(
+                verticalArrangement =
+                    Arrangement.spacedBy(KnowlySpacing.Sm),
+            ) {
+                duelsContent?.invoke() ?: DuelsTab(state.duels)
+                streakRacesContent?.invoke()
+            }
             4 -> LeagueTab(state.league, state.leagueOptedOut, ::openProfile)
             else -> ActivityTab(
                 activity = state.activity,
@@ -628,6 +664,7 @@ private fun ChatTab(
     reactions: List<ChatReaction> = emptyList(),
     searchResults: List<ChatMessage>? = null,
     voiceRecording: Boolean = false,
+    bulletinPosts: List<BulletinPost> = emptyList(),
     callbacks: SocialCallbacks = SocialCallbacks(),
 ) {
     if (openThread != null) {
@@ -731,6 +768,22 @@ private fun ChatTab(
                 enabled = groupTitle.isNotBlank() && picked.isNotEmpty() &&
                     picked.size < CHAT_GROUP_MEMBER_CAP,
                 modifier = Modifier.testTag("chat_create_group"),
+            )
+        }
+        // Bulletin board (Track AH): friends-only posts under
+        // the chat tab, where web originally hosted it. Renders
+        // only when the shell wired at least one bulletin action.
+        if (callbacks.onPostBulletin != null ||
+            callbacks.onDeleteBulletinPost != null ||
+            callbacks.onReportBulletinPost != null
+        ) {
+            BulletinBoardSection(
+                posts = bulletinPosts,
+                myAccountId = myAccountId,
+                authorNames = authorNames,
+                onPost = callbacks.onPostBulletin,
+                onDeletePost = callbacks.onDeleteBulletinPost,
+                onReportPost = callbacks.onReportBulletinPost,
             )
         }
         if (threads.isEmpty()) {
@@ -883,6 +936,22 @@ private fun ChatThreadView(
                     }
                 }
             }
+        }
+        // Group members + admin (Track AH): roles, rename /
+        // remove / delete / icon for admins, leave for members.
+        // Renders nothing for DMs (GroupAdminSection guards).
+        if (thread.isGroup) {
+            GroupAdminSection(
+                thread = thread,
+                myAccountId = myAccountId,
+                authorNames = authorNames,
+                onRenameGroup = callbacks.onRenameGroup,
+                onRemoveMember = callbacks.onRemoveGroupMember,
+                onLeaveGroup = callbacks.onLeaveGroup,
+                onDeleteGroup = callbacks.onDeleteGroup,
+                onPickGroupIcon = callbacks.onPickGroupIcon,
+                onClearGroupIcon = callbacks.onClearGroupIcon,
+            )
         }
         if (presentNames.isNotEmpty()) {
             Text(

@@ -94,6 +94,18 @@ data class ChatThread(
     val lastMessagePreview: String? = null,
     /** My member-row mute (web chat-organize set_thread_muted). */
     val muted: Boolean = false,
+    /**
+     * Member roles by account (web chat_thread_members.role,
+     * Track AH). Empty when the row set did not carry roles —
+     * unknown is never rendered as admin. Participant order is
+     * join order (earliest first), which is also the order an
+     * admin handover follows when an admin leaves.
+     */
+    val memberRoles: Map<AccountId, GroupMemberRole> = emptyMap(),
+    /** Group icon image URL (web icon_image); null = initial tile. */
+    val iconImage: String? = null,
+    /** Thread creator (web created_by); null when not carried. */
+    val createdBy: AccountId? = null,
 )
 
 data class ChatMessage(
@@ -262,7 +274,16 @@ data class ActivityItem(
     val isMe: Boolean = false,
 )
 
-enum class ReportTargetKind { MESSAGE, USER, GROUP, ROOM, DECK, PROFILE, ATTACHMENT }
+enum class ReportTargetKind {
+    MESSAGE, USER, GROUP, ROOM, DECK, PROFILE, ATTACHMENT,
+
+    /**
+     * A bulletin-board post (Track AH). `chat_reports` has no
+     * bulletin column, so the row names the post's author and
+     * the post id rides in the reason details.
+     */
+    BULLETIN_POST,
+}
 
 enum class ReportReason {
     HARASSMENT,
@@ -314,6 +335,9 @@ enum class SocialFailure {
     BLOCKED,
     SELF_ACTION,
     NOT_MEMBER,
+
+    /** Group-admin-only action attempted by a non-admin (Track AH). */
+    NOT_ADMIN,
     ROOM_LOCKED,
     INVALID_INVITE,
     INVALID_SHARE_LINK,

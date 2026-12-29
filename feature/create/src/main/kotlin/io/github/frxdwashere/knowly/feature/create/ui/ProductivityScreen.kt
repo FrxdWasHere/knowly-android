@@ -49,7 +49,15 @@ import io.github.frxdwashere.knowly.data.library.AppProfile
 import io.github.frxdwashere.knowly.data.library.LibraryState
 import io.github.frxdwashere.knowly.data.library.StructuredLibraryState
 import io.github.frxdwashere.knowly.feature.create.AchievementInputs
+import android.content.Intent
+import androidx.compose.ui.platform.LocalContext
+import io.github.frxdwashere.knowly.feature.create.CourseGradeInput
 import io.github.frxdwashere.knowly.feature.create.CreateGateway
+import io.github.frxdwashere.knowly.feature.create.DeckGradeInput
+import io.github.frxdwashere.knowly.feature.create.DragLine
+import io.github.frxdwashere.knowly.feature.create.SessionGrade
+import io.github.frxdwashere.knowly.feature.create.buildGradebook
+import io.github.frxdwashere.knowly.feature.create.buildProgressReport
 import io.github.frxdwashere.knowly.feature.create.JournalEntryDraft
 import io.github.frxdwashere.knowly.feature.create.JournalMood
 import io.github.frxdwashere.knowly.feature.create.ProductivityStore
@@ -59,6 +67,7 @@ import io.github.frxdwashere.knowly.feature.create.goalHeatLevel
 import io.github.frxdwashere.knowly.feature.create.newLocalId
 import io.github.frxdwashere.knowly.feature.create.summarizeStats
 import java.text.DateFormat
+import java.util.Calendar
 import java.util.Date
 import kotlinx.coroutines.launch
 
@@ -87,10 +96,20 @@ internal fun ProductivityScreen(
     val state by store.state.collectAsStateWithLifecycle(initialValue = null)
     val scope = rememberCoroutineScope()
     var masteredDeckCount by remember { mutableStateOf<Int?>(null) }
+    var sessionGrades by remember { mutableStateOf<List<SessionGrade>?>(null) }
+    var courseGrades by remember {
+        mutableStateOf<List<CourseGradeInput>>(emptyList())
+    }
     LaunchedEffect(profile, library.decks.size) {
         masteredDeckCount = runCatching {
             gateway.masteredDeckCount(profile, library)
         }.getOrNull()
+        sessionGrades = runCatching {
+            gateway.sessionGrades(profile)
+        }.getOrDefault(emptyList())
+        courseGrades = runCatching {
+            gateway.courseGradeInputs(profile, structured)
+        }.getOrDefault(emptyList())
     }
     val productivity = state
     CreatePage(
@@ -379,6 +398,30 @@ internal fun ProductivityScreen(
                     }
                 }
             }
+        }
+        item(key = "gradebook") {
+            GradebookSection(
+                sessions = sessionGrades,
+                decks = library.decks.map { deck ->
+                    DeckGradeInput(
+                        deckId = deck.id.value,
+                        title = deck.title,
+                        subject = deck.subject,
+                        questionCount = deck.cardCount,
+                    )
+                },
+                courses = courseGrades,
+                conceptStats = library.progress.conceptStats,
+            )
+        }
+        item(key = "report") {
+            ReportSection(
+                sessions = sessionGrades.orEmpty(),
+                deckTitles = library.decks.associate {
+                    it.id.value to it.title
+                },
+                nowMs = nowMs,
+            )
         }
         item(key = "journal") {
             JournalSection(
@@ -676,3 +719,352 @@ private fun achievementDescription(id: String): String = stringResource(
         else -> R.string.cr_ach_unknown_desc
     },
 )
+
+private fun formatPercent(value: Double?): String =
+    value?.let {
+        if (it == it.toLong().toDouble()) it.toLong().toString()
+        else String.format(java.util.Locale.US, "%.1f", it)
+    } ?: "—"
+
+@Composable
+private fun dragLineText(line: DragLine): String = when (line) {
+    DragLine.NoAttempts -> stringResource(R.string.cr_drag_no_attempts)
+    is DragLine.LowestSubject -> stringResource(
+        R.string.cr_drag_lowest_subject,
+        line.subject,
+        formatPercent(line.average),
+        line.attempts,
+    )
+    is DragLine.BelowPass -> stringResource(
+        R.string.cr_drag_below_pass,
+        line.deckTitle,
+        line.passingScore,
+        formatPercent(line.average),
+        formatPercent(line.best),
+    )
+    is DragLine.Slipping -> stringResource(
+        R.string.cr_drag_slipping,
+        line.deckTitle,
+        formatPercent(line.points),
+    )
+    is DragLine.WeakestConcept -> stringResource(
+        R.string.cr_drag_weakest,
+        line.concept,
+        formatPercent(line.accuracy),
+        line.correct,
+        line.total,
+    )
+    is DragLine.Unattempted -> if (line.deckTitle != null) {
+        stringResource(R.string.cr_drag_unattempted_one, line.deckTitle)
+    } else {
+        stringResource(R.string.cr_drag_unattempted_many, line.count)
+    }
+    is DragLine.NothingDragging -> stringResource(
+        R.string.cr_drag_nothing,
+        formatPercent(line.average),
+    )
+}
+
+@Composable
+private fun GradebookSection(
+    sessions: List<SessionGrade>?,
+    decks: List<DeckGradeInput>,
+    courses: List<CourseGradeInput>,
+    conceptStats: Map<String, io.github.frxdwashere.knowly.core.model.ConceptStat>,
+) {
+    val palette = LocalKnowlyPalette.current
+    SectionCard(title = stringResource(R.string.cr_gradebook)) {
+        if (sessions == null) {
+            Text(
+                text = stringResource(R.string.cr_loading),
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.mutedForeground,
+            )
+            return@SectionCard
+        }
+        val data = remember(sessions, decks, courses, conceptStats) {
+            buildGradebook(decks, courses, sessions, conceptStats)
+        }
+        if (data.attempts == 0) {
+            Text(
+                text = stringResource(R.string.cr_gradebook_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.mutedForeground,
+            )
+            return@SectionCard
+        }
+        Text(
+            text = stringResource(
+                R.string.cr_gradebook_overall,
+                formatPercent(data.average),
+                formatPercent(data.best),
+                data.attempts,
+            ),
+            style = MaterialTheme.typography.titleSmall,
+            color = palette.foreground,
+        )
+        data.dragSummary.forEach { line ->
+            Text(
+                text = dragLineText(line),
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.mutedForeground,
+            )
+        }
+        val attemptedSubjects = data.subjects.filter { it.attempts > 0 }
+        if (attemptedSubjects.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.cr_gradebook_by_subject),
+                style = MaterialTheme.typography.titleSmall,
+                color = palette.foreground,
+            )
+            attemptedSubjects.forEach { row ->
+                GradeRow(
+                    title = row.subject,
+                    detail = stringResource(
+                        R.string.cr_gradebook_row,
+                        formatPercent(row.average),
+                        formatPercent(row.best),
+                        row.attempts,
+                    ),
+                )
+            }
+        }
+        if (data.decks.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.cr_gradebook_by_deck),
+                style = MaterialTheme.typography.titleSmall,
+                color = palette.foreground,
+            )
+            data.decks.forEach { row ->
+                GradeRow(
+                    title = row.title,
+                    detail = when {
+                        row.attempts == 0 -> stringResource(
+                            R.string.cr_gradebook_unattempted,
+                        )
+                        row.trend != null -> stringResource(
+                            R.string.cr_gradebook_row_trend,
+                            formatPercent(row.average),
+                            formatPercent(row.best),
+                            row.attempts,
+                            (if (row.trend > 0) "+" else "") +
+                                formatPercent(row.trend),
+                        )
+                        else -> stringResource(
+                            R.string.cr_gradebook_row,
+                            formatPercent(row.average),
+                            formatPercent(row.best),
+                            row.attempts,
+                        )
+                    },
+                )
+            }
+        }
+        val attemptedCourses = data.courses.filter { it.attempts > 0 }
+        if (attemptedCourses.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.cr_gradebook_by_course),
+                style = MaterialTheme.typography.titleSmall,
+                color = palette.foreground,
+            )
+            attemptedCourses.forEach { row ->
+                GradeRow(
+                    title = row.title,
+                    detail = stringResource(
+                        R.string.cr_gradebook_course_row,
+                        formatPercent(row.average),
+                        formatPercent(row.best),
+                        row.attempts,
+                        row.lessonsCompleted,
+                        row.lessonsTotal,
+                    ),
+                )
+            }
+        }
+        if (data.weakestConcepts.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.cr_gradebook_weakest),
+                style = MaterialTheme.typography.titleSmall,
+                color = palette.foreground,
+            )
+            data.weakestConcepts.forEach { concept ->
+                ConceptRow(concept.concept, concept.correct, concept.total)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GradeRow(title: String, detail: String) {
+    val palette = LocalKnowlyPalette.current
+    Column {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium,
+            color = palette.foreground,
+        )
+        Text(
+            text = detail,
+            style = MaterialTheme.typography.bodyMedium,
+            color = palette.mutedForeground,
+        )
+    }
+}
+
+private fun localDayStartMs(ts: Long): Long {
+    val calendar = Calendar.getInstance()
+    calendar.timeInMillis = ts
+    calendar.set(Calendar.HOUR_OF_DAY, 0)
+    calendar.set(Calendar.MINUTE, 0)
+    calendar.set(Calendar.SECOND, 0)
+    calendar.set(Calendar.MILLISECOND, 0)
+    return calendar.timeInMillis
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReportSection(
+    sessions: List<SessionGrade>,
+    deckTitles: Map<String, String>,
+    nowMs: () -> Long,
+) {
+    val palette = LocalKnowlyPalette.current
+    val context = LocalContext.current
+    // Range presets mirror web /report (7/30-day buttons + custom
+    // range); Android adds 90/all-time chips instead of date fields.
+    var rangeDays by remember { mutableStateOf<Int?>(30) }
+    SectionCard(title = stringResource(R.string.cr_report)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Sm),
+        ) {
+            listOf(
+                7 to R.string.cr_report_7,
+                30 to R.string.cr_report_30,
+                90 to R.string.cr_report_90,
+            ).forEach { (days, labelRes) ->
+                KnowlyChip(
+                    text = stringResource(labelRes),
+                    selected = rangeDays == days,
+                    onClick = { rangeDays = days },
+                )
+            }
+            KnowlyChip(
+                text = stringResource(R.string.cr_report_all),
+                selected = rangeDays == null,
+                onClick = { rangeDays = null },
+            )
+        }
+        val now = nowMs()
+        val toMs = localDayStartMs(now) + 86_400_000L - 1
+        val fromMs = rangeDays?.let {
+            localDayStartMs(now) - (it - 1) * 86_400_000L
+        } ?: (sessions.minOfOrNull { it.endedAtMs } ?: toMs)
+        val report = remember(sessions, fromMs, toMs, deckTitles) {
+            buildProgressReport(
+                sessions = sessions,
+                fromMs = fromMs,
+                toMs = toMs,
+                deckTitles = deckTitles,
+                dayStartMs = ::localDayStartMs,
+            )
+        }
+        if (report.sessions == 0) {
+            Text(
+                text = stringResource(R.string.cr_report_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.mutedForeground,
+            )
+            return@SectionCard
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(KnowlySpacing.Xl),
+            verticalArrangement = Arrangement.spacedBy(KnowlySpacing.Md),
+        ) {
+            KnowlyKpi(
+                value = report.sessions.toString(),
+                label = stringResource(R.string.cr_report_sessions),
+            )
+            KnowlyKpi(
+                value = report.answered.toString(),
+                label = stringResource(R.string.cr_report_answered),
+            )
+            KnowlyKpi(
+                value = "${report.correct} (${report.accuracyPercent}%)",
+                label = stringResource(R.string.cr_report_correct),
+            )
+            KnowlyKpi(
+                value = report.xpEarned.toString(),
+                label = stringResource(R.string.cr_report_xp),
+                icon = KnowlyIcons.Zap,
+            )
+            KnowlyKpi(
+                value = report.minutes.toString(),
+                label = stringResource(R.string.cr_report_minutes),
+                icon = KnowlyIcons.Clock,
+            )
+            KnowlyKpi(
+                value = stringResource(
+                    R.string.cr_report_study_days_value,
+                    report.studyDays,
+                    report.rangeDays,
+                ),
+                label = stringResource(R.string.cr_report_study_days),
+            )
+        }
+        val deckRows = report.perDeck.filter { it.title.isNotBlank() }
+        if (deckRows.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.cr_report_by_deck),
+                style = MaterialTheme.typography.titleSmall,
+                color = palette.foreground,
+            )
+            deckRows.forEach { row ->
+                GradeRow(
+                    title = row.title,
+                    detail = stringResource(
+                        R.string.cr_report_deck_row,
+                        row.sessions,
+                        row.answered,
+                        row.accuracyPercent,
+                    ),
+                )
+            }
+        }
+        val shareTitle = stringResource(R.string.cr_report_share_title)
+        val rangeLabel = rangeDays?.let {
+            stringResource(
+                when (it) {
+                    7 -> R.string.cr_report_7
+                    90 -> R.string.cr_report_90
+                    else -> R.string.cr_report_30
+                },
+            )
+        } ?: stringResource(R.string.cr_report_all)
+        val shareBody = stringResource(
+            R.string.cr_report_share_body,
+            rangeLabel,
+            report.sessions,
+            report.answered,
+            report.correct,
+            report.accuracyPercent,
+            report.xpEarned,
+            report.minutes,
+            report.studyDays,
+            report.rangeDays,
+        )
+        KnowlyButton(
+            text = stringResource(R.string.cr_report_share),
+            onClick = {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, shareTitle)
+                    putExtra(Intent.EXTRA_TEXT, shareBody)
+                }
+                context.startActivity(
+                    Intent.createChooser(send, shareTitle),
+                )
+            },
+        )
+    }
+}

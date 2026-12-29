@@ -62,4 +62,8 @@
     <string name="qa_plan_title">Study plan</string>
     <string name="qa_plan_body">Goal, subjects, daily minutes and preferred mode from onboarding.</string>
     <string name="qa_plan_edit">Edit study plan</string>
+    <string name="qa_gradebook">Gradebook</string>
+    <string name="qa_gradebook_sub">Grades by deck and subject</string>
+    <string name="qa_report">Progress report</string>
+    <string name="qa_report_sub">Study summary by date range</string>
 </resources>

@@ -105,6 +105,27 @@ interface DeviceSettingsStore {
     ) {}
 }
 
+/**
+ * One recorded session summary (web history entry). [total] counts
+ * every question asked, [answered] excludes skips; [percentage] is
+ * the stored session score when the payload carried one, and
+ * [passingScore] the stored quiz passing score when recorded.
+ */
+data class SessionHistoryEntry(
+    val sessionId: String,
+    val deckId: String?,
+    val mode: String,
+    val startedAtMs: Long,
+    val endedAtMs: Long,
+    val total: Int,
+    val answered: Int,
+    val correct: Int,
+    val xpEarned: Int,
+    val durationMs: Long,
+    val percentage: Double? = null,
+    val passingScore: Int? = null,
+)
+
 data class LibraryState(
     val profile: AppProfile,
     val isDemo: Boolean,
@@ -905,6 +926,17 @@ interface KnowlyRepository {
         startedAtMs: Long,
         endedAtMs: Long,
     )
+
+    /**
+     * Recorded session history for [profile]'s active generation,
+     * oldest first — the read side of [finishSession] plus imported
+     * web `state.history`. Feeds the Gradebook (web `/gradebook`)
+     * and Progress Report (web `/report`) rollups; nothing new is
+     * tracked. Default empty keeps test doubles honest.
+     */
+    suspend fun sessionHistory(
+        profile: AppProfile,
+    ): List<SessionHistoryEntry> = emptyList()
 
     /**
      * Fold [amount] XP into lifetime progress exactly once per

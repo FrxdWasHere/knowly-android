@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Bulletin board + group admin (Track AH). -->
+    <string name="social_bulletin_title">Bulletin board</string>
+    <string name="social_bulletin_body">Maiikling post na makikita ng mga kaibigan mo. Walang reply — magsimula ng chat kung gusto mong pag-usapan ang isa.</string>
+    <string name="social_bulletin_composer_label">Sumulat ng post</string>
+    <string name="social_bulletin_composer_placeholder">Magbahagi ng bagay sa mga kaibigan mo…</string>
+    <string name="social_bulletin_post">I-post</string>
+    <string name="social_bulletin_empty_title">Wala pang laman ang board</string>
+    <string name="social_bulletin_empty_body">Dito lalabas ang mga post mo at ng mga kaibigan mo, pinakabago muna.</string>
+    <string name="social_bulletin_you">Ikaw</string>
+    <string name="social_bulletin_someone">May isang tao</string>
+    <string name="social_bulletin_delete">I-delete ang post</string>
+    <string name="social_bulletin_delete_title">I-delete ang post na ito?</string>
+    <string name="social_bulletin_delete_body">Hindi na ito makikita ng mga kaibigan mo. Hindi na ito maibabalik.</string>
+    <string name="social_bulletin_report">I-report ang post</string>
+    <string name="social_bulletin_show_more">Magpakita ng mas maraming post</string>
+    <string name="social_bulletin_show_less">Magpakita ng mas kaunting post</string>
+
+    <string name="social_group_members_title">Mga miyembro</string>
+    <string name="social_group_role_admin">Admin</string>
+    <string name="social_group_role_member">Miyembro</string>
+    <string name="social_group_you">Ikaw</string>
+    <string name="social_group_admin_only_note">Ang admin lang ng grupo ang puwedeng magpalit ng pangalan, magtanggal ng miyembro, o mag-delete nito.</string>
+    <string name="social_group_rename_label">Bagong pangalan ng grupo</string>
+    <string name="social_group_rename">Palitan ang pangalan</string>
+    <string name="social_group_remove_member">Tanggalin si %1$s</string>
+    <string name="social_group_remove_title">Tanggalin si %1$s?</string>
+    <string name="social_group_remove_body">Hindi na nila makikita ang grupong ito at ang mga mensahe nito. Makakabalik lang sila kung may magdagdag ulit sa kanila.</string>
+    <string name="social_group_remove_confirm">Tanggalin sa grupo</string>
+    <string name="social_group_leave">Umalis sa grupo</string>
+    <string name="social_group_leave_title">Umalis sa grupong ito?</string>
+    <string name="social_group_leave_body">Hindi mo na makikita ang mga mensahe ng grupong ito. Kung ikaw ang admin, ang pinakamatagal nang miyembrong maiiwan ang magiging admin. Kung ikaw na lang ang nandito, made-delete ang grupo.</string>
+    <string name="social_group_delete">I-delete ang grupo</string>
+    <string name="social_group_delete_title">I-delete ang grupong ito?</string>
+    <string name="social_group_delete_body">Made-delete ang grupo at ang mga mensahe nito para sa lahat. Hindi na ito maibabalik.</string>
+    <string name="social_group_icon_pick">Palitan ang icon ng grupo</string>
+    <string name="social_group_icon_clear">Tanggalin ang icon ng grupo</string>
+    <string name="social_group_icon_set">May icon na ang grupo</string>
+</resources>

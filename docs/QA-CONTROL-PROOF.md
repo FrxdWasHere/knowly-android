@@ -18,47 +18,47 @@ keep the two in sync when status changes.
   table for the rows it covers.
 - Static control recount (2026-12-29,
   `scripts/qa/control_inventory.py`, planted-fixture tests in
-  `scripts/qa/test_control_inventory.py`): **745 interactive-control
+  `scripts/qa/test_control_inventory.py`): **769 interactive-control
   call sites** in shipped UI modules (`:app` + the seven
-  `:feature:*`) = 709 design-system primitives (KnowlyChip 263
-  KnowlyButton 181 KnowlySecondaryButton 72,
-  KnowlyPrimaryButton 58, KnowlyTextField 59 KnowlyOptionRow 29,
+  `:feature:*`) = 733 design-system primitives (KnowlyChip 275
+  KnowlyButton 190 KnowlySecondaryButton 72,
+  KnowlyPrimaryButton 58, KnowlyTextField 61 KnowlyOptionRow 29,
   KnowlyIconButton 22, KnowlySwitch 6, KnowlySearchField 6,
-  KnowlySlider 5, KnowlySegmented 8) + 0 direct Material controls
+  KnowlySlider 5, KnowlySegmented 9) + 0 direct Material controls
   + 13 modifier clickables (`.clickable` 7, `.selectable` 4,
-  `.toggleable` 2) + 23 `KnowlyCard(onClick = …)` of 139 cards.
+  `.toggleable` 2) + 23 `KnowlyCard(onClick = …)` of 143 cards.
   Per module: `:feature:home` 160, `:feature:study-systems` 122,
-  `:feature:reader` 64, `:feature:print` 61, `:feature:create` 57,
-  `:feature:social` 209 `:feature:notebooks` 46, `:app` 26.
-  Excluded from the headline: 49 composite containers
-  (KnowlyConfirmDialog 20, KnowlyDialog 13, LabelChipsRow 6,
+  `:feature:reader` 64, `:feature:print` 61, `:feature:create` 60,
+  `:feature:social` 230 `:feature:notebooks` 46, `:app` 26.
+  Excluded from the headline: 53 composite containers
+  (KnowlyConfirmDialog 24, KnowlyDialog 13, LabelChipsRow 6,
   LabelPickerDialog 4, LabelFilterRow 3, KnowlySheet 2,
   KnowlyBottomBar 1 — each renders a variable number of controls,
   e.g. the bottom bar's five tabs) and all 49
   `:core:designsystem` sites (implementation/delegation plus the
   not-shipped Gallery component sheet; counting them would
   double-count the same controls). Cross-checks (overlapping,
-  never added): 628 `onClick =`, 214 `onValueChange =`,
-  25 `onCheckedChange =`, 186 `.semantics` blocks, 13 `Role.*`
+  never added): 646 `onClick =`, 216 `onValueChange =`,
+  25 `onCheckedChange =`, 190 `.semantics` blocks, 13 `Role.*`
   in shipped modules. Method limits, honestly: this counts call
   sites in `src/main`, not rendered controls and not UI-tested
   controls — one site in a loop/list renders many controls (chip
   rows per label/type, option rows per answer), a site behind a
   condition may render none, and a feature-local wrapper is
   counted once in its body, not per call site (visible in
-  `:feature:create`, where 88 `onClick =` handler sites pass
-  through editor wrappers vs 57 headline sites). Question types
+  `:feature:create`, where 91 `onClick =` handler sites pass
+  through editor wrappers vs 60 headline sites). Question types
   are not control sites: 9 deck types (`QuestionType`) + 20
   exam-grade = 29 (`ExamQuestionType`), each rendering its own
   input controls through the sites above.
 - Implemented in code: **92** of the tracked rows. Placeholder
   effect: **0** (More → Potato mode feeds KnowlyTheme's
-  motion/flattening path, with system reduced-motion). The 745
+  motion/flattening path, with system reduced-motion). The 769
   static sites above are implemented-by-construction (they are
   the code), which says nothing about whether each one works —
   that proof is the UI-tested count below and the CI crawl.
 - UI-tested (tapped/typed in a Compose or instrumentation test):
-  **358** androidTest `@Test`s in 32 files across 8 modules
+  **366** androidTest `@Test`s in 34 files across 8 modules
   (`:app` + home/reader/create/study-systems/notebooks/print/
   social), counted by
   `scripts/qa/check_instrumentation_coverage.py`, which also
@@ -76,26 +76,26 @@ keep the two in sync when status changes.
   nine-type Check matrix. Plus the CI real-app QA crawl with
   dark/Potato/Filipino/200% screenshots. Live social/sync went live 2026-12-27 (gates removed;
   authenticated device proof pending — see Wave 3 doc).
-- JVM unit tests: 1,667 `@Test`s across 197 files under
+- JVM unit tests: 1,706 `@Test`s across 200 files under
   `src/test`, spanning all 17 modules (recounted 2026-12-29;
   per-module table in `docs/QA-WAVE3-CLICK-EVERY-BUTTON.md`).
   Instrumentation by module: `:app` 32, `:feature:home` 87,
   `:feature:reader` 26, `:feature:create` 15,
-  `:feature:study-systems` 51, `:feature:social` 128
-  `:feature:notebooks` 11, `:feature:print` 8 (sum 358).
+  `:feature:study-systems` 51, `:feature:social` 136
+  `:feature:notebooks` 11, `:feature:print` 8 (sum 366).
   These are source counts; a green CI run for the commit in
   question is the tested proof, and device proof stays
   separate (see blockers below).
-- testTags: 414 `.testTag(` call sites across 6 modules
+- testTags: 453 `.testTag(` call sites across 6 modules
   (recounted 2026-12-29 by `scripts/qa/control_inventory.py`:
   `:app` 13, `:core:designsystem` 8, `:feature:home` 47,
-  `:feature:reader` 1, `:feature:social` 344 `:feature:print` 1;
-  323 static literals, 84 string templates, 7 non-literal
-  expressions), plus 31 `fieldTestTag` literals (30 static + 1
-  template). 343 distinct static definition literals (313
-  `.testTag` + 30 `fieldTestTag`, no overlap). androidTest
-  references tags by literal at 648 sites / 420 distinct values,
-  343 of which match a definition literal; the other 77 are
+  `:feature:reader` 1, `:feature:social` 383 `:feature:print` 1;
+  348 static literals, 98 string templates, 7 non-literal
+  expressions), plus 33 `fieldTestTag` literals (32 static + 1
+  template). 370 distinct static definition literals (338
+  `.testTag` + 32 `fieldTestTag`, no overlap). androidTest
+  references tags by literal at 711 sites / 464 distinct values,
+  370 of which match a definition literal; the other 94 are
   template-expanded instance tags (e.g. `chat_message_m1` from a
   `"chat_message_$id"` site) or non-literal definition sites.
   (Reference counting covers every selector form — `onNodeWithTag`,

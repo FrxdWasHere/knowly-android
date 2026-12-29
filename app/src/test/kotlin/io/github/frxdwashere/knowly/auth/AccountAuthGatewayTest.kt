@@ -97,12 +97,14 @@ class AccountAuthGatewayTest {
         val http = RecordingHttp()
         val gateway = gateway(config, FakeAuthTransport(), http)
         assertTrue(gateway.socialRepository() != null)
+        assertTrue(gateway.streakRaceRepository() != null)
         assertTrue(gateway.syncEngine() != null)
         assertTrue(gateway.syncCoordinator(appVersion = "test") != null)
         // Construction alone makes no network request.
         assertTrue(http.requests.isEmpty())
         val closed = gateway(config = null, fake = null, http = RecordingHttp())
         assertEquals(null, closed.socialRepository())
+        assertEquals(null, closed.streakRaceRepository())
         assertEquals(null, closed.syncEngine())
         assertEquals(null, closed.syncCoordinator(appVersion = "test"))
     }

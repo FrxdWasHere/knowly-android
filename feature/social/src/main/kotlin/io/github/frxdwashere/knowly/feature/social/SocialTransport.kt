@@ -379,7 +379,8 @@ class FakeSocialTransport(
     private val studyRoomsFake: FakeStudyRoomTransport =
         FakeStudyRoomTransport(clock),
 ) : SocialTransport, LiveRoomTransport by liveRoomsFake,
-    StudyRoomTransport by studyRoomsFake, DuelTransport {
+    StudyRoomTransport by studyRoomsFake, DuelTransport,
+    GroupBulletinTransport {
 
     var requestCount: Int = 0
         private set
@@ -412,6 +413,8 @@ class FakeSocialTransport(
     /** Fake bucket objects by path (Track AD tests/previews). */
     private val attachmentObjects = mutableMapOf<String, ByteArray>()
     private val reports = mutableListOf<Pair<AccountId, Report>>()
+    /** Bulletin posts (Track AH); visibility filtered per reader. */
+    private val bulletinList = mutableListOf<BulletinPost>()
     private val privacy = mutableMapOf<AccountId, PrivacySettings>()
     private var sequence = 0
 
@@ -434,8 +437,35 @@ class FakeSocialTransport(
     }
 
     fun seedThread(thread: ChatThread, messages: List<ChatMessage> = emptyList()) {
-        threadMap[thread.id] = thread
-        messageMap[thread.id] = messages.toMutableList()
+        // Track AH: a seeded group with no explicit roles mirrors
+        // the server shape — participant order is join order and
+        // the earliest member (the creator) is admin.
+        val normalized = if (thread.isGroup &&
+            thread.memberRoles.isEmpty() &&
+            thread.participantIds.isNotEmpty()
+        ) {
+            thread.copy(
+                memberRoles = thread.participantIds.mapIndexed {
+                    index, id ->
+                    id to if (index == 0) {
+                        GroupMemberRole.ADMIN
+                    } else {
+                        GroupMemberRole.MEMBER
+                    }
+                }.toMap(),
+                createdBy = thread.createdBy
+                    ?: thread.participantIds.first(),
+            )
+        } else {
+            thread
+        }
+        threadMap[normalized.id] = normalized
+        messageMap[normalized.id] = messages.toMutableList()
+    }
+
+    /** Seed one bulletin post (tests/previews only, Track AH). */
+    fun seedBulletinPost(post: BulletinPost) {
+        bulletinList += post
     }
 
     fun seedRoom(room: StudyRoom, inviteCode: String? = null) {
@@ -1099,6 +1129,15 @@ class FakeSocialTransport(
         val thread = ChatThread(
             id = "fake-thread-$sequence", title = validateGroupTitle(title),
             participantIds = listOf(me) + ids, isGroup = true,
+            // Creator is admin (web create_group_thread RPC).
+            memberRoles = (listOf(me) + ids).associateWith {
+                if (it == me) {
+                    GroupMemberRole.ADMIN
+                } else {
+                    GroupMemberRole.MEMBER
+                }
+            },
+            createdBy = me,
         )
         seedThread(thread)
         return thread
@@ -1119,6 +1158,8 @@ class FakeSocialTransport(
         }
         threadMap[threadId] = thread.copy(
             participantIds = thread.participantIds + userId,
+            memberRoles = thread.memberRoles +
+                (userId to GroupMemberRole.MEMBER),
         )
     }
 
@@ -1128,6 +1169,174 @@ class FakeSocialTransport(
         gate()
         val thread = requireMember(me, threadId)
         threadMap[threadId] = thread.copy(muted = muted)
+    }
+
+    // -- Bulletin + group admin (Track AH; web chat.ts Item 67).
+    // The fake enforces the same rules the RPCs/RLS enforce:
+    // friends-only bulletin, own-post delete, admin-only
+    // rename/remove/delete/icon, leave with admin handover. --
+
+    override suspend fun bulletinPosts(
+        me: AccountId, accessToken: String,
+    ): List<BulletinPost> {
+        gate()
+        return bulletinList
+            .filter { post ->
+                post.authorId == me ||
+                    (friendships[me to post.authorId] ==
+                        FriendshipState.ACCEPTED &&
+                        !isBlockedEitherWay(me, post.authorId))
+            }
+            .sortedByDescending { it.createdAtEpochMs }
+            .take(BULLETIN_HISTORY_LIMIT)
+            .map { post ->
+                post.copy(
+                    authorName = post.authorName
+                        ?: profiles[post.authorId]?.displayName
+                            ?.takeIf { it.isNotBlank() },
+                )
+            }
+    }
+
+    override suspend fun postBulletin(
+        me: AccountId, body: String, accessToken: String,
+    ): BulletinPost {
+        gate()
+        sequence++
+        val now = clock()
+        val post = BulletinPost(
+            id = "fake-bulletin-$sequence",
+            authorId = me,
+            body = validateBulletinBody(body),
+            createdAtEpochMs = now,
+            updatedAtEpochMs = now,
+            authorName = profiles[me]?.displayName
+                ?.takeIf { it.isNotBlank() },
+        )
+        bulletinList += post
+        return post
+    }
+
+    override suspend fun deleteBulletinPost(
+        me: AccountId, postId: String, accessToken: String,
+    ) {
+        gate()
+        val post = bulletinList.firstOrNull { it.id == postId }
+            ?: throw SocialException(SocialFailure.UNKNOWN)
+        if (post.authorId != me) {
+            throw SocialException(SocialFailure.BLOCKED)
+        }
+        bulletinList.remove(post)
+    }
+
+    /** Group thread I belong to, or the honest refusal. */
+    private fun requireGroupMember(
+        me: AccountId, threadId: String,
+    ): ChatThread {
+        val thread = requireMember(me, threadId)
+        if (!thread.isGroup) {
+            throw SocialException(SocialFailure.UNKNOWN)
+        }
+        return thread
+    }
+
+    private fun requireGroupAdmin(
+        me: AccountId, threadId: String,
+    ): ChatThread {
+        val thread = requireGroupMember(me, threadId)
+        if (!thread.isGroupAdmin(me)) {
+            throw SocialException(SocialFailure.NOT_ADMIN)
+        }
+        return thread
+    }
+
+    override suspend fun leaveGroup(
+        me: AccountId, threadId: String, accessToken: String,
+    ) {
+        gate()
+        val thread = requireGroupMember(me, threadId)
+        val remaining = thread.participantIds.filter { it != me }
+        if (remaining.isEmpty()) {
+            // Last member out deletes the thread + its messages.
+            threadMap.remove(threadId)
+            messageMap.remove(threadId)
+            return
+        }
+        var roles = thread.memberRoles - me
+        if (thread.isGroupAdmin(me) &&
+            roles.values.none { it == GroupMemberRole.ADMIN }
+        ) {
+            // Admin handover: earliest-joined remaining member
+            // (participant order is join order).
+            roles = roles + (remaining.first() to GroupMemberRole.ADMIN)
+        }
+        threadMap[threadId] = thread.copy(
+            participantIds = remaining,
+            memberRoles = roles,
+        )
+    }
+
+    override suspend fun removeGroupMember(
+        me: AccountId,
+        threadId: String,
+        userId: AccountId,
+        accessToken: String,
+    ) {
+        gate()
+        if (userId == me) {
+            throw SocialException(SocialFailure.SELF_ACTION)
+        }
+        val thread = requireGroupAdmin(me, threadId)
+        if (userId !in thread.participantIds) {
+            throw SocialException(SocialFailure.NOT_MEMBER)
+        }
+        if (thread.memberRoles[userId] == GroupMemberRole.ADMIN) {
+            // Web demo rule: another admin cannot be removed.
+            throw SocialException(SocialFailure.NOT_ADMIN)
+        }
+        threadMap[threadId] = thread.copy(
+            participantIds = thread.participantIds.filter {
+                it != userId
+            },
+            memberRoles = thread.memberRoles - userId,
+        )
+    }
+
+    override suspend fun renameGroup(
+        me: AccountId,
+        threadId: String,
+        title: String,
+        accessToken: String,
+    ): ChatThread {
+        gate()
+        val thread = requireGroupAdmin(me, threadId)
+        val updated = thread.copy(title = validateGroupTitle(title))
+        threadMap[threadId] = updated
+        return updated
+    }
+
+    override suspend fun deleteGroup(
+        me: AccountId, threadId: String, accessToken: String,
+    ) {
+        gate()
+        requireGroupAdmin(me, threadId)
+        threadMap.remove(threadId)
+        messageMap.remove(threadId)
+    }
+
+    override suspend fun setGroupIcon(
+        me: AccountId,
+        threadId: String,
+        iconImage: String?,
+        accessToken: String,
+    ): ChatThread {
+        gate()
+        val thread = requireGroupAdmin(me, threadId)
+        val updated = thread.copy(
+            iconImage = iconImage?.takeIf { it.isNotBlank() },
+        )
+        threadMap[threadId] = updated
+        return updated
     }
 
     override suspend fun rooms(me: AccountId, accessToken: String): List<StudyRoom> {
@@ -1579,7 +1788,10 @@ class SupabaseSocialTransport(
         SupabaseStudyRoomTransport(config, gates, http),
 ) : SocialTransport, DuelTransport,
     LiveRoomTransport by SupabaseLiveRoomTransport(config, gates, http),
-    StudyRoomTransport by studyRoomsImpl {
+    StudyRoomTransport by studyRoomsImpl,
+    GroupBulletinTransport by SupabaseGroupBulletinTransport(
+        config, gates, http,
+    ) {
 
     private val duelsImpl = SupabaseDuelTransport(config, gates, http)
 
@@ -2088,14 +2300,30 @@ class SupabaseSocialTransport(
     }
 
     override suspend fun threads(me: AccountId, accessToken: String): List<ChatThread> {
+        // Track AH: roles + join order ride the same member query
+        // (web listThreadMembers orders by joined_at); group-admin
+        // controls key off these rows, never off created_by.
         val memberRows = get(
-            "/rest/v1/chat_thread_members?select=thread_id,user_id",
+            "/rest/v1/chat_thread_members" +
+                "?select=thread_id,user_id,role,joined_at" +
+                "&order=joined_at.asc",
             accessToken,
         )
         val participants = memberRows.groupBy(
             { str(it.jsonObject, "thread_id").orEmpty() },
             { str(it.jsonObject, "user_id").orEmpty() },
         )
+        val roles = memberRows.groupBy(
+            { str(it.jsonObject, "thread_id").orEmpty() },
+        ).mapValues { (_, rows) ->
+            rows.mapNotNull { element ->
+                val row = element.jsonObject
+                val userId = str(row, "user_id")
+                    ?: return@mapNotNull null
+                AccountId(userId) to
+                    groupMemberRoleFromWire(str(row, "role"))
+            }.toMap()
+        }
         val mutedIds = runCatching {
             get(
                 "/rest/v1/chat_thread_members?select=thread_id" +
@@ -2119,6 +2347,10 @@ class SupabaseSocialTransport(
                 participantIds = memberIds,
                 isGroup = str(row, "kind") == "group" || memberIds.size > 2,
                 muted = id in mutedIds,
+                memberRoles = roles[id].orEmpty(),
+                iconImage = str(row, "icon_image")
+                    ?.takeIf { it.isNotBlank() },
+                createdBy = str(row, "created_by")?.let(::AccountId),
             )
         }
     }
@@ -3242,8 +3474,11 @@ class SupabaseSocialTransport(
                     "reason",
                     listOfNotNull(
                         reason.name.lowercase(),
-                        targetKind.name.lowercase()
-                            .takeIf { targetKind == ReportTargetKind.DECK },
+                        targetKind.name.lowercase().takeIf {
+                            targetKind == ReportTargetKind.DECK ||
+                                targetKind ==
+                                ReportTargetKind.BULLETIN_POST
+                        },
                         details,
                     ).joinToString(": "),
                 )

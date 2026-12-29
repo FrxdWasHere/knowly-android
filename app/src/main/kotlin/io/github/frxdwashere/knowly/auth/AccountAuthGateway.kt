@@ -40,7 +40,9 @@ import io.github.frxdwashere.knowly.core.sync.SyncEngine
 import io.github.frxdwashere.knowly.core.sync.SyncReadiness
 import io.github.frxdwashere.knowly.core.sync.SyncStateStore
 import io.github.frxdwashere.knowly.feature.social.SocialRepository
+import io.github.frxdwashere.knowly.feature.social.StreakRaceRepository
 import io.github.frxdwashere.knowly.feature.social.SupabaseSocialTransport
+import io.github.frxdwashere.knowly.feature.social.SupabaseStreakRaceTransport
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -240,6 +242,28 @@ class AccountAuthGateway internal constructor(
         val transport = SupabaseSocialTransport.createOrNull(cfg, gates, http)
             ?: return null
         return SocialRepository(
+            transport = transport,
+            gates = gates,
+            config = cfg,
+            profileProvider = { profileGate.active },
+            sessionProvider = { currentSession },
+        )
+    }
+
+    /**
+     * Live streak-race repository (Track AG), or null when no
+     * valid public config is compiled in. The transport ctor
+     * throws on invalid config/gates, so construction goes
+     * through its runCatching factory. Construction makes no
+     * network request; every call still requires account
+     * profile + session inside the repository.
+     */
+    fun streakRaceRepository(): StreakRaceRepository? {
+        val cfg = config ?: return null
+        val transport = SupabaseStreakRaceTransport.createOrNull(
+            cfg, gates, http,
+        ) ?: return null
+        return StreakRaceRepository(
             transport = transport,
             gates = gates,
             config = cfg,

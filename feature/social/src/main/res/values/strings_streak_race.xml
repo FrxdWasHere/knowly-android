@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="streak_race_title">Streak races</string>
+    <string name="streak_race_eyebrow">Social</string>
+    <string name="streak_race_description">Both of you study every day for 7, 14 or 30 days. First to miss a day loses; both miss the same day and it\'s a draw. Studying is counted automatically after any session.</string>
+    <string name="streak_race_gated_title">Sign in to race</string>
+    <string name="streak_race_gated_body">Streak races are between signed-in friends. Sign in to send and accept challenges.</string>
+    <string name="streak_race_loading">Loading your races…</string>
+    <string name="streak_race_error_title">That did not go through</string>
+    <string name="streak_race_error_body">Your races could not be loaded. Check your connection and try again.</string>
+    <string name="streak_race_action_failed">The race may have moved on, or the connection dropped. Refresh to see its current state.</string>
+    <string name="streak_race_retry">Try again</string>
+    <string name="streak_race_refresh">Refresh</string>
+    <string name="streak_race_create_title">Start a race</string>
+    <string name="streak_race_create_friend">Race</string>
+    <string name="streak_race_create_length">Length</string>
+    <string name="streak_race_create_no_friends">Add a friend first to race them. Streak races are head-to-head: miss a day and you lose.</string>
+    <string name="streak_race_create_body">Both of you must study every day. The first to miss a day loses; if you both miss the same day it\'s a draw. Studying is counted automatically after any session.</string>
+    <string name="streak_race_create_button">Send race challenge</string>
+    <string name="streak_race_creating">Sending…</string>
+    <string name="streak_race_create_failed">The challenge could not be sent. You can only race accepted friends — check your connection and try again.</string>
+    <string name="streak_race_create_sent">Streak race sent — %1$d days, no misses allowed.</string>
+    <string name="streak_race_section_incoming">Challenges for you</string>
+    <string name="streak_race_section_waiting">Waiting for acceptance</string>
+    <string name="streak_race_section_active">Active races</string>
+    <string name="streak_race_section_finished">Finished</string>
+    <string name="streak_race_active_empty">No active races right now.</string>
+    <plurals name="streak_race_card_title">
+        <item quantity="one">%1$d-day streak race vs %2$s</item>
+        <item quantity="other">%1$d-day streak race vs %2$s</item>
+    </plurals>
+    <plurals name="streak_race_duration_option">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <string name="streak_race_status_pending">Pending</string>
+    <string name="streak_race_status_active">Active</string>
+    <string name="streak_race_status_completed">Completed</string>
+    <string name="streak_race_status_cancelled">Cancelled</string>
+    <string name="streak_race_pending_incoming">They challenged you — accept to start the clock.</string>
+    <string name="streak_race_pending_waiting">Waiting for your friend to accept.</string>
+    <string name="streak_race_you">You</string>
+    <string name="streak_race_progress_count">%1$d/%2$d</string>
+    <string name="streak_race_days_studied">%1$s: %2$d of %3$d days studied</string>
+    <string name="streak_race_studied_today">You studied today — keep it going.</string>
+    <string name="streak_race_not_studied_today">You haven\'t studied today yet. Study something to stay in the race.</string>
+    <string name="streak_race_draw_pending">Both missed the same day — this race is a draw.</string>
+    <string name="streak_race_ahead">%1$s is ahead — the other side missed a day.</string>
+    <string name="streak_race_result_draw">Draw — you both missed the same day, or finished side by side.</string>
+    <string name="streak_race_result_won">You won the race.</string>
+    <string name="streak_race_result_lost">%1$s won the race.</string>
+    <string name="streak_race_result_cancelled">This race was cancelled.</string>
+    <string name="streak_race_accept">Accept race</string>
+    <string name="streak_race_accepted">Race accepted — the clock is running.</string>
+    <string name="streak_race_cancel">Cancel race</string>
+    <string name="streak_race_withdraw">Withdraw</string>
+    <string name="streak_race_cancelled">Race cancelled.</string>
+</resources>

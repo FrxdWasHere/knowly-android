@@ -6,7 +6,7 @@ The suites and crawl below were authored 2026-12-20; since then
 the CI API 26 emulator job runs all eight modules'
 `connectedDebugAndroidTest` tasks (`:app` plus the seven
 features) plus the crawl, behind an instrumentation-coverage
-gate (`scripts/qa/check_instrumentation_coverage.py`: 358
+gate (`scripts/qa/check_instrumentation_coverage.py`: 366
 `@Test`s at the 2026-12-29 recount, every androidTest module
 compiled and run). The matrix below is the Wave 3 record with
 per-suite counts updated at that recount; newer coverage
@@ -64,7 +64,7 @@ recount below.
 Method: count `@Test\b` occurrences in `*.kt` under each module's
 `src/test` (JVM) and `src/androidTest` (instrumentation) — the
 same count `scripts/qa/check_instrumentation_coverage.py`
-reports for instrumentation (358). No `.java` test sources exist.
+reports for instrumentation (366). No `.java` test sources exist.
 Counts are of test methods declared, not of tests passed: proof
 for a commit still comes from CI running them (see status line).
 
@@ -81,15 +81,15 @@ for a commit still comes from CI running them (see status line).
 | `:data:library` | 314 | — |
 | `:feature:home` | 122 | 87 |
 | `:feature:reader` | 51 | 26 |
-| `:feature:create` | 140 | 15 |
+| `:feature:create` | 150 | 15 |
 | `:feature:study-systems` | 97 | 51 |
-| `:feature:social` | 163 | 128 |
+| `:feature:social` | 192 | 136 |
 | `:feature:notebooks` | 59 | 11 |
 | `:feature:print` | 236 | 8 |
 | `:benchmark` | 0 | — |
-| **Total** | **1,667** | **358** |
+| **Total** | **1,706** | **366** |
 
-Instrumentation lives in 32 files across 8 modules. `:app`'s 32
+Instrumentation lives in 34 files across 8 modules. `:app`'s 32
 are `ShellNavigationTest` 8, `KnowlyShellComposeTest` 10 (the real
 shell composed end to end: five tabs, login-first, signed-out,
 upgrade/existing-account entry, demo strip + import gate, load
@@ -102,18 +102,18 @@ ui-test dependencies in Wave 3; later waves added testTags where
 semantics were ambiguous (bottom bar, login, onboarding).
 
 Same recount, strings and test tags (final, after all wave
-slices landed): Android resources hold 2,683 `<string>` + 82
-`<plurals>` = 2,765 entries per locale across 8 modules
-(`:app` 157, `:core:designsystem` 7, `:feature:home` 766,
-`:feature:reader` 224, `:feature:create` 731,
-`:feature:social` 616 `:feature:notebooks` 126,
+slices landed): Android resources hold 2,806 `<string>` + 84
+`<plurals>` = 2,890 entries per locale across 8 modules
+(`:app` 157, `:core:designsystem` 7, `:feature:home` 770,
+`:feature:reader` 224, `:feature:create` 768,
+`:feature:social` 700 `:feature:notebooks` 126,
 `:feature:print` 138), with EN/FIL key+type parity exact in
 every module and no duplicate keys. That excludes
 `:feature:study-systems`' hardcoded EN/FIL catalogue
 (`StudyStrings` and friends, compile-checked parity by
-construction). `testTag(` call sites in `src/main`: 414
+construction). `testTag(` call sites in `src/main`: 453
 (`:app` 13, `:core:designsystem` 8, `:feature:home` 47,
-`:feature:reader` 1, `:feature:social` 344 `:feature:print` 1).
+`:feature:reader` 1, `:feature:social` 383 `:feature:print` 1).
 
 ## Question Check matrix (nine deck types × three surfaces)
 

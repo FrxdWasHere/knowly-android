@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="streak_race_title">Mga streak race</string>
+    <string name="streak_race_eyebrow">Social</string>
+    <string name="streak_race_description">Pareho kayong mag-aaral araw-araw sa loob ng 7, 14 o 30 araw. Ang unang makaligta ng araw ang talo; kung pareho kayong makaligta sa iisang araw, tabla ito. Awtomatikong nabibilang ang pag-aaral pagkatapos ng anumang session.</string>
+    <string name="streak_race_gated_title">Mag-sign in para makipagkarera</string>
+    <string name="streak_race_gated_body">Ang mga streak race ay sa pagitan ng mga naka-sign in na magkaibigan. Mag-sign in para magpadala at tumanggap ng hamon.</string>
+    <string name="streak_race_loading">Nilo-load ang mga race mo…</string>
+    <string name="streak_race_error_title">Hindi ito natuloy</string>
+    <string name="streak_race_error_body">Hindi ma-load ang mga race mo. Suriin ang koneksyon mo at subukan ulit.</string>
+    <string name="streak_race_action_failed">Baka nagbago na ang race, o naputol ang koneksyon. I-refresh para makita ang kasalukuyang estado nito.</string>
+    <string name="streak_race_retry">Subukan ulit</string>
+    <string name="streak_race_refresh">I-refresh</string>
+    <string name="streak_race_create_title">Magsimula ng race</string>
+    <string name="streak_race_create_friend">Kalabanin</string>
+    <string name="streak_race_create_length">Haba</string>
+    <string name="streak_race_create_no_friends">Magdagdag muna ng kaibigan para kalabanin siya. Head-to-head ang mga streak race: makaligta ka ng isang araw, talo ka.</string>
+    <string name="streak_race_create_body">Pareho kayong dapat mag-aral araw-araw. Ang unang makaligta ng araw ang talo; kung pareho kayong makaligta sa iisang araw, tabla ito. Awtomatikong nabibilang ang pag-aaral pagkatapos ng anumang session.</string>
+    <string name="streak_race_create_button">Ipadala ang hamon sa race</string>
+    <string name="streak_race_creating">Ipinapadala…</string>
+    <string name="streak_race_create_failed">Hindi naipadala ang hamon. Mga tinanggap na kaibigan lang ang maaari mong kalabanin — suriin ang koneksyon mo at subukan ulit.</string>
+    <string name="streak_race_create_sent">Naipadala ang streak race — %1$d araw, bawal makaligta.</string>
+    <string name="streak_race_section_incoming">Mga hamon para sa iyo</string>
+    <string name="streak_race_section_waiting">Naghihintay ng pagtanggap</string>
+    <string name="streak_race_section_active">Mga aktibong race</string>
+    <string name="streak_race_section_finished">Tapos na</string>
+    <string name="streak_race_active_empty">Walang aktibong race ngayon.</string>
+    <plurals name="streak_race_card_title">
+        <item quantity="one">%1$d araw na streak race laban kay %2$s</item>
+        <item quantity="other">%1$d araw na streak race laban kay %2$s</item>
+    </plurals>
+    <plurals name="streak_race_duration_option">
+        <item quantity="one">%1$d araw</item>
+        <item quantity="other">%1$d araw</item>
+    </plurals>
+    <string name="streak_race_status_pending">Nakabinbin</string>
+    <string name="streak_race_status_active">Aktibo</string>
+    <string name="streak_race_status_completed">Natapos</string>
+    <string name="streak_race_status_cancelled">Kinansela</string>
+    <string name="streak_race_pending_incoming">Hinamon ka nila — tanggapin mo para magsimula ang oras.</string>
+    <string name="streak_race_pending_waiting">Naghihintay na tanggapin ng kaibigan mo.</string>
+    <string name="streak_race_you">Ikaw</string>
+    <string name="streak_race_progress_count">%1$d/%2$d</string>
+    <string name="streak_race_days_studied">%1$s: %2$d sa %3$d araw ang napag-aralan</string>
+    <string name="streak_race_studied_today">Nag-aral ka ngayon — ipagpatuloy mo.</string>
+    <string name="streak_race_not_studied_today">Hindi ka pa nag-aaral ngayon. Mag-aral ka ng kahit ano para manatili sa race.</string>
+    <string name="streak_race_draw_pending">Pareho kayong nakaligta sa iisang araw — tabla ang race na ito.</string>
+    <string name="streak_race_ahead">Nangunguna si %1$s — nakaligta ng araw ang kabilang panig.</string>
+    <string name="streak_race_result_draw">Tabla — pareho kayong nakaligta sa iisang araw, o sabay kayong natapos.</string>
+    <string name="streak_race_result_won">Nanalo ka sa race.</string>
+    <string name="streak_race_result_lost">Nanalo si %1$s sa race.</string>
+    <string name="streak_race_result_cancelled">Kinansela ang race na ito.</string>
+    <string name="streak_race_accept">Tanggapin ang race</string>
+    <string name="streak_race_accepted">Tinanggap ang race — tumatakbo na ang oras.</string>
+    <string name="streak_race_cancel">Kanselahin ang race</string>
+    <string name="streak_race_withdraw">Bawiin</string>
+    <string name="streak_race_cancelled">Kinansela ang race.</string>
+</resources>

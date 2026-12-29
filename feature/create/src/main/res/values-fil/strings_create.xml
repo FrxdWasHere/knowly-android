@@ -785,4 +785,43 @@
         <item quantity="one">%1$s marks</item>
         <item quantity="other">%1$s marks</item>
     </plurals>
+
+    <!-- Gradebook (web /gradebook) + Progress Report (web /report) -->
+    <string name="cr_gradebook">Gradebook</string>
+    <string name="cr_gradebook_empty">Wala pang graded na attempt — mag-quiz o mag-assessment sa course at lalabas dito ang mga grado mo.</string>
+    <string name="cr_gradebook_overall">%1$s%% average · pinakamataas %2$s%% · %3$d attempts</string>
+    <string name="cr_gradebook_by_subject">Ayon sa subject</string>
+    <string name="cr_gradebook_by_deck">Ayon sa deck</string>
+    <string name="cr_gradebook_by_course">Ayon sa course</string>
+    <string name="cr_gradebook_weakest">Pinakamahinang paksa</string>
+    <string name="cr_gradebook_row">%1$s%% average · pinakamataas %2$s%% · %3$d attempts</string>
+    <string name="cr_gradebook_row_trend">%1$s%% average · pinakamataas %2$s%% · %3$d attempts · trend %4$s</string>
+    <string name="cr_gradebook_course_row">%1$s%% average · pinakamataas %2$s%% · %3$d attempts · %4$d/%5$d aralin</string>
+    <string name="cr_gradebook_unattempted">Hindi pa nasusubukan</string>
+    <string name="cr_drag_no_attempts">Wala pang graded na attempt — mag-quiz o mag-assessment sa course at ipapakita nito kung ano ang humihila sa iyo pababa.</string>
+    <string name="cr_drag_lowest_subject">Ang %1$s ang pinakamababa mong subject sa %2$s%% sa %3$d attempts.</string>
+    <string name="cr_drag_below_pass">Ang %1$s ay mas mababa sa %2$d%% pass mark nito sa %3$s%% — pinakamataas so far %4$s%%.</string>
+    <string name="cr_drag_slipping">Bumaba ang %1$s ng %2$s points sa huling 3 attempts mo — balikan muna bago subukan ulit.</string>
+    <string name="cr_drag_weakest">Ang %1$s ang pinakamahina mong paksa sa %2$s%% (%3$d/%4$d tama).</string>
+    <string name="cr_drag_unattempted_one">Hindi mo pa nasusubukan ang %1$s — wala pang gradong maiuulat doon.</string>
+    <string name="cr_drag_unattempted_many">Hindi mo pa nasusubukan ang %1$d decks — wala pang gradong maiuulat doon.</string>
+    <string name="cr_drag_nothing">Walang humihila sa iyo pababa ngayon — %1$s%% ang overall average mo.</string>
+    <string name="cr_report">Ulat ng progreso</string>
+    <string name="cr_report_7">Huling 7 araw</string>
+    <string name="cr_report_30">Huling 30 araw</string>
+    <string name="cr_report_90">Huling 90 araw</string>
+    <string name="cr_report_all">Lahat ng panahon</string>
+    <string name="cr_report_empty">Walang session sa saklaw na ito. Mag-aral ng ilang deck at mapupuno ang ulat.</string>
+    <string name="cr_report_sessions">Mga session</string>
+    <string name="cr_report_answered">Nasagot na tanong</string>
+    <string name="cr_report_correct">Tama</string>
+    <string name="cr_report_xp">XP na nakuha</string>
+    <string name="cr_report_minutes">Oras ng pag-aaral (min)</string>
+    <string name="cr_report_study_days">Araw ng pag-aaral</string>
+    <string name="cr_report_study_days_value">%1$d sa %2$d</string>
+    <string name="cr_report_by_deck">Ayon sa deck</string>
+    <string name="cr_report_deck_row">%1$d sessions · %2$d nasagot · %3$d%% accuracy</string>
+    <string name="cr_report_share">Ibahagi ang ulat</string>
+    <string name="cr_report_share_title">Ulat ng pag-aaral</string>
+    <string name="cr_report_share_body">Ulat ng Pag-aaral (%1$s)\nMga session: %2$d\nNasagot na tanong: %3$d\nTama: %4$d (%5$d%%)\nXP na nakuha: %6$d\nOras ng pag-aaral: %7$d min\nAraw ng pag-aaral: %8$d sa %9$d</string>
 </resources>
