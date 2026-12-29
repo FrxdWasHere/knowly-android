@@ -105,7 +105,7 @@ excluded by the tool.
 
 ## Gating readiness (when may `--fail-on-diff` turn on?)
 
-Not yet — **2 of the required ≥5 candidate reports collected
+Not yet — **3 of the required ≥5 candidate reports collected
 against the current baseline** (refreshed 2026-12-28 from
 `1c60e11`, run `52235835435`; its report against the previous
 baseline is `reports/1c60e11-52235835435.*`: 69 ok /
@@ -144,6 +144,21 @@ count toward the 5; the comparison stays report-only until
 | `1c60e11-52235835435` | success (11/11 jobs) | 69 | 24 | 0 | 0 | `ok`, 93 images, provenance `7e67140` / `52153654222` | threshold 0.002, tolerance 8, ignore-top 80 |
 | `347b0a3-52286662970` | success (11/11 jobs, notebooks rerun after plugin-resolve flake) | 93 | 0 | 0 | 0 | `ok`, 93 images, provenance `1c60e11` / `52235835435` | threshold 0.002, tolerance 8, ignore-top 80 |
 | `9150137-52328965778` | crawl failure (3 unpinned more-tiles pins); other 10 jobs success | 89 | 4 | 0 | 0 | `ok`, 93 images, provenance `1c60e11` / `52235835435` | threshold 0.002, tolerance 8, ignore-top 80 |
+| `695f769-52391746670` | success (11/11 jobs, attempt 2; attempt 1 crawl pin miss) | 93 | 0 | 0 | 0 | `ok`, 93 images, provenance `1c60e11` / `52235835435` | threshold 0.002, tolerance 8, ignore-top 80 |
+
+Report 3/5 against the current (`1c60e11`) baseline is
+`695f769-52391746670` (collected verbatim; wave 8 social —
+chat media and friends/activity depth are signed-in surfaces
+the demo crawl does not render, and the Track AF benchmark
+scaffold ships nothing to the app): 93 ok / 0 changed /
+0 missing / 0 new on attempt 2, CI all 11 jobs green.
+Attempt 1 of the same run failed the crawl on the known
+more-tiles pin class (`Study` anchor delta=1px after 30
+drags; its report was 92 ok / 1 changed, the unpinned
+`117-more-tiles-study.png` at 2.03%); the failed-job rerun
+pinned exactly and every frame matched. No wave-8 surface
+moved, so no baseline refresh is needed or justified;
+collect 2 more reports before any `--fail-on-diff` verdict.
 
 Report 2/5 against the current (`1c60e11`) baseline is
 `9150137-52328965778` (collected verbatim; wave 7 social —
