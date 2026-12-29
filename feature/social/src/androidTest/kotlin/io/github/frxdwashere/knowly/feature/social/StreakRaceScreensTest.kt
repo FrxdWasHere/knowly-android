@@ -226,7 +226,7 @@ class StreakRaceScreensTest {
         rule.onNodeWithTag("streak_race_dots_act-1_acct-me")
             .performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("You studied today — keep it going.")
-            .assertIsDisplayed()
+            .performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("streak_race_section_finished").assertExists()
         rule.onNodeWithText("You won the race.").performScrollTo()
             .assertIsDisplayed()

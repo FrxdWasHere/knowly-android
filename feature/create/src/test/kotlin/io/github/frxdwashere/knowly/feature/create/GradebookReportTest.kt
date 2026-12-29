@@ -66,7 +66,7 @@ class GradebookReportTest {
         assertEquals(2, row.attempts)
         assertEquals(53.1, row.average!!, 0.001)
         assertEquals(100.0, row.best!!, 0.001)
-        assertEquals(50.0, row.lastPercentage!!, 0.001)
+        assertEquals(37.5, row.lastPercentage!!, 0.001) // skips count as blanks
         assertEquals(70, row.passingScore)
     }
 

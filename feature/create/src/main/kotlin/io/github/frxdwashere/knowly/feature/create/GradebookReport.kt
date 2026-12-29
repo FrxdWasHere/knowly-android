@@ -456,7 +456,7 @@ fun buildProgressReport(
         .map { (day, daySessions) -> day to daySessions.sumOf { it.answered } }
     val rangeDays = maxOf(
         1,
-        round((toMs - fromMs) / 86_400_000.0).toInt() + 1,
+        kotlin.math.floor((toMs - fromMs) / 86_400_000.0).toInt() + 1,
     )
     val perDeck = inRange
         .groupBy { it.deckId }
